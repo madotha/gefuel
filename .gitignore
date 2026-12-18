@@ -1,0 +1,35 @@
+# Keep this repo generic: nothing machine-specific, personal or secret.
+
+# Local, machine-specific configuration and overrides
+config.env
+docker-compose.override.yml
+compose.override.yaml
+*.local
+*.local.*
+local/
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# Runtime data (databases, uploads, logs)
+data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+logs/
+*.log
+
+# OS and editor files
+.DS_Store
+.vscode/
+.idea/
+
+# Personal TODO list (local only)
+TODO.md
