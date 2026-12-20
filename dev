@@ -48,8 +48,13 @@ Checks
                   frontend unit tests, frontend production build
   audit           Dependency audit: cargo-deny (licences, advisories, sources)
                   and npm audit (runtime dependencies)
-  e2e             Browser tests. Not there yet (steps 11 and 12): for now it
-                  only prints "no browser tests yet" and succeeds
+  image           Build the production image for this machine's architecture
+                  (deploy/docker/Dockerfile), tagged gefuel:dev
+  e2e             Builds the production image, starts the example install
+                  (deploy/compose.yaml) with a database in a separate compose
+                  project, waits until it is healthy and runs the smoke checks
+                  (scripts/smoke.sh) and the container hardening checks.
+                  Browser tests come in step 12
   ci              The single gate: check + test + audit + e2e. Run it before
                   every merge. On success with a clean working tree it records
                   the checked tree hash, which the pre-push hook looks for
@@ -168,8 +173,72 @@ audit_all() {
   run_tool node npm audit --omit=dev
 }
 
+# Builds the production image for the host architecture (BuildKit).
+image_build() {
+  docker build --quiet -f deploy/docker/Dockerfile -t gefuel:dev . >/dev/null
+  echo "Built gefuel:dev ($(docker image inspect gefuel:dev --format '{{.Size}}' | awk '{printf "%.1f MB", $1 / 1000000}'))"
+}
+
+# curl image for the smoke checks (tag and digest, multi-arch).
+CURL_IMAGE=curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+
+e2e_cleanup() {
+  trap - EXIT INT TERM
+  [[ -n "${E2E_ENVFILE:-}" ]] || return 0
+  "${E2E_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  rm -f "$E2E_ENVFILE"
+  E2E_ENVFILE=
+}
+
+# Image that the example install runs: the production image, started the way an
+# installer would start it, in its own compose project (gefuel-e2e), so it does not
+# touch the dev stack. Everything is removed at the end.
 e2e_all() {
-  echo "==> e2e: no browser tests yet (they come in steps 11 and 12)"
+  echo "==> e2e: production image"
+  image_build
+  local failed=0
+  E2E_ENVFILE="$(mktemp)"
+  local envfile="$E2E_ENVFILE" project=gefuel-e2e
+  {
+    echo "GEFUEL_IMAGE=gefuel:dev"
+    echo "PUBLIC_URL=http://localhost:8080"
+    echo "DB_PASSWORD=$(LC_ALL=C tr -dc 'a-f0-9' < /dev/urandom | head -c 32)"
+    # Not the default subnet, so the check also runs next to a real install.
+    echo "GEFUEL_SUBNET=10.213.99.0/24" # repo-check: allow
+  } > "$envfile"
+  E2E_COMPOSE=(docker compose --progress quiet -p "$project" --env-file "$envfile" -f deploy/compose.yaml -f deploy/compose.e2e.yaml)
+  local e2e=("${E2E_COMPOSE[@]}")
+  # Removes the e2e containers, network and volume, and the temporary settings file.
+  trap e2e_cleanup EXIT INT TERM
+  echo "==> e2e: start the install and wait for health"
+  if ! "${e2e[@]}" up -d --wait --wait-timeout 120 app; then
+    "${e2e[@]}" logs --tail 50 >&2 || true
+    e2e_cleanup
+    return 1
+  fi
+  echo "==> e2e: smoke checks"
+  docker run --rm --network "${project}_web" -v "$ROOT/scripts/smoke.sh:/smoke.sh:ro" \
+    --entrypoint sh "$CURL_IMAGE" /smoke.sh http://app:8080 || failed=1
+  echo "==> e2e: container hardening"
+  local id
+  id="$("${e2e[@]}" ps -q app)"
+  e2e_expect() { # <label> <inspect template> <expected>
+    local got
+    got="$(docker inspect "$id" --format "$2")"
+    if [[ "$got" == "$3" ]]; then echo "  ok   $1 ($got)"; else echo "  FAIL $1: expected $3, got $got" >&2; failed=1; fi
+  }
+  e2e_expect "read-only root filesystem" '{{.HostConfig.ReadonlyRootfs}}' true
+  e2e_expect "runs as a non-root numeric user" '{{.Config.User}}' 65532:65532
+  e2e_expect "all capabilities dropped" '{{.HostConfig.CapDrop}}' '[ALL]'
+  e2e_expect "no-new-privileges" '{{.HostConfig.SecurityOpt}}' '[no-new-privileges:true]'
+  e2e_expect "health check status" '{{.State.Health.Status}}' healthy
+  # The running process, not just the configuration.
+  local uid
+  uid="$(docker run --rm --pid "container:$id" --entrypoint sh "$CURL_IMAGE" -c 'cat /proc/1/status' | awk '/^Uid:/ {print $2}')"
+  if [[ "$uid" == 65532 ]]; then echo "  ok   process 1 runs as uid $uid"; else echo "  FAIL process 1 runs as uid $uid" >&2; failed=1; fi
+  e2e_cleanup
+  [[ $failed -eq 0 ]] || { echo "e2e: FAILED" >&2; return 1; }
+  echo "e2e: passed (browser tests come in step 12)"
 }
 
 # ./dev ci: the single gate. The tree hash is recorded only for a clean working
@@ -235,6 +304,7 @@ case "$cmd" in
   test)   test_all "$@" ;;
   check)  check_all ;;
   audit)  audit_all ;;
+  image)  image_build ;;
   e2e)    e2e_all ;;
   ci)     ci_all ;;
   hooks)  install_hooks ;;

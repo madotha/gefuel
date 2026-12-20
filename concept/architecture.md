@@ -65,19 +65,25 @@ are the truth afterwards.
 - Behind a reverse proxy `TRUSTED_PROXIES` **must** be set to the proxy's address: otherwise every request seems to
   come from the proxy, and all users share one rate limit and one set of login pauses. When requests carry
   `X-Forwarded-For` from a private or loopback peer while the list is empty, the app logs one warning per process
-  (without the header's content). The production compose file (M0 step 11) presets it.
+  (without the header's content). The example `deploy/compose.yaml` presets it to the subnet of its `web` network (set explicitly in the
+  file, default from a private range, changeable with `GEFUEL_SUBNET`), which is where the proxy reaches the app from.
 - `PUBLIC_URL` is kept in normal form (lower-case scheme and host, no default port, no trailing slash), so the
   `Origin` comparison does not depend on how it was typed.
-- The app listens on plain HTTP inside the compose network; its port is not published to the host by default
-  beyond what the proxy needs. The database port is never published.
+- The app listens on plain HTTP inside the compose network; its port is published only on `127.0.0.1` by default
+  (`GEFUEL_BIND` and `GEFUEL_PORT` change that for a proxy on another host). The database port is never published.
 
 ### Container hardening
 
-- `app`: distroless base (pinned by digest), non-root, `read_only: true`, `cap_drop: [ALL]`,
+- `app`: distroless `cc-debian13` base (pinned by digest; `cc`, not `static`, because the Rust binary links glibc;
+  about 50 MB in total), non-root, `read_only: true`, `cap_drop: [ALL]`,
   `no-new-privileges`, a small `tmpfs` for `/tmp`, memory and PID limits. Health check is a subcommand of the binary
   (`gefuel healthcheck`). *Why: no shell, no package manager, nothing writable.*
 - `db`: runs as the image's `postgres` user, read-only root filesystem with `tmpfs` for run files, all capabilities
-  dropped, data in a named volume, on an internal network that only `app` and `backup` join.
+  dropped, data in a named volume, on an internal network (no route out) that only `app` and `backup` join. It is
+  started as the numeric user `postgres` (70:70), so no capabilities are needed to switch users.
+- `backup`: the `db` image running `deploy/docker/backup.sh` (dump, then prune: 30 daily, 12 monthly), read-only
+  root, all capabilities dropped, root user inside (so a bind-mounted backup directory only needs to be writable by
+  root).
 - The app keeps no state on disk; everything is in PostgreSQL. *Why: a backup is one dump.*
 
 ## 2. Repository layout
@@ -96,12 +102,14 @@ frontend/           SvelteKit app
 testdata/calc/      shared test vectors (JSON) for the Rust and TypeScript calculations
 deploy/
   compose.yaml      example install: app + db (+ backup profile)
+  compose.e2e.yaml  overlay for `./dev e2e` (no published port)
+  .env.example      settings of the example install (copy to `.env` next to compose.yaml)
   compose.dev.yaml  dev stack and tool containers
-  docker/           Dockerfile (production), rust.dev.Dockerfile, node.dev.Dockerfile
+  docker/           Dockerfile (production), backup.sh, rust.dev.Dockerfile, node.dev.Dockerfile
 .github/            workflows/
 concept/            this concept
 dev                 the one helper script
-scripts/            repo-check.sh (repo checks), hooks/pre-push (source of the installed git hook)
+scripts/            repo-check.sh (repo checks), smoke.sh (checks against a running server), hooks/pre-push (source of the installed git hook)
 .env.example        every setting, with comments
 CHANGELOG.md
 ```
@@ -116,7 +124,8 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev check` | Fast: formatting, linters, type checks, `sqlx prepare --check`, i18n key parity, repo checks |
 | `./dev test` | Unit and API tests (backend against a real PostgreSQL), frontend unit tests, frontend build |
 | `./dev audit` | Dependency audit: `cargo deny check` (licences compatible with AGPL-3.0-or-later, advisories, sources; `backend/deny.toml`) and `npm audit --omit=dev` |
-| `./dev e2e` | Builds the production image, starts it with a database, runs the browser tests against it (until steps 11/12 it only prints "no browser tests yet") |
+| `./dev image` | Builds the production image for this machine's architecture (tag `gefuel:dev`) |
+| `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh` and checks the container hardening (read-only, non-root, no capabilities); the browser tests join in step 12 |
 | **`./dev ci`** | **The single gate: `check` + `test` + dependency audit + `e2e`. Must pass before a squash merge.** |
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
 | `./dev migrate-check <dump>` | Restores a dump into a throwaway database and runs the migrations (real data stays local) |
@@ -175,7 +184,7 @@ workspace (the Gefuel version).
 | Proxy ranges | `ipnet` | 2.12.3 |
 | ECB XML | `quick-xml` | 0.42.0 |
 | OpenAPI | `utoipa`, `utoipa-axum` | 6.0.0, 0.3.0 |
-| Policy | `cargo-deny` (advisories, licences, sources), `cargo-chef` (image build cache) | 0.22.3, 0.1.78 |
+| Policy | `cargo-deny` (advisories, licences, sources), BuildKit cache mounts (image build cache; no extra tool) | 0.22.3 |
 
 - Known carry-over: `openidconnect` 4.1.0 still depends on `rsa` 0.9 (advisory RUSTSEC-2023-0071, a private-key
   timing leak). Gefuel only verifies signatures with public keys, so the advisory is ignored in `deny.toml` with
@@ -204,7 +213,8 @@ workspace (the Gefuel version).
 `PUBLIC_URL`, `DATABASE_URL`, `SECRET_KEY` (32 random bytes, base64; required), `BIND_ADDR`, `TRUSTED_PROXIES`,
 `INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
 `OIDC_SIGNUP` (`invited` default, `open`), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
-`STATIC_DIR`, plus `GEFUEL_TAG` and database credentials for compose.
+`STATIC_DIR`. The example compose file adds `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
+`GEFUEL_SUBNET`, `BACKUP_PATH` and `BACKUP_HOUR` (in `deploy/.env.example`).
 
 ## 4. Data
 

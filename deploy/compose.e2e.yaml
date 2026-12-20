@@ -1,0 +1,5 @@
+# Overlay for ./dev e2e: runs the example install (compose.yaml) without publishing
+# the app port to the host; the checks reach it over the compose network instead.
+services:
+  app:
+    ports: !reset []

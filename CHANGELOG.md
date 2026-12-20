@@ -17,6 +17,8 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   static serving of the web app), SvelteKit frontend skeleton with German and English messages, pricing
   calculations in Rust and TypeScript sharing one set of test vectors, and the quality gate (`./dev check`,
   `./dev test`, `./dev ci`, repo checks, dependency audit, pre-push hook).
+- Production image (multi-stage, distroless, non-root, multi-architecture), example install with Docker Compose
+  (hardened containers, optional nightly backup with 30 daily and 12 monthly dumps) and `./dev e2e` smoke test.
 - Password login (Argon2id) with server-side sessions in a host-only cookie (30 days idle, 180 days at most),
   logout, password change (ends all other sessions) and a list of one's own sessions with sign-out.
   Cross-site requests and non-JSON bodies are refused; logins and password changes are rate limited per

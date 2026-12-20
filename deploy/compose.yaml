@@ -1,0 +1,131 @@
+# Example install of Gefuel: app + PostgreSQL, and an optional nightly backup.
+#
+#   cp .env.example .env     (in this directory; fill in the required values)
+#   docker compose up -d
+#   docker compose --profile backup up -d     (with the nightly backup)
+#
+# Gefuel does not terminate TLS: put your own reverse proxy in front of it (see the
+# README). The required settings are listed in .env.example next to this file.
+#
+# Instead of pulling the image you can build it from a clone of the repository:
+#   docker build -f deploy/docker/Dockerfile -t gefuel:local ..   (from this directory)
+#   and set GEFUEL_IMAGE=gefuel:local in .env.
+
+name: gefuel
+
+services:
+  app:
+    # "0" follows the newest 0.x release: a breaking release (new major version) never
+    # arrives with a plain pull. Pin a full version (e.g. 0.1.0) to update on purpose.
+    image: ${GEFUEL_IMAGE:-ghcr.io/madotha/gefuel:0}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env (the https:// address users open)}
+      DATABASE_URL: postgres://gefuel:${DB_PASSWORD:?set DB_PASSWORD in .env}@db:5432/gefuel
+      # Only the reverse proxy may set X-Forwarded-For; without this every request seems
+      # to come from the proxy and all users share one rate limit. The default is the
+      # `web` network below, which is where a proxy container (or the host's
+      # bridge gateway, for a proxy on the host) reaches the app from. A proxy
+      # that reaches the app from elsewhere: set TRUSTED_PROXIES in .env.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-${GEFUEL_SUBNET:-10.213.80.0/24}} # repo-check: allow
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      # Only used while the instance has no admin yet (first start); see the wiki.
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+    ports:
+      # Only the app port, only on this address. 127.0.0.1: a reverse proxy on the same
+      # host. Another proxy host: set GEFUEL_BIND to an address on a private network.
+      - "${GEFUEL_BIND:-127.0.0.1}:${GEFUEL_PORT:-8080}:8080"
+    networks: [web, internal]
+    # Hardening: the image has no shell and the app keeps no state on disk.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    user: "65532:65532"
+    mem_limit: 256m
+    pids_limit: 128
+
+  db:
+    # Same version and digest as the development database.
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gefuel
+      POSTGRES_USER: gefuel
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      # PostgreSQL 18 images keep their data below /var/lib/postgresql.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+    networks: [internal]
+    # Hardening: started as the image's own `postgres` user (so no capabilities are
+    # needed to switch users); only the data volume and two tmpfs are writable.
+    user: "70:70"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /run/postgresql:size=1m,uid=70,gid=70
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 128m
+    mem_limit: 512m
+    pids_limit: 200
+
+  # Nightly dump: 30 daily + 12 monthly dumps. Start with `--profile backup`.
+  backup:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    profiles: [backup]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: gefuel
+      PGDATABASE: gefuel
+      PGPASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      BACKUP_DIR: /backups
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+    volumes:
+      - ./docker/backup.sh:/backup.sh:ro
+      # A named volume by default; set BACKUP_PATH to a directory (e.g. a mounted
+      # share) to keep the dumps there. The directory must be writable by root.
+      - ${BACKUP_PATH:-backups}:/backups
+    networks: [internal]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+
+networks:
+  # Where the reverse proxy reaches the app. The subnet is set explicitly (default from
+  # a private range) so TRUSTED_PROXIES can name it; change GEFUEL_SUBNET in .env when it
+  # clashes with another network on your host.
+  web:
+    ipam:
+      config:
+        - subnet: ${GEFUEL_SUBNET:-10.213.80.0/24} # repo-check: allow
+  # The database network: no route to the outside, only app and backup join it.
+  internal:
+    internal: true
+
+volumes:
+  db-data:
+  backups:

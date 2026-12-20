@@ -1,0 +1,30 @@
+# Only what the image build needs gets into the build context.
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+.repo-check.local
+*.key
+*.pem
+secrets/
+# Version control, editor files, local worktrees
+.git
+.claude
+.github
+.vscode
+.idea
+.DS_Store
+# Build output and dependencies (rebuilt inside the image)
+backend/target
+frontend/node_modules
+frontend/build
+frontend/.svelte-kit
+# Not needed in the image
+concept
+deploy
+scripts
+testdata
+data
+logs
+*.log
+TODO.md
