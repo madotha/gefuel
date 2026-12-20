@@ -38,6 +38,9 @@ services:
       - cargo-target:/cargo-target
     environment:
       DATABASE_URL: postgres://${DEV_DB_USER:-gefuel}:${DEV_DB_PASSWORD:-}@db:5432/${DEV_DB_NAME:-gefuel}
+      # Build from the committed query metadata (backend/.sqlx) so cargo works
+      # without a running database; `./dev prepare` refreshes it.
+      SQLX_OFFLINE: "true"
 
   # Node.js toolchain for one-off commands: ./dev npm <args>
   node:

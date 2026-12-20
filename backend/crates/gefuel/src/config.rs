@@ -1,0 +1,326 @@
+//! Settings from environment variables, read once at startup.
+//!
+//! Every problem is collected and reported together, so an operator fixes the
+//! whole file in one go instead of one error per restart.
+
+use std::{fmt, net::SocketAddr};
+
+use ipnet::IpNet;
+use tracing::level_filters::LevelFilter;
+
+use crate::secret::Secret;
+
+const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogFormat {
+    Json,
+    Text,
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The one public origin, without a trailing slash, e.g. `https://example.org`.
+    pub public_url: String,
+    pub database_url: Secret<String>,
+    pub bind_addr: SocketAddr,
+    /// Peers allowed to set `X-Forwarded-For`. Empty means the header is ignored.
+    pub trusted_proxies: Vec<IpNet>,
+    pub log_level: LevelFilter,
+    pub log_format: LogFormat,
+}
+
+/// One invalid or missing setting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub variable: &'static str,
+    pub message: String,
+}
+
+/// All problems found in the configuration (never empty).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError(pub Vec<Problem>);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "invalid configuration ({} problems):", self.0.len())?;
+        for (index, problem) in self.0.iter().enumerate() {
+            if index > 0 {
+                writeln!(f)?;
+            }
+            write!(f, "  {}: {}", problem.variable, problem.message)?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+impl Config {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Reads settings through `lookup`; tests pass a map instead of the environment.
+    /// An empty value counts as not set (compose files often pass empty strings).
+    #[allow(clippy::too_many_lines)] // one flat list of settings reads best
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let get = |name: &str| lookup(name).filter(|value| !value.trim().is_empty());
+        let mut problems = Vec::new();
+        let mut fail = |variable: &'static str, message: &str| {
+            problems.push(Problem {
+                variable,
+                message: message.to_owned(),
+            });
+        };
+
+        let public_url = match get("PUBLIC_URL") {
+            None => {
+                fail("PUBLIC_URL", "required, e.g. https://gefuel.example.org");
+                None
+            }
+            Some(value) => parse_public_url(value.trim())
+                .map_err(|message| fail("PUBLIC_URL", message))
+                .ok(),
+        };
+
+        let database_url = match get("DATABASE_URL") {
+            None => {
+                fail(
+                    "DATABASE_URL",
+                    "required, e.g. postgres://user:password@host:5432/dbname",
+                );
+                None
+            }
+            Some(value)
+                if value.starts_with("postgres://") || value.starts_with("postgresql://") =>
+            {
+                Some(Secret::new(value))
+            }
+            // The value is not echoed: it usually contains a password.
+            Some(_) => {
+                fail(
+                    "DATABASE_URL",
+                    "must start with postgres:// or postgresql://",
+                );
+                None
+            }
+        };
+
+        let bind_addr = match get("BIND_ADDR") {
+            None => Some(DEFAULT_BIND_ADDR.parse().expect("valid default")),
+            Some(value) => value
+                .trim()
+                .parse()
+                .map_err(|_| {
+                    fail(
+                        "BIND_ADDR",
+                        "must be an address with port, e.g. 0.0.0.0:8080",
+                    );
+                })
+                .ok(),
+        };
+
+        let trusted_proxies = match get("TRUSTED_PROXIES") {
+            None => Some(Vec::new()),
+            Some(value) => parse_networks(&value)
+                .map_err(|entry| {
+                    fail(
+                        "TRUSTED_PROXIES",
+                        &format!(
+                            "not a CIDR range or address: {entry:?} (comma-separated list expected)"
+                        ),
+                    );
+                })
+                .ok(),
+        };
+
+        let log_level = match get("LOG_LEVEL") {
+            None => Some(LevelFilter::INFO),
+            Some(value) => match value.trim().to_ascii_lowercase().as_str() {
+                "error" => Some(LevelFilter::ERROR),
+                "warn" => Some(LevelFilter::WARN),
+                "info" => Some(LevelFilter::INFO),
+                "debug" => Some(LevelFilter::DEBUG),
+                "trace" => Some(LevelFilter::TRACE),
+                _ => {
+                    fail(
+                        "LOG_LEVEL",
+                        "must be one of error, warn, info, debug, trace",
+                    );
+                    None
+                }
+            },
+        };
+
+        let log_format = match get("LOG_FORMAT") {
+            None => Some(LogFormat::Json),
+            Some(value) => match value.trim().to_ascii_lowercase().as_str() {
+                "json" => Some(LogFormat::Json),
+                "text" => Some(LogFormat::Text),
+                _ => {
+                    fail("LOG_FORMAT", "must be json or text");
+                    None
+                }
+            },
+        };
+
+        match (
+            public_url,
+            database_url,
+            bind_addr,
+            trusted_proxies,
+            log_level,
+            log_format,
+        ) {
+            (
+                Some(public_url),
+                Some(database_url),
+                Some(bind_addr),
+                Some(trusted_proxies),
+                Some(log_level),
+                Some(log_format),
+            ) => Ok(Self {
+                public_url,
+                database_url,
+                bind_addr,
+                trusted_proxies,
+                log_level,
+                log_format,
+            }),
+            _ => Err(ConfigError(problems)),
+        }
+    }
+}
+
+/// `https://host[:port]` only; plain `http://` is accepted for localhost.
+/// Returns the origin without a trailing slash.
+fn parse_public_url(value: &str) -> Result<String, &'static str> {
+    const ORIGIN_ONLY: &str = "must be an origin only: scheme, host and optional port, no path";
+    let (scheme, rest) = value
+        .split_once("://")
+        .ok_or("must start with https:// (http://localhost is allowed for development)")?;
+    let authority = rest.strip_suffix('/').unwrap_or(rest);
+    if authority.is_empty()
+        || authority.contains(['/', '?', '#', '@'])
+        || authority.contains(char::is_whitespace)
+    {
+        return Err(ORIGIN_ONLY);
+    }
+    let host = if authority.starts_with('[') {
+        authority
+            .split_once(']')
+            .map_or(authority, |(host, _)| host)
+    } else {
+        authority.split(':').next().unwrap_or(authority)
+    };
+    match scheme {
+        "https" => {}
+        "http" if host.eq_ignore_ascii_case("localhost") => {}
+        _ => return Err("must be https:// (http:// is allowed only for localhost)"),
+    }
+    Ok(format!("{scheme}://{authority}"))
+}
+
+fn parse_networks(value: &str) -> Result<Vec<IpNet>, String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            entry
+                .parse::<IpNet>()
+                .or_else(|_| entry.parse::<std::net::IpAddr>().map(IpNet::from))
+                .map_err(|_| entry.to_owned())
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    const VALID: [(&str, &str); 2] = [
+        ("PUBLIC_URL", "https://gefuel.example.org"),
+        ("DATABASE_URL", "postgres://u:p@db:5432/gefuel"),
+    ];
+
+    #[test]
+    fn defaults_apply() {
+        let config = Config::from_lookup(lookup(&VALID)).unwrap();
+        assert_eq!(config.public_url, "https://gefuel.example.org");
+        assert_eq!(config.bind_addr.port(), 8080);
+        assert_eq!(config.trusted_proxies.len(), 0);
+        assert_eq!(config.log_level, LevelFilter::INFO);
+        assert_eq!(config.log_format, LogFormat::Json);
+    }
+
+    #[test]
+    fn all_problems_are_reported_together() {
+        let error = Config::from_lookup(lookup(&[
+            ("PUBLIC_URL", "http://example.org"),
+            ("DATABASE_URL", "mysql://secret-password@host/db"),
+            ("BIND_ADDR", "nope"),
+            ("TRUSTED_PROXIES", "10.0.0.0/8, banana"),
+            ("LOG_LEVEL", "loud"),
+            ("LOG_FORMAT", "xml"),
+        ]))
+        .unwrap_err();
+        let variables: Vec<_> = error.0.iter().map(|p| p.variable).collect();
+        assert_eq!(
+            variables,
+            [
+                "PUBLIC_URL",
+                "DATABASE_URL",
+                "BIND_ADDR",
+                "TRUSTED_PROXIES",
+                "LOG_LEVEL",
+                "LOG_FORMAT"
+            ]
+        );
+        assert!(!error.to_string().contains("secret-password"));
+    }
+
+    #[test]
+    fn missing_required_settings_are_listed() {
+        let error = Config::from_lookup(lookup(&[("PUBLIC_URL", "  ")])).unwrap_err();
+        let variables: Vec<_> = error.0.iter().map(|p| p.variable).collect();
+        assert_eq!(variables, ["PUBLIC_URL", "DATABASE_URL"]);
+    }
+
+    #[test]
+    fn public_url_rules() {
+        assert_eq!(
+            parse_public_url("https://a.example/"),
+            Ok("https://a.example".to_owned())
+        );
+        assert_eq!(
+            parse_public_url("https://a.example:8443"),
+            Ok("https://a.example:8443".to_owned())
+        );
+        assert_eq!(
+            parse_public_url("http://localhost:5173"),
+            Ok("http://localhost:5173".to_owned())
+        );
+        assert!(parse_public_url("http://a.example").is_err());
+        assert!(parse_public_url("https://a.example/app").is_err());
+        assert!(parse_public_url("https://user@a.example").is_err());
+        assert!(parse_public_url("a.example").is_err());
+    }
+
+    #[test]
+    fn trusted_proxies_accept_ranges_and_single_addresses() {
+        let networks = parse_networks("10.0.0.0/8, 192.168.1.5 ,::1").unwrap();
+        assert_eq!(networks.len(), 3);
+    }
+}
