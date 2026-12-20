@@ -1,0 +1,6 @@
+package-lock.json
+build/
+.svelte-kit/
+src/lib/paraglide/
+node_modules/
+project.inlang/cache/

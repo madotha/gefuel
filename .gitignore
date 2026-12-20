@@ -27,6 +27,7 @@ logs/
 *.log
 
 # OS and editor files
+.claude/worktrees/
 .DS_Store
 .vscode/
 .idea/

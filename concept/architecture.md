@@ -594,6 +594,11 @@ Consumption (F = full, P = partial, odometer / litres):
 | Offline store | `idb` | 8.0.4 | Thin, typed IndexedDB wrapper |
 | Icons | `@lucide/svelte`, only the imported icons are bundled | 1.94 | No icon font, no CDN |
 | Tests | Vitest, Playwright, `@axe-core/playwright` | 5.1, 1.66.1, 4.14 | |
+
+- SvelteKit 3 specifics (found in step 5): there is no `svelte.config.js`; the adapter is passed to
+  `sveltekit({ adapter })` in `vite.config.ts`. `$lib` is gone; `package.json` maps `#lib/*` to `src/lib/*`.
+- Paraglide's language plugin is installed as a dev dependency and referenced by local path, so builds never fetch
+  modules from a CDN. The generated `src/lib/paraglide/` is not committed.
 | Lint | ESLint, Prettier, `svelte-check` | 10, 3.10, 4.8 | |
 | API types | `openapi-typescript` (generated from `backend/openapi.json`) | 7.13 | One contract |
 
@@ -613,7 +618,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 - `messages/de.json` (base) and `messages/en.json`; no text in components.
 - Language: the account's setting, else the browser's language, else German.
-- Test: both files have the same keys and the same placeholders per key; the build fails on a missing key.
+- Test: both files have the same keys, the same placeholders per key and no empty texts; `npm test` (part of
+  `./dev check`) fails on a missing key.
 - Numbers, money and dates are formatted with `Intl` using the browser's region. *Why: German in Switzerland and
   in Germany write numbers differently.*
 
