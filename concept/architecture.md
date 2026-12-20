@@ -125,6 +125,7 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev test` | Unit and API tests (backend against a real PostgreSQL), frontend unit tests, frontend build |
 | `./dev audit` | Dependency audit: `cargo deny check` (licences compatible with AGPL-3.0-or-later, advisories, sources; `backend/deny.toml`) and `npm audit --omit=dev` |
 | `./dev image` | Builds the production image for this machine's architecture (tag `gefuel:dev`) |
+| `./dev outdated` | Newer versions of crates, npm packages, base images and pinned actions (read-only, needs network) |
 | `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh` and checks the container hardening (read-only, non-root, no capabilities); the browser tests join in step 12 |
 | **`./dev ci`** | **The single gate: `check` + `test` + dependency audit + `e2e`. Must pass before a squash merge.** |
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
@@ -141,8 +142,8 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 - Repo checks (`scripts/repo-check.sh`, host `sh` and `git`, no container): no secrets (private keys, token formats,
   passwords with real-looking values); no machine-specific strings (generic patterns for home paths and private
   IPv4 addresses, plus the git-ignored `.repo-check.local`, one regular expression per line, for real names and
-  hosts); workflows: actions pinned by SHA, top-level `permissions:`, no `pull_request_target` (an `actionlint`
-  pass is added together with the first workflow); released migrations unchanged against the newest `v*` tag;
+  hosts); workflows: actions pinned by SHA, top-level `permissions:`, no `pull_request_target` (plus `actionlint`,
+  run in `./dev check`); released migrations unchanged against the newest `v*` tag;
   versions in `Cargo.toml`, `package.json` and `CHANGELOG.md` agree (`X.Y.Z-dev` with `[Unreleased]` in between
   releases). A line may carry `repo-check: allow`.
 
@@ -763,22 +764,28 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `checks.yml` | Push to `main`, weekly, manual | `./dev ci`, split into parallel jobs (check, test, e2e) on `ubuntu-24.04`; image build smoke test on `ubuntu-24.04-arm` |
+| `checks.yml` | Push to `main`, weekly, manual | `gate`: `./dev ci` as one job on `ubuntu-26.04` (not split: the gate shares one database, the tool images and the build caches); `arm64`: `./dev e2e` (native production image build and smoke checks) on `ubuntu-26.04-arm` |
 | `release.yml` | Tag `vX.Y.Z` | Check that the tag is on `main` and matches the version and the changelog; build the image natively on `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm` (arm64); start each with a database and run the health check; push by digest to GHCR; join into one manifest tagged `X.Y.Z`, `X.Y`, `X`, `latest`; provenance and SBOM attestations; GitHub release from the changelog section |
 | `rebuild.yml` | Weekly | Rebuild the newest release with fresh base images; move `X`, `X.Y`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
 
 - Every action is pinned by commit SHA with the version as a comment; workflows start with `permissions: {}` and
-  each job gets only what it needs (`packages: write` only in the publishing jobs).
+  each job gets only what it needs (`packages: write` only in the publishing jobs). `actionlint` (official image, pinned by digest) runs in `./dev check`;
+  `.github/actionlint.yaml` declares the 26.04 labels until actionlint knows them.
 - No emulation: each architecture builds on its own runner. *Why: Rust under QEMU is very slow.*
-- Caches: Docker layer cache and the cargo/npm caches of the tool containers, keyed by lock files.
-- Runner labels are checked at scaffold time; a newer Ubuntu label is used when both architectures have it.
+- Caches (`actions/cache`): BuildKit layer cache of the two tool images (local cache directory, keyed by their
+  Dockerfiles; replaced, not appended) and tar files of the cargo registry, cargo target and node_modules volumes
+  (keyed by `Cargo.lock`, `package-lock.json` and the Dockerfiles, with the newest older entry as fallback). The
+  production image build in `e2e` is not cached (its sources change every commit). Job timeouts: 90 and 60 minutes.
+- Runner labels (checked 2026-12-20 against the GitHub docs): `ubuntu-26.04` and `ubuntu-26.04-arm` both exist, and
+  `ubuntu-latest` already points to 26.04, so it is GA. Both arches use it, so amd64 and arm64 run the same OS.
 
 ### Dependency updates (decided 2026-12-20)
 
 - Dependabot **alerts** only (and secret scanning with push protection). No Dependabot version or security update
   pull requests, and no `dependabot.yml`. *Why: those create branches on GitHub, and only `main` is ever there.*
-- `./dev outdated` lists newer versions of crates, npm packages, base images and pinned actions (cooldown: versions
-  younger than 7 days are shown but not proposed). Updates are applied on a local branch, checked with `./dev ci`
+- `./dev outdated` lists newer versions of crates (`cargo update --dry-run`), npm packages (`npm outdated`), base
+  images (Docker Hub, same variant) and pinned actions (newest GitHub release); image and action versions younger
+  than 7 days are shown but not proposed, for crates and npm packages the release date is checked by hand. Read-only. Updates are applied on a local branch, checked with `./dev ci`
   and merged like any change. Alerts are answered the same way, at once.
 - The weekly `rebuild.yml` keeps base images fresh in between.
 

@@ -48,8 +48,9 @@ The only prerequisite is Docker with Compose; Rust and Node.js run in containers
 ```
 ./dev help    # lists all commands
 ./dev fmt     # format all code (cargo fmt, prettier)
-./dev check   # fast: formatting, clippy, sqlx metadata, svelte-check, eslint, i18n parity, repo checks
+./dev check   # fast: formatting, clippy, sqlx metadata, svelte-check, eslint, i18n parity, repo checks, actionlint
 ./dev test    # backend tests (real PostgreSQL), frontend tests, frontend build
+./dev outdated # newer versions of crates, npm packages, base images and pinned actions (read-only)
 ./dev image   # build the production image (gefuel:dev)
 ./dev ci      # the whole gate: check + test + dependency audit + image smoke test
 ./dev openapi # regenerate backend/openapi.json and the frontend's API types after API changes
@@ -63,6 +64,23 @@ a `main` that was not checked. `./dev e2e` builds the production image, starts i
 checks against it; browser tests follow.
 The repo checks (`scripts/repo-check.sh`) also read an optional, git-ignored `.repo-check.local` with your own
 forbidden strings (host names, personal names), one regular expression per line.
+
+## CI
+
+`.github/workflows/checks.yml` runs on every push to `main`, weekly and on demand (there are no pull requests, so
+the checks run after the push). It uses GitHub-hosted runners, which are free for public repositories, and needs no
+secrets:
+
+- `gate` (amd64, `ubuntu-26.04`): `./dev ci`, the same gate as locally (check, test, audit, e2e). The tool images'
+  build cache and the cargo and npm caches are kept with `actions/cache`, keyed by the Dockerfiles and lock files.
+- `arm64` (`ubuntu-26.04-arm`): builds the production image natively and runs the e2e smoke checks, which proves
+  the image on arm64.
+
+Every action is pinned by commit SHA; the workflow is checked by `./dev check` (`scripts/repo-check.sh` and
+actionlint). Dependabot alerts are enabled, but not Dependabot update pull requests (they would create branches):
+run `./dev outdated` now and then. It lists newer versions of crates, npm packages, base images and pinned actions,
+and only proposes versions that are at least 7 days old. It changes nothing; apply updates on a local branch and run
+`./dev ci`.
 
 ## License
 

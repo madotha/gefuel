@@ -42,10 +42,14 @@ Checks
   check           Fast: cargo fmt --check, clippy -D warnings, sqlx prepare
                   --check, API document and TypeScript types up to date,
                   svelte-check, eslint, prettier --check, i18n key parity,
-                  repo checks (scripts/repo-check.sh)
+                  repo checks (scripts/repo-check.sh), actionlint on the
+                  workflows (if .github/workflows exists)
   test            Backend tests against a real PostgreSQL (starts the database
                   if needed; every API test gets its own fresh database),
                   frontend unit tests, frontend production build
+  outdated        Lists newer versions of crates, npm packages, base images and
+                  pinned GitHub actions (read-only; versions younger than 7 days are
+                  shown but not proposed). Needs network access
   audit           Dependency audit: cargo-deny (licences, advisories, sources)
                   and npm audit (runtime dependencies)
   image           Build the production image for this machine's architecture
@@ -153,6 +157,11 @@ check_all() {
   run_tool node npx vitest run i18n
   echo "==> check: repo checks"
   scripts/repo-check.sh
+  if [[ -d .github/workflows ]]; then
+    echo "==> check: workflows (actionlint)"
+    # Official image, pinned by tag and digest (multi-arch index); read-only mount.
+    docker run --rm --user "$HOST_UID:$HOST_GID" -v "$ROOT:/repo:ro" -w /repo "$ACTIONLINT_IMAGE"
+  fi
 }
 
 test_all() {
@@ -178,6 +187,9 @@ image_build() {
   docker build --quiet -f deploy/docker/Dockerfile -t gefuel:dev . >/dev/null
   echo "Built gefuel:dev ($(docker image inspect gefuel:dev --format '{{.Size}}' | awk '{printf "%.1f MB", $1 / 1000000}'))"
 }
+
+# actionlint image for the workflow check (tag and digest, multi-arch).
+ACTIONLINT_IMAGE=rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
 # curl image for the smoke checks (tag and digest, multi-arch).
 CURL_IMAGE=curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
@@ -239,6 +251,21 @@ e2e_all() {
   e2e_cleanup
   [[ $failed -eq 0 ]] || { echo "e2e: FAILED" >&2; return 1; }
   echo "e2e: passed (browser tests come in step 12)"
+}
+
+# Newer versions of everything that is pinned. Read-only: it prints, it never edits a file.
+# Crates and npm packages show their newest versions; images and actions are looked up by
+# scripts/outdated.mjs (Docker Hub and the GitHub API; best effort, unauthenticated).
+outdated_all() {
+  echo "==> outdated: crates (cargo update --dry-run; 'available' means a newer, incompatible version exists)"
+  run_tool rust sh -c 'cargo update --dry-run --verbose 2>&1 | grep -E "Updating|Adding|Removing|available" || echo "  all crates are on the newest compatible version"'
+  ensure_node_modules
+  echo "==> outdated: npm packages"
+  run_tool -e NPM_CONFIG_UPDATE_NOTIFIER=false node sh -c 'npm outdated || true'
+  echo "==> outdated: base images and GitHub actions"
+  run_tool node node /work/scripts/outdated.mjs /work
+  echo
+  echo "Versions younger than 7 days: wait before taking them (crates and npm packages: check the release date by hand)."
 }
 
 # ./dev ci: the single gate. The tree hash is recorded only for a clean working
@@ -304,6 +331,7 @@ case "$cmd" in
   test)   test_all "$@" ;;
   check)  check_all ;;
   audit)  audit_all ;;
+  outdated) outdated_all ;;
   image)  image_build ;;
   e2e)    e2e_all ;;
   ci)     ci_all ;;

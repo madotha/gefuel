@@ -30,3 +30,6 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   described by an OpenAPI document generated from the code (`backend/openapi.json`, also served at
   `/api/v1/openapi.json`), with TypeScript types generated from it for the web app (`./dev openapi`).
 - `GET /api/v1/instance` (public facts for the login page) and the audit log for instance admins.
+- Continuous integration: GitHub Actions workflow (`checks.yml`) running `./dev ci` on amd64 and the
+  production image with its smoke checks on arm64, on GitHub-hosted runners; `./dev outdated` lists newer
+  versions of crates, npm packages, base images and pinned actions; `./dev check` lints workflows with actionlint.

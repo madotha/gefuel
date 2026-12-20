@@ -1,0 +1,6 @@
+# actionlint (./dev check) does not know the Ubuntu 26.04 runner labels yet, although
+# GitHub documents them as standard hosted runners. Remove this file once it does.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm

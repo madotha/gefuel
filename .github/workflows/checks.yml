@@ -1,0 +1,111 @@
+# The same gate as locally (./dev ci), on GitHub-hosted runners (free for public
+# repositories). There are no pull requests: this runs on pushes to main, weekly (new
+# advisories, base image drift) and on demand. Needs no secrets.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Containers run as the runner's user, like ./dev does on a developer machine.
+  COMPOSE_DEV: docker compose --progress quiet --env-file .env -f deploy/compose.dev.yaml
+
+jobs:
+  # ./dev ci: check + test + audit + e2e, amd64.
+  gate:
+    name: ./dev ci (amd64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Layer cache of the two tool images (sqlx-cli and cargo-deny take minutes to
+      # compile). The files are the cache key: a changed Dockerfile misses and rebuilds.
+      - name: Restore the tool image cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit-cache
+          key: buildkit-${{ runner.arch }}-${{ hashFiles('deploy/docker/*.dev.Dockerfile') }}
+      - name: Build the tool images (fills the builder's cache)
+        run: |
+          set -eu
+          cache="$RUNNER_TEMP/buildkit-cache"
+          for tool in rust node; do
+            docker buildx build --file "deploy/docker/$tool.dev.Dockerfile" \
+              --cache-from "type=local,src=$cache/$tool" \
+              --cache-to "type=local,dest=$cache/$tool.new,mode=max" deploy
+            # Replace the old cache by the new one (otherwise it only grows).
+            rm -rf "${cache:?}/$tool"
+            mv "$cache/$tool.new" "$cache/$tool"
+          done
+
+      # cargo and npm caches live in Docker volumes (see deploy/compose.dev.yaml).
+      # They are saved as tar files, so the cache action can handle them.
+      - name: Restore the cargo and npm caches
+        id: tools-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/volume-cache
+          key: volumes-${{ runner.arch }}-${{ hashFiles('backend/Cargo.lock', 'frontend/package-lock.json', 'deploy/docker/*.dev.Dockerfile') }}
+          restore-keys: volumes-${{ runner.arch }}-
+      - name: Fill the volumes from the cache
+        if: steps.tools-cache.outputs.cache-matched-key != ''
+        run: |
+          set -eu
+          cp .env.example .env
+          HOST_UID="$(id -u)"; HOST_GID="$(id -g)"
+          export HOST_UID HOST_GID
+          mkdir -p "$RUNNER_TEMP/volume-cache"
+          for pair in cargo-registry:rust:/usr/local/cargo/registry cargo-target:rust:/cargo-target node-modules:node:/work/frontend/node_modules; do
+            name="${pair%%:*}"; rest="${pair#*:}"; service="${rest%%:*}"; dir="${rest#*:}"
+            [ -f "$RUNNER_TEMP/volume-cache/$name.tar" ] || continue
+            $COMPOSE_DEV --profile tools run --rm --no-deps -T -u root \
+              -v "$RUNNER_TEMP/volume-cache:/cache:ro" --entrypoint tar "$service" -xf "/cache/$name.tar" -C "$dir"
+          done
+
+      - name: ./dev ci
+        run: ./dev ci
+
+      - name: Save the cargo and npm caches
+        if: success() && steps.tools-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          HOST_UID="$(id -u)"; HOST_GID="$(id -g)"
+          export HOST_UID HOST_GID
+          mkdir -p "$RUNNER_TEMP/volume-cache"
+          for pair in cargo-registry:rust:/usr/local/cargo/registry cargo-target:rust:/cargo-target node-modules:node:/work/frontend/node_modules; do
+            name="${pair%%:*}"; rest="${pair#*:}"; service="${rest%%:*}"; dir="${rest#*:}"
+            $COMPOSE_DEV --profile tools run --rm --no-deps -T -u root \
+              -v "$RUNNER_TEMP/volume-cache:/cache" --entrypoint tar "$service" -cf "/cache/$name.tar" -C "$dir" .
+          done
+
+  # The production image on arm64, built natively (no emulation) and started with a
+  # database: proves the image runs on arm64 hardware.
+  arm64:
+    name: image and e2e (arm64)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ./dev e2e
+        run: ./dev e2e
