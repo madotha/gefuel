@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions SET password_failures = password_failures + 1 WHERE id = $1\n         RETURNING password_failures",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "password_failures",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "password_failures"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "295f4656787ad613e18c9941a4d7e8a392e9b4b93061b455e3a67c2e3ac7e8a2"
+}

@@ -1,6 +1,6 @@
 //! The HTTP layer: router, request context (ID, logging), server start.
 
-use std::{sync::Arc, time::Instant};
+use std::{net::SocketAddr, sync::Arc, time::Instant};
 
 use axum::{
     Extension, Router,
@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     api,
+    auth::Auth,
     config::Config,
     db,
     error::{ApiError, REQUEST_ID},
@@ -30,6 +31,19 @@ const BODY_LIMIT: usize = 64 * 1024;
 pub struct AppState {
     pub config: Arc<Config>,
     pub pool: PgPool,
+    pub auth: Arc<Auth>,
+}
+
+impl AppState {
+    #[must_use]
+    pub fn new(config: Config, pool: PgPool) -> Self {
+        let auth = Arc::new(Auth::new(&config.public_url));
+        Self {
+            config: Arc::new(config),
+            pool,
+            auth,
+        }
+    }
 }
 
 /// Like [`try_router`]; panics when `STATIC_DIR` cannot be read (tests, where
@@ -45,7 +59,7 @@ pub fn try_router(state: AppState) -> std::io::Result<Router> {
         app_csp: None,
         hsts: state.config.public_url.starts_with("https://"),
     };
-    let mut app = Router::new().nest("/api/v1", api::router());
+    let mut app = Router::new().nest("/api/v1", api::router(&state));
     app = if let Some(dir) = &state.config.static_dir {
         let files = StaticApp::load(dir)?;
         policy.app_csp = Some(security::app_csp(&files.index_html));
@@ -103,13 +117,17 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error + Sen
     tracing::info!("database ready, migrations applied");
     let listener = TcpListener::bind(config.bind_addr).await?;
     tracing::info!(addr = %config.bind_addr, "listening");
-    let state = AppState {
-        config: Arc::new(config),
-        pool,
-    };
-    axum::serve(listener, try_router(state)?)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let state = AppState::new(config, pool);
+    // The dummy hash for unknown users is made now, not at the first login.
+    state.auth.hasher.warm_up().await?;
+    let app = try_router(state)?;
+    // The peer address is needed for the client IP (rate limits, lockouts).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 

@@ -216,13 +216,16 @@ impl Config {
 }
 
 /// `https://host[:port]` only; plain `http://` is accepted for localhost.
-/// Returns the origin without a trailing slash.
+/// Returns the origin as browsers serialise it in `Origin`: scheme and host
+/// lower-case, no default port (443, 80), no trailing slash.
 fn parse_public_url(value: &str) -> Result<String, &'static str> {
     const ORIGIN_ONLY: &str = "must be an origin only: scheme, host and optional port, no path";
     let (scheme, rest) = value
         .split_once("://")
         .ok_or("must start with https:// (http://localhost is allowed for development)")?;
-    let authority = rest.strip_suffix('/').unwrap_or(rest);
+    let scheme = scheme.to_ascii_lowercase();
+    let authority = rest.strip_suffix('/').unwrap_or(rest).to_ascii_lowercase();
+    let authority = authority.as_str();
     if authority.is_empty()
         || authority.contains(['/', '?', '#', '@'])
         || authority.contains(char::is_whitespace)
@@ -236,11 +239,13 @@ fn parse_public_url(value: &str) -> Result<String, &'static str> {
     } else {
         authority.split(':').next().unwrap_or(authority)
     };
-    match scheme {
+    match scheme.as_str() {
         "https" => {}
-        "http" if host.eq_ignore_ascii_case("localhost") => {}
+        "http" if host == "localhost" => {}
         _ => return Err("must be https:// (http:// is allowed only for localhost)"),
     }
+    let default_port = if scheme == "https" { ":443" } else { ":80" };
+    let authority = authority.strip_suffix(default_port).unwrap_or(authority);
     Ok(format!("{scheme}://{authority}"))
 }
 
@@ -333,6 +338,19 @@ mod tests {
         assert_eq!(
             parse_public_url("http://localhost:5173"),
             Ok("http://localhost:5173".to_owned())
+        );
+        // As browsers send it in `Origin`.
+        assert_eq!(
+            parse_public_url("HTTPS://Gefuel.Example.ORG:443/"),
+            Ok("https://gefuel.example.org".to_owned())
+        );
+        assert_eq!(
+            parse_public_url("http://LocalHost:80"),
+            Ok("http://localhost".to_owned())
+        );
+        assert_eq!(
+            parse_public_url("https://[2001:DB8::1]:443"),
+            Ok("https://[2001:db8::1]".to_owned())
         );
         assert!(parse_public_url("http://a.example").is_err());
         assert!(parse_public_url("https://a.example/app").is_err());

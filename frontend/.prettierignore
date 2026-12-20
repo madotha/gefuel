@@ -4,3 +4,5 @@ build/
 src/lib/paraglide/
 node_modules/
 project.inlang/cache/
+# Generated from backend/openapi.json by ./dev openapi
+src/lib/api/schema.d.ts

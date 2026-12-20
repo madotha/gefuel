@@ -2,15 +2,13 @@
 
 mod common;
 
-use std::sync::Arc;
-
 use axum::body::Body;
-use axum::http::{Request, StatusCode, header};
+use axum::http::{Method, Request, StatusCode, header};
 use gefuel::web::{AppState, router};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use common::{app, config_with, get};
+use common::{NewUser, app, call, config_with, create_user, get, login};
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn health_is_ok(pool: PgPool) {
@@ -46,14 +44,26 @@ async fn unknown_api_path_is_a_json_404_with_a_stable_code(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
-async fn wrong_method_is_a_json_405(pool: PgPool) {
-    let response = app(pool)
+async fn wrong_method_is_a_json_405_for_a_signed_in_user(pool: PgPool) {
+    create_user(&pool, "alice", "correct horse battery", NewUser::default()).await;
+    let app = app(pool);
+    // Without a session, only the listed public (method, route) pairs are open:
+    // POST /health is not one of them, so deny by default answers first.
+    let response = app
+        .clone()
         .oneshot(Request::post("/api/v1/health").body(Body::empty()).unwrap())
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    let token = login(&app, "alice", "correct horse battery").await;
+    let reply = call(Method::POST, "/api/v1/health")
+        .token(&token)
+        .send(&app)
+        .await;
+    assert_eq!(reply.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(
-        response.headers()[header::CONTENT_TYPE],
+        reply.headers[header::CONTENT_TYPE],
         "application/problem+json"
     );
 }
@@ -63,10 +73,7 @@ async fn healthcheck_succeeds_against_a_running_server(pool: PgPool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let bind = listener.local_addr().unwrap().to_string();
     let config = config_with(&[("BIND_ADDR", bind.as_str())]);
-    let app = router(AppState {
-        config: Arc::new(config.clone()),
-        pool,
-    });
+    let app = router(AppState::new(config.clone(), pool));
     tokio::spawn(async move { axum::serve(listener, app).await });
     gefuel::healthcheck::check(&config).await.unwrap();
 }

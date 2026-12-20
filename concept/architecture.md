@@ -62,6 +62,12 @@ are the truth afterwards.
 - `X-Forwarded-For` is read only when the direct peer is inside `TRUSTED_PROXIES` (list of CIDR ranges, default
   empty = header ignored); the right-most address outside that list is the client. *Why: rate limits must not be
   spoofable.*
+- Behind a reverse proxy `TRUSTED_PROXIES` **must** be set to the proxy's address: otherwise every request seems to
+  come from the proxy, and all users share one rate limit and one set of login pauses. When requests carry
+  `X-Forwarded-For` from a private or loopback peer while the list is empty, the app logs one warning per process
+  (without the header's content). The production compose file (M0 step 11) presets it.
+- `PUBLIC_URL` is kept in normal form (lower-case scheme and host, no default port, no trailing slash), so the
+  `Origin` comparison does not depend on how it was typed.
 - The app listens on plain HTTP inside the compose network; its port is not published to the host by default
   beyond what the proxy needs. The database port is never published.
 
@@ -236,9 +242,11 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | Table | Columns (key ones) | Notes |
 |---|---|---|
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`) | Typed columns, not key/value |
-| `users` | `id`, `username` (unique on `lower()`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_car_id`, `failed_logins`, `locked_until`, `password_changed_at`, `disabled_at` | No email needed for the MVP |
+| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_car_id`, `password_changed_at`, `disabled_at` | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `last_login_at` | OIDC links; several per user possible |
-| `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened) | No IP stored |
+| `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change) | No IP stored |
+| `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
+| `login_known_networks` | `user_id` FK cascade, `network_hash` (SHA-256 of the network), `last_success_at` | Networks with a successful login; kept 90 days; no plain IP stored |
 | `login_flows` | `state_hash`, `nonce`, `pkce_verifier`, `return_to`, `link_user_id`, `invitation_id`, `expires_at` (10 min) | One row per running OIDC login |
 | `totp_credentials` | `user_id` PK, `secret_enc`, `confirmed_at`, `last_used_step` | Secret encrypted with `SECRET_KEY` |
 | `totp_recovery_codes` | `id`, `user_id` FK, `code_hash`, `used_at` | 10 single-use codes |
@@ -440,8 +448,15 @@ Consumption (F = full, P = partial, odometer / litres):
 
 - Argon2id, 64 MiB memory, 3 passes, 1 lane, 16-byte salt, PHC string. *Why: at or above current OWASP and RFC 9106
   guidance; about half a second on a small ARM board.* Measured in M0; the parameters are constants.
-- Hashing runs off the async threads, at most 2 at a time. *Why: a login flood cannot use up memory.*
-- A hash with older parameters is redone at the next login.
+- Hashing runs off the async threads, at most 2 at a time. At most 32 more wait, each for at most 5 seconds; beyond
+  that the answer is `503` with code `busy` and `Retry-After: 5`, and the attempt does not count as a failure.
+  *Why: a login flood cannot use up memory or pile up requests without end.*
+- A hash with older parameters is redone at the next login, only if the stored hash is still the one that was
+  checked (a password changed in between is never overwritten). Accepted risk: a login against a hash with older,
+  cheaper parameters answers faster than one against a current hash, which tells that the account exists and has
+  not logged in since the parameters changed. Such hashes disappear with the next login.
+- Usernames: ASCII letters, digits, `.`, `_`, `-`, 1 to 64 characters. Typed in any case, stored and compared in
+  lower case. *Why: no look-alike Unicode names, one form for pauses and uniqueness.*
 - Rules: 12 to 128 characters, no composition rules, not in a built-in list of the most common passwords, not the
   username.
 - Unknown usernames take the same time and get the same answer as wrong passwords.
@@ -473,8 +488,9 @@ Consumption (F = full, P = partial, odometer / litres):
 - The secret is encrypted with `SECRET_KEY` (XChaCha20-Poly1305). A used time step cannot be used again.
 - Set-up: show the secret as QR code (drawn in the page, no service) and as text, confirm with a code, then show
   10 recovery codes once (stored as hashes).
-- Login with TOTP: the password step creates a `totp_pending` session (5 minutes) that can only call the TOTP
-  endpoint; success turns it into a new active session.
+- Login with TOTP: the password step creates a `totp_pending` session that can only call the TOTP endpoint; success
+  turns it into a new active session. It lives 5 minutes from its creation and is never extended; while it lives,
+  other requests are refused without removing its cookie.
 - Switching off needs the password and a code. An admin can reset another user's TOTP (audit log).
 - A login through OIDC does not ask for Gefuel's TOTP. *Why: the identity provider is responsible for its own
   second factor.*
@@ -521,14 +537,30 @@ Consumption (F = full, P = partial, odometer / litres):
 
 | Limit | Value | Kept in |
 |---|---|---|
-| Per client IP on login, TOTP, invitation and setup endpoints | 10 per minute | Memory |
-| Per account and client IP | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes | Database |
-| Per account over all IPs | 20 failures per hour: 15 minutes pause | Database |
-| Everything else | 300 requests per minute per session or IP | Memory |
+| Per client network (IPv4 address, IPv6 /64) on login, password change, TOTP, invitation and setup endpoints | 10 per minute | Memory |
+| The same, per IPv6 /48 | 30 per minute | Memory |
+| The same, for the whole instance | 60 per minute | Memory |
+| Per account and client network | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes | Database |
+| Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks with a successful login to that account in the last 90 days | Database |
+| Every API request, before the session is looked up | 600 per minute per client network | Memory |
+| Everything else | 300 requests per minute per session or client network | Memory |
 
-- Pauses, never permanent locks; a correct login from another IP stays possible during an IP-bound pause. *Why: the
-  known username `admin` must not make it easy to lock the owner out.*
-- Answers are `429` with `Retry-After`. Failures and pauses go to the audit log.
+- Pauses, never permanent locks; a correct login from another network stays possible during a network-bound
+  pause. *Why: the known username `admin` must not make it easy to lock the owner out.*
+- Known networks: after a successful login the app stores a hash of the client network for that account. Such a
+  network is not affected by the account-wide pause (its own per-network pause still applies); unknown networks are.
+  *Why: an attacker spreading guesses over many networks cannot lock the owner out of the places they normally log
+  in from.* If the owner is locked out anyway (new network during an attack), `gefuel admin reset-password` (M0 step
+  10) is the way back in.
+- Every attempt is recorded as a failure **before** the password is checked, under a database lock on the
+  account key, and removed again on success. *Why: a burst of parallel guesses all count; none slips past the
+  pause.*
+- Unknown usernames are counted and paused exactly like real ones.
+- The current password at a password change is counted and paused like a login, keyed by the user's ID. After 10
+  wrong current passwords in one session, that session ends (`401`). *Why: a borrowed unlocked phone cannot be
+  used to guess the password.*
+- Answers are `429` with `Retry-After`. Failures and pauses go to the audit log; refusals by the strict limits and
+  during a pause too, at most once per minute per network or account.
 
 ### API tokens (M3; native apps later)
 

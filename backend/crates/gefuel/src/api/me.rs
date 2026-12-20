@@ -1,0 +1,311 @@
+//! `/me`: the signed-in user's account, password and sessions.
+
+use axum::{
+    Json,
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::{
+    access::CurrentUser,
+    api::extract::{ApiJson, ApiPath},
+    auth::{
+        AuthMethod, SessionState,
+        attempt::{self, Attempt, Kind},
+        password::{self, Verified},
+        session::{ABSOLUTE_LIFETIME, Token, short_user_agent},
+        throttle::user_hash,
+    },
+    client_ip::ClientIp,
+    db::{self, audit::Action, users::Profile},
+    error::{ApiError, ProblemDoc},
+    web::AppState,
+};
+
+/// Wrong current passwords in one session before it is ended.
+pub const MAX_PASSWORD_FAILURES_PER_SESSION: i32 = 10;
+
+/// The signed-in user's own account.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MeResponse {
+    pub id: Uuid,
+    pub username: String,
+    pub display_name: String,
+    pub is_admin: bool,
+    pub must_change_password: bool,
+    /// `None`: the instance default.
+    pub language: Option<String>,
+    pub color_mode: String,
+}
+
+impl From<Profile> for MeResponse {
+    fn from(profile: Profile) -> Self {
+        Self {
+            id: profile.id,
+            username: profile.username,
+            display_name: profile.display_name,
+            is_admin: profile.is_admin,
+            must_change_password: profile.must_change_password,
+            language: profile.language,
+            color_mode: profile.color_mode,
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/me",
+    tag = "me",
+    responses(
+        (status = 200, description = "The account", body = MeResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn me(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<Json<MeResponse>, ApiError> {
+    let profile = db::users::profile(&state.pool, user.id())
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    Ok(Json(profile.into()))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChangePassword {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+/// Needs the current password. Ends every session of the user, including other
+/// devices, and starts a new one for this browser (new ID). The new password:
+/// 12 to 128 characters, not a common password, not the username. Wrong
+/// current passwords are paused like logins; after 10 in one session the
+/// session ends (401).
+#[utoipa::path(
+    post,
+    path = "/me/password",
+    tag = "me",
+    request_body = ChangePassword,
+    responses(
+        (status = 204, description = "Changed; sets the cookie of a new session"),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`current_password`: `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 429, description = "`too_many_requests`: rate limit or pause; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 503, description = "`busy`: too many password checks at once; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn change_password(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    client: ClientIp,
+    headers: HeaderMap,
+    ApiJson(body): ApiJson<ChangePassword>,
+) -> Result<Response, ApiError> {
+    let profile = db::users::profile(&state.pool, user.id())
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    // Rules first: they need no password check and reveal nothing.
+    if let Err(rejected) = password::check_new(&body.new_password, &profile.username) {
+        return Err(ApiError::field("new_password", rejected.code()));
+    }
+    if body.new_password == body.current_password {
+        return Err(ApiError::field("new_password", "unchanged"));
+    }
+    // Guessing the current password here is limited and paused like logins,
+    // counted per user; too many wrong guesses end the session.
+    let attempt = attempt::limit(&state, client, Kind::PasswordChange)
+        .await?
+        .begin(&state, user_hash(user.id()), Some(user.id()))
+        .await?;
+    let stored = db::users::password_hash(&state.pool, user.id()).await?;
+    let verified = attempt
+        .unless_error(
+            &state,
+            state
+                .auth
+                .hasher
+                .verify(&body.current_password, stored.as_deref())
+                .await,
+        )
+        .await?;
+    if verified == Verified::No {
+        return Ok(wrong_current_password(&state, &user, attempt).await);
+    }
+    let hash = attempt
+        .unless_error(&state, state.auth.hasher.hash(&body.new_password).await)
+        .await?;
+
+    let token = Token::generate();
+    let mut tx = state.pool.begin().await?;
+    // A concurrent change (or a login rehash) in between: refuse, the user
+    // retries with the password that is now current.
+    let current = db::users::password_hash_for_update(&mut *tx, user.id()).await?;
+    if current != stored {
+        return Err(ApiError::field("current_password", "incorrect"));
+    }
+    db::login_failures::release(&mut tx, &attempt.key, attempt.network).await?;
+    db::users::set_password(&mut *tx, user.id(), &hash).await?;
+    db::sessions::delete_all_of_user(&mut *tx, user.id()).await?;
+    let session_id = db::sessions::create(
+        &mut *tx,
+        &token.hash(),
+        user.id(),
+        SessionState::Active.as_str(),
+        AuthMethod::Password.as_str(),
+        short_user_agent(&headers).as_deref(),
+    )
+    .await?;
+    db::audit::record(
+        &mut *tx,
+        Some(user.id()),
+        Action::PasswordChanged,
+        Some(("session", session_id)),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(
+            header::SET_COOKIE,
+            state.auth.cookie.set(&token, ABSOLUTE_LIFETIME),
+        )],
+    )
+        .into_response())
+}
+
+/// Wrong current password: counted for the pauses and audited; after
+/// [`MAX_PASSWORD_FAILURES_PER_SESSION`] in one session, the session ends
+/// (401, and the cookie is removed).
+async fn wrong_current_password(
+    state: &AppState,
+    user: &CurrentUser,
+    attempt: Attempt,
+) -> Response {
+    let answer = attempt
+        .failed(state, ApiError::field("current_password", "incorrect"))
+        .await;
+    let Some(session_id) = user.0.session_id() else {
+        return answer.into_response();
+    };
+    let ended: Result<bool, ApiError> = async {
+        let count = db::sessions::add_password_failure(&state.pool, session_id).await?;
+        if count < MAX_PASSWORD_FAILURES_PER_SESSION {
+            return Ok(false);
+        }
+        db::sessions::delete(&state.pool, session_id).await?;
+        db::audit::record(
+            &state.pool,
+            Some(user.id()),
+            Action::SessionEnded,
+            Some(("session", session_id)),
+            json!({ "reason": "password_failures" }),
+        )
+        .await?;
+        Ok(true)
+    }
+    .await;
+    match ended {
+        Ok(true) => {
+            let mut response = ApiError::Unauthorized.into_response();
+            response
+                .headers_mut()
+                .append(header::SET_COOKIE, state.auth.cookie.clear());
+            response
+        }
+        Ok(false) => answer.into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+/// One of the user's sessions (device and last use).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SessionInfo {
+    pub id: Uuid,
+    /// The session this request was made with.
+    pub current: bool,
+    pub auth_method: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub signed_in_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_seen_at: OffsetDateTime,
+    pub user_agent: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/me/sessions",
+    tag = "me",
+    responses(
+        (status = 200, description = "Most recently used first", body = Vec<SessionInfo>),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn sessions(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<Json<Vec<SessionInfo>>, ApiError> {
+    let current = user.0.session_id();
+    let list = db::sessions::list_of_user(&state.pool, user.id()).await?;
+    Ok(Json(
+        list.into_iter()
+            .map(|session| SessionInfo {
+                current: Some(session.id) == current,
+                id: session.id,
+                auth_method: session.auth_method,
+                signed_in_at: session.authenticated_at,
+                last_seen_at: session.last_seen_at,
+                user_agent: session.user_agent,
+            })
+            .collect(),
+    ))
+}
+
+/// Signs out one of the user's own sessions ("lost phone"). Someone else's
+/// session ID gives 404, exactly like an unknown one.
+#[utoipa::path(
+    delete,
+    path = "/me/sessions/{id}",
+    tag = "me",
+    params(("id" = Uuid, Path, description = "Session ID from the list")),
+    responses(
+        (status = 204, description = "Signed out (removes the cookie if it was this session)"),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn revoke_session(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Response, ApiError> {
+    if !db::sessions::delete_own(&state.pool, id, user.id()).await? {
+        return Err(ApiError::NotFound);
+    }
+    db::audit::record(
+        &state.pool,
+        Some(user.id()),
+        Action::SessionRevoked,
+        Some(("session", id)),
+        json!({}),
+    )
+    .await?;
+    if user.0.session_id() == Some(id) {
+        return Ok((
+            StatusCode::NO_CONTENT,
+            [(header::SET_COOKIE, state.auth.cookie.clear())],
+        )
+            .into_response());
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}

@@ -39,3 +39,9 @@ pub async fn ping(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query!("SELECT 1 AS ok").fetch_one(pool).await?;
     Ok(())
 }
+
+pub mod audit;
+pub mod instance;
+pub mod login_failures;
+pub mod sessions;
+pub mod users;

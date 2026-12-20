@@ -1,0 +1,390 @@
+//! Rate limits (in memory) and login pauses (rules here, counts in the database).
+//!
+//! | Limit | Value |
+//! |---|---|
+//! | Login and password change, per client network (IPv4 address or IPv6 /64) | 10 per minute |
+//! | The same, per IPv6 /48 | 30 per minute |
+//! | The same, for the whole instance | 60 per minute |
+//! | Per account and client network | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes |
+//! | Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks the account logged in from in the last 90 days |
+//! | Every API request, per client network, before the session lookup | 600 per minute |
+//! | Everything else, per session (or network without one) | 300 per minute |
+//!
+//! Pauses are never permanent, and neither pause stops a correct login from a
+//! network the owner has used before: the well-known username `admin` must
+//! not make it easy to lock the owner out. A stranger's network stays
+//! deny-by-default. Lost all known networks: `gefuel admin reset-password`.
+
+use std::{hash::Hash, net::IpAddr, num::NonZeroU32};
+
+use governor::{
+    DefaultDirectRateLimiter, DefaultKeyedRateLimiter, Quota, RateLimiter, clock::Clock,
+};
+use ipnet::{IpNet, Ipv6Net};
+use sha2::{Digest, Sha256};
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::error::ApiError;
+
+const STRICT_PER_MINUTE: u32 = 10;
+const STRICT_PER_V6_48_PER_MINUTE: u32 = 30;
+const STRICT_GLOBAL_PER_MINUTE: u32 = 60;
+const NETWORK_PER_MINUTE: u32 = 600;
+const GENERAL_PER_MINUTE: u32 = 300;
+/// Above this many tracked keys, old entries are dropped on the next check.
+const RETAIN_ABOVE: usize = 10_000;
+
+pub const FAILURES_BEFORE_PAUSE: i64 = 5;
+pub const FIRST_PAUSE: Duration = Duration::minutes(1);
+pub const LONGEST_PAUSE: Duration = Duration::minutes(15);
+pub const ACCOUNT_FAILURES_PER_HOUR: i64 = 20;
+pub const ACCOUNT_PAUSE: Duration = Duration::minutes(15);
+/// Failure records are kept this long, then deleted.
+pub const KEEP_FAILURES: Duration = Duration::days(1);
+/// A network with a successful login is "known" this long.
+pub const KEEP_KNOWN_NETWORKS: Duration = Duration::days(90);
+
+/// What the general limit counts by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Requester {
+    Session(Uuid),
+    Network(IpNet),
+}
+
+/// The in-memory limiters of one app.
+pub struct Limiters {
+    strict: DefaultKeyedRateLimiter<IpNet>,
+    strict_v6_48: DefaultKeyedRateLimiter<IpNet>,
+    strict_global: DefaultDirectRateLimiter,
+    network: DefaultKeyedRateLimiter<IpNet>,
+    general: DefaultKeyedRateLimiter<Requester>,
+    /// At most one audit entry per (action, key) and minute, so refused
+    /// requests cannot flood the audit log.
+    audit: DefaultKeyedRateLimiter<(&'static str, Vec<u8>)>,
+}
+
+impl Default for Limiters {
+    fn default() -> Self {
+        Self {
+            strict: RateLimiter::keyed(per_minute(STRICT_PER_MINUTE)),
+            strict_v6_48: RateLimiter::keyed(per_minute(STRICT_PER_V6_48_PER_MINUTE)),
+            strict_global: RateLimiter::direct(per_minute(STRICT_GLOBAL_PER_MINUTE)),
+            network: RateLimiter::keyed(per_minute(NETWORK_PER_MINUTE)),
+            general: RateLimiter::keyed(per_minute(GENERAL_PER_MINUTE)),
+            audit: RateLimiter::keyed(Quota::per_minute(NonZeroU32::MIN)),
+        }
+    }
+}
+
+fn per_minute(count: u32) -> Quota {
+    Quota::per_minute(NonZeroU32::new(count).expect("non-zero"))
+}
+
+impl Limiters {
+    /// Login and password change: per client network, per IPv6 /48, and for
+    /// the whole instance.
+    pub fn check_strict(&self, network: IpNet) -> Result<(), ApiError> {
+        check(&self.strict, &network)?;
+        if let IpNet::V6(v6) = network
+            && let Ok(wide) = Ipv6Net::new(v6.addr(), 48)
+        {
+            check(&self.strict_v6_48, &IpNet::V6(wide.trunc()))?;
+        }
+        self.strict_global.check().map_err(|not_until| {
+            too_many(not_until.wait_time_from(self.strict_global.clock().now()))
+        })
+    }
+
+    /// Every API request, before the session is looked up (so made-up cookies
+    /// cannot make the database work without limit).
+    pub fn check_network(&self, network: IpNet) -> Result<(), ApiError> {
+        check(&self.network, &network)
+    }
+
+    /// Every API request: 300 per minute per session, or per client network
+    /// without a session.
+    pub fn check_general(&self, requester: Requester) -> Result<(), ApiError> {
+        check(&self.general, &requester)
+    }
+
+    /// Whether an audit entry for `action` and `key` may be written now.
+    pub fn audit_allowed(&self, action: &'static str, key: &[u8]) -> bool {
+        check(&self.audit, &(action, key.to_vec())).is_ok()
+    }
+}
+
+/// The key login failures are stored under: the SHA-256 of the canonical
+/// username as typed (see [`super::username::failure_key`]), so `Admin` and
+/// `admin` count together, and names that do not exist count exactly like
+/// real ones (a pause must not reveal whether an account exists). A hash, not
+/// the text: people sometimes type their password into the username field.
+#[must_use]
+pub fn username_hash(typed: &str) -> Vec<u8> {
+    Sha256::digest(super::username::failure_key(typed).as_bytes()).to_vec()
+}
+
+/// The key for wrong current passwords at a password change.
+#[must_use]
+pub fn user_hash(user_id: Uuid) -> Vec<u8> {
+    Sha256::digest(format!("user:{user_id}").as_bytes()).to_vec()
+}
+
+/// How a known network is stored: never the address itself.
+#[must_use]
+pub fn network_hash(network: IpNet) -> Vec<u8> {
+    Sha256::digest(network.to_string().as_bytes()).to_vec()
+}
+
+/// For the advisory lock that serialises attempts on one key.
+#[must_use]
+pub fn lock_key(key: &[u8]) -> i64 {
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&key[..8]);
+    i64::from_be_bytes(bytes)
+}
+
+fn too_many(wait: std::time::Duration) -> ApiError {
+    ApiError::TooManyRequests {
+        retry_after_secs: wait.as_secs().max(1) + u64::from(wait.subsec_nanos() > 0),
+    }
+}
+
+/// Whether `ip` is a private, loopback or link-local address (where a reverse
+/// proxy usually is).
+#[must_use]
+pub fn is_internal(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn check<K: Clone + Hash + Eq>(
+    limiter: &DefaultKeyedRateLimiter<K>,
+    key: &K,
+) -> Result<(), ApiError> {
+    if limiter.len() > RETAIN_ABOVE {
+        limiter.retain_recent();
+    }
+    limiter
+        .check_key(key)
+        .map_err(|not_until| too_many(not_until.wait_time_from(limiter.clock().now())))
+}
+
+/// Failure counts for one login attempt, as the database reports them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Failures {
+    /// Failures for this account from this network since its last success there.
+    pub from_network: i64,
+    pub last_from_network: Option<OffsetDateTime>,
+    /// Failures for this account in the last hour, from anywhere.
+    pub last_hour: i64,
+    pub last_in_hour: Option<OffsetDateTime>,
+    /// The account logged in from this network in the last 90 days: the
+    /// account-wide pause does not apply here.
+    pub known_network: bool,
+}
+
+/// Which pause applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseScope {
+    /// This account from this network.
+    AccountNetwork,
+    /// This account from everywhere.
+    Account,
+}
+
+impl PauseScope {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AccountNetwork => "account_network",
+            Self::Account => "account",
+        }
+    }
+}
+
+/// The pause in force at `now`, if any: until when, and why. The longer one wins.
+#[must_use]
+pub fn pause(failures: Failures, now: OffsetDateTime) -> Option<(OffsetDateTime, PauseScope)> {
+    let network = failures
+        .last_from_network
+        .filter(|_| failures.from_network >= FAILURES_BEFORE_PAUSE)
+        .map(|last| {
+            let doublings = failures.from_network - FAILURES_BEFORE_PAUSE;
+            (last + network_pause(doublings), PauseScope::AccountNetwork)
+        });
+    let account = failures
+        .last_in_hour
+        .filter(|_| failures.last_hour >= ACCOUNT_FAILURES_PER_HOUR && !failures.known_network)
+        .map(|last| (last + ACCOUNT_PAUSE, PauseScope::Account));
+    [network, account]
+        .into_iter()
+        .flatten()
+        .filter(|(until, _)| *until > now)
+        .max_by_key(|(until, _)| *until)
+}
+
+/// 1, 2, 4, 8, then 15 minutes.
+fn network_pause(doublings: i64) -> Duration {
+    let factor = 1_i32 << doublings.clamp(0, 4);
+    (FIRST_PAUSE * factor).min(LONGEST_PAUSE)
+}
+
+/// Whole seconds until `until`, at least 1.
+#[must_use]
+pub fn retry_after(until: OffsetDateTime, now: OffsetDateTime) -> u64 {
+    let wait = until - now;
+    let secs = wait.whole_seconds() + i64::from(wait.subsec_nanoseconds() > 0);
+    u64::try_from(secs.max(1)).unwrap_or(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client_ip::ClientIp;
+
+    fn at(minutes: i64) -> OffsetDateTime {
+        OffsetDateTime::UNIX_EPOCH + Duration::minutes(minutes)
+    }
+
+    fn failures(from_network: i64, last_hour: i64) -> Failures {
+        Failures {
+            from_network,
+            last_from_network: Some(at(0)),
+            last_hour,
+            last_in_hour: Some(at(0)),
+            known_network: false,
+        }
+    }
+
+    #[test]
+    fn network_pause_doubles_up_to_fifteen_minutes() {
+        assert_eq!(pause(failures(4, 4), at(0)), None);
+        let expected = [(5, 1), (6, 2), (7, 4), (8, 8), (9, 15), (10, 15), (40, 15)];
+        for (count, minutes) in expected {
+            let (until, scope) = pause(failures(count, count.min(19)), at(0)).unwrap();
+            assert_eq!(until, at(minutes), "{count} failures");
+            assert_eq!(scope, PauseScope::AccountNetwork);
+        }
+        // Over once the time has passed.
+        assert_eq!(pause(failures(5, 5), at(1)), None);
+    }
+
+    #[test]
+    fn account_pause_after_twenty_in_an_hour() {
+        let (until, scope) = pause(failures(0, 20), at(0)).unwrap();
+        assert_eq!((until, scope), (at(15), PauseScope::Account));
+        assert_eq!(pause(failures(0, 19), at(0)), None);
+        // Not from a network the account has used successfully.
+        let known = Failures {
+            known_network: true,
+            ..failures(0, 40)
+        };
+        assert_eq!(pause(known, at(0)), None);
+        let known_but_failing_here = Failures {
+            known_network: true,
+            ..failures(5, 40)
+        };
+        assert_eq!(
+            pause(known_but_failing_here, at(0)).unwrap().1,
+            PauseScope::AccountNetwork
+        );
+        // The longer pause wins.
+        let (until, _) = pause(failures(5, 20), at(0)).unwrap();
+        assert_eq!(until, at(15));
+    }
+
+    #[test]
+    fn retry_after_rounds_up() {
+        assert_eq!(retry_after(at(1), at(0)), 60);
+        assert_eq!(retry_after(at(0) + Duration::milliseconds(1500), at(0)), 2);
+        assert_eq!(retry_after(at(0), at(1)), 1);
+    }
+
+    #[test]
+    fn strict_limit_is_ten_per_minute_per_network() {
+        let limiters = Limiters::default();
+        let a = ClientIp("192.0.2.1".parse().unwrap()).network();
+        let b = ClientIp("192.0.2.2".parse().unwrap()).network();
+        for _ in 0..10 {
+            limiters.check_strict(a).unwrap();
+        }
+        let Err(ApiError::TooManyRequests { retry_after_secs }) = limiters.check_strict(a) else {
+            panic!("the 11th request must be refused");
+        };
+        assert!((1..=6).contains(&retry_after_secs), "{retry_after_secs}");
+        limiters.check_strict(b).unwrap();
+    }
+
+    #[test]
+    fn v6_48_and_global_limits() {
+        let limiters = Limiters::default();
+        // 30 per /48, whatever the /64.
+        for n in 0..30_u16 {
+            let net = ClientIp(std::net::IpAddr::V6(std::net::Ipv6Addr::new(
+                0x2001, 0xdb8, 1, n, 0, 0, 0, 1,
+            )))
+            .network();
+            limiters.check_strict(net).unwrap();
+        }
+        let next = ClientIp("2001:db8:1:ffff::1".parse().unwrap()).network();
+        assert!(limiters.check_strict(next).is_err());
+        // 60 for everyone together.
+        let limiters = Limiters::default();
+        for n in 0..60_u8 {
+            limiters
+                .check_strict(
+                    ClientIp(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
+                        198, 51, 100, n,
+                    )))
+                    .network(),
+                )
+                .unwrap();
+        }
+        assert!(
+            limiters
+                .check_strict(ClientIp("203.0.113.1".parse().unwrap()).network())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn audit_entries_are_limited_per_key() {
+        let limiters = Limiters::default();
+        assert!(limiters.audit_allowed("a", b"k"));
+        assert!(!limiters.audit_allowed("a", b"k"));
+        assert!(limiters.audit_allowed("a", b"other"));
+        assert!(limiters.audit_allowed("b", b"k"));
+    }
+
+    #[test]
+    fn internal_addresses() {
+        for ip in [
+            "10.1.2.3",    // repo-check: allow (test fixture)
+            "172.16.0.1",  // repo-check: allow (test fixture)
+            "192.168.1.1", // repo-check: allow (test fixture)
+            "127.0.0.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+        ] {
+            assert!(is_internal(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["203.0.113.1", "2001:db8::1"] {
+            assert!(!is_internal(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn username_hash_ignores_case_and_spaces() {
+        assert_eq!(username_hash("Admin"), username_hash(" admin "));
+        assert_ne!(username_hash("admin"), username_hash("admin2"));
+        assert_eq!(username_hash("x").len(), 32);
+    }
+}

@@ -40,8 +40,9 @@ Tools (each runs in a fresh container, as your user)
 
 Checks
   check           Fast: cargo fmt --check, clippy -D warnings, sqlx prepare
-                  --check, svelte-check, eslint, prettier --check, i18n key
-                  parity, repo checks (scripts/repo-check.sh)
+                  --check, API document and TypeScript types up to date,
+                  svelte-check, eslint, prettier --check, i18n key parity,
+                  repo checks (scripts/repo-check.sh)
   test            Backend tests against a real PostgreSQL (starts the database
                   if needed; every API test gets its own fresh database),
                   frontend unit tests, frontend production build
@@ -56,6 +57,9 @@ Checks
                   repository; an existing different hook is saved as pre-push.bak
   prepare         Refresh the compile-time query metadata in backend/.sqlx/
                   (applies the migrations to the dev database first); commit it
+  openapi         Regenerate the API document (backend/openapi.json, from the
+                  code) and the TypeScript types made from it
+                  (frontend/src/lib/api/schema.d.ts); commit both
 
   help            Show this help
 USAGE
@@ -83,6 +87,41 @@ ensure_node_modules() {
   run_tool node sh -c 'test node_modules/.package-lock.json -nt package-lock.json || npm ci --no-audit --no-fund'
 }
 
+# Prints the API document generated from the code (needs no database or settings).
+generate_openapi() {
+  run_tool rust cargo run --quiet -p gefuel -- openapi
+}
+
+# The TypeScript types for the frontend, generated from backend/openapi.json.
+API_TYPES=src/lib/api/schema.d.ts
+
+openapi_all() {
+  local doc
+  doc="$(mktemp)"
+  generate_openapi > "$doc"
+  mv "$doc" backend/openapi.json
+  echo "Wrote backend/openapi.json"
+  ensure_node_modules
+  run_tool node npx --no-install openapi-typescript ../backend/openapi.json --output "$API_TYPES"
+}
+
+# Fails when backend/openapi.json or the TypeScript types differ from what the code gives.
+check_openapi() {
+  local doc
+  doc="$(mktemp)"
+  generate_openapi > "$doc"
+  if ! cmp -s "$doc" backend/openapi.json; then
+    rm -f "$doc"
+    echo "check: backend/openapi.json is out of date; run ./dev openapi and commit the result" >&2
+    return 1
+  fi
+  rm -f "$doc"
+  if ! run_tool node sh -c "npx --no-install openapi-typescript ../backend/openapi.json --output /tmp/api-types.d.ts >/dev/null 2>&1 && cmp -s /tmp/api-types.d.ts $API_TYPES"; then
+    echo "check: frontend/$API_TYPES is out of date; run ./dev openapi and commit the result" >&2
+    return 1
+  fi
+}
+
 fmt_all() {
   run_tool rust cargo fmt --all
   ensure_node_modules
@@ -99,6 +138,8 @@ check_all() {
   run_tool -e SQLX_OFFLINE=false rust cargo sqlx migrate run --source migrations
   run_tool -e SQLX_OFFLINE=false rust cargo sqlx prepare --workspace --check -- --all-targets
   ensure_node_modules
+  echo "==> check: API document and TypeScript types (./dev openapi)"
+  check_openapi
   echo "==> check: svelte-check"
   run_tool node npm run --silent check
   echo "==> check: eslint and prettier"
@@ -205,6 +246,7 @@ case "$cmd" in
     run_tool -e SQLX_OFFLINE=false rust cargo sqlx prepare --workspace -- --all-targets
     ;;
   fmt)    fmt_all ;;
+  openapi) openapi_all ;;
   help|-h|--help) usage ;;
   *)      echo "Unknown command: $cmd" >&2; echo >&2; usage >&2; exit 1 ;;
 esac

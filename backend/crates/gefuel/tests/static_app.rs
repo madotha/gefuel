@@ -4,10 +4,7 @@ mod common;
 
 use std::{
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 use axum::{
@@ -54,10 +51,7 @@ impl Site {
             ("PUBLIC_URL", public_url),
             ("STATIC_DIR", self.dir.to_str().unwrap()),
         ]);
-        router(AppState {
-            config: Arc::new(config),
-            pool,
-        })
+        router(AppState::new(config, pool))
     }
 }
 

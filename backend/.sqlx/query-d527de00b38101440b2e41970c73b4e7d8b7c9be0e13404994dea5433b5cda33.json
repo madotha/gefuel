@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM login_failures WHERE username_hash = $1 AND client_network = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Inet"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d527de00b38101440b2e41970c73b4e7d8b7c9be0e13404994dea5433b5cda33"
+}

@@ -17,3 +17,14 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   static serving of the web app), SvelteKit frontend skeleton with German and English messages, pricing
   calculations in Rust and TypeScript sharing one set of test vectors, and the quality gate (`./dev check`,
   `./dev test`, `./dev ci`, repo checks, dependency audit, pre-push hook).
+- Password login (Argon2id) with server-side sessions in a host-only cookie (30 days idle, 180 days at most),
+  logout, password change (ends all other sessions) and a list of one's own sessions with sign-out.
+  Cross-site requests and non-JSON bodies are refused; logins and password changes are rate limited per
+  client and overall and paused after repeated failures, without revealing whether an account exists. Networks
+  the owner logged in from before are not locked out by attacks from elsewhere. Usernames are ASCII and
+  case-insensitive.
+- Central access layer: every API route is public (a short, fixed list), for signed-in users or for instance
+  admins, decided in one place; a session that must change its password can do nothing else. The API is
+  described by an OpenAPI document generated from the code (`backend/openapi.json`, also served at
+  `/api/v1/openapi.json`), with TypeScript types generated from it for the web app (`./dev openapi`).
+- `GET /api/v1/instance` (public facts for the login page) and the audit log for instance admins.

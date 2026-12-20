@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             count(*) FILTER (WHERE client_network = $2) AS \"from_network!\",\n             max(at) FILTER (WHERE client_network = $2) AS last_from_network,\n             count(*) FILTER (WHERE at > now() - interval '1 hour') AS \"last_hour!\",\n             max(at) FILTER (WHERE at > now() - interval '1 hour') AS last_in_hour,\n             EXISTS (SELECT 1 FROM login_known_networks\n                     WHERE user_id = $3 AND network_hash = $4\n                       AND last_success_at > now() - interval '90 days') AS \"known_network!\",\n             now() AS \"now!\"\n           FROM login_failures\n           WHERE username_hash = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_network!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "last_from_network",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "last_hour!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "last_in_hour",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "known_network!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "now!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Inet",
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fcf359aa7e0103eee68160e724bff331d19a60163f61b49998e4af9448917a8d"
+}

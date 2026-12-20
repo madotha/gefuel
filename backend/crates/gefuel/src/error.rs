@@ -17,7 +17,7 @@ tokio::task_local! {
 }
 
 /// A rejected field in a validation error.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct FieldError {
     pub field: String,
     pub code: String,
@@ -27,18 +27,41 @@ pub struct FieldError {
 pub enum ApiError {
     #[error("validation failed")]
     Validation(Vec<FieldError>),
+    /// The body is not valid JSON (syntax), so no field can be named.
+    #[error("malformed body")]
+    MalformedBody,
     #[error("authentication required")]
     Unauthorized,
+    /// Login failed. The same answer for an unknown user, a wrong password, a
+    /// disabled account and an account without a password.
+    #[error("invalid credentials")]
+    InvalidCredentials,
     #[error("forbidden")]
     Forbidden,
+    /// The session may only change its password (or log out) until it has.
+    #[error("password change required")]
+    PasswordChangeRequired,
+    /// A state-changing request that a browser sent from another site.
+    #[error("cross-site request refused")]
+    CrossSite,
     #[error("not found")]
     NotFound,
     #[error("method not allowed")]
     MethodNotAllowed,
     #[error("payload too large")]
     PayloadTooLarge,
+    /// Bodies must be `application/json`.
+    #[error("unsupported media type")]
+    UnsupportedMediaType,
+    /// Rate limit or login pause; the client may retry after this many seconds.
+    #[error("too many requests")]
+    TooManyRequests { retry_after_secs: u64 },
     #[error("service unavailable")]
     Unavailable,
+    /// Too many password checks are waiting; the client may retry after this
+    /// many seconds.
+    #[error("busy")]
+    Busy { retry_after_secs: u64 },
     #[error("internal error: {0}")]
     Internal(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -48,16 +71,30 @@ impl ApiError {
         Self::Internal(Box::new(error))
     }
 
+    /// A validation error for one field.
+    #[must_use]
+    pub fn field(field: &str, code: &str) -> Self {
+        Self::Validation(vec![FieldError {
+            field: field.to_owned(),
+            code: code.to_owned(),
+        }])
+    }
+
     #[must_use]
     pub fn status(&self) -> StatusCode {
         match self {
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::MalformedBody => StatusCode::BAD_REQUEST,
+            Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
+            Self::Forbidden | Self::CrossSite | Self::PasswordChangeRequired => {
+                StatusCode::FORBIDDEN
+            }
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Self::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
+            Self::Unavailable | Self::Busy { .. } => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -67,15 +104,48 @@ impl ApiError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Validation(_) => "validation",
+            Self::MalformedBody => "malformed_body",
             Self::Unauthorized => "unauthorized",
+            Self::InvalidCredentials => "invalid_credentials",
             Self::Forbidden => "forbidden",
+            Self::PasswordChangeRequired => "password_change_required",
+            Self::CrossSite => "cross_site",
             Self::NotFound => "not_found",
             Self::MethodNotAllowed => "method_not_allowed",
             Self::PayloadTooLarge => "payload_too_large",
+            Self::UnsupportedMediaType => "unsupported_media_type",
+            Self::TooManyRequests { .. } => "too_many_requests",
             Self::Unavailable => "unavailable",
+            Self::Busy { .. } => "busy",
             Self::Internal(_) => "internal",
         }
     }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::internal(error)
+    }
+}
+
+/// The error body as documented in the `OpenAPI` document
+/// (`application/problem+json`, RFC 9457). Only for the documentation; the
+/// response itself is built from [`Problem`].
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = Problem)]
+#[allow(dead_code)] // never built: describes `Problem` for the API document
+pub struct ProblemDoc {
+    /// Always `about:blank`.
+    #[serde(rename = "type")]
+    kind: String,
+    title: String,
+    status: u16,
+    /// Stable, `snake_case`; clients translate it.
+    code: String,
+    /// Only for `validation`.
+    errors: Option<Vec<FieldError>>,
+    /// Only for `internal`: quote it when reporting the problem.
+    request_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -116,6 +186,11 @@ impl IntoResponse for ApiError {
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/problem+json"),
         );
+        if let Self::TooManyRequests { retry_after_secs } | Self::Busy { retry_after_secs } = self {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(retry_after_secs));
+        }
         response
     }
 }
@@ -128,12 +203,23 @@ mod tests {
     fn codes_are_stable_snake_case() {
         let errors = [
             ApiError::Validation(vec![]),
+            ApiError::MalformedBody,
             ApiError::Unauthorized,
+            ApiError::InvalidCredentials,
             ApiError::Forbidden,
+            ApiError::PasswordChangeRequired,
+            ApiError::CrossSite,
             ApiError::NotFound,
             ApiError::MethodNotAllowed,
             ApiError::PayloadTooLarge,
+            ApiError::UnsupportedMediaType,
+            ApiError::TooManyRequests {
+                retry_after_secs: 1,
+            },
             ApiError::Unavailable,
+            ApiError::Busy {
+                retry_after_secs: 1,
+            },
             ApiError::internal(std::fmt::Error),
         ];
         let codes: Vec<_> = errors.iter().map(ApiError::code).collect();
@@ -141,12 +227,19 @@ mod tests {
             codes,
             [
                 "validation",
+                "malformed_body",
                 "unauthorized",
+                "invalid_credentials",
                 "forbidden",
+                "password_change_required",
+                "cross_site",
                 "not_found",
                 "method_not_allowed",
                 "payload_too_large",
+                "unsupported_media_type",
+                "too_many_requests",
                 "unavailable",
+                "busy",
                 "internal"
             ]
         );

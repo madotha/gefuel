@@ -19,6 +19,7 @@ The only prerequisite is Docker with Compose; Rust and Node.js run in containers
 ./dev check   # fast: formatting, clippy, sqlx metadata, svelte-check, eslint, i18n parity, repo checks
 ./dev test    # backend tests (real PostgreSQL), frontend tests, frontend build
 ./dev ci      # the whole gate: check + test + dependency audit + browser tests
+./dev openapi # regenerate backend/openapi.json and the frontend's API types after API changes
 ./dev hooks   # install the pre-push hook (only main and tags; main only after a passing ./dev ci)
 ```
 

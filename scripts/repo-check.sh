@@ -39,10 +39,12 @@ scan "private key" '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 scan "token in a well-known format" \
   '(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{32,}'
 # name = value with a long value; the documented placeholders (change-me, example, ...) and
-# references (${VAR}, <name>, $VAR) are fine.
+# references (${VAR}, <name>, $VAR) are fine. So is code: an unquoted value that is an
+# expression (`x.field`, `call(`) or a snake_case name (`must_change_password: other_field`).
+# Quoted values and other bare values (`TOKEN=abc123...`) are always reported.
 scan "password or token with a real-looking value" \
   '(password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_]*["'"'"']?[[:space:]]*[=:][[:space:]]*["'"'"']?[A-Za-z0-9+/_.=-]{12,}' \
-  'change-?me|example|placeholder|dummy|your-|xxx|redacted|test|\$\{|\$[A-Z_]+|<[a-z_ -]+>|secret_?(key|file)|token_?(hash|file)'
+  'change-?me|example|placeholder|dummy|your-|xxx|redacted|test|\$\{|\$[A-Z_]+|<[a-z_ -]+>|secret_?(key|file)|token_?(hash|file)|[^0-9][=:][[:space:]]*&?(mut )?[a-z_][a-z0-9_]*(::[a-z_][a-z0-9_]*)*[.(]|[^0-9][=:][[:space:]]*[a-z]+(_[a-z]+)+([^A-Za-z0-9_"'"'"'.(]|$)'
 
 # 2. Machine-specific strings
 scan "home directory path" '/(Users|home)/[A-Za-z0-9._-]+/' '/home/(user|runner|node|nonroot|app)/|/Users/<'

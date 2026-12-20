@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM sessions\n         WHERE user_id = $1 AND (idle_expires_at <= now() OR absolute_expires_at <= now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6384fc8d38dc726a59ab275d67bbdbc05f41107c7b218d77b290d30f00d3a6b9"
+}

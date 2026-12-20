@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM login_known_networks WHERE last_success_at < now() - interval '90 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "615870079b4304c224a47e7ef19e52a1fcef804a1853468fbb8dbcaa7fd96b61"
+}

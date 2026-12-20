@@ -33,7 +33,9 @@ CREATE TRIGGER instance_settings_updated_at BEFORE UPDATE ON instance_settings
 
 CREATE TABLE users (
     id                    uuid        PRIMARY KEY DEFAULT uuidv7(),
-    username              text        NOT NULL CHECK (char_length(username) BETWEEN 1 AND 64),
+    -- Canonical form only: lower-case ASCII letters, digits, dot, underscore, hyphen.
+    -- *Why: no Unicode case folding differences between Rust and PostgreSQL, no look-alikes.*
+    username              text        NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9._-]{1,64}$'),
     display_name          text        NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 100),
     email                 text        CHECK (char_length(email) BETWEEN 3 AND 254),
     -- NULL: the user can only sign in through single sign-on.
@@ -47,14 +49,11 @@ CREATE TABLE users (
     default_currency      char(3)     CHECK (default_currency ~ '^[A-Z]{3}$'),
     -- A foreign key to cars is added together with the cars table (M1).
     default_car_id        uuid,
-    failed_logins         integer     NOT NULL DEFAULT 0 CHECK (failed_logins >= 0),
-    locked_until          timestamptz,
     password_changed_at   timestamptz,
     disabled_at           timestamptz,
     created_at            timestamptz NOT NULL DEFAULT now(),
     updated_at            timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX users_username_lower_key ON users (lower(username));
 CREATE TRIGGER users_updated_at BEFORE UPDATE ON users
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
@@ -71,6 +70,8 @@ CREATE TABLE sessions (
     absolute_expires_at  timestamptz NOT NULL,
     -- Shortened by the app; no IP address is stored.
     user_agent           text        CHECK (char_length(user_agent) <= 200),
+    -- Wrong current passwords typed in this session; the session ends at a limit.
+    password_failures    integer     NOT NULL DEFAULT 0 CHECK (password_failures >= 0),
     created_at           timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX sessions_user_id_idx ON sessions (user_id);

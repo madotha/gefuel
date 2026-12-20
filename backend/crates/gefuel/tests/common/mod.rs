@@ -4,19 +4,31 @@
 //! the same embedded migrator the server runs at startup.
 #![allow(dead_code)] // each test file uses a different part
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+};
 
 use axum::{
     Router,
     body::{Body, to_bytes},
-    http::{HeaderMap, Request, StatusCode},
+    extract::ConnectInfo,
+    http::{HeaderMap, Method, Request, StatusCode, header},
 };
 use gefuel::{
+    auth::password::Hasher,
     config::Config,
     web::{AppState, router},
 };
+use serde_json::Value;
 use sqlx::PgPool;
 use tower::ServiceExt;
+use uuid::Uuid;
+
+pub const PUBLIC_URL: &str = "https://gefuel.example.org";
+pub const COOKIE: &str = "__Host-gefuel_session";
+/// The address requests come from unless a test says otherwise.
+pub const CLIENT: &str = "192.0.2.10";
 
 pub fn config() -> Config {
     config_with(&[])
@@ -24,7 +36,7 @@ pub fn config() -> Config {
 
 pub fn config_with(extra: &[(&str, &str)]) -> Config {
     let mut env: HashMap<&str, &str> = HashMap::from([
-        ("PUBLIC_URL", "https://gefuel.example.org"),
+        ("PUBLIC_URL", PUBLIC_URL),
         // Never used: tests receive their pool from `#[sqlx::test]`.
         ("DATABASE_URL", "postgres://unused@localhost/unused"),
     ]);
@@ -33,30 +45,209 @@ pub fn config_with(extra: &[(&str, &str)]) -> Config {
 }
 
 pub fn app(pool: PgPool) -> Router {
-    router(AppState {
-        config: Arc::new(config()),
-        pool,
-    })
+    router(AppState::new(config(), pool))
 }
 
 pub struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
-    pub json: serde_json::Value,
+    pub json: Value,
+}
+
+impl Reply {
+    /// The `Set-Cookie` header for the session cookie, if any.
+    pub fn set_cookie(&self) -> Option<String> {
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find(|v| v.starts_with(&format!("{COOKIE}=")))
+            .map(str::to_owned)
+    }
+
+    /// The session token the response sets (empty when it clears the cookie).
+    pub fn token(&self) -> Option<String> {
+        let set = self.set_cookie()?;
+        let value = set.split(';').next()?.split_once('=')?.1;
+        Some(value.to_owned())
+    }
+
+    pub fn code(&self) -> &str {
+        self.json["code"].as_str().unwrap_or("")
+    }
+
+    #[track_caller]
+    pub fn assert(&self, status: StatusCode) -> &Self {
+        assert_eq!(self.status, status, "body: {}", self.json);
+        self
+    }
+}
+
+/// A request as a browser on the app's own origin would send it.
+pub struct Call {
+    method: Method,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+    ip: IpAddr,
+    same_origin: bool,
+}
+
+pub fn call(method: Method, path: &str) -> Call {
+    Call {
+        method,
+        path: path.to_owned(),
+        headers: Vec::new(),
+        body: None,
+        ip: CLIENT.parse().unwrap(),
+        same_origin: true,
+    }
+}
+
+pub fn get_as(path: &str, token: &str) -> Call {
+    call(Method::GET, path).token(token)
+}
+
+impl Call {
+    pub fn json(mut self, value: &Value) -> Self {
+        self.body = Some(serde_json::to_vec(value).unwrap());
+        self.header("content-type", "application/json")
+    }
+
+    pub fn raw_body(mut self, content_type: Option<&str>, body: &str) -> Self {
+        self.body = Some(body.as_bytes().to_vec());
+        if let Some(kind) = content_type {
+            self = self.header("content-type", kind);
+        }
+        self
+    }
+
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    pub fn token(self, token: &str) -> Self {
+        let cookie = format!("{COOKIE}={token}");
+        self.header("cookie", &cookie)
+    }
+
+    pub fn ip(mut self, ip: &str) -> Self {
+        self.ip = ip.parse().unwrap();
+        self
+    }
+
+    /// Without the `Sec-Fetch-Site: same-origin` a browser adds by itself.
+    pub fn no_fetch_metadata(mut self) -> Self {
+        self.same_origin = false;
+        self
+    }
+
+    pub async fn send(self, app: &Router) -> Reply {
+        let mut builder = Request::builder()
+            .method(self.method.clone())
+            .uri(&self.path);
+        if self.same_origin && self.method != Method::GET && self.method != Method::HEAD {
+            builder = builder.header("sec-fetch-site", "same-origin");
+        }
+        for (name, value) in &self.headers {
+            builder = builder.header(name, value);
+        }
+        let mut request = builder
+            .body(self.body.map_or_else(Body::empty, Body::from))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(self.ip, 40000)));
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        Reply {
+            status,
+            headers,
+            json: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
 }
 
 pub async fn get(app: &Router, path: &str) -> Reply {
-    let response = app
-        .clone()
-        .oneshot(Request::get(path).body(Body::empty()).unwrap())
+    call(Method::GET, path).send(app).await
+}
+
+/// Options for a test user.
+#[derive(Clone, Copy, Default)]
+pub struct NewUser {
+    pub admin: bool,
+    pub must_change_password: bool,
+}
+
+/// Creates a user with a real Argon2id hash of `password`. The username is
+/// stored the way the app stores it (lower case), the display name as given.
+pub async fn create_user(pool: &PgPool, username: &str, password: &str, options: NewUser) -> Uuid {
+    let hash = Hasher::default().hash(password).await.unwrap();
+    let canonical = gefuel::auth::username::canonical(username).expect("a valid test username");
+    sqlx::query_scalar(
+        "INSERT INTO users (username, display_name, password_hash, is_admin, must_change_password)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+    )
+    .bind(canonical)
+    .bind(username)
+    .bind(hash)
+    .bind(options.admin)
+    .bind(options.must_change_password)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+pub fn credentials(username: &str, password: &str) -> Value {
+    serde_json::json!({ "username": username, "password": password })
+}
+
+pub async fn try_login(app: &Router, username: &str, password: &str, ip: &str) -> Reply {
+    call(Method::POST, "/api/v1/auth/login")
+        .ip(ip)
+        .json(&credentials(username, password))
+        .send(app)
         .await
-        .unwrap();
-    let status = response.status();
-    let headers = response.headers().clone();
-    let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    Reply {
-        status,
-        headers,
-        json: serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+}
+
+/// Logs in and returns the session token.
+pub async fn login(app: &Router, username: &str, password: &str) -> String {
+    let reply = try_login(app, username, password, CLIENT).await;
+    reply.assert(StatusCode::OK);
+    reply.token().expect("login sets the session cookie")
+}
+
+pub async fn audit_actions(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar("SELECT action FROM audit_log ORDER BY at, id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// Sends all calls at once and returns the replies in order. Rate limit tests
+/// use it so the result does not depend on how fast the machine is (the
+/// budgets refill over time).
+pub async fn burst(app: &Router, calls: Vec<Call>) -> Vec<Reply> {
+    let mut set = tokio::task::JoinSet::new();
+    for (index, call) in calls.into_iter().enumerate() {
+        let app = app.clone();
+        set.spawn(async move { (index, call.send(&app).await) });
     }
+    let mut replies: Vec<(usize, Reply)> = set.join_all().await;
+    replies.sort_by_key(|(index, _)| *index);
+    replies.into_iter().map(|(_, reply)| reply).collect()
+}
+
+pub fn login_call(username: &str, password: &str, ip: &str) -> Call {
+    call(Method::POST, "/api/v1/auth/login")
+        .ip(ip)
+        .json(&credentials(username, password))
+}
+
+/// How many replies have this status.
+pub fn count(replies: &[Reply], status: StatusCode) -> usize {
+    replies.iter().filter(|r| r.status == status).count()
 }

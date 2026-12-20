@@ -1,10 +1,11 @@
-//! Command line entry: `gefuel` (serve) and `gefuel healthcheck`.
+//! Command line entry: `gefuel` (serve), `gefuel healthcheck` and
+//! `gefuel openapi` (prints the API document; needs no configuration).
 
 use std::process::ExitCode;
 
 use gefuel::{config::Config, healthcheck, logging, web};
 
-const USAGE: &str = "Usage: gefuel [serve | healthcheck]";
+const USAGE: &str = "Usage: gefuel [serve | healthcheck | openapi]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -12,6 +13,10 @@ async fn main() -> ExitCode {
     match command.as_deref() {
         None | Some("serve") => run(Command::Serve).await,
         Some("healthcheck") => run(Command::Healthcheck).await,
+        Some("openapi") => {
+            print!("{}", gefuel::api::openapi_json_text());
+            ExitCode::SUCCESS
+        }
         Some(_) => {
             eprintln!("{USAGE}");
             ExitCode::from(2)

@@ -15,7 +15,14 @@ async fn migrations_create_exactly_the_m0_tables(pool: PgPool) {
     .unwrap();
     assert_eq!(
         tables,
-        ["audit_log", "instance_settings", "sessions", "users"]
+        [
+            "audit_log",
+            "instance_settings",
+            "login_failures",
+            "login_known_networks",
+            "sessions",
+            "users"
+        ]
     );
 }
 
@@ -39,16 +46,32 @@ async fn instance_settings_is_a_single_row_with_defaults(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
-async fn usernames_are_unique_ignoring_case(pool: PgPool) {
-    sqlx::query("INSERT INTO users (username, display_name) VALUES ('Admin', 'Admin')")
+async fn usernames_are_lower_case_ascii_and_unique(pool: PgPool) {
+    sqlx::query("INSERT INTO users (username, display_name) VALUES ('admin', 'Admin')")
         .execute(&pool)
         .await
         .unwrap();
     let duplicate =
-        sqlx::query("INSERT INTO users (username, display_name) VALUES ('aDMIN', 'Other')")
+        sqlx::query("INSERT INTO users (username, display_name) VALUES ('admin', 'Other')")
             .execute(&pool)
             .await;
     assert!(duplicate.is_err());
+
+    let long = "a".repeat(65);
+    for refused in ["Admin", "", "al ice", "\u{e4}nna", "a/b", long.as_str()] {
+        let insert = sqlx::query("INSERT INTO users (username, display_name) VALUES ($1, 'X')")
+            .bind(refused)
+            .execute(&pool)
+            .await;
+        assert!(insert.is_err(), "{refused:?} must be refused");
+    }
+    for accepted in ["anna.m", "b_2", "c-3", &"z".repeat(64)] {
+        sqlx::query("INSERT INTO users (username, display_name) VALUES ($1, 'X')")
+            .bind(accepted)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

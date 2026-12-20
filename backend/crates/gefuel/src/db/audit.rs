@@ -1,0 +1,98 @@
+//! `audit_log`: logins, role and sharing changes, admin actions. Never secrets.
+
+use serde_json::Value;
+use sqlx::PgExecutor;
+use uuid::Uuid;
+
+/// Actions written to the audit log; the strings are stable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    LoginSucceeded,
+    LoginFailed,
+    LoginPaused,
+    Logout,
+    PasswordChanged,
+    PasswordChangeFailed,
+    SessionRevoked,
+    /// A session ended by the server (detail says why).
+    SessionEnded,
+    /// A login or password check refused by the rate limit (at most one entry
+    /// per client network and minute).
+    AuthRateLimited,
+    /// An attempt refused because of a pause (at most one entry per key and
+    /// network and minute).
+    AuthRefusedPaused,
+}
+
+impl Action {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::LoginSucceeded => "login_succeeded",
+            Self::LoginFailed => "login_failed",
+            Self::LoginPaused => "login_paused",
+            Self::Logout => "logout",
+            Self::PasswordChanged => "password_changed",
+            Self::PasswordChangeFailed => "password_change_failed",
+            Self::SessionRevoked => "session_revoked",
+            Self::SessionEnded => "session_ended",
+            Self::AuthRateLimited => "auth_rate_limited",
+            Self::AuthRefusedPaused => "auth_refused_paused",
+        }
+    }
+}
+
+/// One entry. `detail` must be a JSON object without secrets (no passwords,
+/// tokens, or typed usernames).
+pub async fn record(
+    executor: impl PgExecutor<'_>,
+    actor: Option<Uuid>,
+    action: Action,
+    target: Option<(&str, Uuid)>,
+    detail: Value,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO audit_log (actor_user_id, action, target_type, target_id, detail)
+         VALUES ($1, $2, $3, $4, $5)",
+        actor,
+        action.as_str(),
+        target.map(|(kind, _)| kind),
+        target.map(|(_, id)| id),
+        detail,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub id: Uuid,
+    pub at: time::OffsetDateTime,
+    pub actor_user_id: Option<Uuid>,
+    pub action: String,
+    pub target_type: Option<String>,
+    pub target_id: Option<Uuid>,
+    pub detail: Value,
+}
+
+/// Entries older than `before` (an entry ID; IDs are time-ordered `UUIDv7`),
+/// newest first.
+pub async fn page(
+    pool: &sqlx::PgPool,
+    before: Option<Uuid>,
+    limit: i64,
+) -> Result<Vec<Entry>, sqlx::Error> {
+    sqlx::query_as!(
+        Entry,
+        "SELECT id, at, actor_user_id, action, target_type, target_id, detail
+         FROM audit_log
+         WHERE $1::uuid IS NULL OR id < $1
+         ORDER BY id DESC
+         LIMIT $2",
+        before,
+        limit,
+    )
+    .fetch_all(pool)
+    .await
+}

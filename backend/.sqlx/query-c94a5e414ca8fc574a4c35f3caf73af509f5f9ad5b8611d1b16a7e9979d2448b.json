@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO login_known_networks (user_id, network_hash) VALUES ($1, $2)\n         ON CONFLICT (user_id, network_hash) DO UPDATE SET last_success_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c94a5e414ca8fc574a4c35f3caf73af509f5f9ad5b8611d1b16a7e9979d2448b"
+}
