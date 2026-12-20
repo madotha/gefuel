@@ -6,14 +6,17 @@ use axum::{
     extract::{Query, State},
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
     access::AdminUser,
-    db,
-    error::{ApiError, ProblemDoc},
+    api::{extract::ApiJson, instance::LANGUAGES},
+    currency,
+    db::{self, audit::Action},
+    error::{ApiError, FieldError, ProblemDoc},
     web::AppState,
 };
 
@@ -92,4 +95,165 @@ pub async fn audit_log(
         entries,
         next_cursor,
     }))
+}
+
+/// All instance settings (admins only).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InstanceSettings {
+    pub instance_name: String,
+    /// Language for people who have not picked one (`de` or `en`).
+    pub default_language: String,
+    /// ISO 4217 code, proposed for new cars.
+    pub default_currency: String,
+    /// `all`, or `break_glass` (only admins may use the password form).
+    pub password_login: String,
+    /// `admins` or `everyone`: who may invite people without an account.
+    pub invite_new_users: String,
+    /// When the first-run setup was finished; `null` while it is not.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub setup_completed_at: Option<OffsetDateTime>,
+}
+
+impl From<db::instance::Settings> for InstanceSettings {
+    fn from(settings: db::instance::Settings) -> Self {
+        Self {
+            instance_name: settings.instance_name,
+            default_language: settings.default_language,
+            default_currency: settings.default_currency,
+            password_login: settings.password_login,
+            invite_new_users: settings.invite_new_users,
+            setup_completed_at: settings.setup_completed_at,
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/instance",
+    tag = "admin",
+    responses(
+        (status = 200, description = "The settings", body = InstanceSettings),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: not an instance admin", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn instance_settings(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<InstanceSettings>, ApiError> {
+    Ok(Json(db::instance::settings(&state.pool).await?.into()))
+}
+
+/// The basic settings (setup wizard step 2, later the admin settings).
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateInstanceSettings {
+    /// 1 to 100 characters (surrounding spaces are removed), no control characters.
+    pub instance_name: String,
+    /// One of the languages in `GET /instance` (`de`, `en`).
+    pub default_language: String,
+    /// ISO 4217 code in capitals, e.g. `CHF`.
+    pub default_currency: String,
+}
+
+/// Longest instance name, in characters.
+pub const INSTANCE_NAME_MAX: usize = 100;
+
+impl UpdateInstanceSettings {
+    /// The cleaned values, or every rejected field at once.
+    fn validate(&self) -> Result<(String, &str, &str), ApiError> {
+        let mut errors = Vec::new();
+        let name = self.instance_name.trim();
+        if name.is_empty() {
+            errors.push(FieldError::new("instance_name", "required"));
+        } else if name.chars().count() > INSTANCE_NAME_MAX {
+            errors.push(FieldError::new("instance_name", "too_long"));
+        } else if name.chars().any(char::is_control) {
+            errors.push(FieldError::new("instance_name", "invalid"));
+        }
+        if !LANGUAGES.contains(&self.default_language.as_str()) {
+            errors.push(FieldError::new("default_language", "unsupported"));
+        }
+        if !currency::is_known(&self.default_currency) {
+            errors.push(FieldError::new("default_currency", "unknown_currency"));
+        }
+        if errors.is_empty() {
+            Ok((
+                name.to_owned(),
+                &self.default_language,
+                &self.default_currency,
+            ))
+        } else {
+            Err(ApiError::Validation(errors))
+        }
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/instance",
+    tag = "admin",
+    request_body = UpdateInstanceSettings,
+    responses(
+        (status = 200, description = "Saved; the settings now", body = InstanceSettings),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: not an instance admin", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn update_instance_settings(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    ApiJson(body): ApiJson<UpdateInstanceSettings>,
+) -> Result<Json<InstanceSettings>, ApiError> {
+    let (name, language, currency) = body.validate()?;
+    let mut tx = state.pool.begin().await?;
+    let settings = db::instance::update_basics(&mut *tx, &name, language, currency).await?;
+    db::audit::record(
+        &mut *tx,
+        Some(admin.0.id()),
+        Action::InstanceSettingsChanged,
+        None,
+        json!({
+            "instance_name": settings.instance_name,
+            "default_language": settings.default_language,
+            "default_currency": settings.default_currency,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(settings.into()))
+}
+
+/// Finishes the first-run setup wizard (sets `setup_completed_at`). Calling it
+/// again changes nothing.
+#[utoipa::path(
+    post,
+    path = "/setup/complete",
+    tag = "admin",
+    responses(
+        (status = 200, description = "Finished; the settings now", body = InstanceSettings),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: not an instance admin", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn complete_setup(
+    State(state): State<AppState>,
+    admin: AdminUser,
+) -> Result<Json<InstanceSettings>, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    if db::instance::complete_setup(&mut *tx).await? {
+        db::audit::record(
+            &mut *tx,
+            Some(admin.0.id()),
+            Action::SetupCompleted,
+            None,
+            json!({}),
+        )
+        .await?;
+    }
+    let settings = db::instance::settings(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(settings.into()))
 }

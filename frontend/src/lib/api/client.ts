@@ -1,0 +1,170 @@
+/**
+ * Typed client for the Gefuel API, built on the types generated from backend/openapi.json.
+ *
+ * Same origin only (relative /api/v1 paths), JSON only, cookies sent by the browser. Errors
+ * arrive as application/problem+json with a stable `code`; they are turned into a `Failure`
+ * the pages act on: 401 means "log in", 403 password_change_required means "change the
+ * password first", 429 and 503 carry the seconds from Retry-After.
+ */
+import type { components } from './schema';
+
+type Schemas = components['schemas'];
+export type Me = Schemas['MeResponse'];
+export type InstanceInfo = Schemas['InstanceInfo'];
+export type InstanceSettings = Schemas['InstanceSettings'];
+export type UpdateInstanceSettings = Schemas['UpdateInstanceSettings'];
+export type ChangePassword = Schemas['ChangePassword'];
+export type LoginRequest = Schemas['LoginRequest'];
+export type FieldError = Schemas['FieldError'];
+
+export type Failure =
+	/** No (valid) session: go to the login page. */
+	| { kind: 'unauthorized' }
+	/** The session may only change its password. */
+	| { kind: 'password_change_required' }
+	/** 429 (rate limit, login pause) or 503 (busy, unavailable); retry after `seconds` if known. */
+	| { kind: 'retry'; status: number; code: string; seconds: number | null }
+	/** 422 with the rejected fields. */
+	| { kind: 'validation'; errors: FieldError[] }
+	/** Any other answer, e.g. invalid_credentials, forbidden, not_found, internal. */
+	| { kind: 'problem'; status: number; code: string; requestId: string | null }
+	/** No answer at all (offline, server down, blocked). */
+	| { kind: 'network' };
+
+export class ApiError extends Error {
+	constructor(readonly failure: Failure) {
+		super(`API request failed: ${failure.kind}`);
+		this.name = 'ApiError';
+	}
+}
+
+/** The failure behind an error thrown by `request`; anything else counts as a network failure. */
+export function failureOf(error: unknown): Failure {
+	return error instanceof ApiError ? error.failure : { kind: 'network' };
+}
+
+/** Seconds from a Retry-After header: delta-seconds or an HTTP date; null if missing or invalid. */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number | null {
+	if (value === null) return null;
+	const text = value.trim();
+	if (/^\d+$/.test(text)) return Number(text);
+	// An HTTP date ("Sun, 20 Dec 2026 12:00:30 GMT"), not some other number.
+	if (!/^[A-Za-z]{3}, /.test(text)) return null;
+	const at = Date.parse(text);
+	if (Number.isNaN(at)) return null;
+	return Math.max(0, Math.ceil((at - now) / 1000));
+}
+
+interface ProblemBody {
+	code?: unknown;
+	errors?: unknown;
+	request_id?: unknown;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function fieldErrorsOf(value: unknown): FieldError[] {
+	if (!Array.isArray(value)) return [];
+	return value
+		.filter(isObject)
+		.filter((e) => typeof e.field === 'string' && typeof e.code === 'string')
+		.map((e) => ({ field: e.field as string, code: e.code as string }));
+}
+
+/** Maps an error answer (status, headers, parsed body or null) to a Failure. */
+export function toFailure(status: number, headers: Headers, body: unknown): Failure {
+	const problem: ProblemBody = isObject(body) ? body : {};
+	const code = typeof problem.code === 'string' ? problem.code : '';
+	// invalid_credentials is a wrong login, not a missing session.
+	if (status === 401 && code !== 'invalid_credentials') return { kind: 'unauthorized' };
+	if (status === 403 && code === 'password_change_required') {
+		return { kind: 'password_change_required' };
+	}
+	if (status === 429 || status === 503) {
+		return { kind: 'retry', status, code, seconds: parseRetryAfter(headers.get('retry-after')) };
+	}
+	if (status === 422 && code === 'validation') {
+		return { kind: 'validation', errors: fieldErrorsOf(problem.errors) };
+	}
+	return {
+		kind: 'problem',
+		status,
+		code,
+		requestId: typeof problem.request_id === 'string' ? problem.request_id : null
+	};
+}
+
+/** Where a failure sends the user, if anywhere. */
+export function redirectFor(failure: Failure): '/login' | '/password' | null {
+	switch (failure.kind) {
+		case 'unauthorized':
+			return '/login';
+		case 'password_change_required':
+			return '/password';
+		default:
+			return null;
+	}
+}
+
+/** Field name to error code, for showing errors next to the inputs. */
+export function fieldErrors(failure: Failure): Record<string, string> {
+	if (failure.kind !== 'validation') return {};
+	return Object.fromEntries(failure.errors.map((e) => [e.field, e.code]));
+}
+
+export type Fetch = typeof fetch;
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+/** One API call. Throws ApiError for anything but a 2xx answer. */
+export async function request<T>(
+	method: Method,
+	path: `/api/v1/${string}`,
+	body?: unknown,
+	fetchFn: Fetch = fetch
+): Promise<T> {
+	// Relative paths only: the app never talks to another origin.
+	if (!path.startsWith('/api/v1/') || path.includes('//')) {
+		throw new Error(`not an API path: ${path}`);
+	}
+	const headers: Record<string, string> = { accept: 'application/json' };
+	if (body !== undefined) headers['content-type'] = 'application/json';
+	let response: Response;
+	try {
+		response = await fetchFn(path, {
+			method,
+			headers,
+			body: body === undefined ? undefined : JSON.stringify(body),
+			credentials: 'same-origin',
+			cache: 'no-store',
+			redirect: 'error'
+		});
+	} catch {
+		throw new ApiError({ kind: 'network' });
+	}
+	if (response.ok) {
+		if (response.status === 204) return undefined as T;
+		return (await response.json()) as T;
+	}
+	let parsed: unknown = null;
+	try {
+		parsed = await response.json();
+	} catch {
+		// Not JSON (e.g. a proxy's error page): the status alone decides.
+	}
+	throw new ApiError(toFailure(response.status, response.headers, parsed));
+}
+
+/** The endpoints the app uses. `fetchFn` lets SvelteKit load functions pass their own fetch. */
+export const api = {
+	instance: (fetchFn?: Fetch) =>
+		request<InstanceInfo>('GET', '/api/v1/instance', undefined, fetchFn),
+	me: (fetchFn?: Fetch) => request<Me>('GET', '/api/v1/me', undefined, fetchFn),
+	login: (body: LoginRequest) => request<Me>('POST', '/api/v1/auth/login', body),
+	logout: () => request<void>('POST', '/api/v1/auth/logout'),
+	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
+	instanceSettings: () => request<InstanceSettings>('GET', '/api/v1/admin/instance'),
+	updateInstanceSettings: (body: UpdateInstanceSettings) =>
+		request<InstanceSettings>('PUT', '/api/v1/admin/instance', body),
+	completeSetup: () => request<InstanceSettings>('POST', '/api/v1/admin/setup/complete')
+};

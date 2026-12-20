@@ -2,7 +2,7 @@
 //! `login_known_networks` (networks with a successful login, kept 90 days).
 
 use ipnet::IpNet;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use crate::auth::throttle::{Failures, lock_key, network_hash};
@@ -120,6 +120,18 @@ pub async fn remember_network(
         network_hash(network),
     )
     .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Removes every failure recorded under these keys, from all networks (a
+/// password reset by an operator lifts the pauses).
+pub async fn forget(executor: impl PgExecutor<'_>, keys: &[Vec<u8>]) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM login_failures WHERE username_hash = ANY($1)",
+        keys
+    )
+    .execute(executor)
     .await?;
     Ok(())
 }

@@ -4,3 +4,7 @@ export { default as Cell } from './Cell.svelte';
 export { default as ListGroup } from './ListGroup.svelte';
 export { default as NumberInput } from './NumberInput.svelte';
 export { default as TopBar } from './TopBar.svelte';
+export { default as Notice } from './Notice.svelte';
+export { default as SegmentedControl } from './SegmentedControl.svelte';
+export { default as TextField } from './TextField.svelte';
+export { default as LanguageSwitch } from './LanguageSwitch.svelte';

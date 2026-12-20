@@ -1,18 +1,20 @@
-//! Command line entry: `gefuel` (serve), `gefuel healthcheck` and
-//! `gefuel openapi` (prints the API document; needs no configuration).
+//! Command line entry: `gefuel` (serve), `gefuel healthcheck`,
+//! `gefuel openapi` (prints the API document; needs no configuration) and
+//! `gefuel admin ...` (break-glass commands; need only `DATABASE_URL`).
 
 use std::process::ExitCode;
 
 use gefuel::{config::Config, healthcheck, logging, web};
 
-const USAGE: &str = "Usage: gefuel [serve | healthcheck | openapi]";
+const USAGE: &str = "Usage: gefuel [serve | healthcheck | openapi | admin <command>]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let command = std::env::args().nth(1);
-    match command.as_deref() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
         None | Some("serve") => run(Command::Serve).await,
         Some("healthcheck") => run(Command::Healthcheck).await,
+        Some("admin") => gefuel::admin_cli::main(&args[2..]).await,
         Some("openapi") => {
             print!("{}", gefuel::api::openapi_json_text());
             ExitCode::SUCCESS

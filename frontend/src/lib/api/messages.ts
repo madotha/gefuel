@@ -1,0 +1,66 @@
+/**
+ * Texts for API failures. The server sends stable codes only; the words live in messages/.
+ */
+import { m } from '#lib/paraglide/messages.js';
+import type { Failure } from './client.ts';
+
+/** A sentence for a failure that is not about one field. */
+export function failureMessage(failure: Failure): string {
+	switch (failure.kind) {
+		case 'retry':
+			if (failure.status === 429) {
+				return failure.seconds === null
+					? m.error_too_many_requests()
+					: m.error_too_many_requests_wait({ seconds: String(failure.seconds) });
+			}
+			return failure.seconds === null
+				? m.error_unavailable()
+				: m.error_busy_wait({ seconds: String(failure.seconds) });
+		case 'network':
+			return m.error_network();
+		case 'unauthorized':
+			return m.error_signed_out();
+		case 'password_change_required':
+			return m.error_password_change_required();
+		case 'validation':
+			return m.error_check_fields();
+		case 'problem':
+			if (failure.code === 'invalid_credentials') return m.error_invalid_credentials();
+			if (failure.code === 'forbidden') return m.error_forbidden();
+			return failure.requestId === null
+				? m.error_unexpected()
+				: m.error_unexpected_ref({ id: failure.requestId });
+	}
+}
+
+/** A hint next to an input for a rejected field. */
+export function fieldMessage(field: string, code: string): string {
+	switch (`${field}:${code}`) {
+		case 'current_password:incorrect':
+			return m.field_current_password_incorrect();
+		case 'new_password:unchanged':
+			return m.field_new_password_unchanged();
+		case 'new_username:invalid':
+			return m.field_username_invalid();
+		case 'new_username:taken':
+			return m.field_username_taken();
+		case 'default_currency:unknown_currency':
+			return m.field_currency_unknown();
+		case 'default_language:unsupported':
+			return m.field_language_unsupported();
+	}
+	switch (code) {
+		case 'required':
+			return m.field_required();
+		case 'too_short':
+			return m.field_password_too_short();
+		case 'too_long':
+			return field === 'instance_name' ? m.field_name_too_long() : m.field_password_too_long();
+		case 'too_common':
+			return m.field_password_too_common();
+		case 'same_as_username':
+			return m.field_password_same_as_username();
+		default:
+			return m.field_invalid();
+	}
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, display_name, is_admin, must_change_password, language, color_mode,\n                password_changed_at\n         FROM users WHERE id = $1",
+  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,12 @@
             "name": "password_changed_at"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "setup_pending!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -105,8 +111,9 @@
       false,
       true,
       false,
-      true
+      true,
+      null
     ]
   },
-  "hash": "04e24d8acf467bbd53e406d1cb07b976fc3163f65883bbd6d53b550bab3fc965"
+  "hash": "55c31f4d9e13bab1d1268586057b43db18373c3fafe1d82ae3426d863ffc1f02"
 }

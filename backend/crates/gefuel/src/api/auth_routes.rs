@@ -107,6 +107,8 @@ pub async fn login(
     }
     db::login_failures::release(&mut tx, &attempt.key, attempt.network).await?;
     db::login_failures::remember_network(&mut tx, user.id, attempt.network).await?;
+    // A generated first-run password is now used: no new one at the next start.
+    db::users::mark_password_used(&mut *tx, user.id).await?;
     // A new session ID at every login: whatever session the browser had before
     // is ended, so a planted or old session cannot carry over.
     if let Some(Extension(previous)) = previous

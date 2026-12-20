@@ -22,6 +22,18 @@ pub enum Action {
     /// An attempt refused because of a pause (at most one entry per key and
     /// network and minute).
     AuthRefusedPaused,
+    /// First run: the `admin` user was created (detail: where the password came from).
+    FirstRunAdminCreated,
+    /// A start replaced the unused generated first-run password.
+    FirstRunPasswordReplaced,
+    /// An admin changed the instance settings (detail: the new values).
+    InstanceSettingsChanged,
+    /// The first-run setup wizard was finished.
+    SetupCompleted,
+    /// A user picked another username (detail: old and new name).
+    UsernameChanged,
+    /// An operator reset a password with `gefuel admin reset-password`.
+    PasswordReset,
 }
 
 impl Action {
@@ -38,6 +50,12 @@ impl Action {
             Self::SessionEnded => "session_ended",
             Self::AuthRateLimited => "auth_rate_limited",
             Self::AuthRefusedPaused => "auth_refused_paused",
+            Self::FirstRunAdminCreated => "first_run_admin_created",
+            Self::FirstRunPasswordReplaced => "first_run_password_replaced",
+            Self::InstanceSettingsChanged => "instance_settings_changed",
+            Self::SetupCompleted => "setup_completed",
+            Self::UsernameChanged => "username_changed",
+            Self::PasswordReset => "password_reset",
         }
     }
 }

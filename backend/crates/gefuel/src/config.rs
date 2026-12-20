@@ -8,7 +8,11 @@ use std::{fmt, net::SocketAddr, path::PathBuf};
 use ipnet::IpNet;
 use tracing::level_filters::LevelFilter;
 
-use crate::secret::Secret;
+use crate::{
+    auth::password::{self, Rejected},
+    first_run,
+    secret::Secret,
+};
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 
@@ -31,6 +35,9 @@ pub struct Config {
     /// Directory with the built web app (must contain `index.html`). `None`: the
     /// server answers the API only.
     pub static_dir: Option<PathBuf>,
+    /// Password of the `admin` user created at the first start (when the
+    /// `users` table is empty). Unset: a random one is generated and printed.
+    pub initial_admin_password: Option<Secret<String>>,
 }
 
 /// One invalid or missing setting.
@@ -184,6 +191,30 @@ impl Config {
             }
         };
 
+        // Never echoed. The same rules as any new password, so the first login
+        // is not refused for a password the app itself accepted.
+        let initial_admin_password = match lookup("INITIAL_ADMIN_PASSWORD") {
+            None => Some(None),
+            Some(value) if value.trim().is_empty() => Some(None),
+            Some(value) => match password::check_new(&value, first_run::ADMIN_USERNAME) {
+                Ok(()) => Some(Some(Secret::new(value))),
+                Err(rejected) => {
+                    fail(
+                        "INITIAL_ADMIN_PASSWORD",
+                        match rejected {
+                            Rejected::TooShort => {
+                                "must have at least 12 characters (or leave it unset to get a generated one)"
+                            }
+                            Rejected::TooLong => "must have at most 128 characters",
+                            Rejected::TooCommon => "is a common password; choose another one",
+                            Rejected::SameAsUsername => "must not be the username",
+                        },
+                    );
+                    None
+                }
+            },
+        };
+
         match (
             public_url,
             database_url,
@@ -192,6 +223,7 @@ impl Config {
             log_level,
             log_format,
             static_dir,
+            initial_admin_password,
         ) {
             (
                 Some(public_url),
@@ -201,6 +233,7 @@ impl Config {
                 Some(log_level),
                 Some(log_format),
                 Some(static_dir),
+                Some(initial_admin_password),
             ) => Ok(Self {
                 public_url,
                 database_url,
@@ -209,6 +242,7 @@ impl Config {
                 log_level,
                 log_format,
                 static_dir,
+                initial_admin_password,
             }),
             _ => Err(ConfigError(problems)),
         }
@@ -375,6 +409,37 @@ mod tests {
             Config::from_lookup(lookup(&VALID))
                 .unwrap()
                 .static_dir
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn initial_admin_password_follows_the_password_rules_and_is_never_echoed() {
+        let mut pairs = VALID.to_vec();
+        pairs.push(("INITIAL_ADMIN_PASSWORD", "short-pw"));
+        let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+        assert_eq!(error.0[0].variable, "INITIAL_ADMIN_PASSWORD");
+        assert!(error.to_string().contains("12 characters"));
+        assert!(!error.to_string().contains("short-pw"));
+
+        let mut pairs = VALID.to_vec();
+        pairs.push(("INITIAL_ADMIN_PASSWORD", "a long enough initial passphrase"));
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(
+            config
+                .initial_admin_password
+                .as_ref()
+                .map(|p| p.expose().as_str()),
+            Some("a long enough initial passphrase")
+        );
+        assert!(!format!("{config:?}").contains("passphrase"));
+
+        let mut pairs = VALID.to_vec();
+        pairs.push(("INITIAL_ADMIN_PASSWORD", ""));
+        assert!(
+            Config::from_lookup(lookup(&pairs))
+                .unwrap()
+                .initial_admin_password
                 .is_none()
         );
     }

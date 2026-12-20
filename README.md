@@ -24,6 +24,18 @@ The app listens on `127.0.0.1:8080` by default; point your reverse proxy at it a
 `https://` address users open. The containers run read-only, without capabilities and with memory limits. To
 build the image yourself instead of pulling it, see the top of `deploy/compose.yaml`.
 
+### First start
+
+On the first start Gefuel creates the instance admin `admin`. Its password is `INITIAL_ADMIN_PASSWORD` from
+`.env`, or, if that is empty, a generated one printed once to the log:
+
+```
+docker compose logs app | grep "GEFUEL FIRST RUN"
+```
+
+Log in with it, choose a new password and finish the setup wizard. Locked out later? Reset a password from the
+host: `docker compose exec app /app/gefuel admin reset-password <user>`.
+
 ## Backups
 
 Start the optional backup service with `docker compose --profile backup up -d`. Every night (03:00 UTC, set

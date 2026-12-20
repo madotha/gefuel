@@ -526,6 +526,10 @@ Consumption (F = full, P = partial, odometer / litres):
 - The app refuses any change that would leave no enabled admin with a local password.
 - `gefuel admin reset-password <user>` and `gefuel admin reset-totp <user>` run inside the container
   (`docker compose exec`). *Why: whoever controls the host can always get back in; nobody else can.*
+- `reset-password` sets a generated password (shown in the terminal only) or the first line of standard input
+  (`--password-stdin`), requires a change at the next login, ends the user's sessions, lifts their login pauses
+  and writes `password_reset` to the audit log. `reset-totp` only checks the user until TOTP exists (step 14).
+  Both need only `DATABASE_URL` and print nothing about other users.
 
 ### First run
 
@@ -533,7 +537,11 @@ Consumption (F = full, P = partial, odometer / litres):
   `must_change_password`. The password is `INITIAL_ADMIN_PASSWORD` (at least 12 characters, else startup fails), or
   20 random characters written once to the log in a clearly marked line. This is the only secret the app ever logs.
 - As long as that generated password was never used, every start creates and prints a new one. *Why: a lost log
-  line is no dead end.*
+  line is no dead end.* A start within 60 seconds of the last generation keeps it (another replica starting at
+  the same moment) and logs where to find the line.
+- The line starts with `GEFUEL FIRST RUN` and is written straight to stdout in the log format, not through the
+  logger: no log level hides it and no log layer copies it. `users.initial_password_generated_at` marks such a
+  password; a login with it or any new password clears it.
 - **There is no setup endpoint without login.** The wizard is the normal app, reachable only after logging in as
   `admin`. Whoever reaches a fresh instance first cannot claim it without access to the environment or the log.
 - A session of a user with `must_change_password` can only call "change password" and "log out"; this is enforced
@@ -541,6 +549,9 @@ Consumption (F = full, P = partial, odometer / litres):
 - Wizard: 1. new password (and optionally a different username than `admin`), 2. instance name, language, default
   currency, 3. TOTP (recommended, can be skipped), 4. connect single sign-on if configured, 5. first car (M1).
   Then `setup_completed_at` is set.
+- API (M0 step 10): step 1 is `POST /me/password` with an optional `new_username` (instance admins only); step 2
+  is `PUT /admin/instance`; `POST /admin/setup/complete` sets `setup_completed_at`. `GET /me` says
+  `setup_pending` (an admin, setup not finished), and the app's routes `/login`, `/password`, `/setup` follow it.
 - `GET /api/v1/instance` is public and returns only: instance name, languages, whether OIDC is on and its display
   name, the password-login mode. No version, no user data.
 
@@ -664,7 +675,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 ### Routes
 
 `/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/cars`, `/cars/[id]`, `/cars/[id]/sharing`,
-`/settings`, `/admin`, `/login`, `/setup`, `/invite`.
+`/settings`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
 - The root layout loads `/api/v1/me` and `/api/v1/instance` and redirects to `/login` or `/setup`. This is
   convenience only; the server decides.
@@ -818,9 +829,9 @@ Each step is one local branch, squash-merged after `./dev ci` passes.
 | 7 | `./dev check`, `./dev test`, `./dev ci`, repo checks, `cargo-deny`, the `pre-push` hook | `./dev ci` passes and fails for a seeded formatting error, lint error and fake secret |
 | 8 | Password login, sessions, CSRF check, lockout and rate limits, logout, session list | API tests for all of section 6 "Sessions", "CSRF" and "Rate limiting" |
 | 9 | Central access layer: routers, `CurrentUser`, `AdminUser`, the deny-by-default route test, OpenAPI document and generated types | A route added without a guard makes the test fail |
-| 10 | First run: `admin` creation, generated password, forced change, wizard pages, `gefuel admin` subcommands | Browser test goes from a fresh database to a finished setup |
+| 10 | First run: `admin` creation, generated password, forced change, wizard pages, `gefuel admin` subcommands | API tests cover the whole first-run flow; the pages exist (the browser test moved to step 12) |
 | 11 | Production image and `deploy/compose.yaml` with hardening, `backup` profile | `./dev e2e` runs against the image; the container runs read-only as non-root |
-| 12 | Browser test base: three projects, axe, 44 px helper, CSP and third-party request guards | Login and wizard pass on all projects |
+| 12 | Browser test base: three projects, axe, 44 px helper, CSP and third-party request guards | Login and wizard pass on all projects; TODO from step 10: the browser test from a fresh database (generated password read from the log) to a finished setup |
 | 13 | CI: `checks.yml`, pinned actions, `./dev outdated`, Dependabot alerts on | Green on `main`, on amd64 and arm64 |
 | 14 | TOTP with recovery codes | API and browser tests incl. replay and wrong codes |
 | 15 | OIDC: login, linking in the settings, break-glass setting, test provider in the dev stack | API tests for the flow, for refused email matching and for login while the provider is down |

@@ -72,7 +72,13 @@ fn authenticated() -> OpenApiRouter<AppState> {
 
 /// Routes for instance admins, all under `/admin`.
 fn admin() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(admin::audit_log))
+    OpenApiRouter::new()
+        .routes(routes!(admin::audit_log))
+        .routes(routes!(
+            admin::instance_settings,
+            admin::update_instance_settings
+        ))
+        .routes(routes!(admin::complete_setup))
 }
 
 /// (method, full route template) of every operation in a document.

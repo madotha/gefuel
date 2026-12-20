@@ -124,3 +124,44 @@ input {
 #app {
 	display: contents;
 }
+
+/* One column of content, centred, clear of the notch and the home indicator. */
+.page {
+	max-width: var(--content-max);
+	margin-inline: auto;
+	padding: var(--safe-top) max(var(--space-4), var(--safe-right))
+		calc(var(--space-6) + var(--safe-bottom)) max(var(--space-4), var(--safe-left));
+}
+
+.page-title {
+	padding-top: var(--space-6);
+	font-size: var(--text-large-title);
+	font-weight: 700;
+	line-height: 1.15;
+	letter-spacing: -0.01em;
+}
+
+.page-intro {
+	margin-top: var(--space-2);
+	color: var(--text-secondary);
+}
+
+/* A row of actions at the end of a form or step. */
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-3);
+	margin-top: var(--space-5);
+}
+
+/* Present for assistive technology and password managers, invisible on screen. */
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}

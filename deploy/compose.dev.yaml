@@ -49,6 +49,7 @@ services:
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-json}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       STATIC_DIR: /work/frontend/build
 
   # Node.js toolchain for one-off commands: ./dev npm <args>

@@ -1,53 +1,32 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { api } from '#lib/api/client.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
-	import { AddButton, Button, Cell, ListGroup, NumberInput, TopBar } from '#lib/ui/index.ts';
+	import { Button, Cell, LanguageSwitch, ListGroup, Notice, TopBar } from '#lib/ui/index.ts';
 
-	// Placeholder values: real data arrives with the API (no API calls in this step).
-	let litres = $state('');
-	let price = $state('');
+	let { data } = $props();
+
+	async function logout() {
+		// Even if the server cannot be reached, leave: the login page says what is wrong.
+		await api.logout().catch(() => undefined);
+		await goto(resolve('/login'), { invalidateAll: true });
+	}
 </script>
 
-<main>
-	<TopBar title={m.home_title()} carName={m.home_example_car()}>
-		{#snippet actions()}
-			{#each locales as locale (locale)}
-				<Button
-					variant="plain"
-					aria-pressed={getLocale() === locale}
-					lang={locale}
-					onclick={() => setLocale(locale)}
-				>
-					{locale.toUpperCase()}
-				</Button>
-			{/each}
-		{/snippet}
-	</TopBar>
+<main class="page">
+	<TopBar title={m.home_title()} />
 
-	<ListGroup header={m.home_last_stop_title()}>
-		<Cell label={m.home_days_since_label()} value={m.unit_days({ count: 12 })} />
-		<Cell label={m.home_price_label()} value="CHF 61.50" />
-		<Cell label={m.home_litres_label()} value={m.unit_litres({ value: '40.0' })} />
-	</ListGroup>
+	<Notice tone="info">{m.home_empty()}</Notice>
 
-	<ListGroup header={m.fuel_stop_new()} footer={m.home_demo_note()}>
-		<Cell>
-			<NumberInput label={m.fuel_stop_litres()} bind:value={litres} unit="l" />
-		</Cell>
-		<Cell>
-			<NumberInput label={m.fuel_stop_price_total()} bind:value={price} unit="CHF" />
-		</Cell>
-	</ListGroup>
+	{#if data.me}
+		<ListGroup header={m.home_account_title()}>
+			<Cell label={m.home_signed_in_as()} value={data.me.username} />
+		</ListGroup>
+		<div class="actions">
+			<Button variant="plain" onclick={logout}>{m.action_logout()}</Button>
+		</div>
+	{/if}
 
-	<Button type="button">{m.fuel_stop_save()}</Button>
+	<LanguageSwitch />
 </main>
-
-<AddButton label={m.fuel_stop_new()} />
-
-<style>
-	main {
-		max-width: var(--content-max);
-		margin-inline: auto;
-		padding: 0 max(var(--space-4), var(--safe-left)) calc(6rem + var(--safe-bottom));
-	}
-</style>

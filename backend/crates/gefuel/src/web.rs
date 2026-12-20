@@ -20,6 +20,7 @@ use crate::{
     config::Config,
     db,
     error::{ApiError, REQUEST_ID},
+    first_run,
     security::{self, SecurityPolicy},
     static_app::{self, StaticApp},
 };
@@ -115,12 +116,25 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error + Sen
     let pool = db::connect(&config).await?;
     db::migrate(&pool).await?;
     tracing::info!("database ready, migrations applied");
-    let listener = TcpListener::bind(config.bind_addr).await?;
-    tracing::info!(addr = %config.bind_addr, "listening");
+    let bind_addr = config.bind_addr;
     let state = AppState::new(config, pool);
+    let outcome = first_run::ensure_admin(
+        &state.pool,
+        &state.auth.hasher,
+        state.config.initial_admin_password.as_ref(),
+    )
+    .await?;
+    first_run::print_outcome(
+        &outcome,
+        state.config.log_format,
+        state.config.initial_admin_password.is_some(),
+    );
+    drop(outcome);
     // The dummy hash for unknown users is made now, not at the first login.
     state.auth.hasher.warm_up().await?;
     let app = try_router(state)?;
+    let listener = TcpListener::bind(bind_addr).await?;
+    tracing::info!(addr = %listener.local_addr()?, "listening");
     // The peer address is needed for the client IP (rate limits, lockouts).
     axum::serve(
         listener,

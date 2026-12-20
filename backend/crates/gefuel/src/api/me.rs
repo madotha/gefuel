@@ -21,6 +21,7 @@ use crate::{
         password::{self, Verified},
         session::{ABSOLUTE_LIFETIME, Token, short_user_agent},
         throttle::user_hash,
+        username,
     },
     client_ip::ClientIp,
     db::{self, audit::Action, users::Profile},
@@ -42,6 +43,9 @@ pub struct MeResponse {
     /// `None`: the instance default.
     pub language: Option<String>,
     pub color_mode: String,
+    /// An instance admin, and the first-run setup is not finished: the app
+    /// shows the setup wizard.
+    pub setup_pending: bool,
 }
 
 impl From<Profile> for MeResponse {
@@ -54,6 +58,7 @@ impl From<Profile> for MeResponse {
             must_change_password: profile.must_change_password,
             language: profile.language,
             color_mode: profile.color_mode,
+            setup_pending: profile.setup_pending,
         }
     }
 }
@@ -83,13 +88,19 @@ pub async fn me(
 pub struct ChangePassword {
     pub current_password: String,
     pub new_password: String,
+    /// Instance admins only: a new username at the same time (first-run setup:
+    /// another name than `admin`). Same rules as at login: ASCII letters,
+    /// digits, `.`, `_`, `-`, 1 to 64 characters, stored in lower case.
+    #[serde(default)]
+    pub new_username: Option<String>,
 }
 
 /// Needs the current password. Ends every session of the user, including other
 /// devices, and starts a new one for this browser (new ID). The new password:
-/// 12 to 128 characters, not a common password, not the username. Wrong
+/// 12 to 128 characters, not a common password, not the (new) username. Wrong
 /// current passwords are paused like logins; after 10 in one session the
-/// session ends (401).
+/// session ends (401). Instance admins may change their username in the same
+/// step (`new_username`); for other users that field is refused.
 #[utoipa::path(
     post,
     path = "/me/password",
@@ -98,7 +109,7 @@ pub struct ChangePassword {
     responses(
         (status = 204, description = "Changed; sets the cookie of a new session"),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`current_password`: `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`current_password`: `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`; `new_username`: `invalid`, `taken`, `not_allowed`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "`too_many_requests`: rate limit or pause; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 503, description = "`busy`: too many password checks at once; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
     )
@@ -114,8 +125,27 @@ pub async fn change_password(
         .await?
         .ok_or(ApiError::Unauthorized)?;
     // Rules first: they need no password check and reveal nothing.
-    if let Err(rejected) = password::check_new(&body.new_password, &profile.username) {
+    let new_username = match body.new_username.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(_) if !profile.is_admin => return Err(ApiError::field("new_username", "not_allowed")),
+        Some(typed) => match username::canonical(typed) {
+            None => return Err(ApiError::field("new_username", "invalid")),
+            Some(name) if name == profile.username => None,
+            Some(name) => Some(name),
+        },
+    };
+    let username = new_username.as_deref().unwrap_or(&profile.username);
+    if let Err(rejected) = password::check_new(&body.new_password, username) {
         return Err(ApiError::field("new_password", rejected.code()));
+    }
+    // Only admins get here; for them "taken" reveals nothing new. Checked
+    // again when renaming (a concurrent rename).
+    if let Some(name) = &new_username
+        && db::users::id_by_username(&state.pool, name)
+            .await?
+            .is_some()
+    {
+        return Err(ApiError::field("new_username", "taken"));
     }
     if body.new_password == body.current_password {
         return Err(ApiError::field("new_password", "unchanged"));
@@ -153,6 +183,19 @@ pub async fn change_password(
         return Err(ApiError::field("current_password", "incorrect"));
     }
     db::login_failures::release(&mut tx, &attempt.key, attempt.network).await?;
+    if let Some(name) = &new_username {
+        if !db::users::rename(&mut *tx, user.id(), name).await? {
+            return Err(ApiError::field("new_username", "taken"));
+        }
+        db::audit::record(
+            &mut *tx,
+            Some(user.id()),
+            Action::UsernameChanged,
+            Some(("user", user.id())),
+            json!({ "from": profile.username, "to": name }),
+        )
+        .await?;
+    }
     db::users::set_password(&mut *tx, user.id(), &hash).await?;
     db::sessions::delete_all_of_user(&mut *tx, user.id()).await?;
     let session_id = db::sessions::create(

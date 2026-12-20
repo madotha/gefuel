@@ -12,7 +12,7 @@ use std::{
 
 use tokio::sync::{OnceCell, Semaphore};
 
-use crate::error::ApiError;
+use crate::{error::ApiError, secret::Secret};
 
 /// Argon2id parameters: 64 MiB memory, 3 passes, 1 lane. The salt is 16 random
 /// bytes (the crate's default), the output 32 bytes.
@@ -27,6 +27,12 @@ pub const MAX_WAITING: usize = 32;
 pub const MAX_WAIT: Duration = Duration::from_secs(5);
 /// `Retry-After` for `busy`.
 const BUSY_RETRY_SECS: u64 = 5;
+
+/// Length of a generated password (first run, `gefuel admin reset-password`).
+pub const GENERATED_CHARS: usize = 20;
+/// Letters and digits without look-alikes (no `I`, `l`, `O`, `0`, `1`): 57
+/// characters, so 20 of them are about 116 bits.
+const GENERATED_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 
 pub const MIN_CHARS: usize = 12;
 pub const MAX_CHARS: usize = 128;
@@ -149,6 +155,25 @@ impl Hasher {
     }
 }
 
+/// A random password of [`GENERATED_CHARS`] characters from the operating
+/// system's CSPRNG (rejection sampling, so every character is equally likely).
+#[must_use]
+pub fn generate() -> Secret<String> {
+    let alphabet = GENERATED_ALPHABET.len();
+    let limit = 256 - 256 % alphabet;
+    let mut password = String::with_capacity(GENERATED_CHARS);
+    while password.len() < GENERATED_CHARS {
+        let mut bytes = [0u8; 32];
+        rand::fill(&mut bytes);
+        for byte in bytes.map(usize::from) {
+            if byte < limit && password.len() < GENERATED_CHARS {
+                password.push(char::from(GENERATED_ALPHABET[byte % alphabet]));
+            }
+        }
+    }
+    Secret::new(password)
+}
+
 fn needs_rehash(hash: &PasswordHash) -> bool {
     let current = argon2();
     hash.algorithm.as_str() != "argon2id"
@@ -253,6 +278,19 @@ mod tests {
                 line.chars().count() >= MIN_CHARS,
                 "{line:?} is too short to matter"
             );
+        }
+    }
+
+    #[test]
+    fn generated_passwords_are_random_and_follow_the_rules() {
+        let first = generate();
+        let second = generate();
+        assert_ne!(first.expose(), second.expose());
+        for password in [first, second] {
+            let password = password.expose();
+            assert_eq!(password.chars().count(), GENERATED_CHARS);
+            assert!(password.bytes().all(|b| GENERATED_ALPHABET.contains(&b)));
+            assert_eq!(check_new(password, "admin"), Ok(()));
         }
     }
 

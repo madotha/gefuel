@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT instance_name, default_language, default_currency AS \"default_currency!\",\n                  password_login, invite_new_users, setup_completed_at\n           FROM instance_settings",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "instance_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "instance_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "default_language",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "default_language"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "default_currency!",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "default_currency"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "password_login",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "password_login"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "invite_new_users",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "invite_new_users"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "setup_completed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "setup_completed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "7ffe37a2f8ec69bb968e7e69b9fa94ccacf684117f2e2b1e107eb0dcc2b692a8"
+}

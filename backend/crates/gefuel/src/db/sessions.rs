@@ -113,15 +113,16 @@ pub async fn delete_own(
     Ok(result.rows_affected() == 1)
 }
 
-/// Ends every session of a user (password change, before the new one is made).
+/// Ends every session of a user (password change, before the new one is made;
+/// password reset). Returns how many there were.
 pub async fn delete_all_of_user(
     executor: impl PgExecutor<'_>,
     user_id: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user_id)
+) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user_id)
         .execute(executor)
         .await?;
-    Ok(())
+    Ok(done.rows_affected())
 }
 
 /// Removes a user's expired sessions (they no longer work anyway).

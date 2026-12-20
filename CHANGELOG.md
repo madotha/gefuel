@@ -33,3 +33,10 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 - Continuous integration: GitHub Actions workflow (`checks.yml`) running `./dev ci` on amd64 and the
   production image with its smoke checks on arm64, on GitHub-hosted runners; `./dev outdated` lists newer
   versions of crates, npm packages, base images and pinned actions; `./dev check` lints workflows with actionlint.
+- First run: the first start creates the instance admin `admin` with `INITIAL_ADMIN_PASSWORD`, or with a
+  generated password printed once to the log (a line starting with `GEFUEL FIRST RUN`; replaced at every start
+  until it is used). Sign-in page, forced password change (admins may pick another username there), setup
+  wizard (instance name, default language and currency; two-factor sign-in, single sign-on and the first car
+  follow in later steps) and a minimal start page with sign-out. Admin API for the instance settings.
+- `gefuel admin reset-password <user>` and `gefuel admin reset-totp <user>` for whoever runs the container
+  (`docker compose exec app /app/gefuel admin …`).

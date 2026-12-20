@@ -63,6 +63,145 @@
         }
       }
     },
+    "/api/v1/admin/instance": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "instance_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_instance_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInstanceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the settings now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/setup/complete": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Finishes the first-run setup wizard (sets `setup_completed_at`). Calling it\nagain changes nothing.",
+        "operationId": "complete_setup",
+        "responses": {
+          "200": {
+            "description": "Finished; the settings now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -254,7 +393,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Needs the current password. Ends every session of the user, including other\ndevices, and starts a new one for this browser (new ID). The new password:\n12 to 128 characters, not a common password, not the username. Wrong\ncurrent passwords are paused like logins; after 10 in one session the\nsession ends (401).",
+        "summary": "Needs the current password. Ends every session of the user, including other\ndevices, and starts a new one for this browser (new ID). The new password:\n12 to 128 characters, not a common password, not the (new) username. Wrong\ncurrent passwords are paused like logins; after 10 in one session the\nsession ends (401). Instance admins may change their username in the same\nstep (`new_username`); for other users that field is refused.",
         "operationId": "change_password",
         "requestBody": {
           "content": {
@@ -281,7 +420,7 @@
             }
           },
           "422": {
-            "description": "`current_password`: `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`",
+            "description": "`current_password`: `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`; `new_username`: `invalid`, `taken`, `not_allowed`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -493,6 +632,13 @@
           },
           "new_password": {
             "type": "string"
+          },
+          "new_username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Instance admins only: a new username at the same time (first-run setup:\nanother name than `admin`). Same rules as at login: ASCII letters,\ndigits, `.`, `_`, `-`, 1 to 64 characters, stored in lower case."
           }
         },
         "additionalProperties": false
@@ -567,6 +713,46 @@
           }
         }
       },
+      "InstanceSettings": {
+        "type": "object",
+        "description": "All instance settings (admins only).",
+        "required": [
+          "instance_name",
+          "default_language",
+          "default_currency",
+          "password_login",
+          "invite_new_users"
+        ],
+        "properties": {
+          "default_currency": {
+            "type": "string",
+            "description": "ISO 4217 code, proposed for new cars."
+          },
+          "default_language": {
+            "type": "string",
+            "description": "Language for people who have not picked one (`de` or `en`)."
+          },
+          "instance_name": {
+            "type": "string"
+          },
+          "invite_new_users": {
+            "type": "string",
+            "description": "`admins` or `everyone`: who may invite people without an account."
+          },
+          "password_login": {
+            "type": "string",
+            "description": "`all`, or `break_glass` (only admins may use the password form)."
+          },
+          "setup_completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the first-run setup was finished; `null` while it is not."
+          }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "required": [
@@ -592,7 +778,8 @@
           "display_name",
           "is_admin",
           "must_change_password",
-          "color_mode"
+          "color_mode",
+          "setup_pending"
         ],
         "properties": {
           "color_mode": {
@@ -617,6 +804,10 @@
           },
           "must_change_password": {
             "type": "boolean"
+          },
+          "setup_pending": {
+            "type": "boolean",
+            "description": "An instance admin, and the first-run setup is not finished: the app\nshows the setup wizard."
           },
           "username": {
             "type": "string"
@@ -705,6 +896,30 @@
             ]
           }
         }
+      },
+      "UpdateInstanceSettings": {
+        "type": "object",
+        "description": "The basic settings (setup wizard step 2, later the admin settings).",
+        "required": [
+          "instance_name",
+          "default_language",
+          "default_currency"
+        ],
+        "properties": {
+          "default_currency": {
+            "type": "string",
+            "description": "ISO 4217 code in capitals, e.g. `CHF`."
+          },
+          "default_language": {
+            "type": "string",
+            "description": "One of the languages in `GET /instance` (`de`, `en`)."
+          },
+          "instance_name": {
+            "type": "string",
+            "description": "1 to 100 characters (surrounding spaces are removed), no control characters."
+          }
+        },
+        "additionalProperties": false
       }
     }
   },
