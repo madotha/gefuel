@@ -293,7 +293,7 @@ mod tests {
             ("PUBLIC_URL", "http://example.org"),
             ("DATABASE_URL", "mysql://secret-password@host/db"),
             ("BIND_ADDR", "nope"),
-            ("TRUSTED_PROXIES", "10.0.0.0/8, banana"),
+            ("TRUSTED_PROXIES", "10.0.0.0/8, banana"), // repo-check: allow (test fixture)
             ("LOG_LEVEL", "loud"),
             ("LOG_FORMAT", "xml"),
         ]))
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn trusted_proxies_accept_ranges_and_single_addresses() {
-        let networks = parse_networks("10.0.0.0/8, 192.168.1.5 ,::1").unwrap();
+        let networks = parse_networks("10.0.0.0/8, 192.168.1.5 ,::1").unwrap(); // repo-check: allow (test fixture)
         assert_eq!(networks.len(), 3);
     }
 }

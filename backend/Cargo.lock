@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "gefuel"
-version = "0.1.0"
+version = "0.1.0-dev"
 dependencies = [
  "axum",
  "base64",
@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "gefuel-calc"
-version = "0.1.0"
+version = "0.1.0-dev"
 dependencies = [
  "rust_decimal",
  "serde",

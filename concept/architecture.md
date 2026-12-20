@@ -95,6 +95,7 @@ deploy/
 .github/            workflows/
 concept/            this concept
 dev                 the one helper script
+scripts/            repo-check.sh (repo checks), hooks/pre-push (source of the installed git hook)
 .env.example        every setting, with comments
 CHANGELOG.md
 ```
@@ -108,17 +109,27 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev up` / `down` / `logs` | Dev stack: database, backend with reload, Vite dev server |
 | `./dev check` | Fast: formatting, linters, type checks, `sqlx prepare --check`, i18n key parity, repo checks |
 | `./dev test` | Unit and API tests (backend against a real PostgreSQL), frontend unit tests, frontend build |
-| `./dev e2e` | Builds the production image, starts it with a database, runs the browser tests against it |
-| **`./dev ci`** | **The single gate: `check` + `test` + `e2e` + dependency audit. Must pass before a squash merge.** |
+| `./dev audit` | Dependency audit: `cargo deny check` (licences compatible with AGPL-3.0-or-later, advisories, sources; `backend/deny.toml`) and `npm audit --omit=dev` |
+| `./dev e2e` | Builds the production image, starts it with a database, runs the browser tests against it (until steps 11/12 it only prints "no browser tests yet") |
+| **`./dev ci`** | **The single gate: `check` + `test` + dependency audit + `e2e`. Must pass before a squash merge.** |
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
 | `./dev migrate-check <dump>` | Restores a dump into a throwaway database and runs the migrations (real data stays local) |
-| `./dev hooks` | Installs the local git hooks |
+| `./dev hooks` | Installs the pre-push hook (copy of `scripts/hooks/pre-push`; a different existing hook is kept as `pre-push.bak`) |
+| `./dev build` | Rebuilds the tool images (done on demand by `ci`) |
 
 - CI runs the same `./dev ci`. *Why: there are no pull requests, so "passes locally" must mean "passes in CI".*
-- `./dev ci` writes the checked tree hash to a file under `.git/`; the `pre-push` hook (installed by `./dev hooks`,
-  not versioned) refuses to push `main` when the hash does not match. *Why: no unchecked commit becomes public.*
-- Repo checks: no secrets or machine-specific strings (pattern list), workflows linted, actions pinned by SHA,
-  released migrations unchanged, versions in `Cargo.toml`, `package.json` and `CHANGELOG.md` agree.
+- On success with a clean working tree, `./dev ci` appends the checked tree hash (`git rev-parse HEAD^{tree}`) to
+  `gefuel-ci-ok` in the git common directory (one line per tree, the newest 20, so worktrees can share it). With
+  uncommitted changes it passes but records nothing. The `pre-push` hook (source versioned in `scripts/hooks/`,
+  installed by `./dev hooks`) has two rules: only `main` and tags may be pushed, and pushing `main` requires that the
+  pushed commit's tree hash is on record. *Why: no unchecked commit becomes public.*
+- Repo checks (`scripts/repo-check.sh`, host `sh` and `git`, no container): no secrets (private keys, token formats,
+  passwords with real-looking values); no machine-specific strings (generic patterns for home paths and private
+  IPv4 addresses, plus the git-ignored `.repo-check.local`, one regular expression per line, for real names and
+  hosts); workflows: actions pinned by SHA, top-level `permissions:`, no `pull_request_target` (an `actionlint`
+  pass is added together with the first workflow); released migrations unchanged against the newest `v*` tag;
+  versions in `Cargo.toml`, `package.json` and `CHANGELOG.md` agree (`X.Y.Z-dev` with `[Unreleased]` in between
+  releases). A line may carry `repo-check: allow`.
 
 ## 3. Backend
 

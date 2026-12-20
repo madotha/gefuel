@@ -1,0 +1,43 @@
+#!/bin/sh
+# Gefuel pre-push hook. Installed by `./dev hooks` (copy of scripts/hooks/pre-push).
+#
+# Rule 1: only `main` and tags may be pushed; development branches stay local.
+# Rule 2: pushing `main` requires that the pushed commit's tree was checked by
+#         `./dev ci` (it records the tree hash in <git-common-dir>/gefuel-ci-ok).
+#
+# Git feeds one line per ref on stdin: <local ref> <local sha> <remote ref> <remote sha>
+zero=0000000000000000000000000000000000000000
+record="$(git rev-parse --git-common-dir)/gefuel-ci-ok"
+status=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/tags/*)
+      ;;
+    refs/heads/main)
+      case "$local_sha" in
+        "$zero"*)
+          echo "pre-push: refusing to delete main." >&2
+          status=1
+          continue
+          ;;
+      esac
+      tree="$(git rev-parse "$local_sha^{tree}" 2>/dev/null)" || {
+        echo "pre-push: cannot resolve the tree of $local_sha." >&2
+        status=1
+        continue
+      }
+      if [ ! -f "$record" ] || ! grep -q "^$tree " "$record"; then
+        echo "pre-push: refusing to push main: tree $tree was not checked." >&2
+        echo "          Run ./dev ci on exactly this commit (clean working tree), then push again." >&2
+        status=1
+      fi
+      ;;
+    *)
+      echo "pre-push: refusing to push $remote_ref: only main and tags are pushed." >&2
+      status=1
+      ;;
+  esac
+done
+
+exit $status

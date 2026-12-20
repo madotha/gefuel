@@ -35,11 +35,25 @@ Tools (each runs in a fresh container, as your user)
                   built frontend (frontend/build, see ./dev npm run build), published
                   on 127.0.0.1:$DEV_PORT only
   psql [args]     PostgreSQL prompt in the dev database (stack must be up)
-  fmt             Format all code (added in step 7)
+  fmt             Format all code (cargo fmt, prettier --write)
+  build           (Re)build the tool images; the other commands do it on demand
 
 Checks
+  check           Fast: cargo fmt --check, clippy -D warnings, sqlx prepare
+                  --check, svelte-check, eslint, prettier --check, i18n key
+                  parity, repo checks (scripts/repo-check.sh)
   test            Backend tests against a real PostgreSQL (starts the database
-                  if needed); every API test gets its own fresh database
+                  if needed; every API test gets its own fresh database),
+                  frontend unit tests, frontend production build
+  audit           Dependency audit: cargo-deny (licences, advisories, sources)
+                  and npm audit (runtime dependencies)
+  e2e             Browser tests. Not there yet (steps 11 and 12): for now it
+                  only prints "no browser tests yet" and succeeds
+  ci              The single gate: check + test + audit + e2e. Run it before
+                  every merge. On success with a clean working tree it records
+                  the checked tree hash, which the pre-push hook looks for
+  hooks           Install the pre-push hook (scripts/hooks/pre-push) into this
+                  repository; an existing different hook is saved as pre-push.bak
   prepare         Refresh the compile-time query metadata in backend/.sqlx/
                   (applies the migrations to the dev database first); commit it
 
@@ -56,6 +70,107 @@ run_tool() {
   [[ -t 0 && -t 1 ]] || tty=(-T)
   mkdir -p "$ROOT/backend" "$ROOT/frontend"
   "${COMPOSE[@]}" run --rm --no-deps ${tty[@]+"${tty[@]}"} ${flags[@]+"${flags[@]}"} "$service" "$@"
+}
+
+# Builds the tool images (Docker's layer cache makes this quick when nothing changed).
+build_tools() {
+  "${COMPOSE[@]}" --profile tools build rust node
+}
+
+# Installs the frontend dependencies into the node_modules volume when they are
+# missing or older than package-lock.json.
+ensure_node_modules() {
+  run_tool node sh -c 'test node_modules/.package-lock.json -nt package-lock.json || npm ci --no-audit --no-fund'
+}
+
+fmt_all() {
+  run_tool rust cargo fmt --all
+  ensure_node_modules
+  run_tool node npm run --silent format -- --log-level warn
+}
+
+check_all() {
+  echo "==> check: backend formatting"
+  run_tool rust cargo fmt --all --check
+  echo "==> check: clippy"
+  run_tool rust cargo clippy --workspace --all-targets -- -D warnings
+  echo "==> check: query metadata (cargo sqlx prepare --check)"
+  "${COMPOSE[@]}" up -d --wait db
+  run_tool -e SQLX_OFFLINE=false rust cargo sqlx migrate run --source migrations
+  run_tool -e SQLX_OFFLINE=false rust cargo sqlx prepare --workspace --check -- --all-targets
+  ensure_node_modules
+  echo "==> check: svelte-check"
+  run_tool node npm run --silent check
+  echo "==> check: eslint and prettier"
+  run_tool node npm run --silent lint
+  echo "==> check: i18n key parity"
+  run_tool node npx vitest run i18n
+  echo "==> check: repo checks"
+  scripts/repo-check.sh
+}
+
+test_all() {
+  echo "==> test: backend (needs the database)"
+  "${COMPOSE[@]}" up -d --wait db
+  run_tool rust cargo test --workspace "$@"
+  ensure_node_modules
+  echo "==> test: frontend unit tests"
+  run_tool node npm test --silent
+  echo "==> test: frontend build"
+  run_tool node npm run --silent build
+}
+
+audit_all() {
+  echo "==> audit: cargo-deny (licences, advisories, sources)"
+  run_tool rust cargo deny --log-level error check --hide-inclusion-graph
+  echo "==> audit: npm audit (runtime dependencies)"
+  run_tool node npm audit --omit=dev
+}
+
+e2e_all() {
+  echo "==> e2e: no browser tests yet (they come in steps 11 and 12)"
+}
+
+# ./dev ci: the single gate. The tree hash is recorded only for a clean working
+# tree: the hash describes the commit, so uncommitted changes would make it a lie.
+ci_all() {
+  build_tools
+  local started
+  started="$(git rev-parse 'HEAD^{tree}')"
+  check_all
+  test_all
+  audit_all
+  e2e_all
+  echo
+  local record dirty
+  record="$(git rev-parse --git-common-dir)/gefuel-ci-ok"
+  dirty="$(git status --porcelain)"
+  if [[ -n "$dirty" ]]; then
+    echo "ci: all checks passed, but the working tree is not clean (commit or discard the changes):" >&2
+    echo "$dirty" | head -n 10 >&2
+    echo "ci: nothing recorded; the pre-push hook will not let this state be pushed." >&2
+  elif [[ "$(git rev-parse 'HEAD^{tree}')" != "$started" ]]; then
+    echo "ci: HEAD changed while the checks ran; nothing recorded. Run ./dev ci again." >&2
+  else
+    # One line per checked tree (newest last, at most 20): several worktrees can share the file.
+    { [[ -f "$record" ]] && tail -n 19 "$record"; echo "$started $(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > "$record.new" || true
+    mv "$record.new" "$record"
+    echo "ci: all checks passed; recorded tree $started in $record"
+  fi
+}
+
+install_hooks() {
+  local hooks_dir target
+  hooks_dir="$(git rev-parse --git-common-dir)/hooks"
+  target="$hooks_dir/pre-push"
+  mkdir -p "$hooks_dir"
+  if [[ -f "$target" ]] && ! cmp -s "$target" scripts/hooks/pre-push; then
+    cp "$target" "$target.bak"
+    echo "Existing different hook saved as $target.bak"
+  fi
+  cp scripts/hooks/pre-push "$target"
+  chmod +x "$target"
+  echo "Installed $target"
 }
 
 cmd="${1:-help}"
@@ -76,17 +191,20 @@ case "$cmd" in
     tty=(); [[ -t 0 && -t 1 ]] || tty=(-T)
     "${COMPOSE[@]}" exec ${tty[@]+"${tty[@]}"} db sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@"
     ;;
-  test)
-    "${COMPOSE[@]}" up -d --wait db
-    run_tool rust cargo test --workspace "$@"
-    ;;
+  test)   test_all "$@" ;;
+  check)  check_all ;;
+  audit)  audit_all ;;
+  e2e)    e2e_all ;;
+  ci)     ci_all ;;
+  hooks)  install_hooks ;;
+  build)  build_tools ;;
   prepare)
     "${COMPOSE[@]}" up -d --wait db
     # SQLX_OFFLINE=false: the check must ask the live database, not the old metadata.
     run_tool -e SQLX_OFFLINE=false rust cargo sqlx migrate run --source migrations
     run_tool -e SQLX_OFFLINE=false rust cargo sqlx prepare --workspace -- --all-targets
     ;;
-  fmt)    echo "fmt: nothing to format yet (added in step 7)." ;;
+  fmt)    fmt_all ;;
   help|-h|--help) usage ;;
   *)      echo "Unknown command: $cmd" >&2; echo >&2; usage >&2; exit 1 ;;
 esac

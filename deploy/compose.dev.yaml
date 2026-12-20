@@ -35,6 +35,7 @@ services:
     volumes:
       - ..:/work
       - cargo-registry:/usr/local/cargo/registry
+      - cargo-advisory-db:/usr/local/cargo/advisory-dbs
       - cargo-target:/cargo-target
     environment:
       DATABASE_URL: postgres://${DEV_DB_USER:-gefuel}:${DEV_DB_PASSWORD:-}@db:5432/${DEV_DB_NAME:-gefuel}
@@ -67,5 +68,6 @@ services:
 volumes:
   db-data:
   cargo-registry:
+  cargo-advisory-db:
   cargo-target:
   node-modules:

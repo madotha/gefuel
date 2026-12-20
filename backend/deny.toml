@@ -1,0 +1,42 @@
+# Policy for `cargo deny check` (run by `./dev audit`, part of `./dev ci`).
+
+[graph]
+all-features = true
+
+[advisories]
+# Vulnerabilities, unmaintained and yanked crates fail the check. An advisory
+# that cannot be fixed yet is ignored here with an id, a reason and a review date.
+ignore = []
+
+[licenses]
+# Dependencies must be usable in a program distributed under AGPL-3.0-or-later.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "CC0-1.0",
+  "MPL-2.0",
+  # Data licence of the Mozilla CA root list (webpki-roots), permissive.
+  "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+# The list is a policy, not an inventory: do not warn about entries no dependency uses.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# The workspace crates (publish = false) are ours.
+ignore = true
+
+[bans]
+multiple-versions = "allow"  # duplicates come from transitive dependencies; not a policy matter
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

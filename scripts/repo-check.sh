@@ -1,0 +1,107 @@
+#!/bin/sh
+# Repo checks, run by `./dev check` (and so by `./dev ci`). Plain POSIX tools and git, no containers.
+#
+#  1. No secrets (private keys, well-known token formats, passwords with real-looking values).
+#  2. No machine-specific strings: generic patterns below (home paths, private IPv4 addresses)
+#     plus your own list in the git-ignored file `.repo-check.local` (one extended regular
+#     expression per line, `#` starts a comment; case-insensitive). Put real host names,
+#     domains and personal names there, never in a committed file.
+#  3. Workflows: actions pinned by commit SHA, top-level `permissions:`, no `pull_request_target`.
+#  4. Released migrations unchanged (compared with the newest `v*` tag, if any).
+#  5. Versions in backend/Cargo.toml, frontend/package.json and CHANGELOG.md agree.
+#
+# A line that must stay despite matching a pattern can carry the marker `repo-check: allow`.
+set -eu
+
+cd "$(dirname "$0")/.."
+failed=0
+fail() { echo "repo-check: $*" >&2; failed=1; }
+
+# Text files that are tracked or not ignored (so uncommitted work is checked too);
+# this script holds the patterns, so it is not scanned for them.
+files="$(git ls-files --cached --others --exclude-standard | grep -v -e '^scripts/repo-check\.sh$' -e '\.\(png\|jpg\|jpeg\|gif\|ico\|woff2\?\|svg\)$' || true)"
+
+# scan <label> <pattern> [<ignore-pattern>]: prints matching lines, fails if there are any.
+scan() {
+  label="$1"; pattern="$2"; ignore="${3:-^\$}"
+  hits="$(printf '%s\n' "$files" | while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    grep -I -n -i -E -e "$pattern" -- "$f" 2>/dev/null | grep -v -i -E -e 'repo-check: allow' | grep -v -i -E -e "$ignore" | sed "s|^|$f:|" || true
+  done)"
+  if [ -n "$hits" ]; then
+    fail "$label:"
+    printf '%s\n' "$hits" | sed 's/^/    /' >&2
+  fi
+}
+
+# 1. Secrets
+scan "private key" '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+scan "token in a well-known format" \
+  '(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{32,}'
+# name = value with a long value; the documented placeholders (change-me, example, ...) and
+# references (${VAR}, <name>, $VAR) are fine.
+scan "password or token with a real-looking value" \
+  '(password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_]*["'"'"']?[[:space:]]*[=:][[:space:]]*["'"'"']?[A-Za-z0-9+/_.=-]{12,}' \
+  'change-?me|example|placeholder|dummy|your-|xxx|redacted|test|\$\{|\$[A-Z_]+|<[a-z_ -]+>|secret_?(key|file)|token_?(hash|file)'
+
+# 2. Machine-specific strings
+scan "home directory path" '/(Users|home)/[A-Za-z0-9._-]+/' '/home/(user|runner|node|nonroot|app)/|/Users/<'
+scan "private IPv4 address" '(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})([^0-9]|$)'
+if [ -f .repo-check.local ]; then
+  grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' .repo-check.local | while IFS= read -r p; do
+    printf '%s\n' "$p"
+  done > "${TMPDIR:-/tmp}/repo-check.$$" || true
+  while IFS= read -r p; do
+    scan "string from .repo-check.local ($p)" "$p"
+  done < "${TMPDIR:-/tmp}/repo-check.$$"
+  rm -f "${TMPDIR:-/tmp}/repo-check.$$"
+else
+  echo "repo-check: note: no .repo-check.local (your own list of forbidden strings); see the header of this script." >&2
+fi
+
+# 3. Workflows
+if [ -d .github/workflows ]; then
+  for w in .github/workflows/*.yml .github/workflows/*.yaml; do
+    [ -f "$w" ] || continue
+    grep -q '^permissions:' "$w" || fail "$w: no top-level 'permissions:' (use 'permissions: {}' and grant per job)"
+    grep -q 'pull_request_target' "$w" && fail "$w: pull_request_target is not allowed"
+    grep -E '^[[:space:]]*-?[[:space:]]*uses:' "$w" | grep -v -E 'uses:[[:space:]]*(\./|docker://[^ ]*@sha256:[0-9a-f]{64})' \
+      | grep -v -E 'uses:[[:space:]]*[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}([[:space:]]|$)' \
+      | while IFS= read -r l; do echo "repo-check: $w: action not pinned by commit SHA: $l" >&2; done
+    if grep -E '^[[:space:]]*-?[[:space:]]*uses:' "$w" | grep -v -E 'uses:[[:space:]]*(\./|docker://[^ ]*@sha256:[0-9a-f]{64})' \
+      | grep -q -v -E 'uses:[[:space:]]*[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}([[:space:]]|$)'; then failed=1; fi
+  done
+fi
+
+# 4. Released migrations unchanged
+tag="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+if [ -n "$tag" ]; then
+  changed="$(git diff --name-status "$tag" -- backend/migrations | grep -v '^A' || true)"
+  if [ -n "$changed" ]; then
+    fail "migrations released in $tag were changed (add a new migration instead):"
+    printf '%s\n' "$changed" | sed 's/^/    /' >&2
+  fi
+else
+  echo "repo-check: no release tag yet, migrations are not frozen." >&2
+fi
+
+# 5. Versions agree
+cargo_v="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p;}' backend/Cargo.toml | head -n 1)"
+npm_v="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\(.*\)".*/\1/p' frontend/package.json | head -n 1)"
+log_v="$(sed -n 's/^## \[\(.*\)\].*/\1/p' CHANGELOG.md | head -n 1)"
+if [ -z "$cargo_v" ] || [ -z "$npm_v" ] || [ -z "$log_v" ]; then
+  fail "could not read all versions (Cargo.toml: '$cargo_v', package.json: '$npm_v', CHANGELOG.md: '$log_v')"
+elif [ "$cargo_v" != "$npm_v" ]; then
+  fail "version mismatch: Cargo.toml $cargo_v, package.json $npm_v"
+else
+  case "$cargo_v" in
+    *-dev) [ "$log_v" = "Unreleased" ] || fail "version $cargo_v is a development version: the top CHANGELOG.md section must be [Unreleased], found [$log_v]" ;;
+    *)     [ "$log_v" = "$cargo_v" ] || fail "version $cargo_v: the top CHANGELOG.md section must be [$cargo_v], found [$log_v]" ;;
+  esac
+fi
+
+if [ "$failed" -ne 0 ]; then
+  echo "repo-check: FAILED" >&2
+  exit 1
+fi
+echo "repo-check: ok"
