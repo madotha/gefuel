@@ -1,0 +1,60 @@
+# Development stack and tool containers. Use it through ./dev, not directly.
+# ./dev passes the host user's ids (HOST_UID, HOST_GID) and the settings from .env.
+# Nothing is published on the network: the database is reachable only from the
+# other containers and through `./dev psql`.
+
+name: gefuel-dev
+
+x-host-user: &host-user
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+
+services:
+  db:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_DB: ${DEV_DB_NAME:-gefuel}
+      POSTGRES_USER: ${DEV_DB_USER:-gefuel}
+      POSTGRES_PASSWORD: ${DEV_DB_PASSWORD:?set DEV_DB_PASSWORD in .env}
+    volumes:
+      # PostgreSQL 18 images keep their data below /var/lib/postgresql.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Rust toolchain for one-off commands: ./dev cargo <args>
+  rust:
+    build:
+      context: .
+      dockerfile: docker/rust.dev.Dockerfile
+    image: gefuel-dev-rust:1.100.1
+    profiles: ["tools"]
+    <<: *host-user
+    volumes:
+      - ..:/work
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-target:/cargo-target
+    environment:
+      DATABASE_URL: postgres://${DEV_DB_USER:-gefuel}:${DEV_DB_PASSWORD:-}@db:5432/${DEV_DB_NAME:-gefuel}
+
+  # Node.js toolchain for one-off commands: ./dev npm <args>
+  node:
+    build:
+      context: .
+      dockerfile: docker/node.dev.Dockerfile
+    image: gefuel-dev-node:26.15.0
+    profiles: ["tools"]
+    <<: *host-user
+    volumes:
+      - ..:/work
+      # node_modules in a volume: faster than the macOS file share, and Linux-only
+      # packages stay out of the host's repo folder.
+      - node-modules:/work/frontend/node_modules
+
+volumes:
+  db-data:
+  cargo-registry:
+  cargo-target:
+  node-modules:

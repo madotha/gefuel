@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# The one helper script for development. Run ./dev help for the commands.
+# Everything runs in Docker: Rust and Node.js are not installed on the host.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
+
+# Settings come from .env (git-ignored); create it from the example on first run.
+if [[ ! -f .env ]]; then
+  cp .env.example .env
+  echo "Created .env from .env.example. Review it and change the values you want." >&2
+fi
+
+# Containers run as the host user, so files they create in the repo are not root-owned.
+HOST_UID="$(id -u)"
+HOST_GID="$(id -g)"
+export HOST_UID HOST_GID
+
+COMPOSE=(docker compose --progress quiet --env-file "$ROOT/.env" -f "$ROOT/deploy/compose.dev.yaml")
+
+usage() {
+  cat <<'USAGE'
+Usage: ./dev <command> [arguments]
+
+Stack
+  up              Start the development stack (database) in the background
+  down            Stop the stack (data is kept)
+  logs [service]  Follow the logs (all services, or one)
+
+Tools (each runs in a fresh container, as your user)
+  cargo <args>    Run cargo in the Rust container, e.g. ./dev cargo --version
+  npm <args>      Run npm in the Node.js container, e.g. ./dev npm --version
+  psql [args]     PostgreSQL prompt in the dev database (stack must be up)
+  fmt             Format all code (added in step 7)
+
+  help            Show this help
+USAGE
+}
+
+# Runs a tool container; -T when there is no terminal (scripts, CI).
+run_tool() {
+  local service="$1"; shift
+  local tty=()
+  [[ -t 0 && -t 1 ]] || tty=(-T)
+  mkdir -p "$ROOT/backend" "$ROOT/frontend"
+  "${COMPOSE[@]}" run --rm --no-deps "${tty[@]}" "$service" "$@"
+}
+
+cmd="${1:-help}"
+[[ $# -gt 0 ]] && shift
+
+case "$cmd" in
+  up)     "${COMPOSE[@]}" up -d --wait db ;;
+  down)   "${COMPOSE[@]}" down ;;
+  logs)   "${COMPOSE[@]}" logs -f "$@" ;;
+  cargo)  run_tool rust cargo "$@" ;;
+  npm)    run_tool node npm "$@" ;;
+  psql)
+    tty=(); [[ -t 0 && -t 1 ]] || tty=(-T)
+    "${COMPOSE[@]}" exec "${tty[@]}" db sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@"
+    ;;
+  fmt)    echo "fmt: nothing to format yet (added in step 7)." ;;
+  help|-h|--help) usage ;;
+  *)      echo "Unknown command: $cmd" >&2; echo >&2; usage >&2; exit 1 ;;
+esac

@@ -9,6 +9,16 @@ consumption and other car expenses.
 
 What Gefuel is meant to become, and why, is written down in [concept/](concept/README.md).
 
+## Development
+
+The only prerequisite is Docker with Compose; Rust and Node.js run in containers.
+
+```
+./dev help    # lists all commands (up, down, logs, cargo, npm, psql, fmt)
+```
+
+The first `./dev` run creates `.env` from `.env.example`.
+
 ## License
 
 The code is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). If you run a modified
