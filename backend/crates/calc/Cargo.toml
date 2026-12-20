@@ -1,0 +1,22 @@
+[package]
+name = "gefuel-calc"
+description = "Gefuel calculations: pure functions, no I/O"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "gefuel_calc"
+
+# Purity is enforced by this list: no I/O, no async, no floats.
+[dependencies]
+rust_decimal.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true

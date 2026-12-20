@@ -300,8 +300,11 @@ the currency's decimals `d`.
   never altered by a round trip.*
 - The coupon rule follows the decision log (pump total minus litres x coupon). It differs by rounding from
   "litres x (price - coupon)"; only the first is used.
-- Errors: volume or price not positive; more decimals than allowed (volume 3, price per litre 3, total `d`, coupon
-  4); `paid_total <= 0` (`coupon_too_large`).
+- Errors, as `{field, code}`, all input errors at once: volume, price, coupon or typed paid amount not positive
+  (`not_positive`); more decimals than allowed, trailing zeros not counted (`too_many_decimals`: volume 3, price per
+  litre 3, total `d`, coupon 4); above the column's limit (`too_large`); a derived total or price per litre that
+  rounds to 0 (`not_positive`); calculated `paid_total <= 0` after rounding (`coupon_too_large`); typed `paid_total`
+  above `pump_total` (`paid_above_total`).
 - Plausibility (litres above tank size, unusual price, large odometer jump, consumption outside 2 to 30 L/100 km)
   gives warnings in the form that the user can confirm. The server only enforces hard limits.
 
@@ -749,7 +752,7 @@ Each step is one local branch, squash-merged after `./dev ci` passes.
 | 1 | Dev containers and `dev` script (`up`, `cargo`, `npm`, `psql`), `.env.example`, `.gitignore` additions | `./dev cargo --version` and `./dev npm --version` work on a machine with only Docker |
 | 2 | Backend skeleton: workspace, `config`, logging, `error`, `GET /api/v1/health`, `healthcheck` subcommand | A test calls the endpoint; a bad config lists all problems and exits |
 | 3 | Database: pool, migrator, first migration (`instance_settings`, `users`, `sessions`, `audit_log`), API test harness with a fresh database per test | `./dev test` runs an API test against PostgreSQL |
-| 4 | `gefuel-calc` crate with the pricing functions and `testdata/calc/` | Pricing table P1 to P9 passes; the float lint is active |
+| 4 | `gefuel-calc` crate with the pricing functions and `testdata/calc/` | Pricing table P1 to P11 passes in Rust and TypeScript; the float lint is active |
 | 5 | Frontend skeleton: SvelteKit static, design tokens, first UI components, i18n with both languages and the key-parity test | `./dev npm run build` gives a static site; the parity test fails when a key is removed |
 | 6 | Static serving, security headers, CSP with the script hash, cache rules | The backend serves the PWA; a unit test pins the CSP |
 | 7 | `./dev check`, `./dev test`, `./dev ci`, repo checks, `cargo-deny`, the `pre-push` hook | `./dev ci` passes and fails for a seeded formatting error, lint error and fake secret |
