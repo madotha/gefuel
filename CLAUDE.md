@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Gefuel is a self-hosted web app for logging fuel stops (litres, price paid) and showing simple statistics about them
 (price per litre over time, how often the car was fuelled, consumption). Mobile-first: adding a fuel stop on a phone
-must be quick. The concept is still being worked out; no stack has been chosen yet.
+must be quick. The concept and the technical design live in `concept/` (source of truth; keep app and concept in sync both ways):
+Rust/Axum API-first backend, SvelteKit static PWA, PostgreSQL, see `concept/architecture.md`.
 
 - `TODO.md` tracks planned work. It is gitignored and stays local, so it may be missing in a fresh clone.
 

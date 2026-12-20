@@ -1,0 +1,82 @@
+# Gefuel: import format research (as of 2026-12-20)
+
+Method: official help pages, GitHub code and real sample files. Where a vendor page was blocked (Cloudflare 403 on fuelly.com, spritmonitor.de, wiki.drivvo.com), the format comes from third-party code that parses real exports; this is marked "(indirect)". Nothing is guessed: unknowns are listed as unknown.
+
+## 1. Which apps to consider
+
+| App | Verdict | Why |
+|---|---|---|
+| Fuelio (Android, iOS) | Relevant, top priority | Large user base, documented CSV + ZIP backup, many converter repos exist. [Fuelio FAQ](http://fuel.io/faq/backup-and-import/) |
+| Spritmonitor.de | Relevant, top for DACH users | Web-based, CSV export per vehicle, the de-facto German/Swiss tracker. Several parsers on GitHub, e.g. [spritmonitor-stats](https://github.com/terminatorausbikinibottom/spritmonitor-stats), [PySpritmonitor](https://github.com/LukasMaly/PySpritmonitor) (updated 2026) |
+| LubeLogger | Relevant (self-hosted peers) | MIT, 3.0k stars, same audience as Gefuel. [repo](https://github.com/hargata/lubelog) |
+| Fuelly (web/app) | Relevant but shaky | Still has many users and is the import source LubeLogger, Hammond, Motorist all support, but forum threads in 2025 report neglect and a promised app rewrite ([forum](https://www.fuelly.com/forums/f2/is-fuelly-no-longer-supported-23277.html?nojs=1), unverified user claims). Worth supporting because users are leaving it. |
+| aCar (Fuelly's Android app) | Low | Legacy; backup is `.abp` (a zip of XML files) per [aCarConverter](https://github.com/geoai777/aCarConverter) README. Only build if requested. |
+| Drivvo | Maybe, later | Large in Brazil/LatAm. CSV export exists, paid (Pro) feature per [App Store listing](https://apps.apple.com/app/id1206041425) and its [help wiki](https://wiki.drivvo.com/drivvo-or-gestao-de-frotas/faq/como-exportar-meus-dados-para-csv-excel) (found via search; page not reachable here). Column names not found in any official or sample source, so not buildable without a real file. |
+| Simply Auto | Low | One consolidated CSV for all record types (fuel and service mixed), per [LubeLogger docs](https://docs.lubelogger.com/Records/Fuel%20Records). Columns not found. A 2025 forum post says it is "not supported any more either" (user claim, [thread](https://www.fuelly.com/forums/f2/is-fuelly-no-longer-supported-23277.html?nojs=1)). |
+| Hammond (akhilrex) | Drop as source | Self-hosted peer, but it is an import target (Fuelly/aCar CSV), not a known exporter; repo is a small project. [importService.go](https://github.com/akhilrex/hammond/blob/master/server/service/importService.go) |
+| Road Trip / Fuel Buddy | Drop | Closed iOS apps; no official format documentation found. [Motorist](https://help.edovia.com/en/motorist/import-export/csv) (Edovia) exports CSV but its column layout is not documented there. |
+| Clevertanken | Drop | A fuel-price finder; no logbook export found. Search turned up nothing. |
+
+## 2. Per-app format details
+
+### Fuelio (best documented, with real samples)
+- Export: "Export CSV" / "Import CSV" in Settings -> Backup, plus "Full backup" ZIP (photos, GPX trip logs); Google Drive/Dropbox auto-backup stores CSV in `Android/Fuelio/backup-csv`; iOS has iCloud sync and iCloud Drive backup. [Fuelio FAQ](http://fuel.io/faq/backup-and-import/)
+- **One vehicle per file**, multi-section CSV, every field quoted, section marker rows `"## Vehicle"`, `"## Log"`, `"## CostCategories"`, `"## Costs"`, `"## FavStations"`, `"## Category"`. Real samples: [example-fuelio.csv](https://github.com/dundee/fuelio2spritmonitor/blob/master/example-fuelio.csv) and [fuelio_backup_sample.csv](https://github.com/tigattack/lubelogger-fuelio-importer/blob/main/fuelio_backup_sample.csv).
+- Vehicle header: `Name,Description,DistUnit,FuelUnit,ConsumptionUnit,ImportCSVDateFormat,VIN,Insurance,Plate,Make,Model,Year,TankCount,Tank1Type,Tank2Type,Active,Tank1Capacity,Tank2Capacity,...`. Units are numeric codes here (sample with `DistUnit=0` has `Odo (km)`, `DistUnit=1` has `Odo (mi)`; the full code table is not published in what I found). Date format is declared in `ImportCSVDateFormat` (`yyyy-MM-dd`).
+- Log header: `Data, Odo (km), Fuel (litres), Full, Price (optional), l/100km (optional), latitude (optional), longitude (optional), City (optional), Notes (optional), Missed, TankNumber, FuelType, VolumePrice, StationID (optional), ExcludeDistance, UniqueId, TankCalc`. Header labels contain the unit and change with the vehicle's units (`Odo (mi)`, `mpg (optional)`).
+- Semantics from samples: `Price` is the **total** (33.04 l x 35.5 = 1172.9 in the Czech sample), `VolumePrice` is price per litre, `Full`/`Missed` are 0/1, date is `2024-03-10 16:01` (time included) in one sample and `2018-10-07` in the other. No per-row currency (currency is an app setting). `FuelType` is a numeric code.
+- Costs section: `CostTitle,Date,Odo,CostTypeID,Notes,Cost,flag,idR,read,RemindOdo,RemindDate,isTemplate,RepeatOdo,RepeatMonths,isIncome,UniqueId` with category ids defined in `## CostCategories`. Reminders are embedded here (RemindOdo/RemindDate/Repeat*).
+- Encoding/decimal: decimal point, comma-separated, quoted. Encoding not stated; samples are plain ASCII/UTF-8.
+- Existing importers prove it is stable: [lubelogger-fuelio-importer](https://github.com/tigattack/lubelogger-fuelio-importer), [fuelio2spritmonitor](https://github.com/dundee/fuelio2spritmonitor), [fuelio2fuelly](https://github.com/dundee/fuelio2fuelly).
+
+### Spritmonitor.de (indirect; official help page blocked)
+- Export path: vehicle -> Fuelings -> CSV export; separate CSV for costs ([spritmonitor-stats README](https://github.com/terminatorausbikinibottom/spritmonitor-stats), [PySpritmonitor README](https://github.com/LukasMaly/PySpritmonitor)). **One vehicle per file, fuelings and costs in separate files.**
+- Fuelings columns seen by parsers: `Date, Odometer, Trip, Quantity, Type, Total price, Currency, Tires, Roads, Driving style, Fuel, Consumption, Note, BC-Consumption, BC-Quantity, BC-Speed, BC-Time, BC-DriveGreen`, plus company/country/area/location in newer exports ([csv.rs](https://github.com/terminatorausbikinibottom/spritmonitor-stats/blob/main/src/importer/csv.rs), [PySpritmonitor fuelings.py](https://github.com/LukasMaly/PySpritmonitor/blob/master/pyspritmonitor/fuelings.py)). The same parser accepts German headers (`Datum`, `Kilometerstand`, `Menge`, `Gesamtpreis`, `Waehrung`).
+- Conventions: `;` delimiter, decimal comma, `dd.mm.yyyy` dates, backslash escape ([PySpritmonitor entries.py](https://github.com/LukasMaly/PySpritmonitor/blob/master/pyspritmonitor/entries.py)); real exports vary: comma delimiters, Windows-1252 encoding, preamble lines ([csv.rs](https://github.com/terminatorausbikinibottom/spritmonitor-stats/blob/main/src/importer/csv.rs)); also LF-only line endings per a [forum report](https://www.b4x.com/android/forum/threads/csv-datei-format-problem-bei-import.6321/latest).
+- `Type` codes: 0 invalid, 1 full, 2 partial, 3 first fueling ([formats.json](https://github.com/LukasMaly/PySpritmonitor/blob/master/pyspritmonitor/resources/formats.json)). Price is total (unit price is computed by dividing by quantity). Quantity is litres (kWh/kg for other fuel types); no coordinates. Cost types are a fixed enumeration (Maintenance, Repair, Insurance, Tax, Toll, Parking tax, ...), same file.
+- Spritmonitor also has an import (format used by fuelio2spritmonitor: `;`-separated `Date,Odometer,Trip,Quantity,Type,Total price,Currency`, `dd.mm.yyyy`; [convert.py](https://github.com/dundee/fuelio2spritmonitor/blob/master/convert.py)). That is a useful, minimal "lowest common denominator" layout.
+- Gotcha: an API exists ([sample code](https://github.com/FundF/Spritmonitor-API-sample-code)); not researched, needs a key.
+
+### LubeLogger (MIT; from the code)
+- Imports CSV per record type (fuel, service, repair, upgrade, odometer, tax, notes, reminders, supplies, plans) into **one vehicle per import**. Header matching is case-insensitive, trimmed, aliases listed in [ImportMappers.cs](https://github.com/hargata/lubelog/blob/main/MapProfile/ImportMappers.cs) and the [docs](https://docs.lubelogger.com/Records/Fuel%20Records):
+  - date: `date`, `fuelup_date`, or `day`+`month`+`year`; odometer: `odometer`, `odo`
+  - quantity: `gallons`, `liters`, `litres`, `consumption`, `quantity`, `qty`, `fuelconsumed`
+  - cost (total): `cost`, `total cost`, `totalcost`, `total price`; `price` (per unit) is used only when no total is given (cost = quantity x price)
+  - full/partial: `isfilltofull`, `filled up` (true values: `1`, `true`, `full`) or `partial_fuelup`, `partial tank`, `partial_fill` (`1` = partial); missed: `missedfuelup`, `missed_fuelup`, `missed fill up`, `missed_fill` (`1`/`true`)
+  - `notes`/`note`, `tags` (space-separated), `extrafield_<name>`, `startingsoc`/`endingsoc` (EV)
+- LubeLogger's own **fuel CSV export header**: `Date,Odometer,FuelConsumed,Cost,FuelEconomy,IsFillToFull,MissedFuelUp,[StartingSoc,EndingSoc],Notes,Tags,extrafield_*` ([StaticHelper.cs](https://github.com/hargata/lubelog/blob/main/Helper/StaticHelper.cs), [ImportController.cs](https://github.com/hargata/lubelog/blob/main/Controllers/Vehicle/ImportController.cs)).
+- Weaknesses to know: dates and numbers are parsed with the server's culture (`DateTime.Parse`, `decimal.Parse(NumberStyles.Any)`), so the export is not locale-safe; the template export writes `Cost` as a currency string (`ToString("C")`); no per-litre price, currency, station or coordinates column; the stored field is called `Gallons` even for litres, unit is a global setting. Export is per vehicle and per record type.
+- Full backup is a **zip** (`MakeBackup`/`RestoreBackup` use `ZipFile`, in [FileHelper.cs](https://github.com/hargata/lubelog/blob/main/Helper/FileHelper.cs)); internal DB is LiteDB, so it is not a practical import source. REST API with JSON exists ([docs](https://docs.lubelogger.com/Advanced/API)), field names not documented there; code models are in [ImportModel.cs](https://github.com/hargata/lubelog/blob/main/Models/Shared/ImportModel.cs).
+
+### Fuelly (web + apps)
+- Official import page and FAQ were blocked (403); information is from search snippets of the official FAQ/import page and from [LubeLogger issue #2](https://github.com/hargata/lubelog/issues/2), which contains real header rows.
+- Web export header: `car_name, model, l/100km | mpg | uk mpg, odometer, km | miles, litres | gallons, price, city_percentage, fuelup_date, date_added, tags, notes, missed_fuelup, partial_fuelup, latitude, longitude, brand`. Headers change with the account's unit setting (including the literal `uk mpg` with a space). ISO dates `2024-01-03`; `price` is per unit here; `partial_fuelup`/`missed_fuelup` are 0/1; **multiple vehicles in one file** (`car_name`). iOS-app export has an extra total-cost column ([issue #2](https://github.com/hargata/lubelog/issues/2)); app export includes fuel-up time, web export did not in 2018 ([forum](https://www.fuelly.com/forums/f2/fuelly-web-export-does-not-include-fuel-up-time-19899.html?nojs=1), unverified here).
+- aCar/Fuelly-app CSV as Hammond reads it: column 0 `Gas` or `Service`, then MPG, date `2006-01-02 15:04` (or 12h with AM/PM), vehicle name, odometer, `Full`/partial, price per unit, quantity, total, octane, brand, location, tags, payment type, tire pressure, notes, expense type ([importService.go](https://github.com/akhilrex/hammond/blob/master/server/service/importService.go)). Hammond's own converter [fuellyconvert](https://github.com/Vilhjalmr26/fuellyconvert) maps the website export to this.
+- Motorist (iOS) imports only Fuelly CSV ([Edovia](https://help.edovia.com/en/motorist/import-export/csv)): shows Fuelly CSV is the closest thing to a de-facto interchange.
+
+### Others (no verifiable spec found)
+- Drivvo: Pro-only CSV export (see above); no column list found. Simply Auto: single consolidated CSV, no columns found. Road Trip, Fuel Buddy, Clevertanken: nothing documented. For these, ask users to send a sample file instead of guessing.
+
+## 3. Is there an interchange standard?
+No. Searches found only fleet or domain specs, none for consumer fuel logs: fuel-card integration formats (e.g. [EROAD fuel API](https://help.eroad.com/au/au-apideveloperresources/au-fuelapi/au-data/), [California FAMS bulk fuel template](https://www.documents.dgs.ca.gov/OFA/FAMS/FAMSBulkFuelTemplateInstructions.pdf)), aviation ([IATA fuel transaction XML](https://www.iata.org/contentassets/2db667ac37c045dbbb537eeb446dd9b2/xml-fuel-transaction.pdf)) and telemetry ([W3C vehicle data](https://www.w3.org/TR/2016/WD-vehicle-data-20160119/), [NIST Vehicle Information Schema](https://www.nist.gov/ctl/pscr/iot-data-foundations-project/common-schemas/vehicle-information-schema)). The practical standard is "Fuelly-style CSV", which LubeLogger, Hammond, Motorist and others read. Conclusion: design our own, and make the CSV a superset of what LubeLogger/Fuelly importers already accept.
+
+## 4. Recommendation
+
+### Import priority (when you get to it)
+1. **Fuelio CSV** (real sample files and converters exist; fuel + costs + stations + units in header; one file per vehicle).
+2. **Spritmonitor CSV** (essential for DACH/Swiss users; tolerant parser: `;`/`,`, decimal comma, `dd.mm.yyyy`, UTF-8/Windows-1252, DE+EN headers; fuelings and costs as separate files; get a real file from a user to confirm headers before shipping).
+3. **Gefuel's own CSV/JSON round trip** (restore from backup) and **LubeLogger CSV** (cheap: same alias table as above; MIT so the alias list can be reimplemented freely with attribution if copied).
+4. **Fuelly web/app CSV** (migrating-away users; header varies with units, multi-vehicle file, price per unit, handle `mpg` vs `l/100km` by ignoring consumption columns and recomputing).
+5. Later and only with a real sample: Drivvo, Simply Auto, aCar `.abp` (zip of XML).
+
+Importer design tips: sniff delimiter/encoding/BOM, normalise headers (lowercase, strip units/brackets), ignore computed consumption columns and recompute, dry-run preview with row warnings, de-duplicate on (vehicle, date, odometer, quantity), map units from file header (Fuelio `Odo (mi)`, Fuelly `miles/gallons`) and convert to metric on import.
+
+### Gefuel CSV export (proposal)
+- UTF-8 (BOM optional, off by default), `,` delimiter, RFC 4180 quoting, LF or CRLF, decimal **point**, no thousands separators, no currency symbols, one header row, one file per record type (`fuelings.csv`, `costs.csv`, `vehicles.csv`), all vehicles in one file with a `vehicle` column.
+- `fuelings.csv` columns: `vehicle, date, odometer_km, quantity_l, price_per_l, total_price, currency, is_full, missed_previous, fuel_type, station, latitude, longitude, notes, tags`.
+  - `date` as ISO 8601: `2026-12-20` or `2026-12-20T14:05:00+01:00` (a local date plus offset is enough for the phone-first use case).
+  - Units are in the column names (`odometer_km`, `quantity_l`); `currency` is an ISO 4217 code (e.g. `CHF`) **per row**, because Fuelio/LubeLogger lack it and Spritmonitor has it. `price_per_l` and `total_price` both stored with the full precision entered (e.g. 3 decimals for price per litre), so re-import does not drift. Booleans `true`/`false` (importers of LubeLogger accept `true`, Fuelio/Fuelly want `0/1`; pick `true/false` plus document it, or offer a "compatibility" export checkbox that writes `Full`/`Missed` 0/1).
+  - Keep LubeLogger-compatible aliases available via a "LubeLogger-compatible" export option (`Date,Odometer,FuelConsumed,Cost,IsFillToFull,MissedFuelUp,Notes,Tags`) since that is a known target.
+- `costs.csv`: `vehicle, date, odometer_km, category, title, amount, currency, notes, tags`.
+- **JSON full backup** (single `.json`, or `.zip` if attachments are added): `{ "format": "gefuel-backup", "version": 1, "exported_at": ISO, "units": {"distance":"km","volume":"l"}, "vehicles":[{id, name, plates:[...], ...}], "fuelings":[{id, vehicle_id, date, odometer_km, quantity_l, price_per_l, total_price, currency, is_full, missed_previous, ...}], "costs":[...], "reminders":[...] }`. Stable ids, explicit `version`, always metric internally (convert on import), unknown fields ignored on read. Do **not** use numeric codes for enums (Fuelio/Spritmonitor do; they are the hardest part to decode); use strings.
+- Round trip test: export -> wipe -> import must give identical records (property test in CI).

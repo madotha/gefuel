@@ -1,0 +1,772 @@
+# Architecture
+
+Technical design for M0 (foundation) and M1 (fuel log). Decisions are listed with a one-line reason. Product rules
+come from the other concept files; where this file is more precise (calculations, access), it is the reference for
+the code. Versions were checked against crates.io, npm and the upstream release pages on 2026-12-20; the lock files
+are the truth afterwards.
+
+## Direction
+
+- Backend: Rust with Axum, API-first. *Why: fast, typed, small; native iOS/Android apps can use the same API.*
+- Frontend: SvelteKit (TypeScript) PWA, built static and served by the backend.
+- Database: PostgreSQL.
+- Deployable as app + database; frontend and API can be separated later.
+- Docker image is multi-arch (amd64 + arm64).
+- Development tools run in containers with pinned versions; the host needs only Docker.
+- Machine-specific values come from a git-ignored `.env`, with a committed `.env.example`.
+- Security and privacy are part of every decision below: deny by default, validated input, parameterised queries,
+  no secrets in logs, no third-party requests from the browser.
+
+## 1. Components and deployment
+
+### Components
+
+| Component | What | Why |
+|---|---|---|
+| `app` container | One Rust binary: JSON API under `/api/v1`, the static PWA, background jobs (exchange rates, clean-up) | One process to run, update and secure |
+| `db` container | PostgreSQL 18 (pinned minor and digest) | Exact decimals, constraints, native `uuidv7()`; 19.0 is too fresh |
+| `backup` container (optional profile) | `pg_dump` nightly, keeps 30 daily + 12 monthly dumps | Concept requirement; same image as `db`, no extra software |
+| Reverse proxy | Not part of Gefuel; the installer brings their own | Every self-hoster already has one; TLS stays in one place |
+
+### Deployment shapes
+
+| Shape | How | Status |
+|---|---|---|
+| A. Default | Compose: `app` + `db` (+ `backup`) behind the reverse proxy | Built and tested in M0 |
+| B. External database | `DATABASE_URL` points to an existing PostgreSQL; `db` service removed | Supported by config only |
+| C. Split frontend | Static files on any web server, `/api` proxied to `app` **on the same origin**; `STATIC_DIR` unset makes the app API-only | Possible later; no CORS, ever |
+| D. Native apps | Talk to `/api/v1` with a bearer token | Later; the API is designed for it |
+
+### Serving the PWA
+
+- The image holds the SvelteKit build in `/app/public`; `tower-http` `ServeDir` serves it, with pre-compressed
+  brotli/gzip files from the build. *Why: no second web server.*
+- Unknown non-API paths return `index.html` (client-side routing). Unknown `/api/...` paths return a JSON 404,
+  never the page.
+- Cache rules: `/_app/immutable/*` one year, `immutable`; `index.html`, `service-worker.js` and the web manifest
+  `no-cache`. *Why: hashed files never change; the shell must update.*
+- Security headers on every response: a strict Content-Security-Policy (below), HSTS, `X-Content-Type-Options:
+  nosniff`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` with
+  everything off except `geolocation=(self)`.
+- CSP: `default-src 'self'; script-src 'self' 'sha256-<start script>'; style-src 'self'; img-src 'self' data: blob:;
+  font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none';
+  form-action 'self'; frame-ancestors 'none'`. The hash of SvelteKit's one inline start script is computed from
+  `index.html` at startup. *Why: injected markup cannot run or send data anywhere.* API responses get
+  `default-src 'none'`.
+
+### Reverse-proxy assumptions
+
+- HTTPS only. `PUBLIC_URL` (required) is the one public origin; it must be `https://`, except `http://localhost`
+  for development. Startup fails otherwise. *Why: service workers and secure cookies need HTTPS anyway.*
+- The app never trusts the `Host` header: cookie flags, origin checks and OIDC redirect URLs come from `PUBLIC_URL`.
+- `X-Forwarded-For` is read only when the direct peer is inside `TRUSTED_PROXIES` (list of CIDR ranges, default
+  empty = header ignored); the right-most address outside that list is the client. *Why: rate limits must not be
+  spoofable.*
+- The app listens on plain HTTP inside the compose network; its port is not published to the host by default
+  beyond what the proxy needs. The database port is never published.
+
+### Container hardening
+
+- `app`: distroless base (pinned by digest), non-root, `read_only: true`, `cap_drop: [ALL]`,
+  `no-new-privileges`, a small `tmpfs` for `/tmp`, memory and PID limits. Health check is a subcommand of the binary
+  (`gefuel healthcheck`). *Why: no shell, no package manager, nothing writable.*
+- `db`: runs as the image's `postgres` user, read-only root filesystem with `tmpfs` for run files, all capabilities
+  dropped, data in a named volume, on an internal network that only `app` and `backup` join.
+- The app keeps no state on disk; everything is in PostgreSQL. *Why: a backup is one dump.*
+
+## 2. Repository layout
+
+```
+backend/            Cargo workspace
+  crates/calc/      pure calculations (no I/O)
+  crates/gefuel/    the server binary
+  migrations/       sqlx migrations
+  .sqlx/            query metadata for offline builds (committed)
+  deny.toml         licence and advisory policy
+frontend/           SvelteKit app
+  messages/         de.json, en.json
+  src/              routes, lib (api, calc, offline, ui), service-worker
+  tests/            Playwright
+testdata/calc/      shared test vectors (JSON) for the Rust and TypeScript calculations
+deploy/
+  compose.yaml      example install: app + db (+ backup profile)
+  compose.dev.yaml  dev stack and tool containers
+  docker/           Dockerfile (production), rust.dev.Dockerfile, node.dev.Dockerfile
+.github/            workflows/
+concept/            this concept
+dev                 the one helper script
+.env.example        every setting, with comments
+CHANGELOG.md
+```
+
+### The `dev` script
+
+Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LTS, PostgreSQL 18, Playwright 1.66.1).
+
+| Command | Does |
+|---|---|
+| `./dev up` / `down` / `logs` | Dev stack: database, backend with reload, Vite dev server |
+| `./dev check` | Fast: formatting, linters, type checks, `sqlx prepare --check`, i18n key parity, repo checks |
+| `./dev test` | Unit and API tests (backend against a real PostgreSQL), frontend unit tests, frontend build |
+| `./dev e2e` | Builds the production image, starts it with a database, runs the browser tests against it |
+| **`./dev ci`** | **The single gate: `check` + `test` + `e2e` + dependency audit. Must pass before a squash merge.** |
+| `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
+| `./dev migrate-check <dump>` | Restores a dump into a throwaway database and runs the migrations (real data stays local) |
+| `./dev hooks` | Installs the local git hooks |
+
+- CI runs the same `./dev ci`. *Why: there are no pull requests, so "passes locally" must mean "passes in CI".*
+- `./dev ci` writes the checked tree hash to a file under `.git/`; the `pre-push` hook (installed by `./dev hooks`,
+  not versioned) refuses to push `main` when the hash does not match. *Why: no unchecked commit becomes public.*
+- Repo checks: no secrets or machine-specific strings (pattern list), workflows linted, actions pinned by SHA,
+  released migrations unchanged, versions in `Cargo.toml`, `package.json` and `CHANGELOG.md` agree.
+
+## 3. Backend
+
+### Crates
+
+| Crate | Contents | Why separate |
+|---|---|---|
+| `gefuel-calc` | Pricing, coupon, currency conversion, consumption. Depends only on `rust_decimal`, `time`, `serde` | Purity is enforced by the dependency list; float arithmetic is denied by a lint |
+| `gefuel` | `main` (serve, `healthcheck`, `admin` subcommands), modules below | One binary |
+
+Modules of `gefuel`: `config`, `error`, `web` (static files, headers, CSRF check), `auth` (password, session, totp,
+oidc, lockout, setup), `access` (principals, car roles, guards), `api` (one file per resource: `instance`, `me`,
+`users`, `invitations`, `cars`, `fuel_stops`, `exchange_rates`, `export`), `db` (queries, grouped per table), `jobs`
+(exchange rates, purge), `openapi`.
+
+Workspace rules: edition 2024, `unsafe_code = "forbid"`, clippy warnings are errors, one version for the whole
+workspace (the Gefuel version).
+
+### Key crates
+
+| Purpose | Crate | Version |
+|---|---|---|
+| HTTP | `axum`, `axum-extra` (cookies), `tower`, `tower-http` | 0.8.9, 0.12.6, 0.5.3, 0.7.1 |
+| Runtime | `tokio` | 1.55 |
+| Database | `sqlx` (postgres, migrate, macros, uuid, time, rust_decimal, rustls) + `sqlx-cli` in the dev image | 0.9.1 |
+| Decimals | `rust_decimal` (serialised as strings) | 1.43.0 |
+| Time, IDs | `time`, `uuid` (v7) | 0.3.55, 1.29.3 |
+| JSON | `serde`, `serde_json` | 1.0.230, 1.0.157 |
+| Errors, logs | `thiserror`, `tracing`, `tracing-subscriber` (JSON) | 2.0.21, 0.1.45, 0.3.24 |
+| Passwords | `argon2` | 0.6.0 |
+| TOTP | `totp-rs` | 6.0.0 |
+| Secret encryption | `chacha20poly1305` | 0.11.0 |
+| OIDC | `openidconnect` | 4.1.0 |
+| Outbound HTTP | the `reqwest` 0.12 that `openidconnect` uses (rustls) | *Why: one HTTP client, not two versions* |
+| Hashing, random | `sha2`, `hmac`, `rand`, `subtle` | 0.11.3, 0.13.0, 0.10.5, 2.6.1 |
+| Rate limiting | `governor` in our own small middleware | 0.10.4 |
+| Proxy ranges | `ipnet` | 2.12.3 |
+| ECB XML | `quick-xml` | 0.42.0 |
+| OpenAPI | `utoipa`, `utoipa-axum` | 6.0.0, 0.3.0 |
+| Policy | `cargo-deny` (advisories, licences, sources), `cargo-chef` (image build cache) | 0.22.3, 0.1.78 |
+
+- Known carry-over: `openidconnect` 4.1.0 still depends on `rsa` 0.9 (advisory RUSTSEC-2023-0071, a private-key
+  timing leak). Gefuel only verifies signatures with public keys, so the advisory is ignored in `deny.toml` with
+  that reason, and removed when upstream moves.
+- No validation, config or secret-wrapper crates: request types are parsed into domain types by hand
+  (`TryFrom`), config is read by hand. *Why: fewer dependencies, and the rules are readable in one place.*
+
+### Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| SQL | `sqlx::query!` / `query_as!` with committed offline metadata; never string-built SQL | Queries are type-checked at compile time and always parameterised |
+| Errors | One `ApiError` enum; responses are `application/problem+json` with a stable `code` (snake_case) and, for validation, `errors: [{field, code}]` | Clients translate codes; no server text leaks into the UI |
+| Internal errors | Logged with a request ID; the client gets `internal` plus that ID | No internals in responses |
+| Input | JSON only, `deny_unknown_fields`, body limit 64 KiB, every field parsed into a bounded type | Validated input, small attack surface |
+| Config | Environment only, read once at startup into `Config`; all problems are reported together, then exit | Fails fast and clearly |
+| Secrets | Wrapped in a type whose `Debug` prints `[redacted]` | Cannot be logged by accident |
+| Logging | JSON lines to stdout: request ID, method, route template, status, duration, user ID. Never bodies, query strings, cookies, `Authorization`, passwords, tokens. Failed logins log the client IP | Useful for operations and fail2ban, without secrets |
+| Versioning | All routes under `/api/v1`; additive changes only within v1; a breaking change means `/api/v2` next to it | Native apps cannot be updated at once |
+| OpenAPI | Yes, generated from code (`utoipa`), committed as `backend/openapi.json`, served at `/api/v1/openapi.json`; `./dev check` fails on drift; TypeScript types are generated from it (`openapi-typescript`) | API-first: one contract for the PWA and later native apps |
+| API shape | Decimals and money as strings, timestamps RFC 3339 with offset, IDs UUID, lists paged by cursor | Exact numbers in every client |
+| Jobs | Tokio tasks inside the app, each guarded by a PostgreSQL advisory lock | No scheduler container |
+
+### Settings (`.env.example`)
+
+`PUBLIC_URL`, `DATABASE_URL`, `SECRET_KEY` (32 random bytes, base64; required), `BIND_ADDR`, `TRUSTED_PROXIES`,
+`INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
+`OIDC_SIGNUP` (`invited` default, `open`), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
+`STATIC_DIR`, plus `GEFUEL_TAG` and database credentials for compose.
+
+## 4. Data
+
+### Rules
+
+| Topic | Decision | Why |
+|---|---|---|
+| Money, litres, km, rates | `NUMERIC` in PostgreSQL, `rust_decimal::Decimal` in Rust, strings in JSON, our own BigInt fixed-point type in TypeScript. No floats anywhere | Numbers must be trusted |
+| Rounding | Half away from zero ("commercial"), once, at the defined step | What receipts do |
+| Currency | ISO 4217 code; a table in code gives the number of decimals (default 2) | CHF/EUR have 2, others 0 or 3 |
+| Timestamps | `timestamptz` for instants. A fuel stop also stores `local_date` and `utc_offset_minutes` as entered | "Monday's stop" stays on Monday for every viewer; periods and exchange rates use the local date |
+| IDs | UUIDv7 everywhere (`DEFAULT uuidv7()`). Fuel stops (and later costs) accept a client-generated UUIDv7 | Sortable, no enumeration, idempotent offline creates |
+| Delete | Cars and fuel stops are soft-deleted (`deleted_at`), purged after 30 days by a job. Everything else is deleted for real | Undo for irreplaceable data; no data kept longer than needed |
+| Concurrent edits | `version` column on cars and fuel stops; an update sends the version it read, a mismatch returns 409 with the current row | Two people share a car |
+| Derived values | Stored at write time by the server (`pump_total` or `pump_price_per_l`, `paid_total`, `paid_total_car`); consumption is never stored, always computed from the ordered stops | Sums are simple; out-of-order edits need no repair |
+| Units | Stored in km and litres only; other units are converted at the edge later | One canonical form |
+
+### Migrations
+
+- `sqlx` migrations in `backend/migrations/`, embedded in the binary, run at startup under sqlx's lock, forward only.
+- A released migration file is never edited (a repo check compares against the last release tag).
+- **The previous release must stay startable.** A release may only add (tables, nullable or defaulted columns,
+  indexes) or relax. Dropping, renaming or tightening something the previous release uses waits one release.
+  The migrator ignores applied migrations it does not know, so the older binary starts on the newer schema.
+- CI proves it from the second release on: migrate with the new binary, then start the previous release's image on
+  that database and run its health check and a smoke request.
+- Before a release, migrations run on a copy of real data (`./dev migrate-check`).
+
+### Schema (M0 + M1)
+
+All tables have `created_at`; mutable ones `updated_at`. `text` columns have length checks. FK = foreign key.
+
+**M0**
+
+| Table | Columns (key ones) | Notes |
+|---|---|---|
+| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`) | Typed columns, not key/value |
+| `users` | `id`, `username` (unique on `lower()`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_car_id`, `failed_logins`, `locked_until`, `password_changed_at`, `disabled_at` | No email needed for the MVP |
+| `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `last_login_at` | OIDC links; several per user possible |
+| `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened) | No IP stored |
+| `login_flows` | `state_hash`, `nonce`, `pkce_verifier`, `return_to`, `link_user_id`, `invitation_id`, `expires_at` (10 min) | One row per running OIDC login |
+| `totp_credentials` | `user_id` PK, `secret_enc`, `confirmed_at`, `last_used_step` | Secret encrypted with `SECRET_KEY` |
+| `totp_recovery_codes` | `id`, `user_id` FK, `code_hash`, `used_at` | 10 single-use codes |
+| `invitations` | `id`, `token_hash`, `kind` (`instance`, `car`), `car_id`, `role`, `created_by`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at` | Token only as hash |
+| `audit_log` | `id`, `at`, `actor_user_id`, `action`, `target_type`, `target_id`, `detail` (jsonb, no secrets) | Logins, role and sharing changes, admin actions |
+
+**M1**
+
+| Table | Columns (key ones) | Notes |
+|---|---|---|
+| `cars` | `id`, `owner_id` FK users, `name`, `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `tank_capacity_l`, `currency`, `distance_unit`, `volume_unit`, `purchase_date`, `purchase_odometer_km`, `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support |
+| `car_plates` | `id`, `car_id` FK, `plate`, `note`, `position`, unique (`car_id`, `plate`) | Several plates per car |
+| `car_members` | `car_id`, `user_id`, `role` (`member`, `read_only`), `invited_by`; PK (`car_id`, `user_id`) | The owner is not in this table |
+| `fuel_stops` | see below | |
+| `exchange_rates` | `rate_date`, `currency`, `eur_rate` NUMERIC(18,8), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published |
+
+`fuel_stops`:
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | uuid | Client- or server-generated UUIDv7 |
+| `car_id` | uuid FK | |
+| `occurred_at`, `local_date`, `utc_offset_minutes` | timestamptz, date, smallint | Not more than one day in the future |
+| `odometer_km` | NUMERIC(8,1), nullable | Null only when the user marks it unknown (a stop added later); the form asks for it otherwise |
+| `is_full` | boolean | Default true |
+| `missed_previous` | boolean | Default false; set by the user only: a fuel-up before this stop was not logged |
+| `volume_l` | NUMERIC(7,3) | > 0 |
+| `price_entry` | `total` or `unit` | Which price the user typed; that one is authoritative |
+| `pump_total` | NUMERIC(12,3) | > 0, in the stop's currency |
+| `pump_price_per_l` | NUMERIC(9,3) | > 0 |
+| `coupon_per_l` | NUMERIC(7,4), nullable | > 0 when set |
+| `paid_total` | NUMERIC(12,3) | > 0, derived or typed |
+| `paid_entry` | `calculated` or `typed` | Typed: stored unchanged, must be > 0 and <= `pump_total`; the form shows the difference to the calculated amount |
+| `currency` | char(3) | |
+| `fx_rate`, `fx_source`, `fx_rate_date` | NUMERIC(18,8), (`same`, `ecb`, `manual`), date | Car currency per 1 unit of stop currency |
+| `paid_total_car` | NUMERIC(12,3) | Derived: what statistics use |
+| `fuel_type` | nullable | Override of the car's |
+| `station_name`, `station_lat`, `station_lon`, `station_osm_id` | text, NUMERIC(9,6) x2, text; all nullable | Latitude and longitude both or neither; `station_osm_id` is filled from M3 |
+| `tags`, `note` | text[] (max 10), text | |
+| `created_by`, `updated_by`, `version`, `deleted_at` | | Index (`car_id`, `occurred_at`) where not deleted |
+
+**Later, shape fixed now**
+
+| Table | Columns | Notes |
+|---|---|---|
+| `api_tokens` (M3) | `id`, `user_id` FK, `name`, `kind` (`personal`, `device`), `prefix`, `token_hash`, `scopes` text[], `car_id` (optional limit), `expires_at` (required), `last_used_at`, `revoked_at` | The auth code already has the seam (section 6) |
+| `car_photos` (M1 or later) | `car_id` PK, `content_type`, `bytes` | In the database, so the container stays read-only and a dump is a full backup |
+| `stations` (M3) | see section 10 | |
+
+## 5. Calculations
+
+All in `gefuel-calc`, as pure functions over plain values. The server is authoritative and stores the results. The
+PWA has the same functions in TypeScript (`frontend/src/lib/calc/`) for the preview before saving and for offline
+use. Both implementations run the same test vectors from `testdata/calc/*.json`. *Why: two implementations cannot
+drift apart unnoticed.*
+
+### Pricing and coupon
+
+Input: `volume_l`, either `pump_total` or `pump_price_per_l` (`price_entry` says which), optional `coupon_per_l`,
+the currency's decimals `d`.
+
+| Step | Formula | Rounding |
+|---|---|---|
+| Typed total | `pump_price_per_l = pump_total / volume_l` | 3 decimals |
+| Typed price per litre | `pump_total = volume_l x pump_price_per_l` | `d` decimals |
+| Amount paid | `paid_total = pump_total - volume_l x coupon_per_l` (no coupon: `= pump_total`); the user may type it instead (`paid_entry = typed`), e.g. when the receipt differs by a cent | `d` decimals, once, at the end |
+| Paid price per litre (display, charts) | `paid_total / volume_l` | 3 decimals |
+
+- The typed value is stored unchanged; the other one is derived by the server. *Why: the receipt's number is
+  never altered by a round trip.*
+- The coupon rule follows the decision log (pump total minus litres x coupon). It differs by rounding from
+  "litres x (price - coupon)"; only the first is used.
+- Errors: volume or price not positive; more decimals than allowed (volume 3, price per litre 3, total `d`, coupon
+  4); `paid_total <= 0` (`coupon_too_large`).
+- Plausibility (litres above tank size, unusual price, large odometer jump, consumption outside 2 to 30 L/100 km)
+  gives warnings in the form that the user can confirm. The server only enforces hard limits.
+
+### Currency
+
+- `fx_rate` = units of the car's currency for 1 unit of the stop's currency. `paid_total_car = paid_total x fx_rate`,
+  rounded to the car currency's decimals.
+- Same currency: `fx_rate = 1`, `fx_source = same`.
+- Automatic rate: the ECB euro reference rates. Cross rate `= eur_rate(car currency) / eur_rate(stop currency)`
+  (EUR itself is 1), rounded to 8 decimals.
+- Which day: the newest published rate with `rate_date <= local_date`, at most 7 days back; the date used is stored
+  in `fx_rate_date`. *Why: the ECB publishes on working days around 16:00 CET, so weekends, holidays and "today,
+  before publication" take the last working day.*
+- No rate found (currency not covered, gap over 7 days, provider off): the rate must be typed; the API answers
+  `fx_rate_required`. A typed rate is stored as `manual` and never replaced.
+- The rate is fixed when the stop is saved. It changes only when the user edits the stop and asks for a refresh.
+  *Why: old numbers do not move.*
+- Source: the backend fetches `eurofxref-daily.xml` from the ECB (once at start, then a few times a day until
+  today's rates are there), the 90-day file on first start, and the full history file once when an older date is
+  needed. The request carries no user data. `FX_PROVIDER=none` switches it off.
+- Offline: the PWA keeps the last rates it has seen. A foreign-currency stop entered offline is queued without a
+  rate (the preview is marked "approximate") or with a typed one; the server sets the rate when it syncs, using the
+  stop's local date.
+- A car's currency can be changed only while the car has no stops. *Why: stored rates point to it.*
+
+### Consumption
+
+Input: a car's stops that are not deleted, sorted by `occurred_at` (ties: odometer, then `id`).
+
+Definitions:
+
+- **Anchor**: a stop with `is_full = true` and a known odometer. Only anchors start or end a calculation.
+- **Segment**: from one anchor to the next. Litres = all `volume_l` of the stops after the first anchor up to and
+  including the second (partial fills included). Distance = difference of the two odometers.
+- **Break**: a stop with `missed_previous = true` (a fuel-up before it was not logged, so litres are missing).
+- A segment is **void** if any stop after its first anchor, up to and including its second, is a break; or if its
+  distance is not positive.
+- `consumption = litres / distance x 100`, only for segments that are not void.
+
+Where the flag belongs: **on the stop itself**, and it voids the whole segment that contains this stop, up to the
+next anchor.
+
+- Flagged full stop with odometer: the segment ending at it is void; it is an anchor, so the next segment starts
+  clean ("a new calculation starts").
+- Stop without odometer (decided 2026-12-20): it is not an anchor, but its litres count in the segment it lies in,
+  like a partial fill. It does not void anything. *Why: its litres are known, so the segment stays exact; only the
+  stop itself cannot be a measuring point.* A full stop without odometer counts the same way, because the tank is
+  full at both anchors of the segment anyway.
+- The wrong reading of the flag would be "it resets the litre counter at this stop": the next full stop would then
+  pair the distance since the last anchor with only part of the litres. The segment rule avoids that.
+- A void segment drops its distance **and** its litres from consumption, so averages stay correct. Its money still
+  counts in all cost statistics.
+
+Further rules:
+
+- Averages over a period: sum of litres divided by sum of distance over the non-void segments ending in the period
+  (by the end anchor's `local_date`), never the mean of per-segment values.
+- Cost per 100 km: the same segments, with `paid_total_car` instead of litres.
+- Shown per stop: an anchor shows the consumption of the segment it ends; partial fills show none.
+- Entering, editing or deleting stops out of order needs no repair, because nothing derived is stored.
+- Odometer order is validated when writing: a stop's odometer must lie between the nearest earlier and later known
+  odometers (by time). Otherwise `odometer_out_of_order` with both neighbours, so the form can say what is wrong.
+- Results are kept unrounded for sums and rounded to 2 decimals in the API (shown with 1).
+
+### Test tables
+
+Pricing (2 decimals unless said):
+
+| # | Case | Expected |
+|---|---|---|
+| P1 | 42.37 L, typed total 78.81 | price 1.860 |
+| P2 | 42.37 L, typed price 1.859 | total 78.77 |
+| P3 | 2.50 L, typed price 1.850 (midpoint 4.625) | total 4.63 |
+| P4 | 40.30 L, total 70.00, coupon 0.05 (midpoint 67.985) | paid 67.99, paid price 1.687, pump price 1.737 |
+| P5 | 42.37 L, total 78.81, coupon 0.05 | paid 76.69 |
+| P6 | no coupon | paid = total |
+| P7 | 10 L, total 0.40, coupon 0.05 | `coupon_too_large` |
+| P8 | currency with 0 decimals: 30.55 L, typed price 171 | total 5224 |
+| P9 | volume 0, negative, 4 decimals; total with 3 decimals in a 2-decimal currency; coupon 0 | errors |
+| P10 | P5 with paid typed as 76.70 | paid 76.70 kept, paid price 1.810 |
+| P11 | Typed paid amount above the pump total, or 0 | errors |
+
+Currency:
+
+| # | Case | Expected |
+|---|---|---|
+| F1 | Stop and car in the same currency | rate 1, `same` |
+| F2 | Stop EUR, car CHF, EUR-CHF 0.9412, paid 60.00 | 56.47 |
+| F3 | Stop CZK (24.500), car CHF (0.9412), paid 1500.00 | rate 0.03841633, 57.62 |
+| F4 | Stop CHF, car EUR | rate 1.06247344 |
+| F5 | Stop on a Sunday, rates up to Friday | Friday's rate, `fx_rate_date` = Friday |
+| F6 | Stop today before publication | Previous working day |
+| F7 | Newest rate 8 days old; currency not in the list | rate required |
+| F8 | Typed rate | used as typed, `manual` |
+| F9 | Conversion result on a midpoint (0.125) | 0.13 |
+
+Consumption (F = full, P = partial, odometer / litres):
+
+| # | Case | Expected |
+|---|---|---|
+| C1 | F 10000; F 10600 / 42 | 7.00 |
+| C2 | F 10000; P 10300 / 20; F 10800 / 36 | 7.00 for the whole segment |
+| C3 | Only one stop; first stop partial | no value; litres before the first anchor are ignored |
+| C4 | F 10000; F 11500 / 40 flagged; F 12000 / 35 | first segment void, second 7.00 |
+| C5 | F 10000; P 10900 / 20 flagged; F 11400 / 30; F 11900 / 35 | first segment void, second 7.00 |
+| C6 | F 10000; stop without odometer / 40; F 11000 / 45; F 11500 / 35 | first segment 8.50 (85 L / 1000 km), second 7.00 |
+| C7 | Stop without odometer as first stop; as last stop | before the first anchor: ignored; after the last anchor: counted once the segment closes |
+| C17 | F 10000; full stop without odometer / 30; F 11000 / 40 | 7.00 (70 L / 1000 km) |
+| C8 | The stops of C2 inserted in every order | same result |
+| C9 | Edit a full stop to partial; delete an anchor; delete a flagged stop | segments merge or become valid again |
+| C10 | Two full stops with the same odometer | void, no division by zero |
+| C11 | Odometer going down (must not pass validation; the function still must not fail) | void |
+| C12 | Segments 500 km / 30 L and 1000 km / 80 L | average 7.33, not 7.00 |
+| C13 | Period borders: segment counted by its end anchor's local date | in exactly one period |
+| C14 | Void segment in a period | excluded from consumption, included in cost |
+| C15 | Two stops at the same time | stable order |
+| C16 | Cost per 100 km with a foreign-currency stop | uses `paid_total_car` |
+
+## 6. Authentication
+
+### Passwords
+
+- Argon2id, 64 MiB memory, 3 passes, 1 lane, 16-byte salt, PHC string. *Why: at or above current OWASP and RFC 9106
+  guidance; about half a second on a small ARM board.* Measured in M0; the parameters are constants.
+- Hashing runs off the async threads, at most 2 at a time. *Why: a login flood cannot use up memory.*
+- A hash with older parameters is redone at the next login.
+- Rules: 12 to 128 characters, no composition rules, not in a built-in list of the most common passwords, not the
+  username.
+- Unknown usernames take the same time and get the same answer as wrong passwords.
+
+### Sessions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Storage | Server-side; the cookie holds 32 random bytes, the database only their SHA-256 | A database dump cannot be used to log in |
+| Cookie | `__Host-gefuel_session`; `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` | Not readable by scripts, HTTPS only, bound to the host |
+| Lifetime | 30 days without use (extended on use), 180 days at most | A phone at the pump must not ask for a login; stolen cookies still end |
+| Rotation | New ID at login, after the TOTP step, on password change, on linking single sign-on. A password change ends all other sessions | No session fixation |
+| Step-up | Password, TOTP, single sign-on links and tokens can be changed only within 10 minutes of typing the password (or a fresh OIDC login) | A borrowed unlocked phone cannot take over the account |
+| Overview | Settings list the user's sessions (device, last use) with "sign out" | Lost phone |
+| Other cookies | Only one more, during an OIDC redirect: `__Host-gefuel_flow`, 10 minutes, deleted at the callback | Strictly necessary; binds the login to the browser that started it |
+
+### CSRF
+
+- Every request that is not `GET` or `HEAD` and carries the session cookie must have `Sec-Fetch-Site: same-origin`,
+  or, if that header is missing, an `Origin` equal to `PUBLIC_URL`. Otherwise 403.
+- Bodies must be `application/json`; no CORS headers are ever sent; `GET` never changes anything.
+- Requests with a bearer token and no cookie are exempt. *Why: no browser adds a bearer token by itself.*
+- No CSRF tokens. *Why: the checks above cover it without state in the page.*
+
+### TOTP
+
+- RFC 6238: SHA-1, 6 digits, 30 seconds, one step of tolerance, 160-bit secret. *Why: works with every
+  authenticator app.*
+- The secret is encrypted with `SECRET_KEY` (XChaCha20-Poly1305). A used time step cannot be used again.
+- Set-up: show the secret as QR code (drawn in the page, no service) and as text, confirm with a code, then show
+  10 recovery codes once (stored as hashes).
+- Login with TOTP: the password step creates a `totp_pending` session (5 minutes) that can only call the TOTP
+  endpoint; success turns it into a new active session.
+- Switching off needs the password and a code. An admin can reset another user's TOTP (audit log).
+- A login through OIDC does not ask for Gefuel's TOTP. *Why: the identity provider is responsible for its own
+  second factor.*
+
+### OIDC (optional per instance)
+
+- On when `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are set. Authorization code flow with PKCE
+  (S256), `state` and `nonce`; scopes `openid profile email`; ID token signature, issuer, audience, expiry and nonce
+  are checked.
+- Discovery happens on first use, not at startup. *Why: the app must start while the identity provider is down.*
+- Redirect URI: `PUBLIC_URL` + `/api/v1/auth/oidc/callback`.
+- Linking: an identity is the pair (issuer, subject). It is linked to a user in exactly three ways: a logged-in
+  user connects it in the settings; a person accepts an invitation with it; or `OIDC_SIGNUP=open` creates a new user
+  at first login. **Never by matching email addresses.** *Why: an email claim must not take over an account.*
+- The identity provider only says who someone is. Roles and car access stay in Gefuel.
+- Logout ends the Gefuel session only.
+
+### Break-glass
+
+- Instance setting `password_login`: `all` (default) or `break_glass` (only admins with a local password may use
+  the password form; everyone else uses single sign-on).
+- The app refuses any change that would leave no enabled admin with a local password.
+- `gefuel admin reset-password <user>` and `gefuel admin reset-totp <user>` run inside the container
+  (`docker compose exec`). *Why: whoever controls the host can always get back in; nobody else can.*
+
+### First run
+
+- At startup with an empty `users` table (in one transaction, under a lock): create `admin` as instance admin with
+  `must_change_password`. The password is `INITIAL_ADMIN_PASSWORD` (at least 12 characters, else startup fails), or
+  20 random characters written once to the log in a clearly marked line. This is the only secret the app ever logs.
+- As long as that generated password was never used, every start creates and prints a new one. *Why: a lost log
+  line is no dead end.*
+- **There is no setup endpoint without login.** The wizard is the normal app, reachable only after logging in as
+  `admin`. Whoever reaches a fresh instance first cannot claim it without access to the environment or the log.
+- A session of a user with `must_change_password` can only call "change password" and "log out"; this is enforced
+  in the same central place as all access (section 7).
+- Wizard: 1. new password (and optionally a different username than `admin`), 2. instance name, language, default
+  currency, 3. TOTP (recommended, can be skipped), 4. connect single sign-on if configured, 5. first car (M1).
+  Then `setup_completed_at` is set.
+- `GET /api/v1/instance` is public and returns only: instance name, languages, whether OIDC is on and its display
+  name, the password-login mode. No version, no user data.
+
+### Rate limiting and lockout
+
+| Limit | Value | Kept in |
+|---|---|---|
+| Per client IP on login, TOTP, invitation and setup endpoints | 10 per minute | Memory |
+| Per account and client IP | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes | Database |
+| Per account over all IPs | 20 failures per hour: 15 minutes pause | Database |
+| Everything else | 300 requests per minute per session or IP | Memory |
+
+- Pauses, never permanent locks; a correct login from another IP stays possible during an IP-bound pause. *Why: the
+  known username `admin` must not make it easy to lock the owner out.*
+- Answers are `429` with `Retry-After`. Failures and pauses go to the audit log.
+
+### API tokens (M3; native apps later)
+
+- Format `gfl_<prefix>_<secret>`, 32 random bytes; shown once; stored as SHA-256 with the prefix for lookup.
+- Always expiring (default 90 days, at most 1 year), revocable, with `last_used_at`.
+- Scopes such as `cars:read`, `stops:read`, `stops:write`, `widget:read`; optionally limited to one car. A token
+  can never do more than its user, never admin actions, never account changes.
+- Sent as `Authorization: Bearer`. Native apps get a `device` token through a login in the system browser (designed
+  with the first native app).
+- From M0 the code knows a `Principal` that is either a session or a token, so tokens are added without touching
+  the endpoints.
+
+## 7. Authorization
+
+### Roles
+
+| Action | Read-only | Member | Owner | Instance admin (not a member) |
+|---|---|---|---|---|
+| See the car, its stops and statistics; export | yes | yes | yes | no |
+| Add, edit, delete stops | no | yes | yes | no |
+| Edit the car, plates | no | no | yes | no |
+| Share, change roles, remove members, transfer ownership, delete the car | no | no | yes | no |
+| Leave the car | yes | yes | after transferring | no |
+| Users, invitations to the instance, instance settings, audit log | no | no | no | yes |
+
+- An instance admin sees how many cars a user has, never their contents.
+- A user who owns cars cannot be deleted until the cars are transferred or deleted.
+
+### One place that decides
+
+- Every `/api/v1` route is in one of three routers: `public` (a short, explicit list), `authenticated`, `admin`.
+  A layer on the whole API rejects anything not in the public list without a valid principal.
+- Handlers get access through extractor types, so the check is in the function signature:
+  `CurrentUser`, `AdminUser`, and `CarAccess<Read>`, `CarAccess<Write>`, `CarAccess<Own>`.
+- All car data lives under `/api/v1/cars/{car_id}/...`. `CarAccess` loads the role of the principal for that car:
+  no role gives **404** (the car's existence is not revealed), a role that is too low gives 403.
+- Database functions for car data take a `CarAccess` value, not a bare car ID, and that value can only be created
+  by the extractor. Child rows are always fetched with `WHERE id = $1 AND car_id = $2`. *Why: a handler that forgot
+  the check does not compile, and an ID from another car finds nothing.*
+- Token scopes and `must_change_password` are checked in the same extractors.
+
+### Invitations
+
+- No email in the MVP: an invitation is a link with a random token (32 bytes, stored as hash, valid 7 days, single
+  use, revocable). The inviter shares it themselves (share sheet, QR code).
+- The token is in the URL fragment (`/invite#...`) and sent to the API in a request body. *Why: it never appears in
+  proxy or server logs.*
+- Car invitation: created by the owner with a role (`member` or `read_only`). The page shows only the car's name,
+  the inviter's display name and the role. A logged-in user accepts with one tap.
+- Instance invitation: created by an admin; lets a new person create an account (password, or single sign-on when
+  configured).
+- Setting `invite_new_users`: `admins` (default) means a car invitation works only for people who already have an
+  account; `everyone` lets a car invitation also create the account.
+- There is no user search or list for non-admins. *Why: no way to find out who has an account.*
+
+### Tests that prove deny by default
+
+- A test walks every route in the OpenAPI document: without a principal, every route outside the public list
+  answers 401. A new route is covered automatically.
+- For every car route: a logged-in user without a role gets 404, and each role gets exactly what the table above
+  says (generated from one matrix in the test code).
+- Child IDs from another car (stop of car B under car A's path) give 404.
+- Admin routes give 403 to non-admins; admins get 404 on other people's cars.
+- A session with `must_change_password` or `totp_pending` is refused everywhere else.
+- The public list itself is compared against a fixed list in the test, so adding to it is a visible change.
+
+## 8. Frontend
+
+### Stack
+
+| Purpose | Choice | Version | Why |
+|---|---|---|---|
+| Framework | SvelteKit with Svelte 5, `adapter-static`, single-page mode (`ssr = false`, fallback `index.html`) | 3.5, 5.63, 4.0.1 | Static files, no Node.js in production |
+| Build | Vite | 8.4 | |
+| Language | TypeScript, strict | 6.0 (7.x exists; wait until the Svelte tooling supports it) | |
+| i18n | Paraglide JS | 3.5 | Typed message functions, unused texts drop out of the bundle |
+| Offline store | `idb` | 8.0.4 | Thin, typed IndexedDB wrapper |
+| Icons | `@lucide/svelte`, only the imported icons are bundled | 1.94 | No icon font, no CDN |
+| Tests | Vitest, Playwright, `@axe-core/playwright` | 5.1, 1.66.1, 4.14 | |
+| Lint | ESLint, Prettier, `svelte-check` | 10, 3.10, 4.8 | |
+| API types | `openapi-typescript` (generated from `backend/openapi.json`) | 7.13 | One contract |
+
+No UI framework and no CSS framework. *Why: an iOS-like look is a small set of own components; less to update.*
+
+### Routes
+
+`/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/cars`, `/cars/[id]`, `/cars/[id]/sharing`,
+`/settings`, `/admin`, `/login`, `/setup`, `/invite`.
+
+- The root layout loads `/api/v1/me` and `/api/v1/instance` and redirects to `/login` or `/setup`. This is
+  convenience only; the server decides.
+- Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the car
+  switcher. From 1100 px: side navigation.
+
+### Languages
+
+- `messages/de.json` (base) and `messages/en.json`; no text in components.
+- Language: the account's setting, else the browser's language, else German.
+- Test: both files have the same keys and the same placeholders per key; the build fails on a missing key.
+- Numbers, money and dates are formatted with `Intl` using the browser's region. *Why: German in Switzerland and
+  in Germany write numbers differently.*
+
+### Design system
+
+- Own components in `src/lib/ui/` (button, field, number field, switch, segmented control, list, tile, sheet,
+  toast, tab bar, navigation bar), styled with CSS custom properties (colour, spacing, radius, type scale).
+- System font stack. *Why: looks native on each platform and loads no font.*
+- Teal accent as one token; text on teal and teal on background are chosen to pass contrast (checked by axe).
+  Custom colours later change only tokens.
+- Light and dark by `prefers-color-scheme`, with a user override.
+- Phone rules built into the components: targets at least 44 x 44 px, inputs at 16 px, safe-area insets, `100dvh`,
+  reduced motion respected.
+- Two fixed breakpoints: 700 px and 1100 px.
+
+### Number inputs
+
+- A `NumberField` component: `<input type="text" inputmode="decimal">` (odometer: `inputmode="numeric"`), never
+  `type="number"`. *Why: `type="number"` rejects the decimal comma in some browser and language combinations.*
+- Accepts comma and point as decimal separator; grouping characters are removed; the value is a decimal string that
+  goes into the BigInt fixed-point type. Too many decimals are refused while typing.
+- `enterkeyhint` moves through the form (litres, price, odometer, save). Date and time use the native picker.
+
+### PWA and service worker
+
+- Web manifest with own icons, `display: standalone`, theme colours for light and dark.
+- SvelteKit's own service worker (`src/service-worker.ts`), written by hand, no Workbox. *Why: small and readable.*
+- It caches the app shell and static files (hashed files cache-first) and answers navigations from the cached shell
+  when offline. **It never caches or answers `/api` requests.** *Why: no personal data in a cache nobody clears.*
+- Updates: a new version waits; the app shows "update available" and reloads on tap, never in the middle of a form.
+
+### Offline queue for fuel stops
+
+- IndexedDB stores: `outbox` (stops waiting to be sent) and `cache` (the user, cars, recent stops, last odometer,
+  last exchange rates) so the form can prefill, check and calculate offline.
+- Offline scope in M1: **creating** fuel stops. Editing and deleting need a connection. *Why: creates cannot
+  conflict with each other; this keeps the rules small.*
+- Create: the client makes a UUIDv7 and sends `POST /api/v1/cars/{car}/fuel-stops` with it. The same ID again
+  returns the stored stop and changes nothing (idempotent), so a retry after a lost answer is safe.
+- Sync runs when the app starts, comes to the foreground or goes online, and by a "sync now" button; one car's
+  stops in time order. (Background Sync is not available on iOS, so the app does it itself.)
+
+| Server answer | What the client does |
+|---|---|
+| 201, or 200 for a repeat | Remove from the outbox, replace with the server's stop |
+| Network error, 5xx, 429 | Keep, try again later with growing pauses |
+| 401 | Stop syncing, ask to log in; the outbox stays and is sent only for the same user |
+| 422, 403, 404, 409 | Keep, mark "needs attention" with the reason; the user corrects and retries, or discards. Nothing is dropped silently |
+
+- A waiting stop shows a "not synced yet" icon in the history and the detail view, and a count on the dashboard.
+  Its consumption is calculated locally and marked as provisional.
+- Logging out clears the cache. If the outbox is not empty, the app warns first.
+- The app asks for persistent storage (`navigator.storage.persist()`).
+
+### Charts (M3, candidates)
+
+| Library | For | Against |
+|---|---|---|
+| LayerChart 2.17 (MIT) | Svelte components, SVG, styled by our tokens, dark mode for free | Brings several d3 modules |
+| uPlot 1.6 (MIT) | Very small and fast | Canvas: own work for theme and accessibility |
+| Chart.js 4.6 (MIT) | Well known | Larger, canvas |
+
+Decided in M3 by bundle size and how it looks on a phone. All are bundled from npm; nothing is loaded from a CDN.
+
+## 9. Testing and CI
+
+### Tests
+
+| Kind | Where | What |
+|---|---|---|
+| Unit | `gefuel-calc`, `frontend/src/lib/calc` | The tables of section 5 from `testdata/calc/`; a property test that insertion order never changes consumption results |
+| Unit | Backend modules | Parsing and limits of every input type, CSRF check, proxy header handling, lockout timing, CSP string |
+| API | `backend/crates/gefuel/tests`, against a real PostgreSQL (one fresh database per test) | Every endpoint, the access matrix of section 7, idempotent create, version conflicts, first-run setup, OIDC against a small test provider |
+| Migration | CI | Fresh database migrates; previous release starts on the new schema |
+| Frontend unit | Vitest | Number parsing, i18n key parity, outbox state machine (with `fake-indexeddb`) |
+| Browser | Playwright against the production image | Projects: phone WebKit (iPhone size), phone Chromium (360 px wide), desktop Chromium |
+
+Browser tests cover: login, wizard, the fuel-stop flow with a tap count, offline create and later sync, both
+languages, light and dark. Every page is checked with axe; a helper asserts every interactive element is at least
+44 x 44 px; a test fails on any CSP violation and on any request to another origin.
+
+A test that fails only sometimes is a bug: no automatic retries in CI.
+
+### Workflows (GitHub-hosted runners only)
+
+| Workflow | Trigger | Jobs |
+|---|---|---|
+| `checks.yml` | Push to `main`, weekly, manual | `./dev ci`, split into parallel jobs (check, test, e2e) on `ubuntu-24.04`; image build smoke test on `ubuntu-24.04-arm` |
+| `release.yml` | Tag `vX.Y.Z` | Check that the tag is on `main` and matches the version and the changelog; build the image natively on `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm` (arm64); start each with a database and run the health check; push by digest to GHCR; join into one manifest tagged `X.Y.Z`, `X.Y`, `X`, `latest`; provenance and SBOM attestations; GitHub release from the changelog section |
+| `rebuild.yml` | Weekly | Rebuild the newest release with fresh base images; move `X`, `X.Y`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
+
+- Every action is pinned by commit SHA with the version as a comment; workflows start with `permissions: {}` and
+  each job gets only what it needs (`packages: write` only in the publishing jobs).
+- No emulation: each architecture builds on its own runner. *Why: Rust under QEMU is very slow.*
+- Caches: Docker layer cache and the cargo/npm caches of the tool containers, keyed by lock files.
+- Runner labels are checked at scaffold time; a newer Ubuntu label is used when both architectures have it.
+
+### Dependency updates (decided 2026-12-20)
+
+- Dependabot **alerts** only (and secret scanning with push protection). No Dependabot version or security update
+  pull requests, and no `dependabot.yml`. *Why: those create branches on GitHub, and only `main` is ever there.*
+- `./dev outdated` lists newer versions of crates, npm packages, base images and pinned actions (cooldown: versions
+  younger than 7 days are shown but not proposed). Updates are applied on a local branch, checked with `./dev ci`
+  and merged like any change. Alerts are answered the same way, at once.
+- The weekly `rebuild.yml` keeps base images fresh in between.
+
+## 10. Maps, stations and fuel prices
+
+- **Rule: the browser never talks to a third party.** Every map, station or price request goes to our backend, so
+  `connect-src 'self'` stays. Device location is used only when the user taps for it and is sent only to our backend.
+- MVP (M1): the station is free text plus optional pin coordinates on the stop. No external requests.
+- M3 direction (provider details stay open until then):
+  - Stations: a local extract of OpenStreetMap fuel stations in a `stations` table (`osm_id`, `name`, `brand`,
+    `lat`, `lon`, `country`, `updated_at`), loaded by an admin command; nearest-station queries run on our server.
+    A stop stores the OSM ID and a copy of the name. OpenStreetMap is credited (ODbL) wherever the data is shown.
+  - Maps: a self-hosted vector tile file (PMTiles) from a read-only mounted folder, served by the app with range
+    requests and drawn with MapLibre GL JS in its CSP build, so `worker-src 'self'` also stays. Without a map file
+    the app shows coordinates and a pin without a background map.
+  - Prices: optional server-side providers per country, off by default, keys in `.env`.
+
+## 11. M0 build order
+
+Each step is one local branch, squash-merged after `./dev ci` passes.
+
+| # | Step | Done when |
+|---|---|---|
+| 1 | Dev containers and `dev` script (`up`, `cargo`, `npm`, `psql`), `.env.example`, `.gitignore` additions | `./dev cargo --version` and `./dev npm --version` work on a machine with only Docker |
+| 2 | Backend skeleton: workspace, `config`, logging, `error`, `GET /api/v1/health`, `healthcheck` subcommand | A test calls the endpoint; a bad config lists all problems and exits |
+| 3 | Database: pool, migrator, first migration (`instance_settings`, `users`, `sessions`, `audit_log`), API test harness with a fresh database per test | `./dev test` runs an API test against PostgreSQL |
+| 4 | `gefuel-calc` crate with the pricing functions and `testdata/calc/` | Pricing table P1 to P9 passes; the float lint is active |
+| 5 | Frontend skeleton: SvelteKit static, design tokens, first UI components, i18n with both languages and the key-parity test | `./dev npm run build` gives a static site; the parity test fails when a key is removed |
+| 6 | Static serving, security headers, CSP with the script hash, cache rules | The backend serves the PWA; a unit test pins the CSP |
+| 7 | `./dev check`, `./dev test`, `./dev ci`, repo checks, `cargo-deny`, the `pre-push` hook | `./dev ci` passes and fails for a seeded formatting error, lint error and fake secret |
+| 8 | Password login, sessions, CSRF check, lockout and rate limits, logout, session list | API tests for all of section 6 "Sessions", "CSRF" and "Rate limiting" |
+| 9 | Central access layer: routers, `CurrentUser`, `AdminUser`, the deny-by-default route test, OpenAPI document and generated types | A route added without a guard makes the test fail |
+| 10 | First run: `admin` creation, generated password, forced change, wizard pages, `gefuel admin` subcommands | Browser test goes from a fresh database to a finished setup |
+| 11 | Production image and `deploy/compose.yaml` with hardening, `backup` profile | `./dev e2e` runs against the image; the container runs read-only as non-root |
+| 12 | Browser test base: three projects, axe, 44 px helper, CSP and third-party request guards | Login and wizard pass on all projects |
+| 13 | CI: `checks.yml`, pinned actions, `./dev outdated`, Dependabot alerts on | Green on `main`, on amd64 and arm64 |
+| 14 | TOTP with recovery codes | API and browser tests incl. replay and wrong codes |
+| 15 | OIDC: login, linking in the settings, break-glass setting, test provider in the dev stack | API tests for the flow, for refused email matching and for login while the provider is down |
+| 16 | Invitations to the instance, admin user list | Access tests; token never in logs |
+| 17 | PWA: manifest, icons, service worker with update prompt | Installable; opens offline to the shell; no `/api` in any cache |
+| 18 | `release.yml`, `rebuild.yml`, changelog, first tag `v0.1.0` | Multi-arch image on GHCR; the empty app runs behind its public address with OIDC |
+
+M1 then starts with the consumption and currency functions (tables C and F), the car and stop tables, and the
+quick-fill form.
+
+## 12. Decisions of 2026-12-20 (were open questions)
+
+1. Dependabot: alerts only, no update pull requests; `./dev outdated` instead (section 9).
+2. A stop without odometer counts its litres in its segment and is only not a measuring point (section 5).
+3. A car's currency can be changed only while the car has no stops; every stop keeps its own currency.
+4. The amount paid can be typed instead of calculated (section 5).
+5. A login through the identity provider does not ask for Gefuel's TOTP.
+6. Sessions: 30 days without use, 180 days at most.

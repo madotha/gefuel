@@ -1,0 +1,65 @@
+# Gefuel concept
+
+Gefuel is a self-hosted, phone-first fuel log that also tracks other vehicle expenses, to show what driving a car really costs. It is fast at the pump (a stop in under 15 seconds), modern on the desktop, and available in German and English. Users can share cars with each other. It is built for a household first and installable by anyone later.
+
+## Goals
+
+- Log a fuel stop quickly and see recent fuel prices at a glance.
+- Overview of all expenses of a car or several cars.
+- Several users manage the same car, by inviting each other.
+
+## Non-goals
+
+- No business fleet manager; Gefuel stays a personal/household app.
+
+## Success criteria
+
+- A fuel stop is logged in under 15 seconds at the pump.
+- The statistics are checked monthly and the numbers can be trusted.
+- No vital information is forgotten when entering data or reading stats.
+
+## Files
+
+- [users-and-access.md](users-and-access.md): users, roles, sign-in, setup wizard
+- [flows.md](flows.md): core flows
+- [scope.md](scope.md): MVP vs later, milestones
+- [data-model.md](data-model.md): fields and calculations
+- [statistics.md](statistics.md): statistics, dashboard, widget API
+- [ux.md](ux.md): look, phone rules, languages, help
+- [architecture.md](architecture.md): stack direction
+- [security-and-privacy.md](security-and-privacy.md): requirements
+- [operations.md](operations.md): backups, releases, workflow, testing, licence
+- [research/](research/): import formats; stations, maps and fuel prices (sources linked)
+
+The concept is the source of truth; app and concept are kept in sync both ways. Name: Gefuel (Fuel + Gefühl); logo and colours are worked out along the way (simple logo, e.g. a drop and a heart; bright teal default).
+
+## Decision log
+
+Newest first.
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-20 | Dependabot alerts only, no update pull requests; updates via a local `./dev outdated` | Its pull requests would create branches on GitHub |
+| 2026-12-20 | A stop with unknown odometer counts its litres but is not a measuring point | Keeps consumption exact instead of dropping a whole stretch |
+| 2026-12-20 | Car currency changeable only while the car has no stops; each stop keeps its own currency | Stored exchange rates point to the car's currency |
+| 2026-12-20 | Amount paid can be typed instead of calculated | Receipts can differ by a cent |
+| 2026-12-20 | OIDC login skips Gefuel's TOTP; sessions 30 days idle, 180 days at most | The identity provider secures its own login; few logins on the phone |
+| 2026-12-20 | Money and quantities as exact decimals, never floating point | Sums and comparisons must be exact |
+| 2026-12-20 | Technical design in [architecture.md](architecture.md) | Base for M0 and M1 |
+| 2026-12-20 | Odometer is required for a normal stop; it can be marked unknown for a stop added later | Consumption needs distance |
+| 2026-12-20 | Several cars per user are MVP, with a default car and a switcher in the top bar | Households own more than one car |
+| 2026-12-20 | Plate is optional; a car can have several plates | Swapped or seasonal plates |
+| 2026-12-20 | Coupon: user types pump total and coupon value per litre (default 0.05 in the main currency unit); app shows the amount paid before saving | The user can check the paid price before logging; stats use what was really paid |
+| 2026-12-20 | Each stop stores its currency and the exchange rate to the car's currency on that day (ECB-like free daily rates, or typed in); stats in the car's currency | Fuelling abroad must give comparable numbers |
+| 2026-12-20 | Reminders go out as web push to the installed PWA; email and Telegram later | No SMTP or bot setup needed for the MVP |
+| 2026-12-20 | Instance admin role besides per-car roles; sign-up by invitation or OIDC first, open sign-up later with legal pages; first-run setup wizard with a default `admin` user | Safe by default, easy first install |
+| 2026-12-20 | Licence AGPL-3.0-or-later; name "Gefuel" and logo excluded (all rights reserved) | Changes to hosted copies must be shared; the brand stays protected |
+| 2026-12-20 | No branches on GitHub; only `main` | Share results, keep work in progress private |
+| 2026-12-20 | Backups: nightly dumps kept 30 days plus 12 monthly; dashboard widget shows days since last stop and the last stop's litres and price; custom colours and editable dashboard after the MVP | Small irreplaceable data; keep the MVP focused |
+| 2026-12-20 | CI on GitHub-hosted runners | Free for public repos, no own runners to maintain |
+| 2026-12-20 | Stack "full": Rust/Axum, SvelteKit PWA, PostgreSQL, API-first | Fast, typed, secure; native iOS/Android apps can follow on the same API |
+| 2026-12-20 | Milestones M0 to M4 (see [scope.md](scope.md)) | Each ends in something usable |
+| 2026-12-18 | Public GitHub repo, only `main` pushed, local development branches | Share the result, keep work in progress private |
+| 2026-12-18 | Inspired by LubeLogger's feature set (ideas only, no code) | Features fit; no code reuse |
+| 2026-12-18 | Own app instead of existing fuel-log apps | Some need a subscription, some are not phone-friendly |
+| 2026-12-18 | Working title Gefuel (Fuel + Gefühl) | Short, memorable |

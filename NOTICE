@@ -1,0 +1,22 @@
+Gefuel
+Copyright (C) 2026 madotha
+
+The source code of Gefuel is free software: you can redistribute it and/or
+modify it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the License,
+or (at your option) any later version. See LICENSE.
+
+If you run a modified version of Gefuel for others over a network, the AGPL
+requires you to offer them its source code.
+
+Not covered by the AGPL (all rights reserved):
+- the name "Gefuel",
+- the Gefuel logo in every form, including the image files and drawings of it
+  in this repository.
+A fork may use the code, but must use its own name and logo.
+
+Third-party parts keep their own licenses; they are installed as
+dependencies and listed in their own package metadata.
+
+Gefuel's feature set is inspired by LubeLogger (MIT); no LubeLogger code is
+used.
