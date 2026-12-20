@@ -23,14 +23,16 @@ missing_panics_doc = "allow"
 
 [workspace.dependencies]
 axum = "0.8.9"
+base64 = "0.22.1"
 ipnet = "2.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.10.9"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros", "uuid", "time"] }
 thiserror = "2.0.21"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "time", "io-util"] }
 tower = { version = "0.5.3", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["limit"] }
+tower-http = { version = "0.7.1", features = ["limit", "fs"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std", "json"] }
 uuid = { version = "1.29.3", features = ["v7"] }

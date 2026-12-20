@@ -31,6 +31,9 @@ Stack
 Tools (each runs in a fresh container, as your user)
   cargo <args>    Run cargo in the Rust container, e.g. ./dev cargo --version
   npm <args>      Run npm in the Node.js container, e.g. ./dev npm --version
+  serve           Smoke run: starts the database, then the server with the
+                  built frontend (frontend/build, see ./dev npm run build), published
+                  on 127.0.0.1:$DEV_PORT only
   psql [args]     PostgreSQL prompt in the dev database (stack must be up)
   fmt             Format all code (added in step 7)
 
@@ -47,7 +50,7 @@ USAGE
 # Runs a tool container; -T when there is no terminal (scripts, CI).
 run_tool() {
   local flags=()
-  while [[ "$1" == -e ]]; do flags+=("$1" "$2"); shift 2; done
+  while [[ "$1" == -e || "$1" == -p ]]; do flags+=("$1" "$2"); shift 2; done
   local service="$1"; shift
   local tty=()
   [[ -t 0 && -t 1 ]] || tty=(-T)
@@ -64,6 +67,11 @@ case "$cmd" in
   logs)   "${COMPOSE[@]}" logs -f "$@" ;;
   cargo)  run_tool rust cargo "$@" ;;
   npm)    run_tool node npm "$@" ;;
+  serve)
+    "${COMPOSE[@]}" up -d --wait db
+    port="$(sed -n 's/^DEV_PORT=//p' .env | tail -n 1)"
+    run_tool -p "127.0.0.1:${port:-8080}:8080" rust cargo run -- serve
+    ;;
   psql)
     tty=(); [[ -t 0 && -t 1 ]] || tty=(-T)
     "${COMPOSE[@]}" exec ${tty[@]+"${tty[@]}"} db sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@"

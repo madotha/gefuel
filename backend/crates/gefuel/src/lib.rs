@@ -7,4 +7,6 @@ pub mod error;
 pub mod healthcheck;
 pub mod logging;
 pub mod secret;
+pub mod security;
+pub mod static_app;
 pub mod web;

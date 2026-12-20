@@ -3,7 +3,7 @@
 //! Every problem is collected and reported together, so an operator fixes the
 //! whole file in one go instead of one error per restart.
 
-use std::{fmt, net::SocketAddr};
+use std::{fmt, net::SocketAddr, path::PathBuf};
 
 use ipnet::IpNet;
 use tracing::level_filters::LevelFilter;
@@ -28,6 +28,9 @@ pub struct Config {
     pub trusted_proxies: Vec<IpNet>,
     pub log_level: LevelFilter,
     pub log_format: LogFormat,
+    /// Directory with the built web app (must contain `index.html`). `None`: the
+    /// server answers the API only.
+    pub static_dir: Option<PathBuf>,
 }
 
 /// One invalid or missing setting.
@@ -165,6 +168,22 @@ impl Config {
             },
         };
 
+        let static_dir = match get("STATIC_DIR") {
+            None => Some(None),
+            Some(value) => {
+                let dir = PathBuf::from(value.trim());
+                if dir.join("index.html").is_file() {
+                    Some(Some(dir))
+                } else {
+                    fail(
+                        "STATIC_DIR",
+                        "must be a directory that contains index.html (the built web app)",
+                    );
+                    None
+                }
+            }
+        };
+
         match (
             public_url,
             database_url,
@@ -172,6 +191,7 @@ impl Config {
             trusted_proxies,
             log_level,
             log_format,
+            static_dir,
         ) {
             (
                 Some(public_url),
@@ -180,6 +200,7 @@ impl Config {
                 Some(trusted_proxies),
                 Some(log_level),
                 Some(log_format),
+                Some(static_dir),
             ) => Ok(Self {
                 public_url,
                 database_url,
@@ -187,6 +208,7 @@ impl Config {
                 trusted_proxies,
                 log_level,
                 log_format,
+                static_dir,
             }),
             _ => Err(ConfigError(problems)),
         }
@@ -316,6 +338,27 @@ mod tests {
         assert!(parse_public_url("https://a.example/app").is_err());
         assert!(parse_public_url("https://user@a.example").is_err());
         assert!(parse_public_url("a.example").is_err());
+    }
+
+    #[test]
+    fn static_dir_must_hold_an_index() {
+        let dir = std::env::temp_dir().join(format!("gefuel-config-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let value = dir.to_str().unwrap();
+        let mut pairs = VALID.to_vec();
+        pairs.push(("STATIC_DIR", value));
+        let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+        assert_eq!(error.0[0].variable, "STATIC_DIR");
+        std::fs::write(dir.join("index.html"), "<!doctype html>").unwrap();
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(config.static_dir.as_deref(), Some(dir.as_path()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            Config::from_lookup(lookup(&VALID))
+                .unwrap()
+                .static_dir
+                .is_none()
+        );
     }
 
     #[test]

@@ -118,3 +118,9 @@ input {
 		transition-duration: 0.01ms !important;
 	}
 }
+
+/* The wrapper around the app (src/app.html) adds no box. It is styled here, not
+   with a style attribute, because the Content-Security-Policy forbids inline styles. */
+#app {
+	display: contents;
+}

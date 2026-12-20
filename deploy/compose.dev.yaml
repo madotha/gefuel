@@ -1,7 +1,7 @@
 # Development stack and tool containers. Use it through ./dev, not directly.
 # ./dev passes the host user's ids (HOST_UID, HOST_GID) and the settings from .env.
-# Nothing is published on the network: the database is reachable only from the
-# other containers and through `./dev psql`.
+# The database is never published: it is reachable only from the other containers
+# and through `./dev psql`. Only `./dev serve` publishes the app, on 127.0.0.1.
 
 name: gefuel-dev
 
@@ -41,6 +41,14 @@ services:
       # Build from the committed query metadata (backend/.sqlx) so cargo works
       # without a running database; `./dev prepare` refreshes it.
       SQLX_OFFLINE: "true"
+      # Settings for `./dev serve` (cargo run); the built frontend is served from
+      # frontend/build. Tests do not read these (they pass their own settings).
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      BIND_ADDR: ${BIND_ADDR:-0.0.0.0:8080}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      STATIC_DIR: /work/frontend/build
 
   # Node.js toolchain for one-off commands: ./dev npm <args>
   node:

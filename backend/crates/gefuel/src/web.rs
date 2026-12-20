@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Instant};
 
 use axum::{
-    Router,
+    Extension, Router,
     extract::{MatchedPath, Request},
     http::{HeaderValue, StatusCode},
     middleware::{self, Next},
@@ -19,6 +19,8 @@ use crate::{
     config::Config,
     db,
     error::{ApiError, REQUEST_ID},
+    security::{self, SecurityPolicy},
+    static_app::{self, StaticApp},
 };
 
 /// JSON bodies are small; anything bigger is refused.
@@ -30,14 +32,32 @@ pub struct AppState {
     pub pool: PgPool,
 }
 
+/// Like [`try_router`]; panics when `STATIC_DIR` cannot be read (tests, where
+/// the configuration is known good).
 pub fn router(state: AppState) -> Router {
-    Router::new()
-        .nest("/api/v1", api::router())
-        // Not an API route: later the static app is served here.
-        .fallback(api::not_found)
+    try_router(state).expect("STATIC_DIR must hold a readable index.html")
+}
+
+/// The whole app: `/api/v1`, the static web app (when `STATIC_DIR` is set),
+/// security headers on every response.
+pub fn try_router(state: AppState) -> std::io::Result<Router> {
+    let mut policy = SecurityPolicy {
+        app_csp: None,
+        hsts: state.config.public_url.starts_with("https://"),
+    };
+    let mut app = Router::new().nest("/api/v1", api::router());
+    app = if let Some(dir) = &state.config.static_dir {
+        let files = StaticApp::load(dir)?;
+        policy.app_csp = Some(security::app_csp(&files.index_html));
+        app.fallback(static_app::handler).layer(Extension(files))
+    } else {
+        app.fallback(api::not_found)
+    };
+    Ok(app
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
         .layer(middleware::from_fn(request_context))
-        .with_state(state)
+        .layer(middleware::from_fn_with_state(policy, security::middleware))
+        .with_state(state))
 }
 
 /// Gives every request an ID (never taken from the client), returns it in
@@ -87,7 +107,7 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error + Sen
         config: Arc::new(config),
         pool,
     };
-    axum::serve(listener, router(state))
+    axum::serve(listener, try_router(state)?)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
