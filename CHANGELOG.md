@@ -19,7 +19,8 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   secret came from, never its value. Back up `secrets/` together with the dumps.
 - The install keeps its data in folders next to `compose.yaml` (`postgres/`, `secrets/`, `backup/`) instead of
   Docker volumes (`POSTGRES_PATH` can move the database to a named volume, e.g. on Docker Desktop); the backup
-  script is part of `compose.yaml`, so no other file is needed. `.env.example` is grouped from "try it" to a
+  script is part of `compose.yaml`, so no other file is needed. Both compose networks have explicit subnets
+  (`GEFUEL_SUBNET`, `GEFUEL_INTERNAL_SUBNET`), so Docker never picks one that overlaps the LAN. `.env.example` is grouped from "try it" to a
   full setup, the image version is set with `GEFUEL_VERSION`, and the README has a quick start and a prompt for
   setting Gefuel up with an AI agent.
 - Release workflows: a tag `vX.Y.Z` builds the image natively for amd64 and arm64, tests it with the quick start

@@ -68,7 +68,9 @@ are the truth afterwards.
   come from the proxy, and all users share one rate limit and one set of login pauses. When requests carry
   `X-Forwarded-For` from a private or loopback peer while the list is empty, the app logs one warning per process
   (without the header's content). The example `deploy/compose.yaml` presets it to the subnet of its `web` network (set explicitly in the
-  file, default from a private range, changeable with `GEFUEL_SUBNET`), which is where the proxy reaches the app from.
+  file, default from a private range, changeable with `GEFUEL_SUBNET`), which is where the proxy reaches the app from. The `internal`
+  network (database, app, backup) gets an explicit subnet as well (`GEFUEL_INTERNAL_SUBNET`), so Docker never
+  picks one that overlaps the LAN when its automatic pool is used up.
 - `PUBLIC_URL` is kept in normal form (lower-case scheme and host, no default port, no trailing slash), so the
   `Origin` comparison does not depend on how it was typed.
 - The app listens on plain HTTP inside the compose network; its port is published only on `127.0.0.1` by default
@@ -244,7 +246,7 @@ none), `SECRET_KEY` (32 random bytes, base64; required unless `SECRETS_DIR` is s
 `OIDC_SIGNUP` (`invited` default: only an invitation creates an account through the provider; `open`: an unknown
 identity gets a new account at its first sign-in, username suggested from `preferred_username` or `email`), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
 `STATIC_DIR`. The compose file adds `GEFUEL_VERSION`, `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
-`GEFUEL_SUBNET`, `POSTGRES_PATH`, `BACKUP_PATH`, `BACKUP_HOUR`, `BACKUP_KEEP_DAILY` and `BACKUP_KEEP_MONTHLY` (in
+`GEFUEL_SUBNET`, `GEFUEL_INTERNAL_SUBNET`, `POSTGRES_PATH`, `BACKUP_PATH`, `BACKUP_HOUR`, `BACKUP_KEEP_DAILY` and `BACKUP_KEEP_MONTHLY` (in
 `deploy/.env.example`, grouped from "try it" to a full setup). None of them is required.
 
 ## 4. Data

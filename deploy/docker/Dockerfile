@@ -27,14 +27,16 @@ ENV SQLX_OFFLINE=true \
     CARGO_TARGET_DIR=/cargo-target
 COPY backend/ ./
 # Parallel compile jobs; empty means cargo's default (all CPUs). ./dev image passes
-# CARGO_BUILD_JOBS from .env, so local builds leave room for other services.
-ARG CARGO_BUILD_JOBS=
+# CARGO_BUILD_JOBS from .env, so local builds leave room for other services. Not named
+# CARGO_BUILD_JOBS here: a build argument is also an environment variable, and cargo
+# refuses an empty CARGO_BUILD_JOBS.
+ARG BUILD_JOBS=
 # The registry and the build output live in cache mounts (fast rebuilds); the binary
 # is copied out of the cache mount because the mount is not part of the image.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/cargo-target \
-    cargo build --release --locked -p gefuel ${CARGO_BUILD_JOBS:+--jobs "$CARGO_BUILD_JOBS"} \
+    cargo build --release --locked -p gefuel ${BUILD_JOBS:+--jobs "$BUILD_JOBS"} \
     && install -D -m 0755 /cargo-target/release/gefuel /out/gefuel
 
 # --- Stage 3: the final image ---------------------------------------------------

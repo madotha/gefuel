@@ -254,9 +254,14 @@ networks:
     ipam:
       config:
         - subnet: ${GEFUEL_SUBNET:-10.213.80.0/24} # repo-check: allow
-  # The database network: no route to the outside, only app and backup join it.
+  # The database network: no route to the outside, only app and backup join it. Its
+  # subnet is set explicitly too, so Docker never picks one that overlaps your LAN when
+  # its own address pool is used up; change GEFUEL_INTERNAL_SUBNET when it clashes.
   internal:
     internal: true
+    ipam:
+      config:
+        - subnet: ${GEFUEL_INTERNAL_SUBNET:-10.213.81.0/24} # repo-check: allow
 
 volumes:
   # Used only with POSTGRES_PATH=postgres-data; Compose creates it only then.

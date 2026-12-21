@@ -196,7 +196,7 @@ audit_all() {
 
 # Builds the production image for the host architecture (BuildKit).
 image_build() {
-  docker build --quiet --build-arg "CARGO_BUILD_JOBS=$(env_value CARGO_BUILD_JOBS 4)" \
+  docker build --quiet --build-arg "BUILD_JOBS=$(env_value CARGO_BUILD_JOBS 4)" \
     -f deploy/docker/Dockerfile -t gefuel:dev . >/dev/null
   echo "Built gefuel:dev ($(docker image inspect gefuel:dev --format '{{.Size}}' | awk '{printf "%.1f MB", $1 / 1000000}'))"
 }
