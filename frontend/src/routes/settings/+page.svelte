@@ -14,6 +14,7 @@
 	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { backToHome } from '#lib/nav.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { providerName } from '#lib/sso/name.ts';
@@ -24,6 +25,8 @@
 	import { Button, Cell, ListGroup, Notice, SegmentedControl, TextField } from '#lib/ui/index.ts';
 
 	let { data } = $props();
+
+	const back = backToHome();
 
 	let status = $state<TotpStatus | null>(null);
 	let enrolling = $state(false);
@@ -506,6 +509,6 @@
 	{/if}
 
 	<div class="actions">
-		<Button variant="plain" onclick={() => goto(resolve('/'))}>{m.action_back()}</Button>
+		<Button variant="plain" onclick={back}>{m.action_back()}</Button>
 	</div>
 </main>

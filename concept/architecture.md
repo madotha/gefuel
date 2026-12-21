@@ -835,6 +835,9 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   convenience only; the server decides.
 - Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the car
   switcher. From 1100 px: side navigation.
+- "Back" goes up one level, never straight to the dashboard from a deeper view. A view inside a page (an opened
+  list item, such as a user in the administration) is a history entry of its own, so the phone's back gesture and
+  the button lead to the same place.
 
 ### Languages
 

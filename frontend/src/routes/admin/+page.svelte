@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, pushState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -14,6 +14,7 @@
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { backToHome } from '#lib/nav.ts';
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
 	import { Button, Cell, ListGroup, Notice, SegmentedControl } from '#lib/ui/index.ts';
 
@@ -23,7 +24,8 @@
 
 	let users = $state<AdminUserInfo[]>([]);
 	let nextCursor = $state<string | null>(null);
-	let selectedId = $state<string | null>(null);
+	// The open user lives in the history entry, so "Back" and the back gesture return to the list.
+	const selectedId = $derived(page.state.user ?? null);
 	const selected = $derived(users.find((user) => user.id === selectedId) ?? null);
 	// A destructive action waits for "confirm" first.
 	let confirming = $state<Action | null>(null);
@@ -98,12 +100,25 @@
 		}
 	});
 
-	function select(id: string | null) {
-		selectedId = id;
+	const toHome = backToHome();
+
+	function reset() {
 		confirming = null;
 		oneTimePassword = '';
 		message = notice = '';
 		pending = null;
+	}
+
+	function select(id: string) {
+		reset();
+		pushState('', { user: id });
+	}
+
+	function back() {
+		if (selectedId) {
+			reset();
+			history.back();
+		} else toHome();
 	}
 
 	const doneText: Record<Action, () => string> = {
@@ -263,9 +278,6 @@
 				{/if}
 			</div>
 		{/if}
-		<div class="actions">
-			<Button variant="plain" onclick={() => select(null)}>{m.admin_all_users()}</Button>
-		</div>
 	{:else}
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 		{#if message}<Notice>{message}</Notice>{/if}
@@ -316,7 +328,7 @@
 	{/if}
 
 	<div class="actions">
-		<Button variant="plain" onclick={() => goto(resolve('/'))}>{m.action_back()}</Button>
+		<Button variant="plain" onclick={back}>{m.action_back()}</Button>
 	</div>
 </main>
 

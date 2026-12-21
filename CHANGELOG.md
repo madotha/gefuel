@@ -8,6 +8,14 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.1.3] - 2026-12-21
+
+### Fixed
+
+- "Back" in the administration and the settings goes up one level: from an opened user to the user list, from
+  there to the dashboard. The opened user is a history entry of its own, so the phone's back gesture leads to the
+  same place.
+
 ## [0.1.2] - 2026-12-21
 
 ### Fixed

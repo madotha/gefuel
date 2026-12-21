@@ -165,7 +165,17 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expect(page.getByText('Mitglied · deaktiviert', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Aktivieren', exact: true })).toBeVisible();
 	await checkPage(page);
+
+	// "Back" goes up one level: to the list, then to the dashboard; the back gesture does the same.
+	const mia = page.getByRole('button', { name: /^mia Mitglied/ });
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await expect(mia).toBeVisible();
+	await mia.click();
+	await expect(page.getByRole('button', { name: 'Aktivieren', exact: true })).toBeVisible();
+	await page.goBack();
+	await expect(mia).toBeVisible();
+	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await expectHome(page);
 	await signOut(page);
 
 	// 1 request: refused like a wrong password.
