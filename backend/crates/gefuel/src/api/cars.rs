@@ -73,7 +73,7 @@ impl FuelType {
         }
     }
 
-    fn parse(stored: &str) -> Self {
+    pub(super) fn parse(stored: &str) -> Self {
         match stored {
             "petrol" => Self::Petrol,
             "diesel" => Self::Diesel,
@@ -284,7 +284,7 @@ impl Typed<'_> {
 }
 
 /// The first car (1886): nothing older is a purchase date.
-fn earliest_date() -> Date {
+pub(super) fn earliest_date() -> Date {
     Date::from_calendar_date(1886, Month::January, 1).expect("a valid date")
 }
 
@@ -331,7 +331,7 @@ fn parse_date(typed: &str) -> Option<Date> {
     Date::from_calendar_date(year, month, day).ok()
 }
 
-fn date_text(date: Date) -> String {
+pub(super) fn date_text(date: Date) -> String {
     format!(
         "{:04}-{:02}-{:02}",
         date.year(),
@@ -340,7 +340,7 @@ fn date_text(date: Date) -> String {
     )
 }
 
-fn decimal_text(value: Decimal) -> String {
+pub(super) fn decimal_text(value: Decimal) -> String {
     value.normalize().to_string()
 }
 
@@ -860,7 +860,7 @@ mod tests {
         assert!(normalize_plate(&"A".repeat(20)).is_ok());
     }
 
-    /// The hook for fuel stops (step 5): with stops, the currency is locked.
+    /// With stops, the currency is locked (through the API: `tests/fuel_stops.rs`).
     #[test]
     fn the_currency_is_locked_once_the_car_has_stops() {
         assert!(check_currency_change("CHF", "EUR", 0).is_ok());

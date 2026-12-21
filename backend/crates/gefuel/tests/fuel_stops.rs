@@ -1,0 +1,1288 @@
+//! Fuel stops through the API (architecture, sections 4, 5 and 7). The role
+//! matrix of the routes is in `tests/cars.rs`; the calculations run the shared
+//! vectors of `testdata/calc/` here once more, through the server.
+
+mod common;
+
+use std::{collections::BTreeSet, path::PathBuf, str::FromStr, time::Duration};
+
+use axum::{
+    Router,
+    http::{Method, StatusCode},
+};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use common::{Call, NewUser, Reply, app, burst, call, count, create_user, get_as, login};
+
+const PASSWORD: &str = "correct horse battery";
+
+async fn user(pool: &PgPool, name: &str) -> Uuid {
+    create_user(pool, name, PASSWORD, NewUser::default()).await
+}
+
+async fn seed_car(pool: &PgPool, owner: Uuid, currency: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO cars (owner_id, name, fuel_type, currency)
+         VALUES ($1, 'Car', 'petrol', $2) RETURNING id",
+    )
+    .bind(owner)
+    .bind(currency)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn seed_member(pool: &PgPool, car: Uuid, user: Uuid, role: &str) {
+    sqlx::query("INSERT INTO car_members (car_id, user_id, role) VALUES ($1, $2, $3)")
+        .bind(car)
+        .bind(user)
+        .bind(role)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// An owner who is signed in, with one car in CHF.
+struct Setup {
+    pool: PgPool,
+    app: Router,
+    token: String,
+    owner: Uuid,
+    car: Uuid,
+}
+
+async fn setup(pool: PgPool) -> Setup {
+    let owner = user(&pool, "owner").await;
+    let car = seed_car(&pool, owner, "CHF").await;
+    let app = app(pool.clone());
+    let token = login(&app, "owner", PASSWORD).await;
+    Setup {
+        pool,
+        app,
+        token,
+        owner,
+        car,
+    }
+}
+
+fn stops(car: Uuid) -> String {
+    format!("/api/v1/cars/{car}/fuel-stops")
+}
+
+fn id_of(reply: &Reply) -> Uuid {
+    reply.json["id"].as_str().unwrap().parse().unwrap()
+}
+
+/// 40 L for 80.00 in the car's currency on a day of March 2026.
+#[allow(clippy::needless_pass_by_value)] // reads better with `json!` at the calls
+fn stop(day: u8, odometer: Value) -> Value {
+    json!({
+        "occurred_at": format!("2026-03-{day:02}T08:00:00+01:00"), "odometer_km": odometer,
+        "volume_l": "40", "price_entry": "total", "pump_total": "80.00"
+    })
+}
+
+fn with(mut body: Value, changes: &Value) -> Value {
+    for (key, value) in changes.as_object().unwrap() {
+        body[key] = value.clone();
+    }
+    body
+}
+
+/// The body of an edit that changes nothing, from an answer.
+fn edit_of(stop: &Value) -> Value {
+    let mut body = json!({});
+    for key in [
+        "version",
+        "occurred_at",
+        "odometer_km",
+        "is_full",
+        "missed_previous",
+        "volume_l",
+        "price_entry",
+        "coupon_per_l",
+        "paid_entry",
+        "currency",
+        "fuel_type",
+        "station_name",
+        "station_lat",
+        "station_lon",
+        "tags",
+        "note",
+    ] {
+        body[key] = stop[key].clone();
+    }
+    let price = if stop["price_entry"] == "total" {
+        "pump_total"
+    } else {
+        "pump_price_per_l"
+    };
+    body[price] = stop[price].clone();
+    if stop["paid_entry"] == "typed" {
+        body["paid_total"] = stop["paid_total"].clone();
+    }
+    body
+}
+
+impl Setup {
+    fn post(&self, car: Uuid, body: &Value) -> Call {
+        call(Method::POST, &stops(car))
+            .token(&self.token)
+            .json(body)
+    }
+
+    async fn create(&self, body: &Value) -> Reply {
+        self.post(self.car, body).send(&self.app).await
+    }
+
+    async fn created(&self, body: &Value) -> Value {
+        let reply = self.create(body).await;
+        reply.assert(StatusCode::CREATED);
+        reply.json
+    }
+
+    fn path(&self, id: &Value) -> String {
+        format!("{}/{}", stops(self.car), id.as_str().unwrap())
+    }
+
+    async fn get(&self, id: &Value) -> Reply {
+        get_as(&self.path(id), &self.token).send(&self.app).await
+    }
+
+    async fn put(&self, id: &Value, body: &Value) -> Reply {
+        call(Method::PUT, &self.path(id))
+            .token(&self.token)
+            .json(body)
+            .send(&self.app)
+            .await
+    }
+
+    async fn delete(&self, id: &Value) -> Reply {
+        call(Method::DELETE, &self.path(id))
+            .token(&self.token)
+            .send(&self.app)
+            .await
+    }
+
+    async fn restore(&self, id: &Value) -> Reply {
+        call(Method::POST, &format!("{}/restore", self.path(id)))
+            .token(&self.token)
+            .send(&self.app)
+            .await
+    }
+
+    /// (state, L/100 km) of a stop as it is now.
+    async fn consumption(&self, id: &Value) -> (String, Value) {
+        let reply = self.get(id).await;
+        reply.assert(StatusCode::OK);
+        let consumption = &reply.json["consumption"];
+        (
+            consumption["state"].as_str().unwrap().to_owned(),
+            consumption["l_per_100km"].clone(),
+        )
+    }
+
+    async fn set_currency(&self, version: i64, currency: &str) -> Reply {
+        self.currency_call(self.car, version, currency)
+            .send(&self.app)
+            .await
+    }
+
+    fn currency_call(&self, car: Uuid, version: i64, currency: &str) -> Call {
+        call(Method::PUT, &format!("/api/v1/cars/{car}"))
+            .token(&self.token)
+            .json(&json!({
+                "version": version, "name": "Car", "fuel_type": "petrol", "currency": currency
+            }))
+    }
+}
+
+fn field_codes(reply: &Reply) -> BTreeSet<(String, String)> {
+    reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    codes(&reply.json["errors"])
+}
+
+fn codes(errors: &Value) -> BTreeSet<(String, String)> {
+    errors
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["field"].as_str().unwrap().to_owned(),
+                e["code"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn one(field: &str, code: &str) -> BTreeSet<(String, String)> {
+    BTreeSet::from([(field.to_owned(), code.to_owned())])
+}
+
+fn vectors(name: &str) -> Vec<Value> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/calc");
+    let text = std::fs::read_to_string(path.join(name)).unwrap();
+    let file: Value = serde_json::from_str(&text).unwrap();
+    file["cases"].as_array().unwrap().clone()
+}
+
+fn dec(value: &Value) -> Decimal {
+    Decimal::from_str(
+        value
+            .as_str()
+            .unwrap_or_else(|| panic!("no decimal: {value}")),
+    )
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_stop_is_stored_and_answered_as_entered(pool: PgPool) {
+    let s = setup(pool).await;
+    let id = Uuid::now_v7();
+    let reply = s
+        .create(&json!({
+            "id": id, "occurred_at": "2026-03-08T00:30:00+02:00", "odometer_km": "12345.60",
+            "is_full": false, "missed_previous": true, "volume_l": "40.300",
+            "price_entry": "total", "pump_total": "70.0", "coupon_per_l": "0.0500",
+            "fuel_type": "diesel", "station_name": " Main Street ", "station_lat": "47.123456",
+            "station_lon": "-8.5", "tags": ["trip", " Trip ", "winter"], "note": "line 1\nline 2"
+        }))
+        .await;
+    reply.assert(StatusCode::CREATED);
+    let mut answer = reply.json.clone();
+    for key in ["created_at", "updated_at"] {
+        assert!(answer.as_object_mut().unwrap().remove(key).is_some());
+    }
+    assert_eq!(
+        answer,
+        json!({
+            "id": id, "occurred_at": "2026-03-08T00:30:00+02:00", "local_date": "2026-03-08",
+            "odometer_km": "12345.6", "is_full": false, "missed_previous": true,
+            "volume_l": "40.3", "price_entry": "total", "pump_total": "70.00",
+            "pump_price_per_l": "1.737", "coupon_per_l": "0.05", "paid_entry": "calculated",
+            "paid_total": "67.99", "paid_price_per_l": "1.687", "currency": "CHF",
+            "fx_rate": "1", "fx_source": "same", "fx_rate_date": null, "paid_total_car": "67.99",
+            "fuel_type": "diesel", "station_name": "Main Street", "station_lat": "47.123456",
+            "station_lon": "-8.5", "tags": ["trip", "winter"], "note": "line 1\nline 2",
+            "consumption": { "state": "none", "l_per_100km": null }, "version": 1
+        })
+    );
+    assert_eq!(s.get(&json!(id)).await.json, reply.json);
+
+    // The defaults, and an ID made by the server.
+    let reply = s.create(&stop(9, json!(null))).await;
+    reply.assert(StatusCode::CREATED);
+    assert_eq!(id_of(&reply).get_version_num(), 7);
+    assert_eq!(reply.json["is_full"], true);
+    assert_eq!(reply.json["missed_previous"], false);
+    assert_eq!(reply.json["odometer_km"], Value::Null);
+    assert_eq!(reply.json["currency"], "CHF");
+    assert_eq!(reply.json["tags"], json!([]));
+
+    // Unchanged values sent back are no change.
+    let reply = s.put(&reply.json["id"], &edit_of(&reply.json)).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["version"], 1);
+
+    let (created, updated): (Uuid, Uuid) =
+        sqlx::query_as("SELECT created_by, updated_by FROM fuel_stops WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+    assert_eq!((created, updated), (s.owner, s.owner));
+}
+
+/// Table P of the architecture through the API.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn pricing_vectors_through_the_api(pool: PgPool) {
+    let s = setup(pool).await;
+    for case in vectors("pricing.json") {
+        let input = &case["input"];
+        // Currencies with 0, 2 and 3 decimals, on a car in the same one.
+        let currency = match input["currency_decimals"].as_u64().unwrap() {
+            0 => "JPY",
+            2 => "CHF",
+            3 => "KWD",
+            other => panic!("{other} decimals"),
+        };
+        let car = seed_car(&s.pool, s.owner, currency).await;
+        let mut body = json!({ "occurred_at": "2026-03-08T08:00:00Z", "odometer_km": null });
+        for (key, value) in input.as_object().unwrap() {
+            if key != "currency_decimals" {
+                body[key] = value.clone();
+            }
+        }
+        let reply = s.post(car, &body).send(&s.app).await;
+        let what = format!("{}: {}", case["id"], reply.json);
+        if let Some(expected) = case["expected"].as_object() {
+            assert_eq!(reply.status, StatusCode::CREATED, "{what}");
+            for (key, value) in expected {
+                assert_eq!(dec(&reply.json[key]), dec(value), "{key} of {what}");
+            }
+            assert_eq!(
+                reply.json["paid_total_car"], reply.json["paid_total"],
+                "{what}"
+            );
+        } else {
+            assert_eq!(field_codes(&reply), codes(&case["errors"]), "{what}");
+        }
+    }
+}
+
+/// Table C of the architecture through the API: every case logged stop by
+/// stop, newest first, then read as a list.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn consumption_vectors_through_the_api(pool: PgPool) {
+    let s = setup(pool).await;
+    for case in vectors("consumption.json") {
+        let name = case["id"].as_str().unwrap();
+        let car = seed_car(&s.pool, s.owner, "CHF").await;
+        let mut inputs = case["stops"].as_array().unwrap().clone();
+        // IDs that sort like the ones in the vectors: they break ties.
+        inputs.sort_by_key(|stop| stop["id"].as_str().unwrap().to_owned());
+        let ids: Vec<Uuid> = inputs.iter().map(|_| Uuid::now_v7()).collect();
+        let mut refused = false;
+        for (input, id) in inputs.iter().zip(&ids).rev() {
+            let mut body = json!({
+                "id": id, "price_entry": "total", "pump_total": input["paid_total_car"],
+                "missed_previous": input["missed_previous"].as_bool().unwrap_or(false)
+            });
+            for key in ["occurred_at", "odometer_km", "is_full", "volume_l"] {
+                body[key] = input[key].clone();
+            }
+            // C16: a stop in another currency; only the converted amount counts.
+            if input.get("paid_total").is_some() {
+                body["currency"] = json!("CZK");
+                body["pump_total"] = input["paid_total"].clone();
+                body["fx_rate"] = json!("0.03841633");
+            }
+            let reply = s.post(car, &body).send(&s.app).await;
+            if reply.code() == "odometer_out_of_order" {
+                refused = true;
+                break;
+            }
+            assert_eq!(reply.status, StatusCode::CREATED, "{name}: {}", reply.json);
+            assert_eq!(reply.json["local_date"], input["local_date"], "{name}");
+            assert_eq!(
+                dec(&reply.json["paid_total_car"]),
+                dec(&input["paid_total_car"]),
+                "{name}"
+            );
+        }
+        // C11 is the one the validation refuses.
+        assert_eq!(refused, name == "C11", "{name}");
+        if refused {
+            continue;
+        }
+        let list = get_as(&stops(car), &s.token).send(&s.app).await;
+        list.assert(StatusCode::OK);
+        let got: Vec<(String, Value)> = list.json["stops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .map(|stop| {
+                let id: Uuid = stop["id"].as_str().unwrap().parse().unwrap();
+                let index = ids.iter().position(|known| *known == id).unwrap();
+                let consumption = match stop["consumption"]["state"].as_str().unwrap() {
+                    "none" => Value::Null,
+                    "void" => json!("void"),
+                    "known" => stop["consumption"]["l_per_100km"].clone(),
+                    other => panic!("{other}"),
+                };
+                (
+                    inputs[index]["id"].as_str().unwrap().to_owned(),
+                    consumption,
+                )
+            })
+            .collect();
+        let expected: Vec<(String, Value)> = case["expected"]["stops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|stop| {
+                (
+                    stop["id"].as_str().unwrap().to_owned(),
+                    stop["consumption"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(got, expected, "{name}");
+    }
+}
+
+/// C9: edits, deletes and restores change the consumption of the stops after
+/// them without any repair.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn consumption_follows_edits_deletes_and_restores(pool: PgPool) {
+    let s = setup(pool).await;
+    s.created(&stop(1, json!("10000"))).await;
+    let middle = s.created(&stop(5, json!("10500"))).await;
+    assert_eq!(middle["consumption"]["l_per_100km"], "8.00");
+    let last = s.created(&stop(9, json!("11000"))).await;
+    let known = |value: &str| ("known".to_owned(), json!(value));
+    assert_eq!(s.consumption(&last["id"]).await, known("8.00"));
+
+    // Full to partial: the segments merge (80 L over 1000 km).
+    let body = with(edit_of(&middle), &json!({ "is_full": false }));
+    let partial = s.put(&middle["id"], &body).await;
+    partial.assert(StatusCode::OK);
+    assert_eq!(partial.json["consumption"]["state"], "none");
+    assert_eq!(s.consumption(&last["id"]).await, known("8.00"));
+    // Unknown odometer: the litres still count.
+    let body = with(
+        edit_of(&partial.json),
+        &json!({ "is_full": true, "odometer_km": null, "volume_l": "20" }),
+    );
+    let unknown = s.put(&middle["id"], &body).await;
+    unknown.assert(StatusCode::OK);
+    assert_eq!(s.consumption(&last["id"]).await, known("6.00"));
+    // Flagged: the segment is void.
+    let body = with(edit_of(&unknown.json), &json!({ "missed_previous": true }));
+    s.put(&middle["id"], &body).await.assert(StatusCode::OK);
+    let void = ("void".to_owned(), Value::Null);
+    assert_eq!(s.consumption(&last["id"]).await, void);
+    // Deleted: only the last stop's litres are left; restored: void again.
+    s.delete(&middle["id"]).await.assert(StatusCode::NO_CONTENT);
+    assert_eq!(s.consumption(&last["id"]).await, known("4.00"));
+    s.restore(&middle["id"]).await.assert(StatusCode::OK);
+    assert_eq!(s.consumption(&last["id"]).await, void);
+}
+
+/// Table F as far as it needs no stored ECB rates (those come in step 13).
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn exchange_rates(pool: PgPool) {
+    let s = setup(pool).await;
+    let foreign = |rate: Value, total: &str| {
+        let mut body = with(
+            stop(8, json!(null)),
+            &json!({ "currency": "EUR", "pump_total": total }),
+        );
+        if !rate.is_null() {
+            body["fx_rate"] = rate;
+        }
+        body
+    };
+    // F1: the same currency is always 1, even with a typed rate.
+    let body = with(
+        stop(8, json!(null)),
+        &json!({ "currency": "CHF", "fx_rate": "0.95" }),
+    );
+    let same = s.created(&body).await;
+    assert_eq!(
+        (&same["fx_rate"], &same["fx_source"]),
+        (&json!("1"), &json!("same"))
+    );
+    // F2 with a typed rate, F8, F9.
+    for (rate, total, expected) in [
+        ("0.9412", "60.00", "56.47"),
+        ("0.95", "60.00", "57.00"),
+        ("0.125", "1.00", "0.13"),
+    ] {
+        let stop = s.created(&foreign(json!(rate), total)).await;
+        assert_eq!(stop["paid_total_car"], expected);
+        assert_eq!(stop["fx_rate"], rate);
+        assert_eq!(stop["fx_source"], "manual");
+        assert_eq!(stop["fx_rate_date"], Value::Null);
+        assert_eq!(stop["paid_total"], total);
+    }
+    // The converted amount has the decimals of the car's currency.
+    let yen = seed_car(&s.pool, s.owner, "JPY").await;
+    let reply = s
+        .post(yen, &foreign(json!("162.35"), "60.01"))
+        .send(&s.app)
+        .await;
+    reply.assert(StatusCode::CREATED);
+    assert_eq!(reply.json["paid_total_car"], "9743");
+    // F7: no rate known, so it must be typed.
+    let reply = s.create(&foreign(Value::Null, "60.00")).await;
+    assert_eq!(field_codes(&reply), one("fx_rate", "fx_rate_required"));
+    for (rate, code) in [
+        ("0", "not_positive"),
+        ("-1", "not_positive"),
+        ("0.123456789", "too_many_decimals"),
+        ("10000000000", "too_large"),
+        ("1,5", "invalid"),
+        // In range itself, but not the amount it gives.
+        ("0.00000001", "not_positive"),
+        ("9999999999", "too_large"),
+    ] {
+        let reply = s.create(&foreign(json!(rate), "60.00")).await;
+        assert_eq!(field_codes(&reply), one("fx_rate", code), "{rate}");
+    }
+}
+
+/// The rate is fixed when the stop is saved; an edit changes it only when
+/// another one is typed or the currency changes.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_edit_keeps_the_exchange_rate(pool: PgPool) {
+    let s = setup(pool).await;
+    let body = with(
+        stop(8, json!(null)),
+        &json!({ "currency": "EUR", "fx_rate": "0.95" }),
+    );
+    let stop = s.created(&body).await;
+    // As if the server had found the rate (step 13).
+    sqlx::query("UPDATE fuel_stops SET fx_source = 'ecb', fx_rate_date = '2026-03-06'")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    // Another amount and an earlier day: same rate, new amount in CHF.
+    let body = with(
+        edit_of(&stop),
+        &json!({ "pump_total": "100", "occurred_at": "2026-03-01T08:00:00+01:00" }),
+    );
+    let reply = s.put(&stop["id"], &body).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["paid_total_car"], "95.00");
+    assert_eq!(reply.json["fx_source"], "ecb");
+    assert_eq!(reply.json["fx_rate_date"], "2026-03-06");
+    // Another currency needs its own rate.
+    let body = with(edit_of(&reply.json), &json!({ "currency": "USD" }));
+    let refused = s.put(&stop["id"], &body).await;
+    assert_eq!(field_codes(&refused), one("fx_rate", "fx_rate_required"));
+    // A typed one replaces the ECB rate.
+    let body = with(edit_of(&reply.json), &json!({ "fx_rate": "0.90" }));
+    let reply = s.put(&stop["id"], &body).await;
+    assert_eq!(reply.json["paid_total_car"], "90.00");
+    assert_eq!(reply.json["fx_source"], "manual");
+    assert_eq!(reply.json["fx_rate_date"], Value::Null);
+    // Back to the car's currency.
+    let body = with(edit_of(&reply.json), &json!({ "currency": "CHF" }));
+    let reply = s.put(&stop["id"], &body).await;
+    assert_eq!(reply.json["fx_source"], "same");
+    assert_eq!(reply.json["paid_total_car"], "100.00");
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn fields_are_checked_and_reported_together(pool: PgPool) {
+    let s = setup(pool).await;
+    let reply = s
+        .create(&json!({
+            "occurred_at": "yesterday", "volume_l": "x", "price_entry": "unit",
+            "pump_total": "80", "coupon_per_l": "0.12345", "paid_entry": "typed",
+            "currency": "XXX", "fx_rate": "1e3", "station_name": "x".repeat(101),
+            "station_lat": "91", "tags": ["x".repeat(31)], "note": "a\u{202e}b"
+        }))
+        .await;
+    let expected: BTreeSet<(String, String)> = [
+        ("occurred_at", "invalid"),
+        ("odometer_km", "required"),
+        ("volume_l", "invalid"),
+        ("pump_total", "not_allowed"),
+        ("pump_price_per_l", "required"),
+        ("coupon_per_l", "too_many_decimals"),
+        ("paid_total", "required"),
+        ("currency", "unknown_currency"),
+        ("fx_rate", "invalid"),
+        ("station_name", "too_long"),
+        ("station_lat", "out_of_range"),
+        ("station_lon", "required"),
+        ("tags", "too_long"),
+        ("note", "invalid"),
+    ]
+    .into_iter()
+    .map(|(field, code)| (field.to_owned(), code.to_owned()))
+    .collect();
+    assert_eq!(field_codes(&reply), expected);
+
+    let tomorrow = time::OffsetDateTime::now_utc() + time::Duration::hours(25);
+    let tomorrow = tomorrow
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    for (changes, field, code) in [
+        (json!({ "id": Uuid::nil() }), "id", "invalid"),
+        (
+            json!({ "id": Uuid::from_u128(4 << 76 | 2 << 62) }),
+            "id",
+            "invalid",
+        ),
+        (
+            json!({ "occurred_at": tomorrow }),
+            "occurred_at",
+            "out_of_range",
+        ),
+        (
+            json!({ "odometer_km": "-1" }),
+            "odometer_km",
+            "out_of_range",
+        ),
+        (
+            json!({ "odometer_km": "10000000" }),
+            "odometer_km",
+            "out_of_range",
+        ),
+        (
+            json!({ "odometer_km": "1.25" }),
+            "odometer_km",
+            "too_many_decimals",
+        ),
+        (json!({ "paid_total": "80" }), "paid_total", "not_allowed"),
+        (
+            json!({ "station_lat": "1", "station_lon": "180.1" }),
+            "station_lon",
+            "out_of_range",
+        ),
+        (
+            json!({ "station_lat": "1.1234567", "station_lon": "1" }),
+            "station_lat",
+            "too_many_decimals",
+        ),
+    ] {
+        let reply = s.create(&with(stop(8, json!(null)), &changes)).await;
+        assert_eq!(field_codes(&reply), one(field, code), "{changes}");
+    }
+    // A float, an unknown enum value or an unknown field (a derived value,
+    // too): the whole body.
+    for changes in [
+        json!({ "volume_l": 40.5 }),
+        json!({ "price_entry": "both" }),
+        json!({ "fuel_type": "electric" }),
+        json!({ "paid_total_car": "80" }),
+    ] {
+        let reply = s.create(&with(stop(8, json!(null)), &changes)).await;
+        assert_eq!(field_codes(&reply), one("body", "invalid"), "{changes}");
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM fuel_stops")
+        .fetch_one(&s.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+}
+
+/// Creating with a client ID: a repeat answers the stop, everything else has
+/// a defined answer that tells nothing about other people's stops.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_create_can_be_repeated(pool: PgPool) {
+    let s = setup(pool).await;
+    let member = user(&s.pool, "member").await;
+    seed_member(&s.pool, s.car, member, "member").await;
+    let strangers = user(&s.pool, "stranger").await;
+    let strangers_car = seed_car(&s.pool, strangers, "CHF").await;
+    let other_car = seed_car(&s.pool, s.owner, "CHF").await;
+    let member_token = login(&s.app, "member", PASSWORD).await;
+    let stranger_token = login(&s.app, "stranger", PASSWORD).await;
+
+    let body = with(
+        stop(8, json!("10000")),
+        &json!({ "id": Uuid::now_v7(), "note": "secret" }),
+    );
+    let first = s.created(&body).await;
+    // The same request, also written differently, is a repeat.
+    let same = with(
+        body.clone(),
+        &json!({ "volume_l": "40.00", "pump_total": "80", "is_full": true, "currency": "CHF",
+                 "tags": [], "note": " secret " }),
+    );
+    for repeat in [&body, &same] {
+        let reply = s.create(repeat).await;
+        reply.assert(StatusCode::OK);
+        assert_eq!(reply.json, first);
+    }
+
+    // Another body: the user's own stop exists.
+    for change in [
+        json!({ "volume_l": "41" }),
+        json!({ "occurred_at": "2026-03-08T07:00:00+00:00" }),
+        json!({ "note": "other" }),
+        json!({ "odometer_km": null }),
+    ] {
+        let reply = s.create(&with(body.clone(), &change)).await;
+        reply.assert(StatusCode::CONFLICT);
+        assert_eq!(reply.code(), "stop_exists", "{change}");
+    }
+
+    // Another car or another user, whatever the body: taken, and no more.
+    let mut answers = Vec::new();
+    answers.push(s.post(other_car, &body).send(&s.app).await);
+    answers.push(
+        call(Method::POST, &stops(s.car))
+            .token(&member_token)
+            .json(&body)
+            .send(&s.app)
+            .await,
+    );
+    let foreign = |changes: Value| {
+        call(Method::POST, &stops(strangers_car))
+            .token(&stranger_token)
+            .json(&with(body.clone(), &changes))
+    };
+    answers.push(foreign(json!({})).send(&s.app).await);
+    answers.push(foreign(json!({ "volume_l": "1" })).send(&s.app).await);
+
+    // Edited by someone since: the original request is still a repeat and
+    // gets the stop as it is now.
+    let edit = with(edit_of(&first), &json!({ "volume_l": "42" }));
+    s.put(&first["id"], &edit).await.assert(StatusCode::OK);
+    let reply = s.create(&body).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["volume_l"], "42");
+    assert_eq!(reply.json["version"], 2);
+
+    // Deleted since: the creator is told so, the others see no difference.
+    s.delete(&first["id"]).await.assert(StatusCode::NO_CONTENT);
+    for repeat in [&body, &with(body.clone(), &json!({ "volume_l": "41" }))] {
+        let reply = s.create(repeat).await;
+        reply.assert(StatusCode::CONFLICT);
+        assert_eq!(reply.code(), "stop_deleted");
+    }
+    answers.push(foreign(json!({})).send(&s.app).await);
+    for reply in &answers {
+        assert_eq!(
+            reply.json,
+            json!({ "type": "about:blank", "title": "Conflict", "status": 409, "code": "id_taken" })
+        );
+    }
+
+    let (rows, created): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM fuel_stops),
+                (SELECT count(*) FROM audit_log WHERE action = 'fuel_stop_created')",
+    )
+    .fetch_one(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!((rows, created), (1, 1));
+}
+
+/// A repeat succeeds even when newer stops would refuse the request today.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_repeat_is_not_checked_against_newer_stops(pool: PgPool) {
+    let s = setup(pool).await;
+    let body = with(stop(8, json!("10000")), &json!({ "id": Uuid::now_v7() }));
+    let first = s.created(&body).await;
+    let edit = with(edit_of(&first), &json!({ "odometer_km": "9000" }));
+    s.put(&first["id"], &edit).await.assert(StatusCode::OK);
+    s.created(&stop(9, json!("9500"))).await;
+    let reply = s.create(&body).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["odometer_km"], "9000");
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_same_create_at_the_same_time_stores_one_stop(pool: PgPool) {
+    let s = setup(pool).await;
+    let body = with(stop(8, json!("10000")), &json!({ "id": Uuid::now_v7() }));
+    let calls = (0..6).map(|_| s.post(s.car, &body)).collect();
+    let replies = burst(&s.app, calls).await;
+    assert_eq!(count(&replies, StatusCode::CREATED), 1);
+    assert_eq!(count(&replies, StatusCode::OK), 5);
+
+    // The same ID on two cars at once: the cars have different locks, the
+    // primary key decides.
+    for _ in 0..5 {
+        let a = seed_car(&s.pool, s.owner, "CHF").await;
+        let b = seed_car(&s.pool, s.owner, "CHF").await;
+        let body = with(stop(8, json!("10000")), &json!({ "id": Uuid::now_v7() }));
+        let replies = burst(&s.app, vec![s.post(a, &body), s.post(b, &body)]).await;
+        assert_eq!(count(&replies, StatusCode::CREATED), 1);
+        let refused = replies
+            .iter()
+            .find(|r| r.status == StatusCode::CONFLICT)
+            .unwrap();
+        assert_eq!(refused.code(), "id_taken");
+    }
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_edit_needs_the_current_version(pool: PgPool) {
+    let s = setup(pool).await;
+    let stop = s
+        .created(&with(
+            stop(8, json!("10000")),
+            &json!({ "note": "private" }),
+        ))
+        .await;
+    let edit = with(
+        edit_of(&stop),
+        &json!({ "volume_l": "41", "station_name": "North", "note": null }),
+    );
+    let reply = s.put(&stop["id"], &edit).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["version"], 2);
+    assert_eq!(reply.json["volume_l"], "41");
+    assert_eq!(reply.json["pump_price_per_l"], "1.951");
+    assert_eq!(reply.json["note"], Value::Null);
+    let now = reply.json;
+
+    // Someone who read version 1 gets the stop as it is now.
+    let stale = with(edit_of(&stop), &json!({ "volume_l": "10" }));
+    let reply = s.put(&stop["id"], &stale).await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "version_conflict");
+    assert_eq!(reply.json["current"], now);
+    // Two edits of the same version at once: one wins.
+    let calls = ["42", "43"]
+        .iter()
+        .map(|volume| {
+            call(Method::PUT, &s.path(&stop["id"]))
+                .token(&s.token)
+                .json(&with(edit_of(&now), &json!({ "volume_l": volume })))
+        })
+        .collect();
+    let replies = burst(&s.app, calls).await;
+    assert_eq!(count(&replies, StatusCode::OK), 1);
+    assert_eq!(count(&replies, StatusCode::CONFLICT), 1);
+
+    // The audit log has IDs and field names, never contents.
+    let entries: Vec<(String, String, Uuid, Value)> = sqlx::query_as(
+        "SELECT action, target_type, target_id, detail FROM audit_log
+         WHERE action LIKE 'fuel_stop%' ORDER BY id LIMIT 2",
+    )
+    .fetch_all(&s.pool)
+    .await
+    .unwrap();
+    let id: Uuid = stop["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(
+        entries,
+        [
+            (
+                "fuel_stop_created".to_owned(),
+                "fuel_stop".to_owned(),
+                id,
+                json!({ "car_id": s.car })
+            ),
+            (
+                "fuel_stop_updated".to_owned(),
+                "fuel_stop".to_owned(),
+                id,
+                json!({
+                    "car_id": s.car,
+                    "fields": ["volume_l", "pump_price_per_l", "station_name", "note"]
+                })
+            ),
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_deleted_stop_is_gone_until_restored(pool: PgPool) {
+    let s = setup(pool).await;
+    let stop = s.created(&stop(8, json!("10000"))).await;
+    let id = &stop["id"];
+    s.delete(id).await.assert(StatusCode::NO_CONTENT);
+    s.get(id).await.assert(StatusCode::NOT_FOUND);
+    s.put(id, &edit_of(&stop))
+        .await
+        .assert(StatusCode::NOT_FOUND);
+    s.delete(id).await.assert(StatusCode::NOT_FOUND);
+    let list = get_as(&stops(s.car), &s.token).send(&s.app).await;
+    assert_eq!(list.json, json!({ "stops": [], "next_cursor": null }));
+
+    let restored = s.restore(id).await;
+    restored.assert(StatusCode::OK);
+    assert_eq!(restored.json["version"], 3);
+    assert_eq!(restored.json["odometer_km"], "10000");
+    // Again: nothing to do.
+    let again = s.restore(id).await;
+    again.assert(StatusCode::OK);
+    assert_eq!(again.json, restored.json);
+    s.restore(&json!(Uuid::now_v7()))
+        .await
+        .assert(StatusCode::NOT_FOUND);
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_log WHERE action LIKE 'fuel_stop%' ORDER BY id",
+    )
+    .fetch_all(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        actions,
+        [
+            "fuel_stop_created",
+            "fuel_stop_deleted",
+            "fuel_stop_restored"
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_odometer_fits_between_its_neighbours(pool: PgPool) {
+    let s = setup(pool).await;
+    let first = s.created(&stop(1, json!("10000"))).await;
+    s.created(&stop(3, json!(null))).await;
+    let last = s.created(&stop(9, json!("11000"))).await;
+    let neighbour = |stop: &Value| {
+        json!({
+            "id": stop["id"], "occurred_at": stop["occurred_at"], "odometer_km": stop["odometer_km"]
+        })
+    };
+    for km in ["9999.9", "11000.1"] {
+        let reply = s.create(&stop(5, json!(km))).await;
+        reply.assert(StatusCode::CONFLICT);
+        assert_eq!(reply.code(), "odometer_out_of_order");
+        assert_eq!(
+            reply.json["neighbours"],
+            json!({ "previous": neighbour(&first), "next": neighbour(&last) })
+        );
+    }
+    let reply = s.create(&stop(10, json!("10999"))).await;
+    assert_eq!(
+        reply.json["neighbours"],
+        json!({ "previous": neighbour(&last), "next": null })
+    );
+    // Equal readings and an unknown one are fine.
+    let middle = s.created(&stop(5, json!("10000"))).await;
+    s.created(&stop(6, json!("11000"))).await;
+    s.created(&stop(7, json!(null))).await;
+
+    // An edit is checked too: a wrong reading, or a day past a neighbour.
+    for changes in [
+        json!({ "odometer_km": "9000" }),
+        json!({ "occurred_at": "2026-03-10T08:00:00+01:00" }),
+    ] {
+        let reply = s
+            .put(&middle["id"], &with(edit_of(&middle), &changes))
+            .await;
+        reply.assert(StatusCode::CONFLICT);
+        assert_eq!(reply.code(), "odometer_out_of_order", "{changes}");
+    }
+    assert_eq!(s.get(&middle["id"]).await.json, middle, "unchanged");
+}
+
+/// A stop added while another one was deleted can stand in its way.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_restore_checks_the_odometer_order(pool: PgPool) {
+    let s = setup(pool).await;
+    s.created(&stop(1, json!("10000"))).await;
+    let deleted = s.created(&stop(5, json!("10500"))).await;
+    s.delete(&deleted["id"])
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    let newer = s.created(&stop(6, json!("10400"))).await;
+    let reply = s.restore(&deleted["id"]).await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "odometer_out_of_order");
+    assert_eq!(reply.json["neighbours"]["next"]["id"], newer["id"]);
+    s.get(&deleted["id"]).await.assert(StatusCode::NOT_FOUND);
+    // With the other stop out of the way it works.
+    s.delete(&newer["id"]).await.assert(StatusCode::NO_CONTENT);
+    s.restore(&deleted["id"]).await.assert(StatusCode::OK);
+}
+
+/// Two creates that are fine one by one but not together.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn concurrent_creates_keep_the_odometer_order(pool: PgPool) {
+    let s = setup(pool).await;
+    for _ in 0..10 {
+        let car = seed_car(&s.pool, s.owner, "CHF").await;
+        let calls = vec![
+            s.post(car, &stop(5, json!("10500"))),
+            s.post(car, &stop(6, json!("10400"))),
+        ];
+        let replies = burst(&s.app, calls).await;
+        assert_eq!(count(&replies, StatusCode::CREATED), 1);
+        let refused = replies
+            .iter()
+            .find(|r| r.status == StatusCode::CONFLICT)
+            .unwrap();
+        assert_eq!(refused.code(), "odometer_out_of_order");
+    }
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_list_is_paged_newest_first(pool: PgPool) {
+    let s = setup(pool).await;
+    // 120 stops, two at every instant (told apart by odometer, then ID), and
+    // one of another car.
+    sqlx::query(
+        "INSERT INTO fuel_stops (car_id, occurred_at, local_date, utc_offset_minutes, odometer_km,
+             volume_l, price_entry, pump_total, pump_price_per_l, paid_total, currency, fx_rate,
+             fx_source, paid_total_car)
+         SELECT $1, t.at, (t.at AT TIME ZONE 'UTC')::date, 0,
+                CASE WHEN n % 7 = 0 THEN NULL ELSE 10000 + n * 100 END,
+                40, 'total', 80, 2, 80, 'CHF', 1, 'same', 80
+         FROM generate_series(1, 120) n,
+              LATERAL (SELECT TIMESTAMPTZ '2025-01-01T00:00Z' + (n / 2) * interval '1 day') t(at)",
+    )
+    .bind(s.car)
+    .execute(&s.pool)
+    .await
+    .unwrap();
+    let other = seed_car(&s.pool, s.owner, "CHF").await;
+    let foreign = s.post(other, &stop(8, json!(null))).send(&s.app).await;
+    let expected: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM fuel_stops WHERE car_id = $1
+         ORDER BY occurred_at DESC, odometer_km DESC NULLS FIRST, id DESC",
+    )
+    .bind(s.car)
+    .fetch_all(&s.pool)
+    .await
+    .unwrap();
+
+    let mut got: Vec<Uuid> = Vec::new();
+    let mut sizes = Vec::new();
+    let mut path = stops(s.car);
+    loop {
+        let page = get_as(&path, &s.token).send(&s.app).await;
+        page.assert(StatusCode::OK);
+        let rows = page.json["stops"].as_array().unwrap();
+        sizes.push(rows.len());
+        got.extend(
+            rows.iter()
+                .map(|r| r["id"].as_str().unwrap().parse::<Uuid>().unwrap()),
+        );
+        let Some(cursor) = page.json["next_cursor"].as_str() else {
+            break;
+        };
+        path = format!("{}?before={cursor}", stops(s.car));
+        // The cursor's stop may be deleted before the next page is read.
+        if sizes.len() == 1 {
+            s.delete(&json!(cursor))
+                .await
+                .assert(StatusCode::NO_CONTENT);
+        }
+    }
+    assert_eq!(sizes, [50, 50, 20]);
+    assert_eq!(got, expected);
+
+    // No such stop on this car: also for one that exists on another.
+    for cursor in [
+        "nope".to_owned(),
+        Uuid::now_v7().to_string(),
+        id_of(&foreign).to_string(),
+    ] {
+        let reply = get_as(&format!("{}?before={cursor}", stops(s.car)), &s.token)
+            .send(&s.app)
+            .await;
+        assert_eq!(field_codes(&reply), one("before", "invalid"));
+    }
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn stop_ids_of_another_car_are_not_found(pool: PgPool) {
+    let s = setup(pool).await;
+    let other = seed_car(&s.pool, s.owner, "CHF").await;
+    let stop = s.post(other, &stop(8, json!("10000"))).send(&s.app).await;
+    stop.assert(StatusCode::CREATED);
+    let id = &stop.json["id"];
+    s.get(id).await.assert(StatusCode::NOT_FOUND);
+    let edit = with(edit_of(&stop.json), &json!({ "volume_l": "1" }));
+    s.put(id, &edit).await.assert(StatusCode::NOT_FOUND);
+    s.delete(id).await.assert(StatusCode::NOT_FOUND);
+    s.restore(id).await.assert(StatusCode::NOT_FOUND);
+    // Deleted on its own car: still not restorable from this one.
+    call(
+        Method::DELETE,
+        &format!("{}/{}", stops(other), id_of(&stop)),
+    )
+    .token(&s.token)
+    .send(&s.app)
+    .await
+    .assert(StatusCode::NO_CONTENT);
+    s.restore(id).await.assert(StatusCode::NOT_FOUND);
+    let (deleted, volume): (bool, Decimal) =
+        sqlx::query_as("SELECT deleted_at IS NOT NULL, volume_l FROM fuel_stops")
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+    assert!(deleted);
+    assert_eq!(volume, Decimal::from(40));
+}
+
+/// Section 7: members add, edit and delete stops, also those of others.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn members_change_the_stops_of_others(pool: PgPool) {
+    let mut s = setup(pool).await;
+    let member = user(&s.pool, "member").await;
+    seed_member(&s.pool, s.car, member, "member").await;
+    let owners = s.created(&stop(8, json!("10000"))).await;
+    s.token = login(&s.app, "member", PASSWORD).await;
+    let edit = with(edit_of(&owners), &json!({ "volume_l": "41" }));
+    s.put(&owners["id"], &edit).await.assert(StatusCode::OK);
+    s.delete(&owners["id"]).await.assert(StatusCode::NO_CONTENT);
+    s.restore(&owners["id"]).await.assert(StatusCode::OK);
+    let (created, updated): (Uuid, Uuid) =
+        sqlx::query_as("SELECT created_by, updated_by FROM fuel_stops")
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+    assert_eq!((created, updated), (s.owner, member));
+
+    // A member who becomes read-only, or is removed, changes nothing more;
+    // the stops stay.
+    sqlx::query("UPDATE car_members SET role = 'read_only'")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    s.delete(&owners["id"]).await.assert(StatusCode::FORBIDDEN);
+    s.get(&owners["id"]).await.assert(StatusCode::OK);
+    sqlx::query("DELETE FROM car_members")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    s.get(&owners["id"]).await.assert(StatusCode::NOT_FOUND);
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(member)
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM fuel_stops WHERE updated_by IS NULL")
+        .fetch_one(&s.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 1);
+}
+
+/// Stored rates point to the car's currency: with stops it is locked, also
+/// while they are deleted but can still be restored.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_currency_is_locked_while_the_car_has_stops(pool: PgPool) {
+    let s = setup(pool).await;
+    let stop = s.created(&stop(8, json!("10000"))).await;
+    let reply = s.set_currency(1, "EUR").await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "currency_locked");
+    s.set_currency(1, "CHF").await.assert(StatusCode::OK);
+
+    s.delete(&stop["id"]).await.assert(StatusCode::NO_CONTENT);
+    let reply = s.set_currency(1, "EUR").await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "currency_locked");
+
+    // Purged (as the job will do): free again.
+    sqlx::query("DELETE FROM fuel_stops")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    s.set_currency(1, "EUR").await.assert(StatusCode::OK);
+}
+
+/// A stop in CHF and a change of the car from CHF to EUR at the same time:
+/// whoever comes second is refused (the stop then needs an exchange rate).
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_concurrent_stop_and_currency_change_exclude_each_other(pool: PgPool) {
+    let s = setup(pool).await;
+    let body = with(stop(8, json!("10000")), &json!({ "currency": "CHF" }));
+    for round in 0..20 {
+        let car = seed_car(&s.pool, s.owner, "CHF").await;
+        let mut calls = vec![s.post(car, &body), s.currency_call(car, 1, "EUR")];
+        if round % 2 == 1 {
+            calls.reverse();
+        }
+        let mut replies = burst(&s.app, calls).await;
+        if round % 2 == 1 {
+            replies.reverse();
+        }
+        let (stop, change) = (&replies[0], &replies[1]);
+        if stop.status == StatusCode::CREATED {
+            change.assert(StatusCode::CONFLICT);
+            assert_eq!(change.code(), "currency_locked");
+        } else {
+            assert_eq!(field_codes(stop), one("fx_rate", "fx_rate_required"));
+            change.assert(StatusCode::OK);
+        }
+    }
+    let wrong: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM fuel_stops s JOIN cars c ON c.id = s.car_id
+         WHERE s.fx_source = 'same' AND s.currency <> c.currency",
+    )
+    .fetch_one(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!(wrong, 0);
+}
+
+/// The same, with the order fixed: the change waits for a stop that is being
+/// saved and then sees it.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_currency_change_waits_for_a_stop_being_saved(pool: PgPool) {
+    let s = setup(pool).await;
+    // What a create does: lock the car, insert, commit.
+    let mut saving = s.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM cars WHERE id = $1 FOR UPDATE")
+        .bind(s.car)
+        .execute(&mut *saving)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO fuel_stops (car_id, occurred_at, local_date, utc_offset_minutes, volume_l,
+             price_entry, pump_total, pump_price_per_l, paid_total, currency, fx_rate, fx_source,
+             paid_total_car)
+         VALUES ($1, '2026-03-08T08:00Z', '2026-03-08', 0, 40, 'total', 80, 2, 80, 'CHF', 1,
+                 'same', 80)",
+    )
+    .bind(s.car)
+    .execute(&mut *saving)
+    .await
+    .unwrap();
+    let app = s.app.clone();
+    let change = s.currency_call(s.car, 1, "EUR");
+    let change = tokio::spawn(async move { change.send(&app).await });
+    // Until PostgreSQL reports it waiting for the lock (or it wrongly got through).
+    for _ in 0..600 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&s.pool)
+        .await
+        .unwrap();
+        if waiting > 0 || change.is_finished() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!change.is_finished(), "the change did not wait");
+    saving.commit().await.unwrap();
+    let reply = change.await.unwrap();
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "currency_locked");
+}
+
+/// The last line of defence: what the app must never write.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_database_refuses_impossible_stops(pool: PgPool) {
+    let s = setup(pool).await;
+    s.created(&with(
+        stop(8, json!("10000")),
+        &json!({ "tags": ["a"], "coupon_per_l": "0.05" }),
+    ))
+    .await;
+    for change in [
+        "local_date = local_date + 1",
+        "utc_offset_minutes = 900",
+        "odometer_km = -1",
+        "volume_l = 0",
+        "price_entry = 'both'",
+        "paid_total = pump_total + 1",
+        "coupon_per_l = NULL",
+        "paid_entry = 'guessed'",
+        "currency = 'chf'",
+        "fx_rate = 2",
+        "fx_source = 'ecb'",
+        "fx_rate_date = local_date",
+        "paid_total_car = 0",
+        "fuel_type = 'electric'",
+        "station_lat = 47",
+        "station_name = ''",
+        "tags = '{\"\"}'",
+        "tags = '{\" a\"}'",
+        "tags = ARRAY[NULL]::text[]",
+        "tags = array_fill('a'::text, ARRAY[11])",
+        "tags = '{{a,b}}'",
+        "note = ''",
+        "version = 0",
+        "id = gen_random_uuid()",
+        "create_hash = ''",
+    ] {
+        let error = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE fuel_stops SET {change}"
+        )))
+        .execute(&s.pool)
+        .await
+        .expect_err(change);
+        assert_eq!(
+            error
+                .as_database_error()
+                .and_then(sqlx::error::DatabaseError::code)
+                .as_deref(),
+            Some("23514"),
+            "{change}: {error}"
+        );
+    }
+}

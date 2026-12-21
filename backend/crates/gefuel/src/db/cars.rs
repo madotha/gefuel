@@ -163,20 +163,20 @@ pub async fn lock_for_edit(
     Ok(found.is_some())
 }
 
-/// How many fuel stops the car has (deleted ones included: they keep the
-/// currency they were entered in until they are purged).
-///
-/// TODO(step 5): count the rows of `fuel_stops` once that table exists:
-/// `SELECT count(*) FROM fuel_stops WHERE car_id = $1`. Until then a car has
-/// no stops, so its currency can always change. The test
-/// `cars::the_currency_changes_while_the_car_has_no_stops` then needs a case
-/// with a stop (`409 currency_locked`).
-#[allow(clippy::unused_async)] // becomes a query in step 5
+/// How many fuel stops the car has, deleted ones included: until they are
+/// purged they can be restored, and their stored exchange rates point to the
+/// car's currency. Call it after [`lock_for_edit`]: every write of a stop
+/// locks the car's row too, so the count holds until the transaction ends.
 pub async fn stop_count(
-    _executor: impl PgExecutor<'_>,
-    _access: &CarAccess<Own>,
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<Own>,
 ) -> Result<i64, sqlx::Error> {
-    Ok(0)
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM fuel_stops WHERE car_id = $1"#,
+        access.car_id(),
+    )
+    .fetch_one(executor)
+    .await
 }
 
 /// Writes the fields and moves to the next version.

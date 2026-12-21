@@ -36,6 +36,15 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   shared) and `default_currency`; `GET /me` returns both. A user needs no car; one who sees exactly one car and
   has no default gets that one, and when the default car is deleted, left or no longer shared, the only remaining
   car takes its place, else none.
+- Fuel stops (API only, no pages yet): `GET`/`POST /cars/{car_id}/fuel-stops`, `GET`/`PUT`/`DELETE
+  /cars/{car_id}/fuel-stops/{stop_id}` and `POST .../restore`. Members and the owner add, edit, delete and restore
+  every stop of a car, read-only members only read. The server calculates the price per litre or the total, the
+  amount paid (coupon, or typed from the receipt) and the amount in the car's currency; a stop in another currency
+  needs a typed exchange rate for now (`fx_rate_required`). Odometer (or "unknown"), full or partial, missed
+  previous stop, fuel type, station with optional coordinates, tags and note; every answer has the consumption a
+  full stop closes. A create with a client-made ID can be repeated safely; an odometer that does not lie between
+  its neighbours is refused with both of them (`odometer_out_of_order`); edits send their `version`. With a stop,
+  also a deleted one until it is purged, the car's currency is locked. Audited with IDs and field names only.
 - New look and app shell: tab bar with the add button in the middle (side navigation from 1100 px), a top bar with the
   car switcher, glass bars, gradients and shadows in light and dark, all teal derived from one accent token. Solid
   surfaces with "reduce transparency" or without browser support. The settings, administration, login, setup,

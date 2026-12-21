@@ -392,6 +392,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cars/{car_id}/fuel-stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The car's fuel stops, newest first (by `occurred_at`), 50 per page, each
+         *     with the consumption it closes.
+         */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Logs a fuel stop (members and the owner).
+         * @description With a client-made `id` the request can be repeated safely: the same
+         *     request again answers 200 with the stop as it is now and changes nothing.
+         *     The same ID otherwise answers 409: `stop_exists` (the user's own stop of
+         *     this car, sent with other values: read it and edit it), `stop_deleted`
+         *     (the user's own stop of this car, deleted since), `id_taken` (any other
+         *     stop; nothing about it is told: use a new ID).
+         */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cars/{car_id}/fuel-stops/{stop_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show"];
+        /**
+         * Replaces the stop's fields (members and the owner, also stops others
+         *     logged). The `version` must be the current one, else `409
+         *     version_conflict` with the current stop in `current`. The exchange rate
+         *     stays as it is unless another one is typed or the currency changes.
+         */
+        put: operations["update"];
+        post?: never;
+        /**
+         * Deletes the stop (members and the owner, also stops others logged). It can
+         *     be restored until it is purged after 30 days.
+         */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cars/{car_id}/fuel-stops/{stop_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Brings a deleted stop back (undo; members and the owner). A stop that is
+         *     not deleted is answered as it is, so a repeat is safe. Refused when stops
+         *     added or changed since contradict its odometer.
+         */
+        post: operations["restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cars/{car_id}/plates": {
         parameters: {
             query?: never;
@@ -1022,6 +1098,17 @@ export interface components {
              */
             new_username?: string | null;
         };
+        /**
+         * @description The consumption of the stretch a full stop closes; always calculated from
+         *     the car's stops as they are now.
+         */
+        ConsumptionResponse: {
+            /** @description Decimal string with 2 decimals; only when `state` is `known`. */
+            l_per_100km?: string | null;
+            state: components["schemas"]["ConsumptionState"];
+        };
+        /** @enum {string} */
+        ConsumptionState: "none" | "void" | "known";
         /** @description The fields of a new car. */
         CreateCar: {
             /**
@@ -1050,6 +1137,65 @@ export interface components {
              *     decimals.
              */
             tank_capacity_l?: string | null;
+        };
+        /** @description A new fuel stop, as typed. Numbers are decimal strings with a point. */
+        CreateFuelStop: {
+            /** @description Discount per litre, up to 4 decimals. */
+            coupon_per_l?: string | null;
+            /** @description ISO 4217 code in capitals. Left out: the car's currency. */
+            currency?: string | null;
+            fuel_type?: components["schemas"]["FuelType"] | null;
+            /**
+             * @description Units of the car's currency for 1 unit of `currency`, up to 8
+             *     decimals. Ignored when both are the same.
+             */
+            fx_rate?: string | null;
+            /**
+             * Format: uuid
+             * @description A `UUIDv7` made by the client, so a repeated request creates the stop
+             *     once. Left out: made by the server.
+             */
+            id?: string | null;
+            /** @description Left out: `true`. */
+            is_full?: boolean;
+            /** @description A fuel-up before this stop was not logged. Left out: `false`. */
+            missed_previous?: boolean;
+            /** @description Up to 1000 characters, line breaks allowed; empty means none. */
+            note?: string | null;
+            /**
+             * Format: date-time
+             * @description RFC 3339 with the offset of the place, e.g. `2026-03-08T14:30:00+01:00`.
+             *     From 1886 to one day from now.
+             */
+            occurred_at: string;
+            /**
+             * @description Kilometres, 0 or more, below 10 000 000, up to 1 decimal. `null`:
+             *     unknown (must be said; leaving it out is `required`).
+             */
+            odometer_km: string | null;
+            /** @description Left out: `calculated`. */
+            paid_entry?: components["schemas"]["PaidEntryKind"];
+            /** @description Only with `paid_entry` `typed`; at most the pump total. */
+            paid_total?: string | null;
+            /** @description Which of the two prices is sent. */
+            price_entry: components["schemas"]["PriceEntryKind"];
+            /** @description Only with `price_entry` `unit`; up to 3 decimals. */
+            pump_price_per_l?: string | null;
+            /** @description Only with `price_entry` `total`; up to the currency's decimals. */
+            pump_total?: string | null;
+            /** @description Degrees, -90 to 90, up to 6 decimals; only together with `station_lon`. */
+            station_lat?: string | null;
+            /** @description Degrees, -180 to 180, up to 6 decimals. */
+            station_lon?: string | null;
+            /** @description Up to 100 characters; empty means none. */
+            station_name?: string | null;
+            /**
+             * @description Up to 10, each up to 30 characters; empty ones and repeated ones
+             *     (ignoring case) are dropped.
+             */
+            tags?: string[];
+            /** @description Litres, more than 0, below 10 000, up to 3 decimals. */
+            volume_l: string;
         };
         CreateInvitation: {
             /**
@@ -1091,11 +1237,89 @@ export interface components {
             code: string;
             field: string;
         };
+        FuelStopPage: {
+            /**
+             * Format: uuid
+             * @description Pass as `before` for the next page; `null` on the last page.
+             */
+            next_cursor?: string | null;
+            /** @description Newest first. */
+            stops: components["schemas"]["FuelStopResponse"][];
+        };
+        /**
+         * @description A fuel stop. Decimals are strings: money with its currency's decimals,
+         *     prices per litre with 3, everything else without trailing zeros.
+         */
+        FuelStopResponse: {
+            consumption: components["schemas"]["ConsumptionResponse"];
+            coupon_per_l?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description ISO 4217 code of the stop. */
+            currency: string;
+            fuel_type?: components["schemas"]["FuelType"] | null;
+            /**
+             * @description Units of the car's currency for 1 unit of `currency`, fixed when the
+             *     stop was saved.
+             */
+            fx_rate: string;
+            /**
+             * Format: date
+             * @description Publication date of the rate; only for `ecb`.
+             */
+            fx_rate_date?: string | null;
+            fx_source: components["schemas"]["FxSourceKind"];
+            /** Format: uuid */
+            id: string;
+            is_full: boolean;
+            /**
+             * Format: date
+             * @description The date as entered, `YYYY-MM-DD`; periods use it.
+             */
+            local_date: string;
+            /** @description A fuel-up before this stop was not logged. */
+            missed_previous: boolean;
+            note?: string | null;
+            /**
+             * Format: date-time
+             * @description With the offset it was entered in.
+             */
+            occurred_at: string;
+            /** @description `null`: unknown. */
+            odometer_km?: string | null;
+            paid_entry: components["schemas"]["PaidEntryKind"];
+            /** @description `paid_total` per litre. */
+            paid_price_per_l: string;
+            paid_total: string;
+            /** @description The amount paid in the car's currency; statistics use it. */
+            paid_total_car: string;
+            price_entry: components["schemas"]["PriceEntryKind"];
+            pump_price_per_l: string;
+            /** @description In `currency`, like the other prices. */
+            pump_total: string;
+            station_lat?: string | null;
+            station_lon?: string | null;
+            station_name?: string | null;
+            tags: string[];
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int32
+             * @description Send it back with an edit.
+             */
+            version: number;
+            volume_l: string;
+        };
         /**
          * @description What the car runs on. `electric` joins with kWh support.
          * @enum {string}
          */
         FuelType: "petrol" | "diesel" | "lpg" | "cng" | "other";
+        /**
+         * @description Where the exchange rate comes from.
+         * @enum {string}
+         */
+        FxSourceKind: "same" | "ecb" | "manual";
         Health: {
             /** @description Always `ok`. */
             status: string;
@@ -1236,6 +1460,26 @@ export interface components {
             setup_pending: boolean;
             username: string;
         };
+        /** @description A stop next to one whose odometer does not fit. */
+        OdometerNeighbour: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description With the offset it was entered in.
+             */
+            occurred_at: string;
+            /** @description Kilometres, decimal string. */
+            odometer_km: string;
+        };
+        /**
+         * @description The nearest earlier and later stops with a known odometer; `null` when
+         *     there is none on that side.
+         */
+        OdometerNeighbours: {
+            next?: components["schemas"]["OdometerNeighbour"] | null;
+            previous?: components["schemas"]["OdometerNeighbour"] | null;
+        };
         /** @description A one-time password, shown once. */
         OneTimePassword: {
             /**
@@ -1244,6 +1488,11 @@ export interface components {
              */
             password: string;
         };
+        /**
+         * @description Whether the amount paid is calculated or typed from the receipt.
+         * @enum {string}
+         */
+        PaidEntryKind: "calculated" | "typed";
         /**
          * @description The password-login mode.
          * @enum {string}
@@ -1262,6 +1511,11 @@ export interface components {
              */
             position: number;
         };
+        /**
+         * @description Which pump price the user typed; the server derives the other one.
+         * @enum {string}
+         */
+        PriceEntryKind: "total" | "unit";
         /**
          * @description The error body as documented in the `OpenAPI` document
          *     (`application/problem+json`, RFC 9457). Only for the documentation; the
@@ -1282,6 +1536,7 @@ export interface components {
             current?: Record<string, never> | null;
             /** @description Only for `validation`. */
             errors?: components["schemas"]["FieldError"][] | null;
+            neighbours?: components["schemas"]["OdometerNeighbours"] | null;
             /** @description Only for `internal`: quote it when reporting the problem. */
             request_id?: string | null;
             /** Format: int32 */
@@ -1401,6 +1656,42 @@ export interface components {
              * @description The `version` of the car as read.
              */
             version: number;
+        };
+        /**
+         * @description All editable fields of a fuel stop, and the version they replace. Same
+         *     rules as at creation; an optional field left out is emptied, except
+         *     `fx_rate`.
+         */
+        UpdateFuelStop: {
+            coupon_per_l?: string | null;
+            currency: string;
+            fuel_type?: components["schemas"]["FuelType"] | null;
+            /**
+             * @description Left out while `currency` stays the same: the stop keeps its rate and
+             *     where it came from.
+             */
+            fx_rate?: string | null;
+            is_full: boolean;
+            missed_previous: boolean;
+            note?: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            odometer_km: string | null;
+            paid_entry: components["schemas"]["PaidEntryKind"];
+            paid_total?: string | null;
+            price_entry: components["schemas"]["PriceEntryKind"];
+            pump_price_per_l?: string | null;
+            pump_total?: string | null;
+            station_lat?: string | null;
+            station_lon?: string | null;
+            station_name?: string | null;
+            tags?: string[];
+            /**
+             * Format: int32
+             * @description The `version` of the stop as read.
+             */
+            version: number;
+            volume_l: string;
         };
         /** @description The basic settings (setup wizard step 2, later the admin settings). */
         UpdateInstanceSettings: {
@@ -2501,6 +2792,368 @@ export interface operations {
             };
             /** @description `not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: {
+                /** @description Cursor: the `next_cursor` of the previous page. */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The car */
+                car_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of stops */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopPage"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such car, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `before`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The car */
+                car_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFuelStop"];
+            };
+        };
+        responses: {
+            /** @description A repeat: the stop exists already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members add no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such car, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The car */
+                car_id: string;
+                /** @description The fuel stop */
+                stop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stop */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such stop on this car, or deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The car */
+                car_id: string;
+                /** @description The fuel stop */
+                stop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFuelStop"];
+            };
+        };
+        responses: {
+            /** @description The stop as it is now (new `version` if anything changed) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members edit no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such stop on this car, or deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict`: changed in the meantime (`current` holds the stop as it is now); `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As at creation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The car */
+                car_id: string;
+                /** @description The fuel stop */
+                stop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members delete no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such stop on this car, or deleted already */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The car */
+                car_id: string;
+                /** @description The fuel stop */
+                stop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stop, not deleted any more */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members restore no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such stop on this car, or purged */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; the stop stays deleted */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

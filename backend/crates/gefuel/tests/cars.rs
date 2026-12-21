@@ -24,8 +24,6 @@ const PASSWORD: &str = "correct horse battery";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Need {
     Read,
-    // Add, edit and delete stops (step 5).
-    #[allow(dead_code)]
     Write,
     Own,
 }
@@ -61,6 +59,28 @@ const CAR_ROUTES: &[(&str, &str, Need)] = &[
         "/api/v1/cars/{car_id}/plates/{plate_id}",
         Need::Own,
     ),
+    ("GET", "/api/v1/cars/{car_id}/fuel-stops", Need::Read),
+    ("POST", "/api/v1/cars/{car_id}/fuel-stops", Need::Write),
+    (
+        "GET",
+        "/api/v1/cars/{car_id}/fuel-stops/{stop_id}",
+        Need::Read,
+    ),
+    (
+        "PUT",
+        "/api/v1/cars/{car_id}/fuel-stops/{stop_id}",
+        Need::Write,
+    ),
+    (
+        "DELETE",
+        "/api/v1/cars/{car_id}/fuel-stops/{stop_id}",
+        Need::Write,
+    ),
+    (
+        "POST",
+        "/api/v1/cars/{car_id}/fuel-stops/{stop_id}/restore",
+        Need::Write,
+    ),
 ];
 
 /// A valid body for each route, so an allowed call succeeds.
@@ -71,6 +91,15 @@ fn body_for(method: &str, path: &str) -> Option<Value> {
         })),
         ("POST", "/api/v1/cars/{car_id}/plates") => Some(json!({ "plate": "NEW 1" })),
         ("PUT", "/api/v1/cars/{car_id}/plates/{plate_id}") => Some(json!({ "plate": "EDIT 1" })),
+        ("POST", "/api/v1/cars/{car_id}/fuel-stops") => Some(json!({
+            "occurred_at": "2026-03-09T08:00:00+01:00", "odometer_km": "10500", "volume_l": "40",
+            "price_entry": "total", "pump_total": "80"
+        })),
+        ("PUT", "/api/v1/cars/{car_id}/fuel-stops/{stop_id}") => Some(json!({
+            "version": 1, "occurred_at": "2026-03-08T08:00:00+01:00", "odometer_km": "10100",
+            "is_full": true, "missed_previous": false, "volume_l": "40", "price_entry": "total",
+            "pump_total": "81", "paid_entry": "calculated", "currency": "CHF"
+        })),
         _ => None,
     }
 }
@@ -90,10 +119,11 @@ fn car_routes_in_document() -> BTreeSet<(String, String)> {
     found
 }
 
-fn fill(template: &str, car: Uuid, plate: Uuid) -> String {
+fn fill(template: &str, car: Uuid, plate: Uuid, stop: Uuid) -> String {
     template
         .replace("{car_id}", &car.to_string())
         .replace("{plate_id}", &plate.to_string())
+        .replace("{stop_id}", &stop.to_string())
 }
 
 async fn send(app: &Router, method: &str, path: &str, token: &str, body: Option<Value>) -> Reply {
@@ -147,6 +177,22 @@ async fn seed_plate(pool: &PgPool, car: Uuid, plate: &str, position: i16) -> Uui
     .bind(car)
     .bind(plate)
     .bind(position)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// 40 L for CHF 80 on 8 March 2026 at 10000 km.
+async fn seed_stop(pool: &PgPool, car: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO fuel_stops (car_id, occurred_at, local_date, utc_offset_minutes, odometer_km,
+             volume_l, price_entry, pump_total, pump_price_per_l, paid_total, currency, fx_rate,
+             fx_source, paid_total_car)
+         VALUES ($1, '2026-03-08T07:00Z', '2026-03-08', 60, 10000, 40, 'total', 80, 2, 80, 'CHF',
+                 1, 'same', 80)
+         RETURNING id",
+    )
+    .bind(car)
     .fetch_one(pool)
     .await
     .unwrap()
@@ -246,7 +292,8 @@ async fn the_access_matrix(pool: PgPool) {
             seed_member(&pool, car, member, "member").await;
             seed_member(&pool, car, reader, "read_only").await;
             let plate = seed_plate(&pool, car, "ZH 1", 0).await;
-            let path = fill(template, car, plate);
+            let stop = seed_stop(&pool, car).await;
+            let path = fill(template, car, plate, stop);
             let reply = send(&app, method, &path, token, body_for(method, template)).await;
             let what = format!("{method} {template} as {name}");
             match role {
@@ -281,6 +328,7 @@ async fn the_access_matrix(pool: PgPool) {
             seed_member(&pool, gone, member, "member").await;
             seed_member(&pool, gone, reader, "read_only").await;
             let gone_plate = seed_plate(&pool, gone, "ZH 2", 0).await;
+            let gone_stop = seed_stop(&pool, gone).await;
             sqlx::query("UPDATE cars SET deleted_at = now() WHERE id = $1")
                 .bind(gone)
                 .execute(&pool)
@@ -289,7 +337,7 @@ async fn the_access_matrix(pool: PgPool) {
             let reply = send(
                 &app,
                 method,
-                &fill(template, gone, gone_plate),
+                &fill(template, gone, gone_plate, gone_stop),
                 token,
                 body_for(method, template),
             )
@@ -588,10 +636,7 @@ async fn an_edit_needs_the_current_version(pool: PgPool) {
     );
 }
 
-/// The currency lock's hook for fuel stops: until step 5 a car has no stops,
-/// so the currency always changes here.
-// TODO(step 5): add a stop to the car and expect `409 currency_locked` for a
-// different currency (the same currency still passes).
+/// With stops it is locked: see `tests/fuel_stops.rs`.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn the_currency_changes_while_the_car_has_no_stops(pool: PgPool) {
     let owner = user(&pool, "owner").await;

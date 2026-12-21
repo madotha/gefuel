@@ -26,6 +26,7 @@ mod admin;
 mod auth_routes;
 mod cars;
 pub mod extract;
+mod fuel_stops;
 mod health;
 mod instance;
 mod invitations;
@@ -52,6 +53,7 @@ mod users;
         (name = "me", description = "The signed-in user's account, sessions, second factor and single sign-on links"),
         (name = "invitations", description = "Invitation links that let a new person create an account"),
         (name = "cars", description = "The user's cars (owned or shared) and their plates; access per car role"),
+        (name = "fuel-stops", description = "The fuel stops of a car, with the consumption each full stop closes"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
 )]
@@ -104,6 +106,13 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(cars::show, cars::update, cars::remove))
         .routes(routes!(cars::plates, cars::add_plate))
         .routes(routes!(cars::update_plate, cars::delete_plate))
+        .routes(routes!(fuel_stops::list, fuel_stops::create))
+        .routes(routes!(
+            fuel_stops::show,
+            fuel_stops::update,
+            fuel_stops::remove
+        ))
+        .routes(routes!(fuel_stops::restore))
 }
 
 /// Routes for instance admins, all under `/admin`.

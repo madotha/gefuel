@@ -102,6 +102,16 @@ pub enum Action {
     /// The owner deleted a car (soft; detail: how many open invitations to it
     /// ended).
     CarDeleted,
+    /// A user logged a fuel stop (target: the stop; detail: the car's ID).
+    /// Like car entries, fuel stop entries never hold contents.
+    FuelStopCreated,
+    /// A user changed a fuel stop (detail: the car's ID and the names of the
+    /// changed fields, never their values).
+    FuelStopUpdated,
+    /// A user deleted a fuel stop (soft; detail: the car's ID).
+    FuelStopDeleted,
+    /// A user brought a deleted fuel stop back (detail: the car's ID).
+    FuelStopRestored,
 }
 
 impl Action {
@@ -151,6 +161,10 @@ impl Action {
             Self::CarCreated => "car_created",
             Self::CarUpdated => "car_updated",
             Self::CarDeleted => "car_deleted",
+            Self::FuelStopCreated => "fuel_stop_created",
+            Self::FuelStopUpdated => "fuel_stop_updated",
+            Self::FuelStopDeleted => "fuel_stop_deleted",
+            Self::FuelStopRestored => "fuel_stop_restored",
         }
     }
 }

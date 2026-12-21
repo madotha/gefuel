@@ -13,6 +13,7 @@
 
 pub mod consumption;
 pub mod fx;
+pub mod odometer;
 pub mod pricing;
 
 pub use consumption::{
@@ -24,6 +25,7 @@ pub use fx::{
     ecb_rate, resolve_fx, validate_fx_rate,
 };
 
+pub use odometer::{OdometerOutOfOrder, OdometerStop, check_odometer_order};
 pub use pricing::{
     ErrorCode, Field, PaidEntry, PriceEntry, Pricing, PricingError, PricingInput, compute_pricing,
     paid_total_with_coupon, price_per_l, round_half_away, total_from_price_per_l, validate_pricing,

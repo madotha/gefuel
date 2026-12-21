@@ -1,0 +1,344 @@
+//! `fuel_stops`: the fuel stops of one car.
+//!
+//! Like all car data: every function takes a [`CarAccess`], and a stop is
+//! always found by its ID *and* the car's ID. The one exception is
+//! [`existing`], which looks for an ID in the whole table and tells only
+//! whether it is the user's own stop of this car.
+//!
+//! Every write first locks the car's row ([`lock_car`]): the odometer order
+//! and the currency lock depend on more than one row.
+
+use gefuel_calc::ConsumptionStop;
+use rust_decimal::Decimal;
+use sqlx::PgExecutor;
+use time::{Date, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::access::car::{CarAccess, Requirement, Write};
+
+/// What the calculations need of a stop.
+pub type TimelineStop = ConsumptionStop<Uuid>;
+
+/// A stored stop. Decimals have the scale of their column.
+#[derive(Debug, Clone)]
+pub struct FuelStop {
+    pub id: Uuid,
+    pub occurred_at: OffsetDateTime,
+    pub local_date: Date,
+    pub utc_offset_minutes: i16,
+    pub odometer_km: Option<Decimal>,
+    pub is_full: bool,
+    pub missed_previous: bool,
+    pub volume_l: Decimal,
+    /// `total` or `unit`.
+    pub price_entry: String,
+    pub pump_total: Decimal,
+    pub pump_price_per_l: Decimal,
+    pub coupon_per_l: Option<Decimal>,
+    /// `calculated` or `typed`.
+    pub paid_entry: String,
+    pub paid_total: Decimal,
+    pub currency: String,
+    pub fx_rate: Decimal,
+    /// `same`, `ecb` or `manual`.
+    pub fx_source: String,
+    pub fx_rate_date: Option<Date>,
+    pub paid_total_car: Decimal,
+    /// The car's currency (the one of `paid_total_car`).
+    pub car_currency: String,
+    pub fuel_type: Option<String>,
+    pub station_name: Option<String>,
+    pub station_lat: Option<Decimal>,
+    pub station_lon: Option<Decimal>,
+    pub tags: Vec<String>,
+    pub note: Option<String>,
+    pub version: i32,
+    pub created_at: OffsetDateTime,
+    pub updated_at: OffsetDateTime,
+}
+
+/// Everything a create or an edit writes, checked and calculated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopFields {
+    pub occurred_at: OffsetDateTime,
+    pub local_date: Date,
+    pub utc_offset_minutes: i16,
+    pub odometer_km: Option<Decimal>,
+    pub is_full: bool,
+    pub missed_previous: bool,
+    pub volume_l: Decimal,
+    pub price_entry: &'static str,
+    pub pump_total: Decimal,
+    pub pump_price_per_l: Decimal,
+    pub coupon_per_l: Option<Decimal>,
+    pub paid_entry: &'static str,
+    pub paid_total: Decimal,
+    pub currency: String,
+    pub fx_rate: Decimal,
+    pub fx_source: &'static str,
+    pub fx_rate_date: Option<Date>,
+    pub paid_total_car: Decimal,
+    pub fuel_type: Option<&'static str>,
+    pub station_name: Option<String>,
+    pub station_lat: Option<Decimal>,
+    pub station_lon: Option<Decimal>,
+    pub tags: Vec<String>,
+    pub note: Option<String>,
+}
+
+/// Locks the car's row until the transaction ends and returns its currency.
+/// `None` when the car is gone or the user may no longer write (checked again
+/// on the locked row).
+pub async fn lock_car(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<Write>,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT c.currency AS "currency!" FROM cars c
+           WHERE c.id = $1 AND c.deleted_at IS NULL
+             AND (c.owner_id = $2
+                  OR EXISTS (SELECT 1 FROM car_members m
+                             WHERE m.car_id = c.id AND m.user_id = $2 AND m.role = 'member'))
+           FOR UPDATE"#,
+        access.car_id(),
+        access.user_id(),
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// The car's stops (not deleted) as the calculations need them, in no
+/// particular order.
+pub async fn timeline<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<R>,
+) -> Result<Vec<TimelineStop>, sqlx::Error> {
+    sqlx::query_as!(
+        TimelineStop,
+        "SELECT id, occurred_at, local_date, odometer_km, is_full, missed_previous, volume_l,
+                paid_total_car
+         FROM fuel_stops WHERE car_id = $1 AND deleted_at IS NULL",
+        access.car_id(),
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// One stop of the car for the position in the list, also when it was deleted
+/// since (a page's cursor must keep working).
+pub async fn cursor<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<R>,
+    stop_id: Uuid,
+) -> Result<Option<TimelineStop>, sqlx::Error> {
+    sqlx::query_as!(
+        TimelineStop,
+        "SELECT id, occurred_at, local_date, odometer_km, is_full, missed_previous, volume_l,
+                paid_total_car
+         FROM fuel_stops WHERE id = $1 AND car_id = $2",
+        stop_id,
+        access.car_id(),
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// The stops of the car with these IDs, in no particular order. IDs of other
+/// cars and of deleted stops are left out.
+pub async fn by_ids<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<R>,
+    ids: &[Uuid],
+) -> Result<Vec<FuelStop>, sqlx::Error> {
+    sqlx::query_as!(
+        FuelStop,
+        r#"SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km, s.is_full,
+                  s.missed_previous, s.volume_l, s.price_entry, s.pump_total, s.pump_price_per_l,
+                  s.coupon_per_l, s.paid_entry, s.paid_total, s.currency AS "currency!", s.fx_rate,
+                  s.fx_source, s.fx_rate_date, s.paid_total_car, c.currency AS "car_currency!",
+                  s.fuel_type, s.station_name, s.station_lat, s.station_lon, s.tags, s.note,
+                  s.version, s.created_at, s.updated_at
+           FROM fuel_stops s JOIN cars c ON c.id = s.car_id
+           WHERE s.id = ANY($1) AND s.car_id = $2 AND s.deleted_at IS NULL"#,
+        ids,
+        access.car_id(),
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// One stop of the car; `None` when the car has no such stop or it is deleted.
+pub async fn get<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<R>,
+    stop_id: Uuid,
+) -> Result<Option<FuelStop>, sqlx::Error> {
+    Ok(by_ids(executor, access, &[stop_id]).await?.pop())
+}
+
+/// What a create finds under its ID.
+#[derive(Debug, Clone)]
+pub struct Existing {
+    /// Created by this user on this car. Otherwise nothing else about the
+    /// stop may be told.
+    pub own: bool,
+    pub deleted: bool,
+    pub create_hash: Option<Vec<u8>>,
+}
+
+/// Looks for a stop ID in the whole table (IDs are unique across cars).
+pub async fn existing(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<Write>,
+    stop_id: Uuid,
+) -> Result<Option<Existing>, sqlx::Error> {
+    sqlx::query_as!(
+        Existing,
+        r#"SELECT (car_id = $2 AND created_by IS NOT DISTINCT FROM $3) AS "own!",
+                  deleted_at IS NOT NULL AS "deleted!", create_hash
+           FROM fuel_stops WHERE id = $1"#,
+        stop_id,
+        access.car_id(),
+        access.user_id(),
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// Inserts a stop. False when the ID is taken; a concurrent create with the
+/// same ID (on another car) is waited for.
+pub async fn create(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<Write>,
+    stop_id: Uuid,
+    create_hash: &[u8],
+    fields: &StopFields,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query!(
+        "INSERT INTO fuel_stops (
+             id, car_id, create_hash, created_by, updated_by, occurred_at, local_date,
+             utc_offset_minutes, odometer_km, is_full, missed_previous, volume_l, price_entry,
+             pump_total, pump_price_per_l, coupon_per_l, paid_entry, paid_total, currency, fx_rate,
+             fx_source, fx_rate_date, paid_total_car, fuel_type, station_name, station_lat,
+             station_lon, tags, note)
+         VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+         ON CONFLICT (id) DO NOTHING",
+        stop_id,
+        access.car_id(),
+        create_hash,
+        access.user_id(),
+        fields.occurred_at,
+        fields.local_date,
+        fields.utc_offset_minutes,
+        fields.odometer_km,
+        fields.is_full,
+        fields.missed_previous,
+        fields.volume_l,
+        fields.price_entry,
+        fields.pump_total,
+        fields.pump_price_per_l,
+        fields.coupon_per_l,
+        fields.paid_entry,
+        fields.paid_total,
+        fields.currency,
+        fields.fx_rate,
+        fields.fx_source,
+        fields.fx_rate_date,
+        fields.paid_total_car,
+        fields.fuel_type,
+        fields.station_name,
+        fields.station_lat,
+        fields.station_lon,
+        &fields.tags,
+        fields.note,
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Writes the fields and moves to the next version.
+pub async fn update(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<Write>,
+    stop_id: Uuid,
+    fields: &StopFields,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE fuel_stops SET
+             updated_by = $3, occurred_at = $4, local_date = $5, utc_offset_minutes = $6,
+             odometer_km = $7, is_full = $8, missed_previous = $9, volume_l = $10,
+             price_entry = $11, pump_total = $12, pump_price_per_l = $13, coupon_per_l = $14,
+             paid_entry = $15, paid_total = $16, currency = $17, fx_rate = $18, fx_source = $19,
+             fx_rate_date = $20, paid_total_car = $21, fuel_type = $22, station_name = $23,
+             station_lat = $24, station_lon = $25, tags = $26, note = $27, version = version + 1
+         WHERE id = $1 AND car_id = $2 AND deleted_at IS NULL",
+        stop_id,
+        access.car_id(),
+        access.user_id(),
+        fields.occurred_at,
+        fields.local_date,
+        fields.utc_offset_minutes,
+        fields.odometer_km,
+        fields.is_full,
+        fields.missed_previous,
+        fields.volume_l,
+        fields.price_entry,
+        fields.pump_total,
+        fields.pump_price_per_l,
+        fields.coupon_per_l,
+        fields.paid_entry,
+        fields.paid_total,
+        fields.currency,
+        fields.fx_rate,
+        fields.fx_source,
+        fields.fx_rate_date,
+        fields.paid_total_car,
+        fields.fuel_type,
+        fields.station_name,
+        fields.station_lat,
+        fields.station_lon,
+        &fields.tags,
+        fields.note,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Soft delete. False when the car has no such stop or it is deleted already.
+pub async fn soft_delete(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<Write>,
+    stop_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query!(
+        "UPDATE fuel_stops SET deleted_at = now(), updated_by = $3, version = version + 1
+         WHERE id = $1 AND car_id = $2 AND deleted_at IS NULL",
+        stop_id,
+        access.car_id(),
+        access.user_id(),
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Brings a deleted stop back. False when it is not deleted (any more).
+pub async fn restore(
+    executor: impl PgExecutor<'_>,
+    access: &CarAccess<Write>,
+    stop_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query!(
+        "UPDATE fuel_stops SET deleted_at = NULL, updated_by = $3, version = version + 1
+         WHERE id = $1 AND car_id = $2 AND deleted_at IS NOT NULL",
+        stop_id,
+        access.car_id(),
+        access.user_id(),
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}

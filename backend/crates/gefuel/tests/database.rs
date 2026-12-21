@@ -21,6 +21,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "car_members",
             "car_plates",
             "cars",
+            "fuel_stops",
             "instance_settings",
             "invitations",
             "login_failures",

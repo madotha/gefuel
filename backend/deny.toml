@@ -45,6 +45,7 @@ ignore = true
 [bans]
 multiple-versions = "allow"  # duplicates come from transitive dependencies; not a policy matter
 wildcards = "deny"
+allow-wildcard-paths = true  # the workspace crates use each other by path, without a version
 
 [sources]
 unknown-registry = "deny"

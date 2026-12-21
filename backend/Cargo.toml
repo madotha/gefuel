@@ -21,6 +21,7 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 
 [workspace.dependencies]
+gefuel-calc = { path = "crates/calc" }
 argon2 = "0.6.0"
 axum = "0.8.9"
 base64 = "0.22.1"

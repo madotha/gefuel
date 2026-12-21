@@ -1,0 +1,63 @@
+//! Odometer order of a car's stops (architecture section 5, "Odometer order").
+//!
+//! API, mirrored one to one in `frontend/src/lib/calc/odometer.ts`:
+//!
+//! | Rust                   | TypeScript           | Does                                             |
+//! |------------------------|----------------------|--------------------------------------------------|
+//! | `check_odometer_order` | `checkOdometerOrder` | A stop's odometer lies between its neighbours'   |
+//!
+//! The neighbours are the nearest earlier and the nearest later stop (by `occurred_at`) with
+//! a known odometer. Equal readings are allowed (two fills without driving in between). Stops
+//! at the same instant never conflict: they are ordered by their odometer.
+
+use rust_decimal::Decimal;
+use time::OffsetDateTime;
+
+/// What the order check needs of a fuel stop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OdometerStop<Id> {
+    pub id: Id,
+    pub occurred_at: OffsetDateTime,
+    /// `None`: unknown (never compared).
+    pub odometer_km: Option<Decimal>,
+}
+
+/// The odometer does not fit between these neighbours (both are given, whichever of them is
+/// contradicted; `None`: there is no such stop).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OdometerOutOfOrder<Id> {
+    pub previous: Option<OdometerStop<Id>>,
+    pub next: Option<OdometerStop<Id>>,
+}
+
+/// Checks `stop` against the car's other stops (not deleted, in any order). An entry with the
+/// ID of `stop` itself is skipped, so an edit can pass all stops of the car.
+pub fn check_odometer_order<Id: Ord + Clone>(
+    stops: &[OdometerStop<Id>],
+    stop: &OdometerStop<Id>,
+) -> Result<(), OdometerOutOfOrder<Id>> {
+    let Some(odometer) = stop.odometer_km else {
+        return Ok(());
+    };
+    let known = || {
+        stops
+            .iter()
+            .filter(|other| other.id != stop.id && other.odometer_km.is_some())
+    };
+    let key = |other: &&OdometerStop<Id>| (other.occurred_at, other.odometer_km, other.id.clone());
+    let previous = known()
+        .filter(|other| other.occurred_at < stop.occurred_at)
+        .max_by_key(key);
+    let next = known()
+        .filter(|other| other.occurred_at > stop.occurred_at)
+        .min_by_key(key);
+    let too_low = previous.is_some_and(|other| other.odometer_km > Some(odometer));
+    let too_high = next.is_some_and(|other| other.odometer_km < Some(odometer));
+    if too_low || too_high {
+        return Err(OdometerOutOfOrder {
+            previous: previous.cloned(),
+            next: next.cloned(),
+        });
+    }
+    Ok(())
+}

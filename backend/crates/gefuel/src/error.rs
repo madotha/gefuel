@@ -23,6 +23,25 @@ pub struct FieldError {
     pub code: String,
 }
 
+/// A stop next to one whose odometer does not fit.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct OdometerNeighbour {
+    pub id: uuid::Uuid,
+    /// With the offset it was entered in.
+    #[serde(with = "time::serde::rfc3339")]
+    pub occurred_at: time::OffsetDateTime,
+    /// Kilometres, decimal string.
+    pub odometer_km: String,
+}
+
+/// The nearest earlier and later stops with a known odometer; `null` when
+/// there is none on that side.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct OdometerNeighbours {
+    pub previous: Option<OdometerNeighbour>,
+    pub next: Option<OdometerNeighbour>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error("validation failed")]
@@ -57,6 +76,11 @@ pub enum ApiError {
     /// answer carries the current row, so the client can show both.
     #[error("version conflict")]
     VersionConflict(Box<serde_json::Value>),
+    /// A fuel stop's odometer does not lie between the nearest earlier and
+    /// later stop of the car. The answer names both, so the form can say what
+    /// is wrong.
+    #[error("odometer out of order")]
+    OdometerOutOfOrder(Box<OdometerNeighbours>),
     /// Break-glass would leave this many users (enabled, no admin, no linked
     /// identity) without a way to sign in; the request must confirm it.
     #[error("users without single sign-on")]
@@ -135,6 +159,7 @@ impl ApiError {
             | Self::ReauthenticationRequired => StatusCode::FORBIDDEN,
             Self::Conflict(_)
             | Self::VersionConflict(_)
+            | Self::OdometerOutOfOrder(_)
             | Self::UsersWithoutSingleSignOn { .. } => StatusCode::CONFLICT,
             Self::NotFound | Self::InvitationInvalid => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
@@ -161,6 +186,7 @@ impl ApiError {
             Self::ReauthenticationRequired => "reauthentication_required",
             Self::Conflict(code) | Self::SignInAgain(code) => code,
             Self::VersionConflict(_) => "version_conflict",
+            Self::OdometerOutOfOrder(_) => "odometer_out_of_order",
             Self::UsersWithoutSingleSignOn { .. } => "users_without_single_sign_on",
             Self::PasswordChangeRequired => "password_change_required",
             Self::CrossSite => "cross_site",
@@ -206,6 +232,8 @@ pub struct ProblemDoc {
     /// the resource's normal answer).
     #[schema(value_type = Option<Object>)]
     current: Option<serde_json::Value>,
+    /// Only for `odometer_out_of_order`: the stops it does not fit between.
+    neighbours: Option<OdometerNeighbours>,
     /// Only for `internal`: quote it when reporting the problem.
     request_id: Option<String>,
 }
@@ -223,6 +251,8 @@ struct Problem<'a> {
     affected_users: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     current: Option<&'a serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    neighbours: Option<&'a OdometerNeighbours>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<String>,
 }
@@ -249,6 +279,10 @@ impl IntoResponse for ApiError {
             },
             current: match &self {
                 Self::VersionConflict(current) => Some(current.as_ref()),
+                _ => None,
+            },
+            neighbours: match &self {
+                Self::OdometerOutOfOrder(neighbours) => Some(neighbours.as_ref()),
                 _ => None,
             },
             request_id: matches!(self, Self::Internal(_))
@@ -286,6 +320,7 @@ mod tests {
             ApiError::ReauthenticationRequired,
             ApiError::Conflict("totp_already_enabled"),
             ApiError::VersionConflict(Box::default()),
+            ApiError::OdometerOutOfOrder(Box::default()),
             ApiError::UsersWithoutSingleSignOn { count: 1 },
             ApiError::PasswordChangeRequired,
             ApiError::CrossSite,
@@ -318,6 +353,7 @@ mod tests {
                 "reauthentication_required",
                 "totp_already_enabled",
                 "version_conflict",
+                "odometer_out_of_order",
                 "users_without_single_sign_on",
                 "password_change_required",
                 "cross_site",

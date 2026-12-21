@@ -10,7 +10,7 @@
 | Tank size (litres) | No | Plausibility check for typos |
 | Photo | No | Good-looking placeholder if none or removed |
 | Purchase date and odometer | No | |
-| Units and currency | Inherited | Currency from the user's default at creation, else the instance's; editable only while the car has no stops. Units are km and litres until other units come |
+| Units and currency | Inherited | Currency from the user's default at creation, else the instance's; editable only while the car has no stops (a deleted stop counts until it is purged after 30 days). Units are km and litres until other units come |
 
 ## Fuel stop
 
@@ -27,8 +27,8 @@
 | Amount paid | Calculated | Pump total minus litres × coupon per litre; shown before saving; can be typed instead if the receipt differs |
 | Full tank | Yes | On by default |
 | Missed previous stop | Yes | Default off. Means: an earlier stop is missing, so the distance since the last stop cannot be paired with litres |
-| Fuel type, station / location, tags | No | Station as text or map pin (can use device location) |
-| Note | No | |
+| Fuel type, station / location, tags | No | Station as text or map pin (can use device location); up to 10 tags of up to 30 characters |
+| Note | No | Up to 1000 characters |
 
 ## Calculations
 
@@ -37,6 +37,7 @@
 - A stop with unknown odometer adds its litres to the calculation it lies in, but is not a measuring point.
 - Coupon: amount paid = pump total − litres × coupon per litre, rounded once. Stats use the amount paid; price-per-litre charts can show pump and paid price.
 - Currency: stats are shown in the car's currency, converted with the rate stored on each stop. Daily rates come from a free source such as the ECB, or are typed in.
+- Odometer order: a reading must lie between those of the nearest earlier and later stops (equal is allowed); otherwise the stop is refused with both neighbours shown.
 - Units: km, litres, currency; default per user, inherited by cars at creation, configurable per car.
 - Numbers are stored as numbers and dates as ISO dates; formatted for the user's language only on screen.
 

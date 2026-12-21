@@ -1,0 +1,1463 @@
+//! `/cars/{car_id}/fuel-stops`: the fuel stops of a car.
+//!
+//! - Everyone with a role for the car reads them; members and the owner add,
+//!   edit, delete and restore every stop of the car, not only their own
+//!   (architecture, section 7). No role: 404, read-only: 403.
+//! - The server calculates everything (`gefuel-calc`): the client sends what
+//!   the user typed, never a derived value.
+//! - A create may carry the stop's ID (`UUIDv7`), which makes it repeatable:
+//!   see [`create`].
+//! - Every write locks the car's row first, so the odometer order and the
+//!   car's currency hold until the write is done.
+//! - Audit entries hold IDs and field names, never contents.
+
+use std::{cmp::Ordering, collections::HashMap};
+
+use axum::{
+    Json,
+    extract::{Query, State, rejection::QueryRejection},
+    http::StatusCode,
+};
+use gefuel_calc::{
+    EurRate, Fx, FxSource, OdometerStop, PaidEntry, PriceEntry, Pricing, PricingInput,
+    StopConsumption, check_odometer_order, compute_pricing, convert_to_car, price_per_l,
+    resolve_fx, round_half_away, stop_consumptions, stop_order, validate_fx_rate, validate_pricing,
+};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use sqlx::PgConnection;
+use time::{Date, Duration, OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
+use utoipa::{IntoParams, ToSchema};
+use uuid::{Uuid, Variant};
+
+use crate::{
+    access::car::{CarAccess, Read, Requirement, Write},
+    api::{
+        cars::{FuelType, ODOMETER_LIMIT_KM, date_text, decimal_text, earliest_date},
+        extract::{ApiJson, ApiPath},
+    },
+    currency,
+    db::{
+        self,
+        audit::Action,
+        fuel_stops::{Existing, FuelStop, StopFields, TimelineStop},
+    },
+    error::{ApiError, FieldError, OdometerNeighbour, OdometerNeighbours, ProblemDoc},
+    text,
+    web::AppState,
+};
+
+/// Stops per page of the list.
+const PAGE_SIZE: usize = 50;
+/// Longest station name, in characters.
+pub const STATION_NAME_MAX: usize = 100;
+/// Longest note, in characters.
+pub const NOTE_MAX: usize = 1000;
+/// Longest tag, in characters.
+pub const TAG_MAX: usize = 30;
+/// Tags one stop may have.
+pub const MAX_TAGS: usize = 10;
+/// Decimals of a coordinate (about 10 cm).
+const COORDINATE_DECIMALS: u32 = 6;
+const LATITUDE_LIMIT: Decimal = Decimal::from_parts(90, 0, 0, false, 0);
+const LONGITUDE_LIMIT: Decimal = Decimal::from_parts(180, 0, 0, false, 0);
+/// Offsets from UTC in use anywhere, in minutes (-12:00 to +14:00).
+const UTC_OFFSETS: std::ops::RangeInclusive<i16> = -720..=840;
+/// `paid_total_car` is below this (`NUMERIC(12,3)`).
+const TOTAL_LIMIT: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
+
+/// Which pump price the user typed; the server derives the other one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceEntryKind {
+    /// `pump_total` was typed.
+    Total,
+    /// `pump_price_per_l` was typed.
+    Unit,
+}
+
+impl PriceEntryKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Total => "total",
+            Self::Unit => "unit",
+        }
+    }
+}
+
+/// Whether the amount paid is calculated or typed from the receipt.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaidEntryKind {
+    /// Pump total minus litres x coupon.
+    #[default]
+    Calculated,
+    /// `paid_total` was typed.
+    Typed,
+}
+
+impl PaidEntryKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Calculated => "calculated",
+            Self::Typed => "typed",
+        }
+    }
+}
+
+/// Where the exchange rate comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FxSourceKind {
+    /// The stop is in the car's currency; the rate is 1.
+    Same,
+    /// The ECB's euro reference rates (not available yet).
+    Ecb,
+    /// Typed by the user.
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsumptionState {
+    /// Nothing to show: a partial fill, an unknown odometer, or the first
+    /// full stop.
+    None,
+    /// A full stop whose stretch cannot be measured (a stop in it was missed,
+    /// or no distance was driven).
+    Void,
+    /// A full stop with the consumption since the previous full stop.
+    Known,
+}
+
+/// The consumption of the stretch a full stop closes; always calculated from
+/// the car's stops as they are now.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConsumptionResponse {
+    pub state: ConsumptionState,
+    /// Decimal string with 2 decimals; only when `state` is `known`.
+    pub l_per_100km: Option<String>,
+}
+
+impl From<StopConsumption> for ConsumptionResponse {
+    fn from(consumption: StopConsumption) -> Self {
+        let (state, value) = match consumption {
+            StopConsumption::None => (ConsumptionState::None, None),
+            StopConsumption::Void => (ConsumptionState::Void, None),
+            StopConsumption::Value(value) => (ConsumptionState::Known, Some(value.to_string())),
+        };
+        Self {
+            state,
+            l_per_100km: value,
+        }
+    }
+}
+
+/// A fuel stop. Decimals are strings: money with its currency's decimals,
+/// prices per litre with 3, everything else without trailing zeros.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FuelStopResponse {
+    pub id: Uuid,
+    /// With the offset it was entered in.
+    #[serde(with = "time::serde::rfc3339")]
+    pub occurred_at: OffsetDateTime,
+    /// The date as entered, `YYYY-MM-DD`; periods use it.
+    #[schema(format = Date)]
+    pub local_date: String,
+    /// `null`: unknown.
+    pub odometer_km: Option<String>,
+    pub is_full: bool,
+    /// A fuel-up before this stop was not logged.
+    pub missed_previous: bool,
+    pub volume_l: String,
+    pub price_entry: PriceEntryKind,
+    /// In `currency`, like the other prices.
+    pub pump_total: String,
+    pub pump_price_per_l: String,
+    pub coupon_per_l: Option<String>,
+    pub paid_entry: PaidEntryKind,
+    pub paid_total: String,
+    /// `paid_total` per litre.
+    pub paid_price_per_l: String,
+    /// ISO 4217 code of the stop.
+    pub currency: String,
+    /// Units of the car's currency for 1 unit of `currency`, fixed when the
+    /// stop was saved.
+    pub fx_rate: String,
+    pub fx_source: FxSourceKind,
+    /// Publication date of the rate; only for `ecb`.
+    #[schema(format = Date)]
+    pub fx_rate_date: Option<String>,
+    /// The amount paid in the car's currency; statistics use it.
+    pub paid_total_car: String,
+    /// Only when it differs from the car's.
+    pub fuel_type: Option<FuelType>,
+    pub station_name: Option<String>,
+    pub station_lat: Option<String>,
+    pub station_lon: Option<String>,
+    pub tags: Vec<String>,
+    pub note: Option<String>,
+    pub consumption: ConsumptionResponse,
+    /// Send it back with an edit.
+    pub version: i32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// Money with its currency's decimals.
+fn money(value: Decimal, code: &str) -> String {
+    let decimals = currency::decimals(code).unwrap_or(gefuel_calc::pricing::MAX_CURRENCY_DECIMALS);
+    round_half_away(value, decimals).to_string()
+}
+
+/// An instant with the offset it was entered in.
+fn as_entered(at: OffsetDateTime, utc_offset_minutes: i16) -> OffsetDateTime {
+    UtcOffset::from_whole_seconds(i32::from(utc_offset_minutes) * 60)
+        .map_or(at, |offset| at.to_offset(offset))
+}
+
+impl FuelStopResponse {
+    fn new(stop: FuelStop, consumption: StopConsumption) -> Self {
+        Self {
+            id: stop.id,
+            occurred_at: as_entered(stop.occurred_at, stop.utc_offset_minutes),
+            local_date: date_text(stop.local_date),
+            odometer_km: stop.odometer_km.map(decimal_text),
+            is_full: stop.is_full,
+            missed_previous: stop.missed_previous,
+            volume_l: decimal_text(stop.volume_l),
+            price_entry: if stop.price_entry == PriceEntryKind::Unit.as_str() {
+                PriceEntryKind::Unit
+            } else {
+                PriceEntryKind::Total
+            },
+            pump_total: money(stop.pump_total, &stop.currency),
+            pump_price_per_l: stop.pump_price_per_l.to_string(),
+            coupon_per_l: stop.coupon_per_l.map(decimal_text),
+            paid_entry: if stop.paid_entry == PaidEntryKind::Typed.as_str() {
+                PaidEntryKind::Typed
+            } else {
+                PaidEntryKind::Calculated
+            },
+            paid_total: money(stop.paid_total, &stop.currency),
+            paid_price_per_l: price_per_l(stop.paid_total, stop.volume_l).to_string(),
+            fx_rate: decimal_text(stop.fx_rate),
+            fx_source: match fx_source(&stop.fx_source) {
+                FxSource::Same => FxSourceKind::Same,
+                FxSource::Ecb => FxSourceKind::Ecb,
+                FxSource::Manual => FxSourceKind::Manual,
+            },
+            fx_rate_date: stop.fx_rate_date.map(date_text),
+            paid_total_car: money(stop.paid_total_car, &stop.car_currency),
+            currency: stop.currency,
+            fuel_type: stop.fuel_type.as_deref().map(FuelType::parse),
+            station_name: stop.station_name,
+            station_lat: stop.station_lat.map(decimal_text),
+            station_lon: stop.station_lon.map(decimal_text),
+            tags: stop.tags,
+            note: stop.note,
+            consumption: consumption.into(),
+            version: stop.version,
+            created_at: stop.created_at,
+            updated_at: stop.updated_at,
+        }
+    }
+}
+
+fn fx_source(stored: &str) -> FxSource {
+    match stored {
+        "same" => FxSource::Same,
+        "ecb" => FxSource::Ecb,
+        _ => FxSource::Manual,
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FuelStopPage {
+    /// Newest first.
+    pub stops: Vec<FuelStopResponse>,
+    /// Pass as `before` for the next page; `null` on the last page.
+    pub next_cursor: Option<Uuid>,
+}
+
+/// Tells a field that was left out (`None`) from `null` (`Some(None)`).
+#[allow(clippy::option_option)]
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A new fuel stop, as typed. Numbers are decimal strings with a point.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(clippy::option_option)]
+pub struct CreateFuelStop {
+    /// A `UUIDv7` made by the client, so a repeated request creates the stop
+    /// once. Left out: made by the server.
+    #[serde(default)]
+    pub id: Option<Uuid>,
+    /// RFC 3339 with the offset of the place, e.g. `2026-03-08T14:30:00+01:00`.
+    /// From 1886 to one day from now.
+    #[schema(format = DateTime)]
+    pub occurred_at: String,
+    /// Kilometres, 0 or more, below 10 000 000, up to 1 decimal. `null`:
+    /// unknown (must be said; leaving it out is `required`).
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, required = true)]
+    pub odometer_km: Option<Option<String>>,
+    /// Left out: `true`.
+    #[serde(default = "yes")]
+    pub is_full: bool,
+    /// A fuel-up before this stop was not logged. Left out: `false`.
+    #[serde(default)]
+    pub missed_previous: bool,
+    /// Litres, more than 0, below 10 000, up to 3 decimals.
+    pub volume_l: String,
+    /// Which of the two prices is sent.
+    pub price_entry: PriceEntryKind,
+    /// Only with `price_entry` `total`; up to the currency's decimals.
+    #[serde(default)]
+    pub pump_total: Option<String>,
+    /// Only with `price_entry` `unit`; up to 3 decimals.
+    #[serde(default)]
+    pub pump_price_per_l: Option<String>,
+    /// Discount per litre, up to 4 decimals.
+    #[serde(default)]
+    pub coupon_per_l: Option<String>,
+    /// Left out: `calculated`.
+    #[serde(default)]
+    pub paid_entry: PaidEntryKind,
+    /// Only with `paid_entry` `typed`; at most the pump total.
+    #[serde(default)]
+    pub paid_total: Option<String>,
+    /// ISO 4217 code in capitals. Left out: the car's currency.
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// Units of the car's currency for 1 unit of `currency`, up to 8
+    /// decimals. Ignored when both are the same.
+    #[serde(default)]
+    pub fx_rate: Option<String>,
+    /// Only when it differs from the car's.
+    #[serde(default)]
+    pub fuel_type: Option<FuelType>,
+    /// Up to 100 characters; empty means none.
+    #[serde(default)]
+    pub station_name: Option<String>,
+    /// Degrees, -90 to 90, up to 6 decimals; only together with `station_lon`.
+    #[serde(default)]
+    pub station_lat: Option<String>,
+    /// Degrees, -180 to 180, up to 6 decimals.
+    #[serde(default)]
+    pub station_lon: Option<String>,
+    /// Up to 10, each up to 30 characters; empty ones and repeated ones
+    /// (ignoring case) are dropped.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Up to 1000 characters, line breaks allowed; empty means none.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// All editable fields of a fuel stop, and the version they replace. Same
+/// rules as at creation; an optional field left out is emptied, except
+/// `fx_rate`.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(clippy::option_option)]
+pub struct UpdateFuelStop {
+    /// The `version` of the stop as read.
+    pub version: i32,
+    #[schema(format = DateTime)]
+    pub occurred_at: String,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, required = true)]
+    pub odometer_km: Option<Option<String>>,
+    pub is_full: bool,
+    pub missed_previous: bool,
+    pub volume_l: String,
+    pub price_entry: PriceEntryKind,
+    #[serde(default)]
+    pub pump_total: Option<String>,
+    #[serde(default)]
+    pub pump_price_per_l: Option<String>,
+    #[serde(default)]
+    pub coupon_per_l: Option<String>,
+    pub paid_entry: PaidEntryKind,
+    #[serde(default)]
+    pub paid_total: Option<String>,
+    pub currency: String,
+    /// Left out while `currency` stays the same: the stop keeps its rate and
+    /// where it came from.
+    #[serde(default)]
+    pub fx_rate: Option<String>,
+    #[serde(default)]
+    pub fuel_type: Option<FuelType>,
+    #[serde(default)]
+    pub station_name: Option<String>,
+    #[serde(default)]
+    pub station_lat: Option<String>,
+    #[serde(default)]
+    pub station_lon: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// The fields of a create or an edit as typed, before they are checked.
+#[allow(clippy::option_option)]
+struct Typed {
+    occurred_at: String,
+    odometer_km: Option<Option<String>>,
+    is_full: bool,
+    missed_previous: bool,
+    volume_l: String,
+    price_entry: PriceEntryKind,
+    pump_total: Option<String>,
+    pump_price_per_l: Option<String>,
+    coupon_per_l: Option<String>,
+    paid_entry: PaidEntryKind,
+    paid_total: Option<String>,
+    currency: Option<String>,
+    fx_rate: Option<String>,
+    fuel_type: Option<FuelType>,
+    station_name: Option<String>,
+    station_lat: Option<String>,
+    station_lon: Option<String>,
+    tags: Vec<String>,
+    note: Option<String>,
+}
+
+impl From<CreateFuelStop> for Typed {
+    fn from(body: CreateFuelStop) -> Self {
+        Self {
+            occurred_at: body.occurred_at,
+            odometer_km: body.odometer_km,
+            is_full: body.is_full,
+            missed_previous: body.missed_previous,
+            volume_l: body.volume_l,
+            price_entry: body.price_entry,
+            pump_total: body.pump_total,
+            pump_price_per_l: body.pump_price_per_l,
+            coupon_per_l: body.coupon_per_l,
+            paid_entry: body.paid_entry,
+            paid_total: body.paid_total,
+            currency: body.currency,
+            fx_rate: body.fx_rate,
+            fuel_type: body.fuel_type,
+            station_name: body.station_name,
+            station_lat: body.station_lat,
+            station_lon: body.station_lon,
+            tags: body.tags,
+            note: body.note,
+        }
+    }
+}
+
+impl From<UpdateFuelStop> for Typed {
+    fn from(body: UpdateFuelStop) -> Self {
+        Self {
+            occurred_at: body.occurred_at,
+            odometer_km: body.odometer_km,
+            is_full: body.is_full,
+            missed_previous: body.missed_previous,
+            volume_l: body.volume_l,
+            price_entry: body.price_entry,
+            pump_total: body.pump_total,
+            pump_price_per_l: body.pump_price_per_l,
+            coupon_per_l: body.coupon_per_l,
+            paid_entry: body.paid_entry,
+            paid_total: body.paid_total,
+            currency: Some(body.currency),
+            fx_rate: body.fx_rate,
+            fuel_type: body.fuel_type,
+            station_name: body.station_name,
+            station_lat: body.station_lat,
+            station_lon: body.station_lon,
+            tags: body.tags,
+            note: body.note,
+        }
+    }
+}
+
+/// A checked stop without its exchange rate, which may need stored rates.
+#[derive(Debug)]
+struct Draft {
+    occurred_at: OffsetDateTime,
+    odometer_km: Option<Decimal>,
+    is_full: bool,
+    missed_previous: bool,
+    volume_l: Decimal,
+    price_entry: PriceEntryKind,
+    coupon_per_l: Option<Decimal>,
+    paid_entry: PaidEntryKind,
+    pricing: Pricing,
+    currency: String,
+    typed_rate: Option<Decimal>,
+    fuel_type: Option<FuelType>,
+    station_name: Option<String>,
+    pin: Option<(Decimal, Decimal)>,
+    tags: Vec<String>,
+    note: Option<String>,
+}
+
+/// Collects the rejected fields, so all are reported at once.
+#[derive(Default)]
+struct Errors(Vec<FieldError>);
+
+impl Errors {
+    fn push(&mut self, field: &str, code: &str) {
+        self.0.push(FieldError::new(field, code));
+    }
+
+    /// The value, or none and an error for the field.
+    fn take<T>(&mut self, field: &str, value: Result<T, &'static str>) -> Option<T> {
+        value.map_err(|code| self.push(field, code)).ok()
+    }
+}
+
+/// A plain decimal string (`45`, `45.5`, `-1`): no exponent, spaces or `+`.
+/// Limits are checked by the caller.
+fn number(typed: &str) -> Result<Decimal, &'static str> {
+    let unsigned = typed.strip_prefix('-').unwrap_or(typed);
+    let (whole, fraction) = match unsigned.split_once('.') {
+        Some((whole, fraction)) if !fraction.is_empty() => (whole, fraction),
+        Some(_) => return Err("invalid"),
+        None => (unsigned, ""),
+    };
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty()
+        || whole.len() > 12
+        || fraction.len() > 15
+        || !digits(whole)
+        || !digits(fraction)
+    {
+        return Err("invalid");
+    }
+    Decimal::from_str_exact(typed).map_err(|_| "invalid")
+}
+
+/// Decimals that count (`1.850` has 2).
+fn check_decimals(value: Decimal, most: u32) -> Result<Decimal, &'static str> {
+    if value.normalize().scale() > most {
+        Err("too_many_decimals")
+    } else {
+        Ok(value)
+    }
+}
+
+fn parse_odometer(typed: &str) -> Result<Decimal, &'static str> {
+    let km = number(typed)?;
+    if km < Decimal::ZERO || km >= ODOMETER_LIMIT_KM {
+        return Err("out_of_range");
+    }
+    check_decimals(km, 1)
+}
+
+fn parse_coordinate(typed: &str, limit: Decimal) -> Result<Decimal, &'static str> {
+    let degrees = number(typed)?;
+    if degrees.abs() > limit {
+        return Err("out_of_range");
+    }
+    check_decimals(degrees, COORDINATE_DECIMALS)
+}
+
+/// The instant in the offset it was typed with, to the microsecond (what the
+/// database keeps).
+fn parse_occurred_at(typed: &str, now: OffsetDateTime) -> Result<OffsetDateTime, &'static str> {
+    let at = OffsetDateTime::parse(typed, &Rfc3339).map_err(|_| "invalid")?;
+    let at = at
+        .replace_nanosecond(at.nanosecond() / 1000 * 1000)
+        .map_err(|_| "invalid")?;
+    if !UTC_OFFSETS.contains(&at.offset().whole_minutes()) {
+        return Err("invalid");
+    }
+    if at.date() < earliest_date() || at > now + Duration::DAY {
+        return Err("out_of_range");
+    }
+    Ok(at)
+}
+
+/// Trimmed; empty means none.
+fn parse_station_name(typed: Option<&str>) -> Result<Option<String>, &'static str> {
+    let Some(name) = typed.map(str::trim).filter(|name| !name.is_empty()) else {
+        return Ok(None);
+    };
+    if name.chars().count() > STATION_NAME_MAX {
+        return Err("too_long");
+    }
+    if text::has_hidden(name) {
+        return Err("invalid");
+    }
+    Ok(Some(name.to_owned()))
+}
+
+/// Like the station name, but with line breaks.
+fn parse_note(typed: Option<&str>) -> Result<Option<String>, &'static str> {
+    let note = typed.unwrap_or_default().replace("\r\n", "\n");
+    let note = note.trim();
+    if note.is_empty() {
+        return Ok(None);
+    }
+    if note.chars().count() > NOTE_MAX {
+        return Err("too_long");
+    }
+    if note.chars().any(|c| c != '\n' && text::is_hidden(c)) {
+        return Err("invalid");
+    }
+    Ok(Some(note.to_owned()))
+}
+
+/// Trimmed, runs of spaces as one; empty and repeated tags (ignoring case)
+/// are dropped.
+fn parse_tags(typed: &[String]) -> Result<Vec<String>, &'static str> {
+    let mut tags: Vec<String> = Vec::new();
+    for tag in typed {
+        let tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
+        if tag.is_empty() {
+            continue;
+        }
+        if tag.chars().count() > TAG_MAX {
+            return Err("too_long");
+        }
+        if text::has_hidden(&tag) {
+            return Err("invalid");
+        }
+        if tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+            continue;
+        }
+        if tags.len() == MAX_TAGS {
+            return Err("too_many");
+        }
+        tags.push(tag);
+    }
+    Ok(tags)
+}
+
+impl Typed {
+    /// Checks everything that does not depend on other rows; every rejected
+    /// field is reported at once.
+    fn check(self, car_currency: &str, now: OffsetDateTime) -> Result<Draft, ApiError> {
+        let mut errors = Errors::default();
+        let occurred_at = errors.take("occurred_at", parse_occurred_at(&self.occurred_at, now));
+        let odometer_km = match &self.odometer_km {
+            None => {
+                errors.push("odometer_km", "required");
+                None
+            }
+            Some(None) => None,
+            Some(Some(km)) => errors.take("odometer_km", parse_odometer(km)),
+        };
+        let currency = self.currency.as_deref().unwrap_or(car_currency).to_owned();
+        let decimals = currency::decimals(&currency);
+        if decimals.is_none() {
+            errors.push("currency", "unknown_currency");
+        }
+        let typed_rate = match self.fx_rate.as_deref() {
+            None => None,
+            Some(rate) => errors.take(
+                "fx_rate",
+                number(rate).and_then(|rate| match validate_fx_rate(rate) {
+                    Some(error) if currency != car_currency => Err(error.code.as_str()),
+                    _ => Ok(rate),
+                }),
+            ),
+        };
+        let coupon_per_l = self
+            .coupon_per_l
+            .as_deref()
+            .and_then(|coupon| errors.take("coupon_per_l", number(coupon)));
+        let volume_l = errors.take("volume_l", number(&self.volume_l));
+        let pricing = self.pricing(&mut errors, volume_l, coupon_per_l, decimals);
+        let pin = self.pin(&mut errors);
+        let station_name = errors.take(
+            "station_name",
+            parse_station_name(self.station_name.as_deref()),
+        );
+        let tags = errors.take("tags", parse_tags(&self.tags));
+        let note = errors.take("note", parse_note(self.note.as_deref()));
+
+        let (Some(occurred_at), Some(volume_l), Some(pricing), true) =
+            (occurred_at, volume_l, pricing, errors.0.is_empty())
+        else {
+            return Err(ApiError::Validation(errors.0));
+        };
+        Ok(Draft {
+            occurred_at,
+            odometer_km,
+            is_full: self.is_full,
+            missed_previous: self.missed_previous,
+            volume_l,
+            price_entry: self.price_entry,
+            coupon_per_l,
+            paid_entry: self.paid_entry,
+            pricing,
+            currency,
+            typed_rate,
+            fuel_type: self.fuel_type,
+            station_name: station_name.flatten(),
+            pin,
+            tags: tags.unwrap_or_default(),
+            note: note.flatten(),
+        })
+    }
+
+    /// The prices. A derived value is never accepted from the client: it is
+    /// refused (`not_allowed`) instead of silently dropped.
+    fn pricing(
+        &self,
+        errors: &mut Errors,
+        volume_l: Option<Decimal>,
+        coupon_per_l: Option<Decimal>,
+        decimals: Option<u32>,
+    ) -> Option<Pricing> {
+        let mut entered = |field: &str, typed: Option<&str>, wanted: bool| match (typed, wanted) {
+            (Some(value), true) => errors.take(field, number(value)),
+            (None, true) => {
+                errors.push(field, "required");
+                None
+            }
+            (Some(_), false) => {
+                errors.push(field, "not_allowed");
+                None
+            }
+            (None, false) => None,
+        };
+        let by_total = self.price_entry == PriceEntryKind::Total;
+        let paid_typed = self.paid_entry == PaidEntryKind::Typed;
+        let total = entered("pump_total", self.pump_total.as_deref(), by_total);
+        let unit = entered(
+            "pump_price_per_l",
+            self.pump_price_per_l.as_deref(),
+            !by_total,
+        );
+        let paid = entered("paid_total", self.paid_total.as_deref(), paid_typed);
+        let readable = volume_l.is_some()
+            && (total.is_some() || unit.is_some())
+            && paid.is_some() == paid_typed
+            && coupon_per_l.is_some() == self.coupon_per_l.is_some()
+            && decimals.is_some();
+
+        // An unreadable value is replaced by 1, only to check the others too.
+        let input = PricingInput {
+            volume_l: volume_l.unwrap_or(Decimal::ONE),
+            price: if by_total {
+                PriceEntry::Total(total.unwrap_or(Decimal::ONE))
+            } else {
+                PriceEntry::Unit(unit.unwrap_or(Decimal::ONE))
+            },
+            coupon_per_l,
+            paid: match self.paid_entry {
+                PaidEntryKind::Calculated => PaidEntry::Calculated,
+                PaidEntryKind::Typed => PaidEntry::Typed(paid.unwrap_or(Decimal::ONE)),
+            },
+            currency_decimals: decimals.unwrap_or(gefuel_calc::pricing::MAX_CURRENCY_DECIMALS),
+        };
+        let result = if readable {
+            compute_pricing(&input)
+        } else {
+            Err(validate_pricing(&input))
+        };
+        result
+            .map_err(|found| {
+                for error in found {
+                    errors.push(error.field.as_str(), error.code.as_str());
+                }
+            })
+            .ok()
+    }
+
+    /// The pin: both coordinates or none.
+    fn pin(&self, errors: &mut Errors) -> Option<(Decimal, Decimal)> {
+        let lat = self.station_lat.as_deref();
+        let lon = self.station_lon.as_deref();
+        if lat.is_none() && lon.is_none() {
+            return None;
+        }
+        let mut one = |field: &str, typed: Option<&str>, limit: Decimal| {
+            errors.take(
+                field,
+                typed
+                    .ok_or("required")
+                    .and_then(|typed| parse_coordinate(typed, limit)),
+            )
+        };
+        let lat = one("station_lat", lat, LATITUDE_LIMIT);
+        let lon = one("station_lon", lon, LONGITUDE_LIMIT);
+        lat.zip(lon)
+    }
+}
+
+impl Draft {
+    fn local_date(&self) -> Date {
+        self.occurred_at.date()
+    }
+
+    /// SHA-256 of what the user typed, in one form (`45.50` is `45.5`), for
+    /// recognising a repeated create. Derived values and the automatic
+    /// exchange rate are left out: they are the server's. Empty fields are
+    /// left out too, so a field added later does not change the hash of a
+    /// request without it. Do not rename or reorder what is here.
+    fn hash(&self) -> [u8; 32] {
+        let mut parts: Vec<(&str, String)> = vec![
+            (
+                "occurred_at",
+                self.occurred_at.unix_timestamp_nanos().to_string(),
+            ),
+            (
+                "utc_offset",
+                self.occurred_at.offset().whole_minutes().to_string(),
+            ),
+            ("is_full", self.is_full.to_string()),
+            ("missed_previous", self.missed_previous.to_string()),
+            ("volume_l", decimal_text(self.volume_l)),
+            match self.price_entry {
+                PriceEntryKind::Total => ("pump_total", decimal_text(self.pricing.pump_total)),
+                PriceEntryKind::Unit => (
+                    "pump_price_per_l",
+                    decimal_text(self.pricing.pump_price_per_l),
+                ),
+            },
+            ("currency", self.currency.clone()),
+        ];
+        let mut add = |name, value: Option<String>| {
+            if let Some(value) = value {
+                parts.push((name, value));
+            }
+        };
+        add("odometer_km", self.odometer_km.map(decimal_text));
+        add("coupon_per_l", self.coupon_per_l.map(decimal_text));
+        add(
+            "paid_total",
+            (self.paid_entry == PaidEntryKind::Typed)
+                .then(|| decimal_text(self.pricing.paid_total)),
+        );
+        add("fx_rate", self.typed_rate.map(decimal_text));
+        add("fuel_type", self.fuel_type.map(|f| f.as_str().to_owned()));
+        add("station_name", self.station_name.clone());
+        add("station_lat", self.pin.map(|(lat, _)| decimal_text(lat)));
+        add("station_lon", self.pin.map(|(_, lon)| decimal_text(lon)));
+        for tag in &self.tags {
+            add("tag", Some(tag.clone()));
+        }
+        add("note", self.note.clone());
+        let mut hasher = Sha256::new();
+        for (name, value) in parts {
+            // The length keeps a value from running into the next name.
+            hasher.update(format!("{name}:{}:{value}\n", value.len()));
+        }
+        hasher.finalize().into()
+    }
+
+    /// Adds the exchange rate: `kept` (an edit that leaves the rate alone),
+    /// else by the order of `resolve_fx`.
+    fn finish(self, car_currency: &str, kept: Option<Fx>) -> Result<StopFields, ApiError> {
+        // The stored ECB rates join with the job that fetches them (M1 step
+        // 13); until then a foreign currency without a typed rate is answered
+        // with `fx_rate_required`.
+        let rates: &[EurRate] = &[];
+        let fx = match kept {
+            Some(fx) => fx,
+            None => resolve_fx(
+                &self.currency,
+                car_currency,
+                self.local_date(),
+                self.typed_rate,
+                rates,
+            )
+            .map_err(|error| ApiError::field(error.field.as_str(), error.code.as_str()))?,
+        };
+        let car_decimals = currency::decimals(car_currency).ok_or_else(|| {
+            ApiError::Internal(format!("unknown car currency {car_currency}").into())
+        })?;
+        let paid_total_car = convert_to_car(self.pricing.paid_total, fx.rate, car_decimals);
+        // The rate alone is in range, but the amount it gives may not be.
+        if paid_total_car <= Decimal::ZERO {
+            return Err(ApiError::field("fx_rate", "not_positive"));
+        }
+        if paid_total_car >= TOTAL_LIMIT {
+            return Err(ApiError::field("fx_rate", "too_large"));
+        }
+        Ok(StopFields {
+            occurred_at: self.occurred_at,
+            local_date: self.local_date(),
+            utc_offset_minutes: self.occurred_at.offset().whole_minutes(),
+            odometer_km: self.odometer_km,
+            is_full: self.is_full,
+            missed_previous: self.missed_previous,
+            volume_l: self.volume_l,
+            price_entry: self.price_entry.as_str(),
+            pump_total: self.pricing.pump_total,
+            pump_price_per_l: self.pricing.pump_price_per_l,
+            coupon_per_l: self.coupon_per_l,
+            paid_entry: self.paid_entry.as_str(),
+            paid_total: self.pricing.paid_total,
+            currency: self.currency,
+            fx_rate: fx.rate,
+            fx_source: fx.source.as_str(),
+            fx_rate_date: fx.rate_date,
+            paid_total_car,
+            fuel_type: self.fuel_type.map(FuelType::as_str),
+            station_name: self.station_name,
+            station_lat: self.pin.map(|(lat, _)| lat),
+            station_lon: self.pin.map(|(_, lon)| lon),
+            tags: self.tags,
+            note: self.note,
+        })
+    }
+}
+
+/// The names of the fields that differ (for the audit log; never values).
+fn changed_fields(before: &FuelStop, after: &StopFields) -> Vec<&'static str> {
+    [
+        (
+            "occurred_at",
+            before.occurred_at != after.occurred_at
+                || before.utc_offset_minutes != after.utc_offset_minutes,
+        ),
+        ("odometer_km", before.odometer_km != after.odometer_km),
+        ("is_full", before.is_full != after.is_full),
+        (
+            "missed_previous",
+            before.missed_previous != after.missed_previous,
+        ),
+        ("volume_l", before.volume_l != after.volume_l),
+        ("price_entry", before.price_entry != after.price_entry),
+        ("pump_total", before.pump_total != after.pump_total),
+        (
+            "pump_price_per_l",
+            before.pump_price_per_l != after.pump_price_per_l,
+        ),
+        ("coupon_per_l", before.coupon_per_l != after.coupon_per_l),
+        ("paid_entry", before.paid_entry != after.paid_entry),
+        ("paid_total", before.paid_total != after.paid_total),
+        ("currency", before.currency != after.currency),
+        (
+            "fx_rate",
+            before.fx_rate != after.fx_rate
+                || before.fx_source != after.fx_source
+                || before.fx_rate_date != after.fx_rate_date,
+        ),
+        ("fuel_type", before.fuel_type.as_deref() != after.fuel_type),
+        ("station_name", before.station_name != after.station_name),
+        (
+            "station_position",
+            before.station_lat != after.station_lat || before.station_lon != after.station_lon,
+        ),
+        ("tags", before.tags != after.tags),
+        ("note", before.note != after.note),
+    ]
+    .into_iter()
+    .filter_map(|(name, differs)| differs.then_some(name))
+    .collect()
+}
+
+/// What a create finds under its ID: a repeat (`Ok`), or the defined answer.
+/// Only the user's own stop of this car is told apart; everything else is
+/// `id_taken`, which says nothing about whose stop it is.
+fn check_repeat(existing: &Existing, hash: &[u8]) -> Result<(), ApiError> {
+    if !existing.own {
+        return Err(ApiError::Conflict("id_taken"));
+    }
+    if existing.deleted {
+        return Err(ApiError::Conflict("stop_deleted"));
+    }
+    if existing.create_hash.as_deref() != Some(hash) {
+        return Err(ApiError::Conflict("stop_exists"));
+    }
+    Ok(())
+}
+
+/// The consumption of every stop.
+fn consumptions(timeline: &[TimelineStop]) -> HashMap<Uuid, StopConsumption> {
+    stop_consumptions(timeline)
+        .into_iter()
+        .map(|result| (result.id, result.consumption))
+        .collect()
+}
+
+/// The stop as it is now, with its consumption.
+async fn load<R: Requirement>(
+    connection: &mut PgConnection,
+    access: &CarAccess<R>,
+    stop_id: Uuid,
+) -> Result<FuelStopResponse, ApiError> {
+    let stop = db::fuel_stops::get(&mut *connection, access, stop_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let timeline = db::fuel_stops::timeline(&mut *connection, access).await?;
+    let consumption = consumptions(&timeline)
+        .remove(&stop_id)
+        .unwrap_or(StopConsumption::None);
+    Ok(FuelStopResponse::new(stop, consumption))
+}
+
+/// Refuses an odometer that does not lie between the nearest earlier and
+/// later known ones. The car's row must be locked.
+async fn check_order(
+    connection: &mut PgConnection,
+    access: &CarAccess<Write>,
+    stop_id: Uuid,
+    occurred_at: OffsetDateTime,
+    odometer_km: Option<Decimal>,
+) -> Result<(), ApiError> {
+    let stops: Vec<OdometerStop<Uuid>> = db::fuel_stops::timeline(&mut *connection, access)
+        .await?
+        .into_iter()
+        .map(|stop| OdometerStop {
+            id: stop.id,
+            occurred_at: stop.occurred_at,
+            odometer_km: stop.odometer_km,
+        })
+        .collect();
+    let stop = OdometerStop {
+        id: stop_id,
+        occurred_at,
+        odometer_km,
+    };
+    let Err(conflict) = check_odometer_order(&stops, &stop) else {
+        return Ok(());
+    };
+    let previous = conflict.previous.map(|stop| stop.id);
+    let next = conflict.next.map(|stop| stop.id);
+    let ids: Vec<Uuid> = previous.into_iter().chain(next).collect();
+    // Read again for the offset they were entered in.
+    let rows = db::fuel_stops::by_ids(&mut *connection, access, &ids).await?;
+    let neighbour = |id: Option<Uuid>| {
+        let row = rows.iter().find(|row| Some(row.id) == id)?;
+        Some(OdometerNeighbour {
+            id: row.id,
+            occurred_at: as_entered(row.occurred_at, row.utc_offset_minutes),
+            odometer_km: decimal_text(row.odometer_km?),
+        })
+    };
+    Err(ApiError::OdometerOutOfOrder(Box::new(OdometerNeighbours {
+        previous: neighbour(previous),
+        next: neighbour(next),
+    })))
+}
+
+async fn audit(
+    connection: &mut PgConnection,
+    access: &CarAccess<Write>,
+    action: Action,
+    stop_id: Uuid,
+    fields: Option<&[&str]>,
+) -> Result<(), ApiError> {
+    let mut detail = json!({ "car_id": access.car_id() });
+    if let Some(fields) = fields {
+        detail["fields"] = json!(fields);
+    }
+    db::audit::record(
+        connection,
+        Some(access.user_id()),
+        action,
+        Some(("fuel_stop", stop_id)),
+        detail,
+    )
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct FuelStopQuery {
+    /// Cursor: the `next_cursor` of the previous page.
+    pub before: Option<Uuid>,
+}
+
+/// The car's fuel stops, newest first (by `occurred_at`), 50 per page, each
+/// with the consumption it closes.
+#[utoipa::path(
+    get,
+    path = "/cars/{car_id}/fuel-stops",
+    tag = "fuel-stops",
+    params(("car_id" = Uuid, Path, description = "The car"), FuelStopQuery),
+    responses(
+        (status = 200, description = "One page of stops", body = FuelStopPage),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such car, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`before`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    access: CarAccess<Read>,
+    query: Result<Query<FuelStopQuery>, QueryRejection>,
+) -> Result<Json<FuelStopPage>, ApiError> {
+    let invalid = || ApiError::field("before", "invalid");
+    let Query(query) = query.map_err(|_| invalid())?;
+    let mut connection = state.pool.acquire().await?;
+    let cursor = match query.before {
+        None => None,
+        Some(id) => Some(
+            db::fuel_stops::cursor(&mut *connection, &access, id)
+                .await?
+                .ok_or_else(invalid)?,
+        ),
+    };
+    let timeline = db::fuel_stops::timeline(&mut *connection, &access).await?;
+    let mut order: Vec<&TimelineStop> = timeline
+        .iter()
+        .filter(|stop| {
+            cursor
+                .as_ref()
+                .is_none_or(|cursor| stop_order(stop, cursor) == Ordering::Less)
+        })
+        .collect();
+    order.sort_by(|a, b| stop_order(b, a));
+    let more = order.len() > PAGE_SIZE;
+    let ids: Vec<Uuid> = order.iter().take(PAGE_SIZE).map(|stop| stop.id).collect();
+    let mut rows: HashMap<Uuid, FuelStop> = db::fuel_stops::by_ids(&mut *connection, &access, &ids)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, row))
+        .collect();
+    let consumptions = consumptions(&timeline);
+    let stops = ids
+        .iter()
+        // A stop deleted between the two queries is left out.
+        .filter_map(|id| rows.remove(id))
+        .map(|row| {
+            let consumption = consumptions
+                .get(&row.id)
+                .copied()
+                .unwrap_or(StopConsumption::None);
+            FuelStopResponse::new(row, consumption)
+        })
+        .collect();
+    Ok(Json(FuelStopPage {
+        stops,
+        next_cursor: if more { ids.last().copied() } else { None },
+    }))
+}
+
+/// Logs a fuel stop (members and the owner).
+///
+/// With a client-made `id` the request can be repeated safely: the same
+/// request again answers 200 with the stop as it is now and changes nothing.
+/// The same ID otherwise answers 409: `stop_exists` (the user's own stop of
+/// this car, sent with other values: read it and edit it), `stop_deleted`
+/// (the user's own stop of this car, deleted since), `id_taken` (any other
+/// stop; nothing about it is told: use a new ID).
+#[utoipa::path(
+    post,
+    path = "/cars/{car_id}/fuel-stops",
+    tag = "fuel-stops",
+    params(("car_id" = Uuid, Path, description = "The car")),
+    request_body = CreateFuelStop,
+    responses(
+        (status = 200, description = "A repeat: the stop exists already", body = FuelStopResponse),
+        (status = 201, description = "Created", body = FuelStopResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: read-only members add no stops", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such car, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn create(
+    State(state): State<AppState>,
+    access: CarAccess<Write>,
+    ApiJson(body): ApiJson<CreateFuelStop>,
+) -> Result<(StatusCode, Json<FuelStopResponse>), ApiError> {
+    let stop_id = match body.id {
+        None => Uuid::now_v7(),
+        Some(id) if id.get_version_num() == 7 && id.get_variant() == Variant::RFC4122 => id,
+        Some(_) => return Err(ApiError::field("id", "invalid")),
+    };
+    let mut tx = state.pool.begin().await?;
+    let car_currency = db::fuel_stops::lock_car(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let draft = Typed::from(body).check(&car_currency, OffsetDateTime::now_utc())?;
+    let hash = draft.hash();
+    // Before the rules that depend on other rows: a repeat must succeed even
+    // when newer stops or missing rates would refuse it today.
+    if let Some(existing) = db::fuel_stops::existing(&mut *tx, &access, stop_id).await? {
+        check_repeat(&existing, &hash)?;
+        let stop = load(&mut tx, &access, stop_id).await?;
+        return Ok((StatusCode::OK, Json(stop)));
+    }
+    let fields = draft.finish(&car_currency, None)?;
+    check_order(
+        &mut tx,
+        &access,
+        stop_id,
+        fields.occurred_at,
+        fields.odometer_km,
+    )
+    .await?;
+    if !db::fuel_stops::create(&mut *tx, &access, stop_id, &hash, &fields).await? {
+        // Taken in the meantime. Creates on this car wait for its lock, so it
+        // is a stop of another car.
+        return Err(ApiError::Conflict("id_taken"));
+    }
+    audit(&mut tx, &access, Action::FuelStopCreated, stop_id, None).await?;
+    let stop = load(&mut tx, &access, stop_id).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(stop)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/cars/{car_id}/fuel-stops/{stop_id}",
+    tag = "fuel-stops",
+    params(
+        ("car_id" = Uuid, Path, description = "The car"),
+        ("stop_id" = Uuid, Path, description = "The fuel stop"),
+    ),
+    responses(
+        (status = 200, description = "The stop", body = FuelStopResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such stop on this car, or deleted", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn show(
+    State(state): State<AppState>,
+    access: CarAccess<Read>,
+    ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
+) -> Result<Json<FuelStopResponse>, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    Ok(Json(load(&mut connection, &access, stop_id).await?))
+}
+
+/// Replaces the stop's fields (members and the owner, also stops others
+/// logged). The `version` must be the current one, else `409
+/// version_conflict` with the current stop in `current`. The exchange rate
+/// stays as it is unless another one is typed or the currency changes.
+#[utoipa::path(
+    put,
+    path = "/cars/{car_id}/fuel-stops/{stop_id}",
+    tag = "fuel-stops",
+    params(
+        ("car_id" = Uuid, Path, description = "The car"),
+        ("stop_id" = Uuid, Path, description = "The fuel stop"),
+    ),
+    request_body = UpdateFuelStop,
+    responses(
+        (status = 200, description = "The stop as it is now (new `version` if anything changed)", body = FuelStopResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: read-only members edit no stops", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such stop on this car, or deleted", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`version_conflict`: changed in the meantime (`current` holds the stop as it is now); `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "As at creation", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn update(
+    State(state): State<AppState>,
+    access: CarAccess<Write>,
+    ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(body): ApiJson<UpdateFuelStop>,
+) -> Result<Json<FuelStopResponse>, ApiError> {
+    let version = body.version;
+    let mut tx = state.pool.begin().await?;
+    let car_currency = db::fuel_stops::lock_car(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let before = db::fuel_stops::get(&mut *tx, &access, stop_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let draft = Typed::from(body).check(&car_currency, OffsetDateTime::now_utc())?;
+    if before.version != version {
+        let current = load(&mut tx, &access, stop_id).await?;
+        let current = serde_json::to_value(current).map_err(ApiError::internal)?;
+        return Err(ApiError::VersionConflict(Box::new(current)));
+    }
+    let kept = (draft.typed_rate.is_none() && draft.currency == before.currency).then(|| Fx {
+        rate: before.fx_rate,
+        source: fx_source(&before.fx_source),
+        rate_date: before.fx_rate_date,
+    });
+    let fields = draft.finish(&car_currency, kept)?;
+    let changed = changed_fields(&before, &fields);
+    if !changed.is_empty() {
+        check_order(
+            &mut tx,
+            &access,
+            stop_id,
+            fields.occurred_at,
+            fields.odometer_km,
+        )
+        .await?;
+        db::fuel_stops::update(&mut *tx, &access, stop_id, &fields).await?;
+        audit(
+            &mut tx,
+            &access,
+            Action::FuelStopUpdated,
+            stop_id,
+            Some(&changed),
+        )
+        .await?;
+    }
+    let stop = load(&mut tx, &access, stop_id).await?;
+    tx.commit().await?;
+    Ok(Json(stop))
+}
+
+/// Deletes the stop (members and the owner, also stops others logged). It can
+/// be restored until it is purged after 30 days.
+#[utoipa::path(
+    delete,
+    path = "/cars/{car_id}/fuel-stops/{stop_id}",
+    tag = "fuel-stops",
+    params(
+        ("car_id" = Uuid, Path, description = "The car"),
+        ("stop_id" = Uuid, Path, description = "The fuel stop"),
+    ),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: read-only members delete no stops", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such stop on this car, or deleted already", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn remove(
+    State(state): State<AppState>,
+    access: CarAccess<Write>,
+    ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    db::fuel_stops::lock_car(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    if !db::fuel_stops::soft_delete(&mut *tx, &access, stop_id).await? {
+        return Err(ApiError::NotFound);
+    }
+    audit(&mut tx, &access, Action::FuelStopDeleted, stop_id, None).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Brings a deleted stop back (undo; members and the owner). A stop that is
+/// not deleted is answered as it is, so a repeat is safe. Refused when stops
+/// added or changed since contradict its odometer.
+#[utoipa::path(
+    post,
+    path = "/cars/{car_id}/fuel-stops/{stop_id}/restore",
+    tag = "fuel-stops",
+    params(
+        ("car_id" = Uuid, Path, description = "The car"),
+        ("stop_id" = Uuid, Path, description = "The fuel stop"),
+    ),
+    responses(
+        (status = 200, description = "The stop, not deleted any more", body = FuelStopResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: read-only members restore no stops", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such stop on this car, or purged", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; the stop stays deleted", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn restore(
+    State(state): State<AppState>,
+    access: CarAccess<Write>,
+    ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
+) -> Result<Json<FuelStopResponse>, ApiError> {
+    let mut tx = state.pool.begin().await?;
+    db::fuel_stops::lock_car(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let restored = db::fuel_stops::restore(&mut *tx, &access, stop_id).await?;
+    let stop = db::fuel_stops::get(&mut *tx, &access, stop_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    if restored {
+        // A refusal rolls the restore back.
+        check_order(
+            &mut tx,
+            &access,
+            stop_id,
+            stop.occurred_at,
+            stop.odometer_km,
+        )
+        .await?;
+        audit(&mut tx, &access, Action::FuelStopRestored, stop_id, None).await?;
+    }
+    let stop = load(&mut tx, &access, stop_id).await?;
+    tx.commit().await?;
+    Ok(Json(stop))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_plain_decimals() {
+        assert_eq!(number("45"), Ok(Decimal::from(45)));
+        assert_eq!(number("-1.50"), Ok(Decimal::new(-150, 2)));
+        for bad in [
+            "",
+            "-",
+            ".5",
+            "5.",
+            "+1",
+            "1e3",
+            " 5",
+            "1,5",
+            "1.2.3",
+            "--1",
+            "1234567890123",
+            "0.1234567890123456",
+        ] {
+            assert_eq!(number(bad), Err("invalid"), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn instants_keep_their_offset_and_microseconds() {
+        let now = OffsetDateTime::parse("2026-03-08T12:00:00Z", &Rfc3339).unwrap();
+        let at = parse_occurred_at("2026-03-08T00:30:00.123456789+02:00", now).unwrap();
+        assert_eq!(at.offset().whole_minutes(), 120);
+        assert_eq!(date_text(at.date()), "2026-03-08");
+        assert_eq!(at.nanosecond(), 123_456_000);
+        // One day ahead is the limit, whatever the offset.
+        assert!(parse_occurred_at("2026-03-09T12:00:00Z", now).is_ok());
+        for (typed, code) in [
+            ("2026-03-09T12:00:01Z", "out_of_range"),
+            ("2026-03-09T13:00:00-01:00", "out_of_range"),
+            ("1885-12-31T23:59:59Z", "out_of_range"),
+            ("9999-12-31T23:59:59-12:00", "out_of_range"),
+            ("2026-03-08T10:00:00", "invalid"),
+            ("2026-03-08", "invalid"),
+            ("2026-02-30T10:00:00Z", "invalid"),
+            ("2026-03-08T10:00:00+14:01", "invalid"),
+            ("2026-03-08T10:00:00-12:01", "invalid"),
+        ] {
+            assert_eq!(parse_occurred_at(typed, now), Err(code), "{typed}");
+        }
+    }
+
+    #[test]
+    fn texts_are_cleaned_and_limited() {
+        assert_eq!(parse_station_name(Some("  ")), Ok(None));
+        assert_eq!(
+            parse_station_name(Some(" Main St ")),
+            Ok(Some("Main St".to_owned()))
+        );
+        assert_eq!(parse_station_name(Some("a\nb")), Err("invalid"));
+        assert_eq!(parse_station_name(Some(&"x".repeat(101))), Err("too_long"));
+        assert_eq!(parse_note(Some("a\r\nb\n")), Ok(Some("a\nb".to_owned())));
+        assert_eq!(parse_note(Some("a\u{202e}b")), Err("invalid"));
+        assert_eq!(parse_note(Some(&"x".repeat(1001))), Err("too_long"));
+
+        let tags =
+            |typed: &[&str]| parse_tags(&typed.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>());
+        assert_eq!(
+            tags(&[" road  trip ", "", "Road Trip", "winter"]),
+            Ok(vec!["road trip".to_owned(), "winter".to_owned()])
+        );
+        assert_eq!(tags(&["\u{200b}x"]), Err("invalid"));
+        assert_eq!(tags(&[&"x".repeat(31)]), Err("too_long"));
+        let eleven: Vec<String> = (0..11).map(|n| n.to_string()).collect();
+        assert_eq!(parse_tags(&eleven), Err("too_many"));
+    }
+}

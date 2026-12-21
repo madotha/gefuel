@@ -14,7 +14,8 @@
 ## Edit or delete a stop
 
 - The dashboard shows the last stop; a history lists all stops as tiles.
-- Tap a tile to open, edit or delete it.
+- Tap a tile to open, edit or delete it; a delete can be undone.
+- Members edit and delete every stop of a shared car, not only their own.
 
 ## Cars
 

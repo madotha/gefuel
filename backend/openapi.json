@@ -1266,6 +1266,491 @@
         }
       }
     },
+    "/api/v1/cars/{car_id}/fuel-stops": {
+      "get": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "The car's fuel stops, newest first (by `occurred_at`), 50 per page, each\nwith the consumption it closes.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Cursor: the `next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of stops",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelStopPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such car, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`before`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "Logs a fuel stop (members and the owner).",
+        "description": "With a client-made `id` the request can be repeated safely: the same\nrequest again answers 200 with the stop as it is now and changes nothing.\nThe same ID otherwise answers 409: `stop_exists` (the user's own stop of\nthis car, sent with other values: read it and edit it), `stop_deleted`\n(the user's own stop of this car, deleted since), `id_taken` (any other\nstop; nothing about it is told: use a new ID).",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFuelStop"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A repeat: the stop exists already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelStopResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelStopResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members add no stops",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such car, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cars/{car_id}/fuel-stops/{stop_id}": {
+      "get": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "operationId": "show",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stop_id",
+            "in": "path",
+            "description": "The fuel stop",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelStopResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such stop on this car, or deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "Replaces the stop's fields (members and the owner, also stops others\nlogged). The `version` must be the current one, else `409\nversion_conflict` with the current stop in `current`. The exchange rate\nstays as it is unless another one is typed or the currency changes.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stop_id",
+            "in": "path",
+            "description": "The fuel stop",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFuelStop"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stop as it is now (new `version` if anything changed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelStopResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members edit no stops",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such stop on this car, or deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict`: changed in the meantime (`current` holds the stop as it is now); `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As at creation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "Deletes the stop (members and the owner, also stops others logged). It can\nbe restored until it is purged after 30 days.",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stop_id",
+            "in": "path",
+            "description": "The fuel stop",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members delete no stops",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such stop on this car, or deleted already",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cars/{car_id}/fuel-stops/{stop_id}/restore": {
+      "post": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "Brings a deleted stop back (undo; members and the owner). A stop that is\nnot deleted is answered as it is, so a repeat is safe. Refused when stops\nadded or changed since contradict its odometer.",
+        "operationId": "restore",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stop_id",
+            "in": "path",
+            "description": "The fuel stop",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stop, not deleted any more",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelStopResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members restore no stops",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such stop on this car, or purged",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; the stop stays deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/cars/{car_id}/plates": {
       "get": {
         "tags": [
@@ -3206,6 +3691,33 @@
         },
         "additionalProperties": false
       },
+      "ConsumptionResponse": {
+        "type": "object",
+        "description": "The consumption of the stretch a full stop closes; always calculated from\nthe car's stops as they are now.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "l_per_100km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal string with 2 decimals; only when `state` is `known`."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConsumptionState"
+          }
+        }
+      },
+      "ConsumptionState": {
+        "type": "string",
+        "enum": [
+          "none",
+          "void",
+          "known"
+        ]
+      },
       "CreateCar": {
         "type": "object",
         "description": "The fields of a new car.",
@@ -3249,6 +3761,147 @@
               "null"
             ],
             "description": "Litres as a decimal string, more than 0 and at most 1000, up to 2\ndecimals."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateFuelStop": {
+        "type": "object",
+        "description": "A new fuel stop, as typed. Numbers are decimal strings with a point.",
+        "required": [
+          "occurred_at",
+          "odometer_km",
+          "volume_l",
+          "price_entry"
+        ],
+        "properties": {
+          "coupon_per_l": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Discount per litre, up to 4 decimals."
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 4217 code in capitals. Left out: the car's currency."
+          },
+          "fuel_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FuelType",
+                "description": "Only when it differs from the car's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fx_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Units of the car's currency for 1 unit of `currency`, up to 8\ndecimals. Ignored when both are the same."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A `UUIDv7` made by the client, so a repeated request creates the stop\nonce. Left out: made by the server."
+          },
+          "is_full": {
+            "type": "boolean",
+            "description": "Left out: `true`."
+          },
+          "missed_previous": {
+            "type": "boolean",
+            "description": "A fuel-up before this stop was not logged. Left out: `false`."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 1000 characters, line breaks allowed; empty means none."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 with the offset of the place, e.g. `2026-03-08T14:30:00+01:00`.\nFrom 1886 to one day from now."
+          },
+          "odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kilometres, 0 or more, below 10 000 000, up to 1 decimal. `null`:\nunknown (must be said; leaving it out is `required`)."
+          },
+          "paid_entry": {
+            "$ref": "#/components/schemas/PaidEntryKind",
+            "description": "Left out: `calculated`."
+          },
+          "paid_total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `paid_entry` `typed`; at most the pump total."
+          },
+          "price_entry": {
+            "$ref": "#/components/schemas/PriceEntryKind",
+            "description": "Which of the two prices is sent."
+          },
+          "pump_price_per_l": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `price_entry` `unit`; up to 3 decimals."
+          },
+          "pump_total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `price_entry` `total`; up to the currency's decimals."
+          },
+          "station_lat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Degrees, -90 to 90, up to 6 decimals; only together with `station_lon`."
+          },
+          "station_lon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Degrees, -180 to 180, up to 6 decimals."
+          },
+          "station_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 100 characters; empty means none."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 10, each up to 30 characters; empty ones and repeated ones\n(ignoring case) are dropped."
+          },
+          "volume_l": {
+            "type": "string",
+            "description": "Litres, more than 0, below 10 000, up to 3 decimals."
           }
         },
         "additionalProperties": false
@@ -3349,6 +4002,195 @@
           }
         }
       },
+      "FuelStopPage": {
+        "type": "object",
+        "required": [
+          "stops"
+        ],
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Pass as `before` for the next page; `null` on the last page."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FuelStopResponse"
+            },
+            "description": "Newest first."
+          }
+        }
+      },
+      "FuelStopResponse": {
+        "type": "object",
+        "description": "A fuel stop. Decimals are strings: money with its currency's decimals,\nprices per litre with 3, everything else without trailing zeros.",
+        "required": [
+          "id",
+          "occurred_at",
+          "local_date",
+          "is_full",
+          "missed_previous",
+          "volume_l",
+          "price_entry",
+          "pump_total",
+          "pump_price_per_l",
+          "paid_entry",
+          "paid_total",
+          "paid_price_per_l",
+          "currency",
+          "fx_rate",
+          "fx_source",
+          "paid_total_car",
+          "tags",
+          "consumption",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "consumption": {
+            "$ref": "#/components/schemas/ConsumptionResponse"
+          },
+          "coupon_per_l": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of the stop."
+          },
+          "fuel_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FuelType",
+                "description": "Only when it differs from the car's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fx_rate": {
+            "type": "string",
+            "description": "Units of the car's currency for 1 unit of `currency`, fixed when the\nstop was saved."
+          },
+          "fx_rate_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Publication date of the rate; only for `ecb`."
+          },
+          "fx_source": {
+            "$ref": "#/components/schemas/FxSourceKind"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_full": {
+            "type": "boolean"
+          },
+          "local_date": {
+            "type": "string",
+            "format": "date",
+            "description": "The date as entered, `YYYY-MM-DD`; periods use it."
+          },
+          "missed_previous": {
+            "type": "boolean",
+            "description": "A fuel-up before this stop was not logged."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With the offset it was entered in."
+          },
+          "odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null`: unknown."
+          },
+          "paid_entry": {
+            "$ref": "#/components/schemas/PaidEntryKind"
+          },
+          "paid_price_per_l": {
+            "type": "string",
+            "description": "`paid_total` per litre."
+          },
+          "paid_total": {
+            "type": "string"
+          },
+          "paid_total_car": {
+            "type": "string",
+            "description": "The amount paid in the car's currency; statistics use it."
+          },
+          "price_entry": {
+            "$ref": "#/components/schemas/PriceEntryKind"
+          },
+          "pump_price_per_l": {
+            "type": "string"
+          },
+          "pump_total": {
+            "type": "string",
+            "description": "In `currency`, like the other prices."
+          },
+          "station_lat": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "station_lon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "station_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send it back with an edit."
+          },
+          "volume_l": {
+            "type": "string"
+          }
+        }
+      },
       "FuelType": {
         "type": "string",
         "description": "What the car runs on. `electric` joins with kWh support.",
@@ -3358,6 +4200,15 @@
           "lpg",
           "cng",
           "other"
+        ]
+      },
+      "FxSourceKind": {
+        "type": "string",
+        "description": "Where the exchange rate comes from.",
+        "enum": [
+          "same",
+          "ecb",
+          "manual"
         ]
       },
       "Health": {
@@ -3669,6 +4520,56 @@
           }
         }
       },
+      "OdometerNeighbour": {
+        "type": "object",
+        "description": "A stop next to one whose odometer does not fit.",
+        "required": [
+          "id",
+          "occurred_at",
+          "odometer_km"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With the offset it was entered in."
+          },
+          "odometer_km": {
+            "type": "string",
+            "description": "Kilometres, decimal string."
+          }
+        }
+      },
+      "OdometerNeighbours": {
+        "type": "object",
+        "description": "The nearest earlier and later stops with a known odometer; `null` when\nthere is none on that side.",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OdometerNeighbour"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OdometerNeighbour"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "OneTimePassword": {
         "type": "object",
         "description": "A one-time password, shown once.",
@@ -3681,6 +4582,14 @@
             "description": "20 random characters. Hand it to the user; they must choose a new\npassword at the next sign-in."
           }
         }
+      },
+      "PaidEntryKind": {
+        "type": "string",
+        "description": "Whether the amount paid is calculated or typed from the receipt.",
+        "enum": [
+          "calculated",
+          "typed"
+        ]
       },
       "PasswordLoginMode": {
         "type": "string",
@@ -3720,6 +4629,14 @@
           }
         }
       },
+      "PriceEntryKind": {
+        "type": "string",
+        "description": "Which pump price the user typed; the server derives the other one.",
+        "enum": [
+          "total",
+          "unit"
+        ]
+      },
       "Problem": {
         "type": "object",
         "description": "The error body as documented in the `OpenAPI` document\n(`application/problem+json`, RFC 9457). Only for the documentation; the\nresponse itself is built from [`Problem`].",
@@ -3758,6 +4675,17 @@
               "$ref": "#/components/schemas/FieldError"
             },
             "description": "Only for `validation`."
+          },
+          "neighbours": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OdometerNeighbours",
+                "description": "Only for `odometer_out_of_order`: the stops it does not fit between."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "request_id": {
             "type": [
@@ -4053,6 +4981,128 @@
         },
         "additionalProperties": false
       },
+      "UpdateFuelStop": {
+        "type": "object",
+        "description": "All editable fields of a fuel stop, and the version they replace. Same\nrules as at creation; an optional field left out is emptied, except\n`fx_rate`.",
+        "required": [
+          "version",
+          "occurred_at",
+          "odometer_km",
+          "is_full",
+          "missed_previous",
+          "volume_l",
+          "price_entry",
+          "paid_entry",
+          "currency"
+        ],
+        "properties": {
+          "coupon_per_l": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "fuel_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FuelType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fx_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out while `currency` stays the same: the stop keeps its rate and\nwhere it came from."
+          },
+          "is_full": {
+            "type": "boolean"
+          },
+          "missed_previous": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_entry": {
+            "$ref": "#/components/schemas/PaidEntryKind"
+          },
+          "paid_total": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_entry": {
+            "$ref": "#/components/schemas/PriceEntryKind"
+          },
+          "pump_price_per_l": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pump_total": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "station_lat": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "station_lon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "station_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` of the stop as read."
+          },
+          "volume_l": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateInstanceSettings": {
         "type": "object",
         "description": "The basic settings (setup wizard step 2, later the admin settings).",
@@ -4206,6 +5256,10 @@
     {
       "name": "cars",
       "description": "The user's cars (owned or shared) and their plates; access per car role"
+    },
+    {
+      "name": "fuel-stops",
+      "description": "The fuel stops of a car, with the consumption each full stop closes"
     },
     {
       "name": "admin",

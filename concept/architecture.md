@@ -305,16 +305,17 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `car_members` | `car_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`car_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
 | `car_access` (view) | `car_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `cars` plus `car_members`, deleted cars left out. The one definition of who sees which car; `CarAccess`, the car list and the default car read it |
 | `fuel_stops` | see below | |
-| `exchange_rates` | `rate_date`, `currency`, `eur_rate` NUMERIC(18,8), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published |
+| `exchange_rates` (with the job that fills it, step 13) | `rate_date`, `currency`, `eur_rate` NUMERIC(18,8), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published |
 
 `fuel_stops`:
 
 | Column | Type | Rule |
 |---|---|---|
-| `id` | uuid | Client- or server-generated UUIDv7 |
-| `car_id` | uuid FK | |
-| `occurred_at`, `local_date`, `utc_offset_minutes` | timestamptz, date, smallint | Not more than one day in the future |
-| `odometer_km` | NUMERIC(8,1), nullable | Null only when the user marks it unknown (a stop added later); the form asks for it otherwise |
+| `id` | uuid | Client- or server-generated UUIDv7 (`CHECK`) |
+| `car_id` | uuid FK cascade | |
+| `create_hash` | bytea, nullable | SHA-256 of the checked create request, to recognise a repeat (below); null for imported stops |
+| `occurred_at`, `local_date`, `utc_offset_minutes` | timestamptz, date, smallint | Kept to the microsecond; from 1886, not more than one day in the future (checked by the app); offset -12:00 to +14:00; `local_date` must be the date of `occurred_at` at that offset (`CHECK`) |
+| `odometer_km` | NUMERIC(8,1), nullable | >= 0. Null only when the user marks it unknown (a stop added later); the form asks for it otherwise |
 | `is_full` | boolean | Default true |
 | `missed_previous` | boolean | Default false; set by the user only: a fuel-up before this stop was not logged |
 | `volume_l` | NUMERIC(7,3) | > 0 |
@@ -325,12 +326,47 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `paid_total` | NUMERIC(12,3) | > 0, derived or typed |
 | `paid_entry` | `calculated` or `typed` | Typed: stored unchanged, must be > 0 and <= `pump_total`; the form shows the difference to the calculated amount |
 | `currency` | char(3) | |
-| `fx_rate`, `fx_source`, `fx_rate_date` | NUMERIC(18,8), (`same`, `ecb`, `manual`), date | Car currency per 1 unit of stop currency |
-| `paid_total_car` | NUMERIC(12,3) | Derived: what statistics use |
+| `fx_rate`, `fx_source`, `fx_rate_date` | NUMERIC(18,8), (`same`, `ecb`, `manual`), date | Car currency per 1 unit of stop currency; `same` is always 1; the date is set for `ecb` only |
+| `paid_total_car` | NUMERIC(12,3) | > 0. Derived: what statistics use |
 | `fuel_type` | nullable | Override of the car's |
-| `station_name`, `station_lat`, `station_lon`, `station_osm_id` | text, NUMERIC(9,6) x2, text; all nullable | Latitude and longitude both or neither; `station_osm_id` is filled from M3 |
-| `tags`, `note` | text[] (max 10), text | |
-| `created_by`, `updated_by`, `version`, `deleted_at` | | Index (`car_id`, `occurred_at`) where not deleted |
+| `station_name`, `station_lat`, `station_lon`, `station_osm_id` | text (1 to 100), NUMERIC(9,6) x2, text (1 to 64); all nullable | A name, a pin or both. Latitude and longitude both or neither; `station_osm_id` is filled from M3 |
+| `tags`, `note` | text[] (max 10, each 1 to 30), text (1 to 1000, line breaks allowed) | Tags: trimmed, runs of spaces as one, repeated ones (ignoring case) dropped |
+| `created_by`, `updated_by`, `version`, `deleted_at` | FK users, set null | Index (`car_id`, `occurred_at`) where not deleted |
+
+`exchange_rates` is not in the migration of `fuel_stops`: nothing reads or writes it before step 13, and a stop
+keeps its own copy of the rate and its date, so the table is a pure addition later. *Why: a released migration is
+frozen, and a table is best fixed together with the code that fills it.*
+
+**Writing fuel stops** (`/cars/{car_id}/fuel-stops`, decided 2026-12-21)
+
+- Every write (create, edit, delete, restore) first locks the car's row and checks the role again on it. A change
+  of the car's currency locks the same row and then counts the stops. *Why: the currency lock and the odometer
+  order depend on several rows; two requests at once must not pass both checks.*
+- Deleted stops count for the currency lock until they are purged. *Why: they can be restored, and their stored
+  rates point to the currency they were saved with.*
+- The client sends only what was typed: `price_entry` with that one price, `paid_total` only with `paid_entry =
+  typed`. A derived value is refused (`not_allowed`, or as an unknown field), not silently ignored. `odometer_km`
+  must be sent; `null` says "unknown".
+- Create with an ID, compared by `create_hash` (what was typed, in one form: `45.50` is `45.5`), so an edit since
+  does not turn a late retry into a conflict:
+
+| The ID belongs to | Answer |
+|---|---|
+| no stop | 201, or an error; nothing is stored then and the ID can be used again |
+| the user's own stop on this car, same request | 200 with the stop as it is now; nothing changes, and the rules that depend on other stops are not checked again |
+| the user's own stop on this car, other request | `409 stop_exists`: read it and edit it |
+| the user's own stop on this car, deleted | `409 stop_deleted` (whatever the request) |
+| any other stop (another car or another user, deleted or not) | `409 id_taken`, always the same answer, nothing about the stop |
+
+- Edit: replaces all fields, `version` as for cars; nothing changed means no new version and no audit entry. The
+  exchange rate stays (also when the date changes) unless another one is typed or the stop's currency changes. The
+  request for a refresh from the ECB joins in step 13.
+- Restore undoes a delete until the purge; it checks the odometer order again (`409`, the stop stays deleted) and is
+  harmless on a stop that is not deleted.
+- The list is ordered like the calculations, newest first, 50 per page; the cursor is the last stop's ID and keeps
+  working when that stop is deleted. Consumption is calculated from all stops of the car for every answer.
+- Audit entries (`fuel_stop_created`, `_updated`, `_deleted`, `_restored`) hold the stop's and the car's ID and
+  the names of changed fields.
 
 **The default car** (`users.default_car_id`, FK to `cars`, set null when a car is purged) is any car the user can
 see, owned or shared; a user may have no car at all (an invited user waits for a shared car or adds their own).
@@ -409,6 +445,8 @@ the currency's decimals `d`.
 - Order of precedence (decided 2026-12-21): same currency gives `1`/`same` even when a rate was typed; else a typed
   rate (`manual`, checked like a column value: positive, at most 8 decimals, below `NUMERIC(18,8)`'s limit, errors on
   field `fx_rate`); else the ECB rate. `fx_rate_date` is set only for `ecb`.
+- A rate whose converted amount rounds to 0 or exceeds `paid_total_car` is refused on `fx_rate` (`not_positive`,
+  `too_large`).
 - Both ECB rates of a cross rate come from the same publication date: the newest date in the 7-day window on which
   both currencies (EUR is always 1) have a rate. *Why: a cross rate from two different days is not a rate anyone
   published.* "At most 7 days back" includes the 7th day (stop on the 13th, rate of the 6th: used).
@@ -448,8 +486,11 @@ Further rules:
 - Cost per 100 km: the same segments, with `paid_total_car` instead of litres.
 - Shown per stop: an anchor shows the consumption of the segment it ends; partial fills show none.
 - Entering, editing or deleting stops out of order needs no repair, because nothing derived is stored.
-- Odometer order is validated when writing: a stop's odometer must lie between the nearest earlier and later known
-  odometers (by time). Otherwise `odometer_out_of_order` with both neighbours, so the form can say what is wrong.
+- Odometer order is validated when writing (create, edit, restore): a stop's odometer must lie between the nearest
+  earlier and later known odometers (by time). Otherwise `409 odometer_out_of_order` with both `neighbours` (ID,
+  time, odometer), so the form can say what is wrong. Equal readings are allowed (two fills without driving in
+  between; that segment is void, C10). Stops at the same instant never conflict, because they are ordered by their
+  odometer.
 - Results are kept unrounded for sums and rounded to 2 decimals in the API (shown with 1).
 - Details fixed with the functions (2026-12-21): the functions sort the stops themselves (`occurred_at`, then the
   odometer with unknown ones last, then `id`), so callers pass them in any order. A segment's money is the
@@ -461,7 +502,7 @@ Further rules:
 
 ### Functions
 
-In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`), mirrored in camelCase in
+In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`), mirrored in camelCase in
 `frontend/src/lib/calc/` (dates as ISO strings there, instants as RFC 3339 strings, IDs as strings). Steps 5, 8 and
 13 call them directly.
 
@@ -472,6 +513,7 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`), mirrore
 | `convert_to_car` | `paid_total`, `fx_rate`, car currency decimals | `paid_total_car` |
 | `segments` | the car's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_car`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
 | `stop_consumptions` | the car's stops | every stop in order with none, `void` or its L/100 km |
+| `check_odometer_order` | the car's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
 | `period_summary` | the car's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above |
 
 ### Test tables
@@ -527,6 +569,22 @@ Consumption (F = full, P = partial, odometer / litres):
 | C14 | Void segment in a period | excluded from consumption, included in cost |
 | C15 | Two stops at the same time | stable order |
 | C16 | Cost per 100 km with a foreign-currency stop | uses `paid_total_car` |
+
+Odometer order (earlier stop a at 10000 km, later stop b at 11000 km, unless said):
+
+| # | Case | Expected |
+|---|---|---|
+| O1 | First stop of the car | in order |
+| O2 | 10500 between them | in order |
+| O3 | 9999.9; 11000.1 | conflict with a and b |
+| O4 | Only an earlier, only a later stop | conflict with that one, the other is none |
+| O5 | The same reading as a neighbour | in order |
+| O6 | Unknown odometer | in order |
+| O7 | Neighbours without odometer in between | skipped, a and b count |
+| O8 | Edit: compared without itself; moved past its neighbour | in order; conflict |
+| O9 | Same instant as another stop | in order |
+| O10 | Several stops at a neighbour's instant | the nearest reading counts |
+| O11 | Different UTC offsets | instants are compared, not clock times |
 
 The vectors split some rows into cases (`C3a`, `C9a` to `C9c`, `C15a` to `C15c`, `F7a` to `F7d`, ...) and add a few
 edge cases; `testdata/calc/*.json` is the full list.
@@ -775,7 +833,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Action | Read-only | Member | Owner | Instance admin (not a member) |
 |---|---|---|---|---|
 | See the car, its stops and statistics; export | yes | yes | yes | no |
-| Add, edit, delete stops | no | yes | yes | no |
+| Add, edit, delete, restore stops (any stop of the car, not only one's own) | no | yes | yes | no |
 | Edit the car, plates | no | no | yes | no |
 | Share, change roles, remove members, transfer ownership, delete the car | no | no | yes | no |
 | Leave the car | yes | yes | after transferring | no |
@@ -986,7 +1044,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - Offline scope in M1: **creating** fuel stops. Editing and deleting need a connection. *Why: creates cannot
   conflict with each other; this keeps the rules small.*
 - Create: the client makes a UUIDv7 and sends `POST /api/v1/cars/{car}/fuel-stops` with it. The same ID again
-  returns the stored stop and changes nothing (idempotent), so a retry after a lost answer is safe.
+  returns the stored stop and changes nothing (idempotent), so a retry after a lost answer is safe. The other
+  answers for a known ID are in section 4 ("Writing fuel stops").
 - Sync runs when the app starts, comes to the foreground or goes online, and by a "sync now" button; one car's
   stops in time order. (Background Sync is not available on iOS, so the app does it itself.)
 

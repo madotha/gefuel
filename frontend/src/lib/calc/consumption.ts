@@ -92,6 +92,13 @@ function instantKey(text: string): bigint {
 	return BigInt(millis) * 1_000_000n + BigInt((match[2] ?? '').padEnd(9, '0'));
 }
 
+/** -1, 0 or 1: which of two RFC 3339 instants comes first. */
+export function compareInstants(a: string, b: string): number {
+	const x = instantKey(a);
+	const y = instantKey(b);
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
 function odometerOrder(a: Decimal | null, b: Decimal | null): number {
 	if (a !== null && b !== null) return compare(a, b);
 	if (a !== null) return -1;
@@ -101,9 +108,8 @@ function odometerOrder(a: Decimal | null, b: Decimal | null): number {
 
 /** The order of stops: occurredAt, then the odometer (unknown last), then id. */
 export function stopOrder(a: ConsumptionStop, b: ConsumptionStop): number {
-	const x = instantKey(a.occurredAt);
-	const y = instantKey(b.occurredAt);
-	if (x !== y) return x < y ? -1 : 1;
+	const instant = compareInstants(a.occurredAt, b.occurredAt);
+	if (instant !== 0) return instant;
 	const odometer = odometerOrder(a.odometerKm, b.odometerKm);
 	if (odometer !== 0) return odometer;
 	return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
