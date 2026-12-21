@@ -47,6 +47,12 @@ services:
       # without a running database; `./dev prepare` refreshes it.
       SQLX_OFFLINE: "true"
       CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-4}
+      # Keep the build output small (it lives in a Docker volume on a shared disk):
+      # no incremental caches, and debug info only as line tables (backtraces keep
+      # file and line).
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
       # Settings for `./dev serve` (cargo run); the built frontend is served from
       # frontend/build. Tests do not read these (they pass their own settings).
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}

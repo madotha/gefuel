@@ -132,7 +132,8 @@ The first `./dev` run creates `.env` from `.env.example`.
 Heavy commands (builds, tests, checks) wait for each other, also across worktrees, so two of them never run at
 the same time. The development containers are limited to 4 CPUs and 4 GB (Rust), 2 CPUs and 2 GB (Node.js and the
 browser tests), and Rust compiles with 4 parallel jobs, so builds leave room for other services on the same
-machine; raise the limits in `.env` on a machine of its own.
+machine; raise the limits in `.env` on a machine of its own Heavy commands also refuse to start when Docker's disk has less than 8 GB free
+(`DEV_MIN_FREE_GB`); `./dev clean` removes the checkout's Rust build cache.
 
 Run `./dev ci` before every merge into `main`; it records the checked tree, and the pre-push hook refuses to push
 a `main` that was not checked. `./dev e2e` builds the production image, starts it with a database and runs smoke

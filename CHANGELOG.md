@@ -13,7 +13,8 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 ### Added
 
 - `./dev`: heavy commands wait for each other (one lock per machine, also across worktrees), and the development
-  containers have CPU and memory limits, set in `.env`.
+  containers have CPU and memory limits, set in `.env`. Heavy commands refuse to start when Docker's disk is
+  nearly full, `./dev clean` removes the Rust build cache, and the build output is kept smaller.
 - Logo (a fuel pump with a heart on its display) in light, dark and small versions under `docs/`, and a README
   with logo, badges and a feature overview.
 - Milestone M0 (project skeleton), so far: repository setup, development stack in Docker (`./dev`),
