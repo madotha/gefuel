@@ -31,7 +31,7 @@ Gefuel is a self-hosted, phone-first fuel log that also tracks other vehicle exp
 - [operations.md](operations.md): backups, releases, workflow, testing, licence
 - [research/](research/): import formats; stations, maps and fuel prices (sources linked)
 
-The concept is the source of truth; app and concept are kept in sync both ways. Name: Gefuel (Fuel + Gefühl); logo and colours are worked out along the way (simple logo, e.g. a drop and a heart; bright teal default).
+The concept is the source of truth; app and concept are kept in sync both ways. Name: Gefuel (Fuel + Gefühl); logo: a fuel pump whose display shows a heart, with two price lines below it (`docs/logo-light.svg`, `docs/logo-dark.svg`; a simplified drawing without the price lines for 32 px and below, `docs/icon-small.svg`). Colours: teal `#007A7A` (dark mode `#3FD0CB`) as the interface accent and logo colour, coral `#F2644A` for the heart.
 
 ## Decision log
 
@@ -39,6 +39,7 @@ Newest first.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-21 | Logo: fuel pump with a heart on its display and price lines; a simplified drawing for small sizes; teal with a coral heart | Chosen from six mock-ups; readable as an app icon and at 16 px |
 | 2026-12-20 | Dependabot alerts only, no update pull requests; updates via a local `./dev outdated` | Its pull requests would create branches on GitHub |
 | 2026-12-20 | A stop with unknown odometer counts its litres but is not a measuring point | Keeps consumption exact instead of dropping a whole stretch |
 | 2026-12-20 | Car currency changeable only while the car has no stops; each stop keeps its own currency | Stored exchange rates point to the car's currency |

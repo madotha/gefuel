@@ -12,6 +12,8 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 
 ### Added
 
+- Logo (a fuel pump with a heart on its display) in light, dark and small versions under `docs/`, and a README
+  with logo, badges and a feature overview.
 - Milestone M0 (project skeleton), so far: repository setup, development stack in Docker (`./dev`),
   Rust backend skeleton with PostgreSQL (configuration, logging, health endpoint, migrations, security headers,
   static serving of the web app), SvelteKit frontend skeleton with German and English messages, pricing

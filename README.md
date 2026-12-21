@@ -1,11 +1,42 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+  <img src="docs/logo-light.svg" alt="Gefuel logo" width="96" height="96">
+</picture>
+
 # Gefuel
 
-A self-hosted, phone-first app for logging fuel stops and keeping an eye on what a car really costs: fuel prices,
-consumption and other car expenses.
+**Your fuel log, quick at the pump: what your car really costs, on your own server.**
+
+[![Checks](https://img.shields.io/github/actions/workflow/status/madotha/gefuel/checks.yml?branch=main&label=checks)](https://github.com/madotha/gefuel/actions/workflows/checks.yml) [![Docker image](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](deploy/compose.yaml) [![Rust](https://img.shields.io/badge/rust-axum-CE422B?logo=rust&logoColor=white)](backend) [![SvelteKit](https://img.shields.io/badge/sveltekit-PWA-FF3E00?logo=svelte&logoColor=white)](frontend) [![License](https://img.shields.io/github/license/madotha/gefuel)](LICENSE)
+
+[Install](#install) · [Concept](concept/README.md) · [Changelog](CHANGELOG.md) · [Development](#development)
+
+</div>
+
+Gefuel is a self-hosted, phone-first app for logging fuel stops and keeping an eye on what a car really costs: fuel
+prices, consumption and other car expenses. Logging a stop at the pump takes seconds; the statistics are there when
+you sit down for them. In German and English.
 
 > 🚧 **Work in progress:** Gefuel is in its early development stage; there is no release to install yet.
+> Screenshots follow once the first fuel-log screens exist.
 
-## Concept
+## Features
+
+Planned for the first release; what is already built is marked ✅.
+
+- ✅ **Your own server:** two containers (app and PostgreSQL), read-only and without capabilities, for amd64 and arm64.
+- ✅ **Sign-in done properly:** passwords (Argon2id), optional codes from an authenticator app with recovery codes,
+  rate limits, a setup wizard on the first start.
+- **A stop in seconds:** litres, price and odometer on one phone screen, with coupons and other currencies.
+- **Numbers you can trust:** exact decimals everywhere; consumption only between two full tanks.
+- **Statistics:** price per litre over time, consumption, how often you fuel, costs per month and per car.
+- **Shared cars:** invite others in your household to the same car.
+- **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
+- **On your phone:** installs as an app on the home screen, light and dark.
+- **Dashboards:** a read-only API for tiles such as Homepage (days since the last stop, price, litres).
+- **Import:** from Fuelio, Spritmonitor, LubeLogger and Fuelly; export of all your data.
 
 What Gefuel is meant to become, and why, is written down in [concept/](concept/README.md).
 
@@ -58,6 +89,14 @@ docker compose --profile backup run --rm --entrypoint sh backup -c \
   'pg_restore --clean --if-exists --no-owner -d gefuel /backups/daily/gefuel-YYYY-MM-DD.dump'
 docker compose start app
 ```
+
+## Security
+
+Every API call needs a sign-in, apart from a short, fixed list (sign-in, health check); a test makes sure no new route slips through. Gefuel sends strict security headers
+(a Content Security Policy without inline scripts), checks the origin of every change, and limits sign-in attempts per
+network and per account. Codes from an authenticator app are encrypted with `SECRET_KEY`; passwords and recovery codes
+are stored only as hashes. Run it behind a reverse proxy with HTTPS and keep `.env` private. The details are in
+[concept/security-and-privacy.md](concept/security-and-privacy.md) and [concept/architecture.md](concept/architecture.md).
 
 ## Development
 
