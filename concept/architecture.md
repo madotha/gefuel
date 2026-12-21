@@ -178,9 +178,10 @@ workspace (the Gefuel version).
 | Passwords | `argon2` | 0.6.0 |
 | TOTP | `totp-rs` | 6.0.0 |
 | Secret encryption | `chacha20poly1305` | 0.11.0 |
+| QR code of the TOTP set-up (modules only; the page draws them) | `qrcodegen` | 1.8.0 |
 | OIDC | `openidconnect` | 4.1.0 |
 | Outbound HTTP | the `reqwest` 0.12 that `openidconnect` uses (rustls) | *Why: one HTTP client, not two versions* |
-| Hashing, random | `sha2`, `hmac`, `rand`, `subtle` | 0.11.3, 0.13.0, 0.10.5, 2.6.1 |
+| Hashing, key derivation, random | `sha2`, `hmac`, `hkdf`, `rand`, `subtle` | 0.11.3, 0.13.0, 0.13.0, 0.10.5, 2.6.1 |
 | Rate limiting | `governor` in our own small middleware | 0.10.4 |
 | Proxy ranges | `ipnet` | 2.12.3 |
 | ECB XML | `quick-xml` | 0.42.0 |
@@ -211,7 +212,9 @@ workspace (the Gefuel version).
 
 ### Settings (`.env.example`)
 
-`PUBLIC_URL`, `DATABASE_URL`, `SECRET_KEY` (32 random bytes, base64; required), `BIND_ADDR`, `TRUSTED_PROXIES`,
+`PUBLIC_URL`, `DATABASE_URL`, `SECRET_KEY` (32 random bytes, base64; required; the public development key of
+`.env.example`, recognised by its bytes, is refused unless `PUBLIC_URL` is on `localhost`, `127.0.0.1` or
+`[::1]`), `BIND_ADDR`, `TRUSTED_PROXIES`,
 `INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
 `OIDC_SIGNUP` (`invited` default, `open`), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
 `STATIC_DIR`. The example compose file adds `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
@@ -255,12 +258,12 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`) | Typed columns, not key/value |
 | `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_car_id`, `password_changed_at`, `disabled_at` | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `last_login_at` | OIDC links; several per user possible |
-| `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change) | No IP stored |
+| `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
 | `login_known_networks` | `user_id` FK cascade, `network_hash` (SHA-256 of the network), `last_success_at` | Networks with a successful login; kept 90 days; no plain IP stored |
 | `login_flows` | `state_hash`, `nonce`, `pkce_verifier`, `return_to`, `link_user_id`, `invitation_id`, `expires_at` (10 min) | One row per running OIDC login |
-| `totp_credentials` | `user_id` PK, `secret_enc`, `confirmed_at`, `last_used_step` | Secret encrypted with `SECRET_KEY` |
-| `totp_recovery_codes` | `id`, `user_id` FK, `code_hash`, `used_at` | 10 single-use codes |
+| `totp_credentials` | `user_id` PK, `secret_enc` (format version byte, nonce, ciphertext), `confirmed_at` (null: set-up not confirmed yet), `last_used_step`, `failed_codes` (wrong codes since the last accepted one) | Secret encrypted with `SECRET_KEY` |
+| `totp_recovery_codes` | `id`, `user_id` FK, `code_hash` (HMAC-SHA-256 under a key derived from `SECRET_KEY`), `used_at` | 10 single-use codes |
 | `invitations` | `id`, `token_hash`, `kind` (`instance`, `car`), `car_id`, `role`, `created_by`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at` | Token only as hash |
 | `audit_log` | `id`, `at`, `actor_user_id`, `action`, `target_type`, `target_id`, `detail` (jsonb, no secrets) | Logins, role and sharing changes, admin actions |
 
@@ -479,8 +482,8 @@ Consumption (F = full, P = partial, odometer / litres):
 | Storage | Server-side; the cookie holds 32 random bytes, the database only their SHA-256 | A database dump cannot be used to log in |
 | Cookie | `__Host-gefuel_session`; `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` | Not readable by scripts, HTTPS only, bound to the host |
 | Lifetime | 30 days without use (extended on use), 180 days at most | A phone at the pump must not ask for a login; stolen cookies still end |
-| Rotation | New ID at login, after the TOTP step, on password change, on linking single sign-on. A password change ends all other sessions | No session fixation |
-| Step-up | Password, TOTP, single sign-on links and tokens can be changed only within 10 minutes of typing the password (or a fresh OIDC login) | A borrowed unlocked phone cannot take over the account |
+| Rotation | New ID at login, after the TOTP step, on password change, on linking single sign-on. A password change ends all other sessions; so do switching TOTP on (confirm) and off (the current session stays). A TOTP reset by an admin or `gefuel admin reset-totp` ends all sessions of that user | No session fixation; a lost phone or a borrowed session does not outlive a change of the second factor |
+| Step-up | Password, TOTP, single sign-on links and tokens can be changed only within 10 minutes of typing the password (or a fresh OIDC login): `sessions.authenticated_at` is set at login and password change, and `POST /me/reauthenticate` (the password again, counted and paused like a wrong current password) sets it anew; otherwise `403 reauthentication_required` | A borrowed unlocked phone cannot take over the account |
 | Overview | Settings list the user's sessions (device, last use) with "sign out" | Lost phone |
 | Other cookies | Only one more, during an OIDC redirect: `__Host-gefuel_flow`, 10 minutes, deleted at the callback | Strictly necessary; binds the login to the browser that started it |
 
@@ -496,13 +499,37 @@ Consumption (F = full, P = partial, odometer / litres):
 
 - RFC 6238: SHA-1, 6 digits, 30 seconds, one step of tolerance, 160-bit secret. *Why: works with every
   authenticator app.*
-- The secret is encrypted with `SECRET_KEY` (XChaCha20-Poly1305). A used time step cannot be used again.
-- Set-up: show the secret as QR code (drawn in the page, no service) and as text, confirm with a code, then show
-  10 recovery codes once (stored as hashes).
-- Login with TOTP: the password step creates a `totp_pending` session that can only call the TOTP endpoint; success
-  turns it into a new active session. It lives 5 minutes from its creation and is never extended; while it lives,
-  other requests are refused without removing its cookie.
-- Switching off needs the password and a code. An admin can reset another user's TOTP (audit log).
+- The secret is encrypted with `SECRET_KEY` (XChaCha20-Poly1305, random 24-byte nonce, the user ID as associated
+  data), behind a one-byte format version. A used time step cannot be used again (`last_used_step`, checked
+  under a row lock, so the same code sent twice at once passes once). A changed `SECRET_KEY` makes TOTP codes
+  and recovery codes fail; an admin's reset or `gefuel admin reset-totp` is the way back.
+- Set-up (`POST /me/totp/setup`, needs the step-up): the server sends the secret as text, the `otpauth://` URI (a
+  link that opens the authenticator app on the same phone) and the QR code as rows of modules, which the page
+  draws as one SVG path (no image service, no inline markup). `POST /me/totp/confirm` with a code switches it on
+  and returns 10 recovery codes once (12 characters of Crockford's base 32, 60 bits, shown as `xxxx-xxxx-xxxx`;
+  stored as HMAC-SHA-256 of user ID and code under a key derived from `SECRET_KEY` with HKDF-SHA-256, info
+  `gefuel-recovery-v1`). *Why: a database dump alone does not allow testing guesses offline.* A set-up that is
+  not confirmed does not count and is replaced by the next one. `POST /me/totp/recovery-codes` (step-up and a
+  current code) replaces the recovery codes with 10 new ones.
+- Login with TOTP: the password step answers `202` (`{"second_factor": "totp"}`) and creates a `totp_pending`
+  session that can only call `POST /auth/totp` (a public route that needs that session); success turns it into a
+  new active session (new ID). It lives 5 minutes from its creation and for 3 wrong codes, and is never
+  extended; while it lives, other requests are refused without removing its cookie, except `POST /auth/logout`,
+  which ends it ("Back" on the code step). A recovery code is accepted in place of a TOTP code. Only a complete
+  login makes a network known. If TOTP was removed while the session waited, the answer is
+  `401 totp_reset` (sign in again), not a failure.
+- Wrong, replayed and malformed codes are counted and paused like wrong passwords (the same rules), under their
+  own key per user (`totp:<id>`), so a known password does not help against the pause. Known networks are not
+  exempt from the account-wide pause for codes. *Why: whoever reaches the code step has the password; the
+  exemption protects owners against strangers, not against someone who knows the password.*
+- Besides the pauses, wrong codes are counted per account until a code is accepted (`failed_codes`, not
+  limited to a day). From 100 on, TOTP codes are refused (`422`, `code: locked`); a recovery code still signs in
+  and clears the count, as do an admin's reset and `gefuel admin reset-totp`. The successful TOTP step reports
+  the count (`failed_code_attempts`), and the start page tells the user when it is above 0. *Why: with 3 codes
+  per password step and the pauses, guessing 6 digits is slow but would otherwise never stop.*
+- Switching off needs the password and a code (or a recovery code). An admin can reset another user's TOTP
+  (`DELETE /admin/users/{id}/totp`, needs the admin's step-up, audit log), not their own (that goes through the
+  settings with password and code). `gefuel admin reset-totp` does the same from the host.
 - A login through OIDC does not ask for Gefuel's TOTP. *Why: the identity provider is responsible for its own
   second factor.*
 
@@ -528,7 +555,8 @@ Consumption (F = full, P = partial, odometer / litres):
   (`docker compose exec`). *Why: whoever controls the host can always get back in; nobody else can.*
 - `reset-password` sets a generated password (shown in the terminal only) or the first line of standard input
   (`--password-stdin`), requires a change at the next login, ends the user's sessions, lifts their login pauses
-  and writes `password_reset` to the audit log. `reset-totp` only checks the user until TOTP exists (step 14).
+  and writes `password_reset` to the audit log. `reset-totp` removes the user's TOTP and recovery codes, ends
+  their sessions, lifts the pauses from wrong codes and writes `totp_reset` to the audit log.
   Both need only `DATABASE_URL` and print nothing about other users.
 
 ### First run
@@ -563,11 +591,14 @@ Consumption (F = full, P = partial, odometer / litres):
 | The same, per IPv6 /48 | 30 per minute | Memory |
 | The same, for the whole instance | 60 per minute | Memory |
 | Per account and client network | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes | Database |
-| Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks with a successful login to that account in the last 90 days | Database |
+| Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks with a successful login to that account in the last 90 days (no exception for TOTP and recovery codes) | Database |
+| Wrong TOTP codes per password step | 3, then the password step ends | Database |
+| Wrong TOTP codes per account since the last accepted one | 100, then only recovery codes (or a reset) | Database |
 | Every API request, before the session is looked up | 600 per minute per client network | Memory |
 | Everything else | 300 requests per minute per session or client network | Memory |
 
-- Pauses, never permanent locks; a correct login from another network stays possible during a network-bound
+- Pauses, never permanent locks (the one exception: TOTP codes after 100 wrong ones, with recovery codes and
+  resets as the way out); a correct login from another network stays possible during a network-bound
   pause. *Why: the known username `admin` must not make it easy to lock the owner out.*
 - Known networks: after a successful login the app stores a hash of the client network for that account. Such a
   network is not affected by the account-wide pause (its own per-network pause still applies); unknown networks are.
@@ -646,7 +677,8 @@ Consumption (F = full, P = partial, odometer / litres):
   says (generated from one matrix in the test code).
 - Child IDs from another car (stop of car B under car A's path) give 404.
 - Admin routes give 403 to non-admins; admins get 404 on other people's cars.
-- A session with `must_change_password` or `totp_pending` is refused everywhere else.
+- A session with `must_change_password` or `totp_pending` is refused everywhere else (`totp_pending` may still
+  log out).
 - The public list itself is compared against a fixed list in the test, so adding to it is a visible change.
 
 ## 8. Frontend

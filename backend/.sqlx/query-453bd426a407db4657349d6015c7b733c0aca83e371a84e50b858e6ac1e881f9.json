@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions SET code_failures = code_failures + 1\n         WHERE id = $1 AND state = 'totp_pending'\n         RETURNING code_failures",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code_failures",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "code_failures"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "453bd426a407db4657349d6015c7b733c0aca83e371a84e50b858e6ac1e881f9"
+}

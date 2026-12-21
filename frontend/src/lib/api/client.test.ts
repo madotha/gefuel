@@ -22,9 +22,14 @@ const headers = (init: Record<string, string> = {}) => new Headers(init);
 describe('toFailure', () => {
 	it('401 means "log in", except a wrong login', () => {
 		expect(toFailure(401, headers(), problem(401, 'unauthorized'))).toEqual({
-			kind: 'unauthorized'
+			kind: 'unauthorized',
+			code: 'unauthorized'
 		});
-		expect(toFailure(401, headers(), null)).toEqual({ kind: 'unauthorized' });
+		expect(toFailure(401, headers(), null)).toEqual({ kind: 'unauthorized', code: 'unauthorized' });
+		expect(toFailure(401, headers(), problem(401, 'totp_attempts_used_up'))).toEqual({
+			kind: 'unauthorized',
+			code: 'totp_attempts_used_up'
+		});
 		expect(toFailure(401, headers(), problem(401, 'invalid_credentials'))).toEqual({
 			kind: 'problem',
 			status: 401,

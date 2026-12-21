@@ -28,6 +28,7 @@ pub mod extract;
 mod health;
 mod instance;
 pub mod me;
+pub mod totp;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -43,8 +44,8 @@ pub mod me;
     ),
     tags(
         (name = "instance", description = "Public information about this instance"),
-        (name = "auth", description = "Login and logout"),
-        (name = "me", description = "The signed-in user's account and sessions"),
+        (name = "auth", description = "Login (password, then TOTP if it is on) and logout"),
+        (name = "me", description = "The signed-in user's account, sessions and second factor"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
 )]
@@ -58,6 +59,9 @@ fn public() -> OpenApiRouter<AppState> {
         .routes(routes!(instance::instance))
         .routes(routes!(openapi_json))
         .routes(routes!(auth_routes::login))
+        // The TOTP step of a login: no principal yet, only a password step
+        // waiting for its code (checked by the handler).
+        .routes(routes!(auth_routes::login_totp))
 }
 
 /// Routes for any signed-in user.
@@ -68,6 +72,12 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(me::change_password))
         .routes(routes!(me::sessions))
         .routes(routes!(me::revoke_session))
+        .routes(routes!(me::reauthenticate))
+        .routes(routes!(totp::status))
+        .routes(routes!(totp::setup))
+        .routes(routes!(totp::confirm))
+        .routes(routes!(totp::disable))
+        .routes(routes!(totp::renew_recovery_codes))
 }
 
 /// Routes for instance admins, all under `/admin`.
@@ -79,6 +89,7 @@ fn admin() -> OpenApiRouter<AppState> {
             admin::update_instance_settings
         ))
         .routes(routes!(admin::complete_setup))
+        .routes(routes!(admin::reset_user_totp))
 }
 
 /// (method, full route template) of every operation in a document.

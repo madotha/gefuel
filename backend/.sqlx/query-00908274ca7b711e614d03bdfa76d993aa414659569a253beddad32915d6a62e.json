@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE totp_credentials SET failed_codes = failed_codes + 1\n         WHERE user_id = $1 AND confirmed_at IS NOT NULL\n         RETURNING failed_codes",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "failed_codes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "totp_credentials",
+            "name": "failed_codes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "00908274ca7b711e614d03bdfa76d993aa414659569a253beddad32915d6a62e"
+}

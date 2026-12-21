@@ -1,15 +1,19 @@
-//! Authentication: passwords, sessions, rate limits and login pauses.
+//! Authentication: passwords, sessions, TOTP, rate limits and login pauses.
 //!
-//! TOTP (`totp_pending` sessions) and single sign-on (`auth_method = oidc`)
-//! come later; the session state and method are already stored, and only
-//! `active` sessions become a [`Principal`].
+//! Only `active` sessions become a [`Principal`]. A password login of a user
+//! with TOTP first creates a `totp_pending` session, which acts for nobody and
+//! can only be turned into an active one by `POST /auth/totp`. Single sign-on
+//! (`auth_method = oidc`, M0 step 15) will create active sessions directly: the
+//! identity provider is responsible for its own second factor.
 
 pub mod attempt;
 pub mod password;
 pub mod session;
 pub mod throttle;
+pub mod totp;
 pub mod username;
 
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{db, error::ApiError, web::AppState};
@@ -60,8 +64,8 @@ impl AuthMethod {
     }
 }
 
-/// Session states. Only `Active` sessions are principals; `TotpPending` (a
-/// password step waiting for its second factor) arrives with TOTP.
+/// Session states. Only `Active` sessions are principals; `TotpPending` is a
+/// password step waiting for its second factor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionState {
     Active,
@@ -93,6 +97,11 @@ pub struct SessionPrincipal {
     pub is_admin: bool,
     pub must_change_password: bool,
     pub auth_method: AuthMethod,
+    /// When the password was last typed in this session (login, password
+    /// change, `POST /me/reauthenticate`); see [`session::STEP_UP_WINDOW`].
+    pub authenticated_at: OffsetDateTime,
+    /// The database's clock at the lookup, to compare `authenticated_at` with.
+    pub looked_up_at: OffsetDateTime,
 }
 
 impl Principal {
@@ -117,6 +126,18 @@ impl Principal {
         }
     }
 
+    /// Step-up: whether the password was typed within the last 10 minutes,
+    /// as changing the second factor (and later single sign-on links and
+    /// tokens) requires.
+    #[must_use]
+    pub fn recently_authenticated(&self) -> bool {
+        match self {
+            Self::Session(session) => {
+                session.looked_up_at - session.authenticated_at < session::STEP_UP_WINDOW
+            }
+        }
+    }
+
     #[must_use]
     pub fn session_id(&self) -> Option<Uuid> {
         match self {
@@ -130,12 +151,20 @@ impl Principal {
 pub enum Lookup {
     /// A live, `active` session of an enabled user.
     Active(Principal),
-    /// A session waiting for its second factor (TOTP, later): it acts for
-    /// nobody, is never extended, ends after 5 minutes, and its cookie is left
-    /// alone (the TOTP step needs it).
-    Pending,
+    /// A session waiting for its second factor: it acts for nobody, is never
+    /// extended, ends after 5 minutes, and its cookie is left alone (the TOTP
+    /// step needs it).
+    Pending(PendingSession),
     /// No live session.
     None,
+}
+
+/// A password step waiting for its TOTP code. Put into the request by the
+/// access guard; only `POST /auth/totp` takes it.
+#[derive(Debug, Clone, Copy)]
+pub struct PendingSession {
+    pub session_id: Uuid,
+    pub user_id: Uuid,
 }
 
 /// Looks up the session for a token hash. Records the use of an active one
@@ -145,7 +174,10 @@ pub async fn lookup(state: &AppState, token_hash: &[u8]) -> Result<Lookup, ApiEr
         return Ok(Lookup::None);
     };
     if found.state != SessionState::Active.as_str() {
-        return Ok(Lookup::Pending);
+        return Ok(Lookup::Pending(PendingSession {
+            session_id: found.id,
+            user_id: found.user_id,
+        }));
     }
     db::sessions::touch(&state.pool, &found).await?;
     let Some(auth_method) = AuthMethod::parse(&found.auth_method) else {
@@ -158,5 +190,7 @@ pub async fn lookup(state: &AppState, token_hash: &[u8]) -> Result<Lookup, ApiEr
         is_admin: found.is_admin,
         must_change_password: found.must_change_password,
         auth_method,
+        authenticated_at: found.authenticated_at,
+        looked_up_at: found.now,
     })))
 }

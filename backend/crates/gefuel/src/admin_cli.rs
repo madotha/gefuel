@@ -18,7 +18,7 @@ use sqlx::{
 use crate::{
     auth::{
         password::{self, Hasher, Rejected},
-        throttle::{user_hash, username_hash},
+        throttle::{totp_hash, user_hash, username_hash},
         username,
     },
     db::{self, audit::Action},
@@ -36,9 +36,10 @@ Commands
       --password-stdin a random password is generated and shown here (never
       in the server log); with it, the first line of standard input is used.
   reset-totp <user>
-      Removes the second factor of <user>. TOTP is not available in this
-      version yet, so there is nothing to remove; the command only checks
-      that the user exists.
+      Removes the second factor (TOTP and recovery codes) of <user>, ends all
+      of their sessions and lifts the pauses from wrong codes. They then sign
+      in with the password alone until setting it up again. Also the way back
+      after SECRET_KEY was changed.
   help
       Shows this text.
 
@@ -152,15 +153,33 @@ pub async fn reset_password(
     })
 }
 
-/// `reset-totp`: TOTP arrives in a later version; until then this only checks
-/// that the user exists and changes nothing.
-pub async fn reset_totp(pool: &PgPool, typed_user: &str) -> Result<String, Error> {
+/// `reset-totp`: removes the user's TOTP and recovery codes, ends their
+/// sessions, lifts the pauses from wrong codes and writes the audit log, in
+/// one transaction. Returns the
+/// canonical username and whether there was a second factor to remove.
+pub async fn reset_totp(pool: &PgPool, typed_user: &str) -> Result<(String, bool), Error> {
     let name =
         username::canonical(typed_user).ok_or_else(|| Error::UnknownUser(typed_user.to_owned()))?;
-    db::users::id_by_username(pool, &name)
+    let id = db::users::id_by_username(pool, &name)
         .await?
         .ok_or_else(|| Error::UnknownUser(typed_user.to_owned()))?;
-    Ok(name)
+    let mut tx = pool.begin().await?;
+    let removed = db::totp::remove(&mut tx, id).await?;
+    db::login_failures::forget(&mut *tx, &[totp_hash(id)]).await?;
+    if removed {
+        // Whoever has the lost phone may have a session too.
+        let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, id).await?;
+        db::audit::record(
+            &mut *tx,
+            None,
+            Action::TotpReset,
+            Some(("user", id)),
+            json!({ "via": "cli", "sessions_ended": sessions_ended }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok((name, removed))
 }
 
 /// Runs a command and writes what it did to `out`. `input` is standard input
@@ -203,12 +222,17 @@ pub async fn run(
             }
         }
         Command::ResetTotp { user } => {
-            let name = reset_totp(pool, user).await?;
-            let _ = writeln!(
-                out,
-                "TOTP is not available in this version yet, so {name:?} has no second factor to \
-                 remove. Nothing changed."
-            );
+            let (name, removed) = reset_totp(pool, user).await?;
+            if removed {
+                let _ = writeln!(
+                    out,
+                    "The second factor (TOTP and recovery codes) of {name:?} was removed and \
+                     their sessions ended. They sign in with the password alone until they set \
+                     it up again."
+                );
+            } else {
+                let _ = writeln!(out, "{name:?} had no second factor. Nothing changed.");
+            }
         }
     }
     Ok(())

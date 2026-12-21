@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.user_id, s.state, s.auth_method, s.last_seen_at,\n                  u.username, u.is_admin, u.must_change_password, now() AS \"now!\"\n           FROM sessions s JOIN users u ON u.id = s.user_id\n           WHERE s.token_hash = $1\n             AND s.idle_expires_at > now()\n             AND s.absolute_expires_at > now()\n             AND (s.state = 'active' OR s.created_at > now() - interval '5 minutes')\n             AND u.disabled_at IS NULL",
+  "query": "SELECT s.id, s.user_id, s.state, s.auth_method, s.authenticated_at, s.last_seen_at,\n                  u.username, u.is_admin, u.must_change_password, now() AS \"now!\"\n           FROM sessions s JOIN users u ON u.id = s.user_id\n           WHERE s.token_hash = $1\n             AND s.idle_expires_at > now()\n             AND s.absolute_expires_at > now()\n             AND (s.state = 'active' OR s.created_at > now() - interval '5 minutes')\n             AND u.disabled_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "authenticated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "authenticated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "last_seen_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "username",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "is_admin",
         "type_info": "Bool",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "must_change_password",
         "type_info": "Bool",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "now!",
         "type_info": "Timestamptz",
         "origin": "Expression"
@@ -112,8 +123,9 @@
       false,
       false,
       false,
+      false,
       null
     ]
   },
-  "hash": "418bd919fabc81927bd9944cb231ff0bea69c73e1ca9b3be54871829b397b023"
+  "hash": "7fb9906104af491d8f7cb67ed8d8dffdc36dca24bb17bff0083ffed18a762c43"
 }

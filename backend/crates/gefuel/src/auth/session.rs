@@ -14,6 +14,15 @@ use crate::secret::Secret;
 pub const IDLE_LIFETIME: Duration = Duration::days(30);
 /// A session ends after this time, used or not.
 pub const ABSOLUTE_LIFETIME: Duration = Duration::days(180);
+/// Step-up: the second factor (and later single sign-on links and tokens) can
+/// be changed only this long after the password was typed.
+pub const STEP_UP_WINDOW: Duration = Duration::minutes(10);
+/// A password step waiting for its TOTP code lives this long from its start,
+/// never extended (kept in step with the SQL in `db::sessions`).
+pub const PENDING_LIFETIME: Duration = Duration::minutes(5);
+/// Wrong codes a password step may take; then it ends and the password is
+/// needed again.
+pub const PENDING_CODE_ATTEMPTS: i32 = 3;
 /// `last_seen_at` is written at most this often, not on every request.
 pub const TOUCH_INTERVAL: Duration = Duration::minutes(1);
 

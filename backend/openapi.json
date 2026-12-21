@@ -202,12 +202,78 @@
         }
       }
     },
+    "/api/v1/admin/users/{id}/totp": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Removes another user's TOTP (lost phone and no recovery codes left) and\nends all their sessions. The user signs in with the password alone until\nthey set it up again. Audited. Needs the admin's password typed within the\nlast 10 minutes (`POST /me/reauthenticate`). An admin's own TOTP is\nswitched off in their settings (password and code), so a borrowed admin\nsession cannot remove it.",
+        "operationId": "reset_user_totp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The user has no TOTP now (also when they had none)"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin; `reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`own_account`: use the settings for your own TOTP",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
           "auth"
         ],
-        "summary": "Password login. Unknown user, wrong password, disabled account and an\naccount without a password all get the same answer in the same time.",
+        "summary": "Password login. Unknown user, wrong password, disabled account and an\naccount without a password all get the same answer in the same time. With\nTOTP on, the right password gives `202` and a session that can only call\n`POST /auth/totp`, for 5 minutes.",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -226,6 +292,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Password right, TOTP on: sets the cookie of a session that waits 5 minutes for `POST /auth/totp`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorRequired"
                 }
               }
             }
@@ -268,7 +344,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Ends the current session and removes the cookie.",
+        "summary": "Ends the current session and removes the cookie. Also ends a password step\nwaiting for its TOTP code (\"Back\" on the code step).",
         "operationId": "logout",
         "responses": {
           "204": {
@@ -276,6 +352,67 @@
           },
           "401": {
             "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/totp": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The second step of a login with TOTP: a code from the authenticator app, or\none of the recovery codes. Only the session the password step created may\ncall it, within 5 minutes and for 3 wrong codes; success replaces it with a\nnew, signed-in session (new ID). Wrong and replayed codes are counted and\npaused like wrong passwords (per account and network, and per account,\nfrom every network). After 100 wrong codes since the last accepted one,\nTOTP codes are refused until a recovery code or a reset.",
+        "operationId": "login_totp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; sets the cookie of a new session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpLoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: no password step waiting (or its 5 minutes are over); `totp_attempts_used_up`: the third wrong code ended the password step; `totp_reset`: TOTP was switched off meanwhile. Sign in again in every case",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`code`: `incorrect` (wrong, already used or too old), or `locked` (TOTP codes refused after 100 wrong ones: use a recovery code)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit or pause; see `Retry-After`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -452,6 +589,70 @@
         }
       }
     },
+    "/api/v1/me/reauthenticate": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Step-up: the password typed again. For the next 10 minutes this session may\nchange the second factor. Wrong passwords are counted and paused like a\nwrong current password at a password change (also towards the 10 that end\nthe session).",
+        "operationId": "reauthenticate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reauthenticate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Confirmed"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`password`: `incorrect`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: rate limit or pause; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`: too many password checks at once; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/sessions": {
       "get": {
         "tags": [
@@ -520,6 +721,323 @@
           },
           "404": {
             "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "Status of the second factor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp/confirm": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Confirms the set-up with a code from the app: TOTP is on from now, and the\nanswer holds the 10 recovery codes. Every other session of the user ends.\nNeeds the password typed within the last 10 minutes.",
+        "operationId": "confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "TOTP is on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`totp_not_started` (no set-up running) or `totp_already_enabled`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`code`: `incorrect`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: rate limit; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp/disable": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Switches TOTP off; needs the password and a code (or a recovery code).\nWrong passwords and wrong codes are paused like logins. Every other\nsession of the user ends.",
+        "operationId": "disable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisableTotp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "TOTP is off; the recovery codes are deleted"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`totp_not_enabled`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`password`: `incorrect`; `code`: `incorrect`, or `locked` (TOTP codes refused after 100 wrong ones: use a recovery code)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: rate limit or pause; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`: too many password checks at once; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp/recovery-codes": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Replaces the recovery codes with 10 new ones (the old ones stop working).\nNeeds the password typed within the last 10 minutes and a current code\n(TOTP or an unused recovery code).",
+        "operationId": "renew_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new recovery codes, shown only now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`totp_not_enabled`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`code`: `incorrect` or `locked`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: rate limit or pause; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/totp/setup": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Starts setting up TOTP with a new secret (a set-up that was started but not\nconfirmed is replaced). Needs the password typed within the last 10\nminutes (`POST /me/reauthenticate`). TOTP is on only after\n`POST /me/totp/confirm`.",
+        "operationId": "setup",
+        "responses": {
+          "200": {
+            "description": "The new secret; it is shown only now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpSetup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`totp_already_enabled`: switch it off first",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -639,6 +1157,23 @@
               "null"
             ],
             "description": "Instance admins only: a new username at the same time (first-run setup:\nanother name than `admin`). Same rules as at login: ASCII letters,\ndigits, `.`, `_`, `-`, 1 to 64 characters, stored in lower case."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DisableTotp": {
+        "type": "object",
+        "required": [
+          "password",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A TOTP code or a recovery code."
+          },
+          "password": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -859,6 +1394,47 @@
           }
         }
       },
+      "Reauthenticate": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "description": "The recovery codes, shown once.",
+        "required": [
+          "recovery_codes"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "10 codes; each can be used once instead of a TOTP code. Only their\nhashes are stored: this is the only time they can be seen."
+          }
+        }
+      },
+      "SecondFactorRequired": {
+        "type": "object",
+        "description": "The password was right; the login needs the second factor next.",
+        "required": [
+          "second_factor"
+        ],
+        "properties": {
+          "second_factor": {
+            "type": "string",
+            "description": "The factor to send to `POST /auth/totp`: always `totp`."
+          }
+        }
+      },
       "SessionInfo": {
         "type": "object",
         "description": "One of the user's sessions (device and last use).",
@@ -897,6 +1473,85 @@
           }
         }
       },
+      "TotpCode": {
+        "type": "object",
+        "description": "A code from the authenticator app (6 digits) or one of the recovery codes.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Spaces and hyphens are ignored; recovery codes are not case-sensitive."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TotpLoginResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MeResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "failed_code_attempts"
+            ],
+            "properties": {
+              "failed_code_attempts": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Wrong codes typed for this account since its last accepted second\nfactor. Shown to the user when above 0: someone who knows the password\nmay have tried."
+              }
+            }
+          }
+        ],
+        "description": "A complete login with TOTP."
+      },
+      "TotpSetup": {
+        "type": "object",
+        "description": "A new secret, to be put into an authenticator app and confirmed with a code.",
+        "required": [
+          "secret",
+          "otpauth_uri",
+          "qr_rows"
+        ],
+        "properties": {
+          "otpauth_uri": {
+            "type": "string",
+            "description": "`otpauth://` Key URI: a tap on it opens the authenticator app on the\nsame phone; the QR code holds the same text."
+          },
+          "qr_rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The QR code of `otpauth_uri`: one string per row, `1` dark and `0`\nlight modules, without the quiet zone. Drawn by the app itself."
+          },
+          "secret": {
+            "type": "string",
+            "description": "The secret in base 32, for typing into the app by hand."
+          }
+        }
+      },
+      "TotpStatus": {
+        "type": "object",
+        "description": "Whether TOTP is on for the signed-in user.",
+        "required": [
+          "enabled",
+          "recovery_codes_left"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unused recovery codes (0 while TOTP is off)."
+          }
+        }
+      },
       "UpdateInstanceSettings": {
         "type": "object",
         "description": "The basic settings (setup wizard step 2, later the admin settings).",
@@ -930,11 +1585,11 @@
     },
     {
       "name": "auth",
-      "description": "Login and logout"
+      "description": "Login (password, then TOTP if it is on) and logout"
     },
     {
       "name": "me",
-      "description": "The signed-in user's account and sessions"
+      "description": "The signed-in user's account, sessions and second factor"
     },
     {
       "name": "admin",

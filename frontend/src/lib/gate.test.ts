@@ -16,7 +16,7 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 
 describe('gate', () => {
 	it('sends visitors without a session to the login page', () => {
-		const signedOut = { kind: 'unauthorized' } as const;
+		const signedOut = { kind: 'unauthorized', code: 'unauthorized' } as const;
 		expect(gate('/', null, signedOut)).toBe('/login');
 		expect(gate('/setup', null, signedOut)).toBe('/login');
 		expect(gate('/login', null, signedOut)).toBeNull();

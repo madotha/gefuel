@@ -6,7 +6,7 @@
 //! | The same, per IPv6 /48 | 30 per minute |
 //! | The same, for the whole instance | 60 per minute |
 //! | Per account and client network | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes |
-//! | Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks the account logged in from in the last 90 days |
+//! | Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks the account logged in from in the last 90 days (no exception for TOTP and recovery codes) |
 //! | Every API request, per client network, before the session lookup | 600 per minute |
 //! | Everything else, per session (or network without one) | 300 per minute |
 //!
@@ -213,6 +213,15 @@ pub fn username_hash(typed: &str) -> Vec<u8> {
 #[must_use]
 pub fn user_hash(user_id: Uuid) -> Vec<u8> {
     Sha256::digest(format!("user:{user_id}").as_bytes()).to_vec()
+}
+
+/// The key for wrong second-factor codes (TOTP or recovery code) of a user:
+/// counted and paused like passwords, but apart from them, so a correct
+/// password with wrong codes still pauses the code step. Known networks are
+/// not exempt here (see `attempt::Kind`).
+#[must_use]
+pub fn totp_hash(user_id: Uuid) -> Vec<u8> {
+    Sha256::digest(format!("totp:{user_id}").as_bytes()).to_vec()
 }
 
 /// How a known network is stored: never the address itself.

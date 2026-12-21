@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE totp_credentials SET last_used_step = GREATEST(COALESCE(last_used_step, 0), $2)\n         WHERE user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "052946f4f1b3883a4c79f2322722c766a6d72405448cf086122a3cc34b7ce985"
+}

@@ -16,10 +16,19 @@ export type UpdateInstanceSettings = Schemas['UpdateInstanceSettings'];
 export type ChangePassword = Schemas['ChangePassword'];
 export type LoginRequest = Schemas['LoginRequest'];
 export type FieldError = Schemas['FieldError'];
+export type SecondFactorRequired = Schemas['SecondFactorRequired'];
+export type TotpStatus = Schemas['TotpStatus'];
+export type TotpSetup = Schemas['TotpSetup'];
+export type RecoveryCodes = Schemas['RecoveryCodes'];
+export type DisableTotp = Schemas['DisableTotp'];
+export type TotpLoginResponse = Schemas['TotpLoginResponse'];
 
 export type Failure =
-	/** No (valid) session: go to the login page. */
-	| { kind: 'unauthorized' }
+	/**
+	 * No (valid) session: go to the login page. `code` says why: `unauthorized`, or at the TOTP
+	 * step `totp_attempts_used_up` or `totp_reset`.
+	 */
+	| { kind: 'unauthorized'; code: string }
 	/** The session may only change its password. */
 	| { kind: 'password_change_required' }
 	/** 429 (rate limit, login pause) or 503 (busy, unavailable); retry after `seconds` if known. */
@@ -77,7 +86,9 @@ export function toFailure(status: number, headers: Headers, body: unknown): Fail
 	const problem: ProblemBody = isObject(body) ? body : {};
 	const code = typeof problem.code === 'string' ? problem.code : '';
 	// invalid_credentials is a wrong login, not a missing session.
-	if (status === 401 && code !== 'invalid_credentials') return { kind: 'unauthorized' };
+	if (status === 401 && code !== 'invalid_credentials') {
+		return { kind: 'unauthorized', code: code || 'unauthorized' };
+	}
 	if (status === 403 && code === 'password_change_required') {
 		return { kind: 'password_change_required' };
 	}
@@ -105,6 +116,13 @@ export function redirectFor(failure: Failure): '/login' | '/password' | null {
 		default:
 			return null;
 	}
+}
+
+/** Whether a login answer asks for the second factor. */
+export function needsSecondFactor(
+	answer: Me | SecondFactorRequired
+): answer is SecondFactorRequired {
+	return 'second_factor' in answer;
 }
 
 /** Field name to error code, for showing errors next to the inputs. */
@@ -160,9 +178,22 @@ export const api = {
 	instance: (fetchFn?: Fetch) =>
 		request<InstanceInfo>('GET', '/api/v1/instance', undefined, fetchFn),
 	me: (fetchFn?: Fetch) => request<Me>('GET', '/api/v1/me', undefined, fetchFn),
-	login: (body: LoginRequest) => request<Me>('POST', '/api/v1/auth/login', body),
+	/** A `SecondFactorRequired` answer means: send the TOTP code next (`loginTotp`). */
+	login: (body: LoginRequest) =>
+		request<Me | SecondFactorRequired>('POST', '/api/v1/auth/login', body),
+	loginTotp: (code: string) => request<TotpLoginResponse>('POST', '/api/v1/auth/totp', { code }),
+	/** Also ends a login that waits for its TOTP code. */
 	logout: () => request<void>('POST', '/api/v1/auth/logout'),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
+	reauthenticate: (password: string) =>
+		request<void>('POST', '/api/v1/me/reauthenticate', { password }),
+	totpStatus: () => request<TotpStatus>('GET', '/api/v1/me/totp'),
+	totpSetup: () => request<TotpSetup>('POST', '/api/v1/me/totp/setup'),
+	totpConfirm: (code: string) =>
+		request<RecoveryCodes>('POST', '/api/v1/me/totp/confirm', { code }),
+	totpDisable: (body: DisableTotp) => request<void>('POST', '/api/v1/me/totp/disable', body),
+	totpRenewRecoveryCodes: (code: string) =>
+		request<RecoveryCodes>('POST', '/api/v1/me/totp/recovery-codes', { code }),
 	instanceSettings: () => request<InstanceSettings>('GET', '/api/v1/admin/instance'),
 	updateInstanceSettings: (body: UpdateInstanceSettings) =>
 		request<InstanceSettings>('PUT', '/api/v1/admin/instance', body),

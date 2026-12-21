@@ -168,7 +168,7 @@ pub async fn change_password(
         )
         .await?;
     if verified == Verified::No {
-        return Ok(wrong_current_password(&state, &user, attempt).await);
+        return Ok(wrong_password(&state, &user, attempt, "current_password").await);
     }
     let hash = attempt
         .unless_error(&state, state.auth.hasher.hash(&body.new_password).await)
@@ -227,16 +227,18 @@ pub async fn change_password(
         .into_response())
 }
 
-/// Wrong current password: counted for the pauses and audited; after
-/// [`MAX_PASSWORD_FAILURES_PER_SESSION`] in one session, the session ends
-/// (401, and the cookie is removed).
-async fn wrong_current_password(
+/// Wrong password typed by a signed-in user (at a password change, a step-up,
+/// switching TOTP off): counted for the pauses and audited; the answer names
+/// `field` as `incorrect`. After [`MAX_PASSWORD_FAILURES_PER_SESSION`] in one
+/// session, the session ends (401, and the cookie is removed).
+pub async fn wrong_password(
     state: &AppState,
     user: &CurrentUser,
     attempt: Attempt,
+    field: &str,
 ) -> Response {
     let answer = attempt
-        .failed(state, ApiError::field("current_password", "incorrect"))
+        .failed(state, ApiError::field(field, "incorrect"))
         .await;
     let Some(session_id) = user.0.session_id() else {
         return answer.into_response();
@@ -269,6 +271,69 @@ async fn wrong_current_password(
         Ok(false) => answer.into_response(),
         Err(error) => error.into_response(),
     }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Reauthenticate {
+    pub password: String,
+}
+
+/// Step-up: the password typed again. For the next 10 minutes this session may
+/// change the second factor. Wrong passwords are counted and paused like a
+/// wrong current password at a password change (also towards the 10 that end
+/// the session).
+#[utoipa::path(
+    post,
+    path = "/me/reauthenticate",
+    tag = "me",
+    request_body = Reauthenticate,
+    responses(
+        (status = 204, description = "Confirmed"),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`password`: `incorrect`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 429, description = "`too_many_requests`: rate limit or pause; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 503, description = "`busy`: too many password checks at once; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn reauthenticate(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    client: ClientIp,
+    ApiJson(body): ApiJson<Reauthenticate>,
+) -> Result<Response, ApiError> {
+    let attempt = attempt::limit(&state, client, Kind::PasswordCheck)
+        .await?
+        .begin(&state, user_hash(user.id()), Some(user.id()))
+        .await?;
+    let stored = db::users::password_hash(&state.pool, user.id()).await?;
+    let verified = attempt
+        .unless_error(
+            &state,
+            state
+                .auth
+                .hasher
+                .verify(&body.password, stored.as_deref())
+                .await,
+        )
+        .await?;
+    if verified == Verified::No {
+        return Ok(wrong_password(&state, &user, attempt, "password").await);
+    }
+    let session_id = user.0.session_id().ok_or(ApiError::Unauthorized)?;
+    let mut tx = state.pool.begin().await?;
+    attempt.succeeded(&mut tx).await?;
+    db::sessions::reauthenticated(&mut *tx, session_id).await?;
+    db::audit::record(
+        &mut *tx,
+        Some(user.id()),
+        Action::Reauthenticated,
+        Some(("session", session_id)),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// One of the user's sessions (device and last use).

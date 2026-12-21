@@ -34,6 +34,8 @@ fn run_server(pool: &PgPool, log_level: &str, log_format: &str, until: &str) -> 
         .env_clear()
         .env("PUBLIC_URL", "http://localhost")
         .env("DATABASE_URL", database_url(pool))
+        // Base64 of `gefuel-TEST-only-not-a-real-key!`.
+        .env("SECRET_KEY", "Z2VmdWVsLVRFU1Qtb25seS1ub3QtYS1yZWFsLWtleSE=") // repo-check: allow (test key)
         .env("BIND_ADDR", "127.0.0.1:0")
         .env("LOG_LEVEL", log_level)
         .env("LOG_FORMAT", log_format)

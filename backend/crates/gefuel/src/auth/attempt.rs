@@ -1,5 +1,6 @@
-//! One password check (login, or the current password at a password change)
-//! under the rate limits and pauses.
+//! One password or second-factor check (login, the current password at a
+//! password change or a step-up, a TOTP or recovery code) under the rate
+//! limits and pauses.
 //!
 //! 1. The strict rate limit (in memory).
 //! 2. Under an advisory lock on the key: if a pause is in force, refuse;
@@ -26,13 +27,26 @@ use crate::{
 pub enum Kind {
     Login,
     PasswordChange,
+    /// The password typed again for a step-up or to switch TOTP off.
+    PasswordCheck,
+    /// A TOTP or recovery code (login, switching TOTP off, confirming an enrolment).
+    Totp,
 }
 
 impl Kind {
+    /// The account whose known networks are exempt from the account-wide
+    /// pause. None for codes: whoever reaches the code step has the password
+    /// already, so the exemption would only help an attacker who has it.
+    fn exempt_networks_of(self, user_id: Option<Uuid>) -> Option<Uuid> {
+        if self == Self::Totp { None } else { user_id }
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Self::Login => "login",
             Self::PasswordChange => "password_change",
+            Self::PasswordCheck => "password_check",
+            Self::Totp => "totp",
         }
     }
 }
@@ -48,7 +62,9 @@ pub struct Attempt {
     user_id: Option<Uuid>,
 }
 
-/// An attempt that passed the strict rate limit; see [`limit`].
+/// An attempt that passed the strict rate limit; see [`limit`]. Copied when
+/// one request checks two things (password and code): the limit counts once.
+#[derive(Clone, Copy)]
 pub struct Limited {
     client: ClientIp,
     kind: Kind,
@@ -81,10 +97,16 @@ pub async fn limit(state: &AppState, client: ClientIp, kind: Kind) -> Result<Lim
 }
 
 impl Limited {
+    /// The same request, checking something else (for the audit entries).
+    #[must_use]
+    pub fn checking(self, kind: Kind) -> Self {
+        Self { kind, ..self }
+    }
+
     /// Checks the pauses and reserves the attempt. `key`: what failures are
     /// counted under; `user_id`: the account the key belongs to, if it exists
-    /// (its known networks are exempt from the account-wide pause; also the
-    /// audit actor).
+    /// (its known networks are exempt from the account-wide pause, except for
+    /// codes; also the audit actor).
     pub async fn begin(
         self,
         state: &AppState,
@@ -95,7 +117,9 @@ impl Limited {
         let network = client.network();
         let mut tx = state.pool.begin().await?;
         db::login_failures::lock(&mut tx, &key).await?;
-        let (failures, now) = db::login_failures::counts(&mut tx, &key, network, user_id).await?;
+        let (failures, now) =
+            db::login_failures::counts(&mut tx, &key, network, kind.exempt_networks_of(user_id))
+                .await?;
         if let Some((until, scope)) = pause(failures, now) {
             tx.commit().await?;
             let mut audit_key = key.clone();
@@ -132,6 +156,12 @@ impl Limited {
 }
 
 impl Attempt {
+    /// The check passed: the reservation and the failures from this network
+    /// no longer count ("in a row").
+    pub async fn succeeded(&self, conn: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+        db::login_failures::release(conn, &self.key, self.network).await
+    }
+
     /// Passes `result` through; on an error (such as `busy`: no password was
     /// checked) the reservation is removed, so it does not count as a failure.
     pub async fn unless_error<T>(
@@ -154,22 +184,38 @@ impl Attempt {
         result
     }
 
-    /// The password was wrong: the reservation stays as the failure. Audits it
+    /// Nothing was checked after all: the reservation is removed, so it does
+    /// not count as a failure. Returns `answer`.
+    pub async fn abandoned(&self, state: &AppState, answer: ApiError) -> ApiError {
+        match self.unless_error(state, Err::<(), _>(answer)).await {
+            Err(answer) => answer,
+            Ok(()) => unreachable!("an error passes through"),
+        }
+    }
+
+    /// The password or code was wrong: the reservation stays as the failure. Audits it
     /// and, if this failure started a pause, the pause. Returns `answer`.
     pub async fn failed(self, state: &AppState, answer: ApiError) -> ApiError {
         let result: Result<(), ApiError> = async {
             // The typed username is not logged or audited (it may be a password
             // typed into the wrong field); the client IP is logged for tools like
             // fail2ban.
-            tracing::warn!(client_ip = %self.client.0, kind = self.kind.as_str(), "password check failed");
+            tracing::warn!(client_ip = %self.client.0, kind = self.kind.as_str(), "credential check failed");
             let action = match self.kind {
                 Kind::Login => Action::LoginFailed,
                 Kind::PasswordChange => Action::PasswordChangeFailed,
+                Kind::PasswordCheck => Action::PasswordCheckFailed,
+                Kind::Totp => Action::TotpFailed,
             };
             db::audit::record(&state.pool, self.user_id, action, None, json!({})).await?;
             let mut conn = state.pool.acquire().await?;
-            let (failures, now) =
-                db::login_failures::counts(&mut conn, &self.key, self.network, self.user_id).await?;
+            let (failures, now) = db::login_failures::counts(
+                &mut conn,
+                &self.key,
+                self.network,
+                self.kind.exempt_networks_of(self.user_id),
+            )
+            .await?;
             if let Some((until, scope)) = pause(failures, now) {
                 let seconds = retry_after(until, now);
                 tracing::warn!(client_ip = %self.client.0, scope = scope.as_str(), seconds, "paused");

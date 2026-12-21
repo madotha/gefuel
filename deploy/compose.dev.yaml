@@ -45,6 +45,7 @@ services:
       # Settings for `./dev serve` (cargo run); the built frontend is served from
       # frontend/build. Tests do not read these (they pass their own settings).
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      SECRET_KEY: ${SECRET_KEY:-}
       BIND_ADDR: ${BIND_ADDR:-0.0.0.0:8080}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}

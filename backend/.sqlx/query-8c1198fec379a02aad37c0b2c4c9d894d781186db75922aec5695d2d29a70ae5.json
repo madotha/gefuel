@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT secret_enc, confirmed_at, last_used_step, failed_codes FROM totp_credentials\n         WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "secret_enc",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "totp_credentials",
+            "name": "secret_enc"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "confirmed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "totp_credentials",
+            "name": "confirmed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "last_used_step",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "totp_credentials",
+            "name": "last_used_step"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "failed_codes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "totp_credentials",
+            "name": "failed_codes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "8c1198fec379a02aad37c0b2c4c9d894d781186db75922aec5695d2d29a70ae5"
+}

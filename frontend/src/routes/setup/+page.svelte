@@ -6,6 +6,7 @@
 	import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale, locales } from '#lib/paraglide/runtime.js';
+	import TotpEnrol from '#lib/totp/TotpEnrol.svelte';
 	import { Button, Cell, ListGroup, Notice, SegmentedControl, TextField } from '#lib/ui/index.ts';
 
 	let { data } = $props();
@@ -23,6 +24,9 @@
 	let currency = $state('');
 	let busy = $state(false);
 	let message = $state('');
+	// Step "totp": already on (back from a later step), or being set up now.
+	let totpOn = $state(false);
+	let enrolling = $state(false);
 	let errors = $state<Record<string, string>>({});
 
 	const languageNames: Record<string, string> = { de: 'Deutsch', en: 'English' };
@@ -51,6 +55,7 @@
 			const settings = await api.instanceSettings();
 			name = settings.instance_name;
 			currency = settings.default_currency;
+			totpOn = (await api.totpStatus()).enabled;
 		} catch (caught) {
 			await fail(failureOf(caught));
 		}
@@ -73,6 +78,17 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	function leaveTotp(by: number) {
+		enrolling = false;
+		index += by;
+	}
+
+	function totpDone() {
+		totpOn = true;
+		enrolling = false;
+		index += 1;
 	}
 
 	async function finish() {
@@ -140,11 +156,33 @@
 				<Button type="submit" disabled={busy}>{m.action_continue()}</Button>
 			</div>
 		</form>
-	{:else}
-		{#if step === 'totp'}
-			<h1 class="page-title">{m.setup_totp_title()}</h1>
+	{:else if step === 'totp'}
+		<h1 class="page-title">{m.setup_totp_title()}</h1>
+		{#if totpOn}
+			<Notice tone="info">{m.setup_totp_on()}</Notice>
+			<div class="actions">
+				<Button onclick={() => (index += 1)}>{m.action_continue()}</Button>
+				<Button variant="plain" onclick={() => (index -= 1)}>{m.action_back()}</Button>
+			</div>
+		{:else}
 			<p class="page-intro">{m.setup_totp_text()}</p>
-		{:else if step === 'sso'}
+			{#if enrolling}
+				<TotpEnrol ondone={totpDone} />
+			{/if}
+			<div class="actions">
+				{#if !enrolling}
+					<Button onclick={() => (enrolling = true)}>{m.totp_setup_start()}</Button>
+				{/if}
+				<Button variant="plain" onclick={() => leaveTotp(1)}>
+					{m.action_skip()}
+				</Button>
+				<Button variant="plain" onclick={() => leaveTotp(-1)}>
+					{m.action_back()}
+				</Button>
+			</div>
+		{/if}
+	{:else}
+		{#if step === 'sso'}
 			<h1 class="page-title">{m.setup_sso_title()}</h1>
 			<p class="page-intro">
 				{m.setup_sso_text({ provider: data.instance?.oidc_name ?? m.setup_sso_title() })}

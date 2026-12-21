@@ -44,4 +44,5 @@ pub mod audit;
 pub mod instance;
 pub mod login_failures;
 pub mod sessions;
+pub mod totp;
 pub mod users;

@@ -5,6 +5,10 @@
 
 use std::{fmt, net::SocketAddr, path::PathBuf};
 
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE},
+};
 use ipnet::IpNet;
 use tracing::level_filters::LevelFilter;
 
@@ -15,6 +19,15 @@ use crate::{
 };
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
+
+/// The development key in the repository's `.env.example` (base64 of
+/// `gefuel-dev-only-NOT-A-SECRET-key`). Public, so refused (recognised by its
+/// bytes, however it is encoded) unless `PUBLIC_URL` is on `localhost`,
+/// `127.0.0.1` or `[::1]`.
+pub const DEV_SECRET_KEY: &str = "Z2VmdWVsLWRldi1vbmx5LU5PVC1BLVNFQ1JFVC1rZXk="; // repo-check: allow (public dev key)
+
+/// Length of `SECRET_KEY` in bytes (an XChaCha20-Poly1305 key).
+pub const SECRET_KEY_BYTES: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
@@ -27,6 +40,10 @@ pub struct Config {
     /// The one public origin, without a trailing slash, e.g. `https://example.org`.
     pub public_url: String,
     pub database_url: Secret<String>,
+    /// 32 random bytes; encrypts the TOTP secrets at rest and keys the recovery
+    /// code hashes. Changing it makes every enrolled second factor unusable,
+    /// recovery codes included (users then need a TOTP reset).
+    pub secret_key: Secret<[u8; SECRET_KEY_BYTES]>,
     pub bind_addr: SocketAddr,
     /// Peers allowed to set `X-Forwarded-For`. Empty means the header is ignored.
     pub trusted_proxies: Vec<IpNet>,
@@ -115,6 +132,38 @@ impl Config {
                 );
                 None
             }
+        };
+
+        // Never echoed.
+        let secret_key = match get("SECRET_KEY") {
+            None => {
+                fail(
+                    "SECRET_KEY",
+                    "required: 32 random bytes in base64, e.g. the output of: openssl rand -base64 32",
+                );
+                None
+            }
+            Some(value) => match parse_secret_key(value.trim()) {
+                None => {
+                    fail(
+                        "SECRET_KEY",
+                        "must be 32 random bytes in base64, e.g. the output of: openssl rand -base64 32",
+                    );
+                    None
+                }
+                Some(key)
+                    if parse_secret_key(DEV_SECRET_KEY) == Some(key)
+                        && !public_url.as_deref().is_some_and(is_loopback_origin) =>
+                {
+                    fail(
+                        "SECRET_KEY",
+                        "is the public development key, allowed only for a PUBLIC_URL on \
+                         localhost; generate your own: openssl rand -base64 32",
+                    );
+                    None
+                }
+                Some(key) => Some(Secret::new(key)),
+            },
         };
 
         let bind_addr = match get("BIND_ADDR") {
@@ -218,6 +267,7 @@ impl Config {
         match (
             public_url,
             database_url,
+            secret_key,
             bind_addr,
             trusted_proxies,
             log_level,
@@ -228,6 +278,7 @@ impl Config {
             (
                 Some(public_url),
                 Some(database_url),
+                Some(secret_key),
                 Some(bind_addr),
                 Some(trusted_proxies),
                 Some(log_level),
@@ -237,6 +288,7 @@ impl Config {
             ) => Ok(Self {
                 public_url,
                 database_url,
+                secret_key,
                 bind_addr,
                 trusted_proxies,
                 log_level,
@@ -283,6 +335,32 @@ fn parse_public_url(value: &str) -> Result<String, &'static str> {
     Ok(format!("{scheme}://{authority}"))
 }
 
+/// Standard or URL-safe base64, with or without padding; exactly 32 bytes.
+/// Whether a (valid) public URL is on this machine only: `localhost`,
+/// `127.0.0.1` or `[::1]`.
+fn is_loopback_origin(url: &str) -> bool {
+    let authority = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = if authority.starts_with('[') {
+        authority
+            .split_once(']')
+            .map_or(authority, |(host, _)| host)
+            .trim_start_matches('[')
+    } else {
+        authority.split(':').next().unwrap_or(authority)
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "::1")
+}
+
+fn parse_secret_key(value: &str) -> Option<[u8; SECRET_KEY_BYTES]> {
+    let unpadded = value.trim_end_matches('=');
+    let padded = format!("{unpadded}{}", "=".repeat((4 - unpadded.len() % 4) % 4));
+    let bytes = STANDARD
+        .decode(&padded)
+        .or_else(|_| URL_SAFE.decode(&padded))
+        .ok()?;
+    bytes.try_into().ok()
+}
+
 fn parse_networks(value: &str) -> Result<Vec<IpNet>, String> {
     value
         .split(',')
@@ -311,9 +389,13 @@ mod tests {
         move |name| map.get(name).cloned()
     }
 
-    const VALID: [(&str, &str); 2] = [
+    /// Base64 of `gefuel-TEST-only-not-a-real-key!`.
+    const TEST_KEY: &str = "Z2VmdWVsLVRFU1Qtb25seS1ub3QtYS1yZWFsLWtleSE="; // repo-check: allow (test key)
+
+    const VALID: [(&str, &str); 3] = [
         ("PUBLIC_URL", "https://gefuel.example.org"),
         ("DATABASE_URL", "postgres://u:p@db:5432/gefuel"),
+        ("SECRET_KEY", TEST_KEY),
     ];
 
     #[test]
@@ -343,6 +425,7 @@ mod tests {
             [
                 "PUBLIC_URL",
                 "DATABASE_URL",
+                "SECRET_KEY",
                 "BIND_ADDR",
                 "TRUSTED_PROXIES",
                 "LOG_LEVEL",
@@ -356,7 +439,64 @@ mod tests {
     fn missing_required_settings_are_listed() {
         let error = Config::from_lookup(lookup(&[("PUBLIC_URL", "  ")])).unwrap_err();
         let variables: Vec<_> = error.0.iter().map(|p| p.variable).collect();
-        assert_eq!(variables, ["PUBLIC_URL", "DATABASE_URL"]);
+        assert_eq!(variables, ["PUBLIC_URL", "DATABASE_URL", "SECRET_KEY"]);
+    }
+
+    #[test]
+    fn secret_key_must_be_32_bytes_of_base64_and_is_never_echoed() {
+        let config = Config::from_lookup(lookup(&VALID)).unwrap();
+        assert_eq!(
+            config.secret_key.expose(),
+            b"gefuel-TEST-only-not-a-real-key!"
+        );
+        assert!(!format!("{config:?}").contains("TEST-only"));
+        // URL-safe and unpadded are fine too.
+        assert!(parse_secret_key(TEST_KEY.trim_end_matches('=')).is_some());
+        let url_safe = URL_SAFE.encode([0xfb_u8; 32]);
+        assert!(url_safe.contains(['-', '_']));
+        assert_eq!(parse_secret_key(&url_safe), Some([0xfb; 32]));
+        for bad in ["c2hvcnQ=", "not base64 at all!", &format!("{TEST_KEY}AAAA")] {
+            let mut pairs = VALID.to_vec();
+            pairs[2] = ("SECRET_KEY", bad);
+            let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+            assert_eq!(error.0[0].variable, "SECRET_KEY");
+            assert!(!error.to_string().contains(bad));
+        }
+    }
+
+    #[test]
+    fn the_development_key_works_only_on_this_machine() {
+        let dev_bytes = parse_secret_key(DEV_SECRET_KEY).unwrap();
+        // However it is written: padded, unpadded, URL-safe.
+        let spellings = [
+            DEV_SECRET_KEY.to_owned(),
+            DEV_SECRET_KEY.trim_end_matches('=').to_owned(),
+            URL_SAFE.encode(dev_bytes),
+        ];
+        for key in &spellings {
+            for url in [
+                "https://gefuel.example.org",
+                "https://localhost.example.org",
+                "https://127.0.0.2",
+            ] {
+                let mut pairs = VALID.to_vec();
+                pairs[0] = ("PUBLIC_URL", url);
+                pairs[2] = ("SECRET_KEY", key);
+                let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+                assert!(error.to_string().contains("development key"), "{url}");
+            }
+            for url in [
+                "http://localhost:8080",
+                "https://localhost",
+                "https://127.0.0.1:8443",
+                "https://[::1]:8443",
+            ] {
+                let mut pairs = VALID.to_vec();
+                pairs[0] = ("PUBLIC_URL", url);
+                pairs[2] = ("SECRET_KEY", key);
+                assert!(Config::from_lookup(lookup(&pairs)).is_ok(), "{url}");
+            }
+        }
     }
 
     #[test]

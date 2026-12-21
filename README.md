@@ -16,9 +16,14 @@ The example install is [deploy/compose.yaml](deploy/compose.yaml):
 
 ```
 cd deploy
-cp .env.example .env     # set PUBLIC_URL and DB_PASSWORD; see the comments in the file
+cp .env.example .env     # set PUBLIC_URL, DB_PASSWORD and SECRET_KEY; see the comments in the file
 docker compose up -d
 ```
+
+`SECRET_KEY` protects the second factor (TOTP secrets and recovery codes) in the database. Generate it once with
+`openssl rand -base64 32` and keep it safe together with your backups: with another key, neither TOTP codes nor
+recovery codes work any more, and every user with TOTP needs a reset (by an admin, or
+`docker compose exec app /app/gefuel admin reset-totp <user>`).
 
 The app listens on `127.0.0.1:8080` by default; point your reverse proxy at it and set `PUBLIC_URL` to the
 `https://` address users open. The containers run read-only, without capabilities and with memory limits. To
@@ -33,8 +38,9 @@ On the first start Gefuel creates the instance admin `admin`. Its password is `I
 docker compose logs app | grep "GEFUEL FIRST RUN"
 ```
 
-Log in with it, choose a new password and finish the setup wizard. Locked out later? Reset a password from the
-host: `docker compose exec app /app/gefuel admin reset-password <user>`.
+Log in with it, choose a new password and finish the setup wizard (setting up TOTP there is recommended). Locked
+out later? Reset a password or remove a lost second factor from the host:
+`docker compose exec app /app/gefuel admin reset-password <user>` or `... admin reset-totp <user>`.
 
 ## Backups
 

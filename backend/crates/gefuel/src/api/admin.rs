@@ -4,6 +4,7 @@
 use axum::{
     Json,
     extract::{Query, State},
+    http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -13,7 +14,11 @@ use uuid::Uuid;
 
 use crate::{
     access::AdminUser,
-    api::{extract::ApiJson, instance::LANGUAGES},
+    api::{
+        extract::{ApiJson, ApiPath},
+        instance::LANGUAGES,
+    },
+    auth::throttle::totp_hash,
     currency,
     db::{self, audit::Action},
     error::{ApiError, FieldError, ProblemDoc},
@@ -256,4 +261,58 @@ pub async fn complete_setup(
     let settings = db::instance::settings(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(settings.into()))
+}
+
+/// Removes another user's TOTP (lost phone and no recovery codes left) and
+/// ends all their sessions. The user signs in with the password alone until
+/// they set it up again. Audited. Needs the admin's password typed within the
+/// last 10 minutes (`POST /me/reauthenticate`). An admin's own TOTP is
+/// switched off in their settings (password and code), so a borrowed admin
+/// session cannot remove it.
+#[utoipa::path(
+    delete,
+    path = "/users/{id}/totp",
+    tag = "admin",
+    params(("id" = Uuid, Path, description = "User ID")),
+    responses(
+        (status = 204, description = "The user has no TOTP now (also when they had none)"),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: not an instance admin; `reauthentication_required`: type the password again first", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`own_account`: use the settings for your own TOTP", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn reset_user_totp(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let admin_id = admin.0.id();
+    if !admin.0.0.recently_authenticated() {
+        return Err(ApiError::ReauthenticationRequired);
+    }
+    if id == admin_id {
+        return Err(ApiError::Conflict("own_account"));
+    }
+    if db::users::profile(&state.pool, id).await?.is_none() {
+        return Err(ApiError::NotFound);
+    }
+    let mut tx = state.pool.begin().await?;
+    let removed = db::totp::remove(&mut tx, id).await?;
+    // Pauses from wrong codes no longer mean anything.
+    db::login_failures::forget(&mut *tx, &[totp_hash(id)]).await?;
+    if removed {
+        // Whoever has the lost phone may have a session too.
+        let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, id).await?;
+        db::audit::record(
+            &mut *tx,
+            Some(admin_id),
+            Action::TotpReset,
+            Some(("user", id)),
+            json!({ "via": "admin", "sessions_ended": sessions_ended }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }

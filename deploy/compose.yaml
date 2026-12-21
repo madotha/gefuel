@@ -25,6 +25,7 @@ services:
     environment:
       PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env (the https:// address users open)}
       DATABASE_URL: postgres://gefuel:${DB_PASSWORD:?set DB_PASSWORD in .env}@db:5432/gefuel
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env (openssl rand -base64 32)}
       # Only the reverse proxy may set X-Forwarded-For; without this every request seems
       # to come from the proxy and all users share one rate limit. The default is the
       # `web` network below, which is where a proxy container (or the host's

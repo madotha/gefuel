@@ -19,6 +19,8 @@ export function failureMessage(failure: Failure): string {
 		case 'network':
 			return m.error_network();
 		case 'unauthorized':
+			if (failure.code === 'totp_attempts_used_up') return m.error_totp_attempts_used_up();
+			if (failure.code === 'totp_reset') return m.error_totp_reset();
 			return m.error_signed_out();
 		case 'password_change_required':
 			return m.error_password_change_required();
@@ -27,6 +29,10 @@ export function failureMessage(failure: Failure): string {
 		case 'problem':
 			if (failure.code === 'invalid_credentials') return m.error_invalid_credentials();
 			if (failure.code === 'forbidden') return m.error_forbidden();
+			if (failure.code === 'reauthentication_required') return m.error_reauthentication_required();
+			if (failure.code === 'totp_already_enabled') return m.error_totp_already_enabled();
+			if (failure.code === 'totp_not_enabled') return m.error_totp_not_enabled();
+			if (failure.code === 'totp_not_started') return m.error_totp_not_started();
 			return failure.requestId === null
 				? m.error_unexpected()
 				: m.error_unexpected_ref({ id: failure.requestId });
@@ -38,6 +44,12 @@ export function fieldMessage(field: string, code: string): string {
 	switch (`${field}:${code}`) {
 		case 'current_password:incorrect':
 			return m.field_current_password_incorrect();
+		case 'password:incorrect':
+			return m.field_password_incorrect();
+		case 'code:incorrect':
+			return m.field_code_incorrect();
+		case 'code:locked':
+			return m.field_code_locked();
 		case 'new_password:unchanged':
 			return m.field_new_password_unchanged();
 		case 'new_username:invalid':

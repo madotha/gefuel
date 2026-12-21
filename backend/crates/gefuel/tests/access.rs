@@ -23,7 +23,12 @@ const PUBLIC: &[(&str, &str)] = &[
     ("GET", "/api/v1/instance"),
     ("GET", "/api/v1/openapi.json"),
     ("POST", "/api/v1/auth/login"),
+    // The TOTP step: only a session waiting for its code gets past the handler.
+    ("POST", "/api/v1/auth/totp"),
 ];
+
+/// What a session waiting for its TOTP code may call besides the public list.
+const PENDING_SESSION: &[(&str, &str)] = &[("POST", "/api/v1/auth/logout")];
 
 /// What a session that must change its password may still call.
 const PASSWORD_CHANGE: &[(&str, &str)] = &[
@@ -103,6 +108,11 @@ fn the_public_list_is_exactly_this() {
 #[test]
 fn the_password_change_list_is_exactly_this() {
     assert_eq!(gefuel::access::PASSWORD_CHANGE_ROUTES, PASSWORD_CHANGE);
+}
+
+#[test]
+fn the_pending_session_list_is_exactly_this() {
+    assert_eq!(gefuel::access::PENDING_SESSION_ROUTES, PENDING_SESSION);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
@@ -245,12 +255,20 @@ async fn a_session_waiting_for_its_second_factor_is_refused_everywhere(pool: PgP
         .await
         .unwrap();
     for (method, path) in operations() {
-        if listed(PUBLIC, &method, &path) {
+        if listed(PUBLIC, &method, &path) || listed(PENDING_SESSION, &method, &path) {
             continue;
         }
         let reply = hit(&app, &method, &path, Some(&token)).await;
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{method} {path}");
     }
+    // Logout ends it.
+    let reply = hit(&app, "POST", "/api/v1/auth/logout", Some(&token)).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

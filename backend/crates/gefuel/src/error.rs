@@ -32,12 +32,23 @@ pub enum ApiError {
     MalformedBody,
     #[error("authentication required")]
     Unauthorized,
+    /// The login that was under way ended; start again with the password. The
+    /// code says why (`totp_attempts_used_up`, `totp_reset`).
+    #[error("sign in again: {0}")]
+    SignInAgain(&'static str),
     /// Login failed. The same answer for an unknown user, a wrong password, a
     /// disabled account and an account without a password.
     #[error("invalid credentials")]
     InvalidCredentials,
     #[error("forbidden")]
     Forbidden,
+    /// Step-up: the action needs the password typed within the last 10
+    /// minutes (`POST /me/reauthenticate`).
+    #[error("reauthentication required")]
+    ReauthenticationRequired,
+    /// The request conflicts with the current state; the code says how.
+    #[error("conflict: {0}")]
+    Conflict(&'static str),
     /// The session may only change its password (or log out) until it has.
     #[error("password change required")]
     PasswordChangeRequired,
@@ -95,10 +106,14 @@ impl ApiError {
         match self {
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::MalformedBody => StatusCode::BAD_REQUEST,
-            Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
-            Self::Forbidden | Self::CrossSite | Self::PasswordChangeRequired => {
-                StatusCode::FORBIDDEN
+            Self::Unauthorized | Self::InvalidCredentials | Self::SignInAgain(_) => {
+                StatusCode::UNAUTHORIZED
             }
+            Self::Forbidden
+            | Self::CrossSite
+            | Self::PasswordChangeRequired
+            | Self::ReauthenticationRequired => StatusCode::FORBIDDEN,
+            Self::Conflict(_) => StatusCode::CONFLICT,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -118,6 +133,8 @@ impl ApiError {
             Self::Unauthorized => "unauthorized",
             Self::InvalidCredentials => "invalid_credentials",
             Self::Forbidden => "forbidden",
+            Self::ReauthenticationRequired => "reauthentication_required",
+            Self::Conflict(code) | Self::SignInAgain(code) => code,
             Self::PasswordChangeRequired => "password_change_required",
             Self::CrossSite => "cross_site",
             Self::NotFound => "not_found",
@@ -215,8 +232,11 @@ mod tests {
             ApiError::Validation(vec![]),
             ApiError::MalformedBody,
             ApiError::Unauthorized,
+            ApiError::SignInAgain("totp_reset"),
             ApiError::InvalidCredentials,
             ApiError::Forbidden,
+            ApiError::ReauthenticationRequired,
+            ApiError::Conflict("totp_already_enabled"),
             ApiError::PasswordChangeRequired,
             ApiError::CrossSite,
             ApiError::NotFound,
@@ -239,8 +259,11 @@ mod tests {
                 "validation",
                 "malformed_body",
                 "unauthorized",
+                "totp_reset",
                 "invalid_credentials",
                 "forbidden",
+                "reauthentication_required",
+                "totp_already_enabled",
                 "password_change_required",
                 "cross_site",
                 "not_found",

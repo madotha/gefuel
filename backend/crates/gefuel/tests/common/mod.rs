@@ -32,6 +32,8 @@ use uuid::Uuid;
 
 pub const PUBLIC_URL: &str = "https://gefuel.example.org";
 pub const COOKIE: &str = "__Host-gefuel_session";
+/// `SECRET_KEY` of the tests: base64 of `gefuel-TEST-only-not-a-real-key!`.
+pub const TEST_SECRET_KEY: &str = "Z2VmdWVsLVRFU1Qtb25seS1ub3QtYS1yZWFsLWtleSE="; // repo-check: allow (test key)
 /// The address requests come from unless a test says otherwise.
 pub const CLIENT: &str = "192.0.2.10";
 
@@ -44,6 +46,7 @@ pub fn config_with(extra: &[(&str, &str)]) -> Config {
         ("PUBLIC_URL", PUBLIC_URL),
         // Never used: tests receive their pool from `#[sqlx::test]`.
         ("DATABASE_URL", "postgres://unused@localhost/unused"),
+        ("SECRET_KEY", TEST_SECRET_KEY),
     ]);
     env.extend(extra.iter().copied());
     Config::from_lookup(|name| env.get(name).map(|v| (*v).to_owned())).unwrap()

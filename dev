@@ -222,11 +222,14 @@ e2e_all() {
   image_build
   local failed=0
   E2E_ENVFILE="$(mktemp)"
-  local envfile="$E2E_ENVFILE" project=gefuel-e2e
+  # Next to the dev stack's project: parallel checkouts with their own
+  # COMPOSE_PROJECT_NAME do not share (and remove) each other's e2e install.
+  local envfile="$E2E_ENVFILE" project="${COMPOSE_PROJECT_NAME:-gefuel}-e2e"
   {
     echo "GEFUEL_IMAGE=gefuel:dev"
     echo "PUBLIC_URL=http://localhost:8080"
     echo "DB_PASSWORD=$(LC_ALL=C tr -dc 'a-f0-9' < /dev/urandom | head -c 32)"
+    echo "SECRET_KEY=$(head -c 32 /dev/urandom | base64)"
     # Not the default subnet, so the check also runs next to a real install.
     echo "GEFUEL_SUBNET=10.213.99.0/24" # repo-check: allow
   } > "$envfile"

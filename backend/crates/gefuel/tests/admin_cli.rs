@@ -107,9 +107,12 @@ async fn reset_password_takes_a_given_password_under_the_rules(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
-async fn reset_totp_is_a_checked_no_op_until_totp_exists(pool: PgPool) {
+async fn reset_totp_without_totp_changes_nothing(pool: PgPool) {
     create_user(&pool, "bob", PASSWORD, NewUser::default()).await;
-    assert_eq!(admin_cli::reset_totp(&pool, "BOB").await.unwrap(), "bob");
+    assert_eq!(
+        admin_cli::reset_totp(&pool, "BOB").await.unwrap(),
+        ("bob".to_owned(), false)
+    );
     assert!(matches!(
         admin_cli::reset_totp(&pool, "nobody").await,
         Err(Error::UnknownUser(_))

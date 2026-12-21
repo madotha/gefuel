@@ -34,6 +34,26 @@ pub enum Action {
     UsernameChanged,
     /// An operator reset a password with `gefuel admin reset-password`.
     PasswordReset,
+    /// A wrong password typed for a step-up or to switch TOTP off.
+    PasswordCheckFailed,
+    /// The password was typed again (step-up).
+    Reauthenticated,
+    /// The password was right; the login waits for the TOTP code.
+    LoginTotpRequired,
+    /// A wrong, replayed or malformed TOTP or recovery code.
+    TotpFailed,
+    /// A user confirmed a new authenticator (TOTP is on).
+    TotpEnabled,
+    /// A user switched TOTP off (with password and code).
+    TotpDisabled,
+    /// An admin (detail `via: admin`) or an operator (`via: cli`) removed a
+    /// user's TOTP.
+    TotpReset,
+    /// The 100th wrong code since the last accepted one: TOTP codes are
+    /// refused until a recovery code or a reset.
+    TotpLocked,
+    /// A user replaced their recovery codes with new ones.
+    TotpRecoveryCodesRenewed,
 }
 
 impl Action {
@@ -56,6 +76,15 @@ impl Action {
             Self::SetupCompleted => "setup_completed",
             Self::UsernameChanged => "username_changed",
             Self::PasswordReset => "password_reset",
+            Self::PasswordCheckFailed => "password_check_failed",
+            Self::Reauthenticated => "reauthenticated",
+            Self::LoginTotpRequired => "login_totp_required",
+            Self::TotpFailed => "totp_failed",
+            Self::TotpEnabled => "totp_enabled",
+            Self::TotpDisabled => "totp_disabled",
+            Self::TotpReset => "totp_reset",
+            Self::TotpLocked => "totp_locked",
+            Self::TotpRecoveryCodesRenewed => "totp_recovery_codes_renewed",
         }
     }
 }

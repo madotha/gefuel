@@ -40,3 +40,15 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   follow in later steps) and a minimal start page with sign-out. Admin API for the instance settings.
 - `gefuel admin reset-password <user>` and `gefuel admin reset-totp <user>` for whoever runs the container
   (`docker compose exec app /app/gefuel admin …`).
+- Two-factor sign-in with TOTP (authenticator apps): set up in the settings or in the setup wizard (QR code drawn
+  by the app, the secret as text and an `otpauth://` link for the same phone), confirmed with a code, with 10
+  single-use recovery codes shown once (new ones can be made in the settings). A code is accepted once only;
+  wrong codes are paused like wrong passwords, three wrong codes end the login, and after 100 wrong codes only a
+  recovery code or a reset helps. After signing in, the start page says how many wrong codes were typed since
+  the last sign-in. Setting it up needs the password typed within the last 10 minutes; switching it off needs
+  the password and a code; both sign out the user's other devices. Admins can reset another user's TOTP (with
+  their own password typed within the last 10 minutes; ends that user's sessions); `gefuel admin reset-totp`
+  now removes it.
+- New required setting `SECRET_KEY` (32 random bytes in base64, e.g. `openssl rand -base64 32`): it encrypts the
+  TOTP secrets and keys the recovery code hashes. Add it to an existing `.env` (the development `.env.example`
+  has a public development key, accepted only for a `PUBLIC_URL` on localhost).

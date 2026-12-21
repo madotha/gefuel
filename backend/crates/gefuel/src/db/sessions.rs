@@ -44,6 +44,7 @@ pub struct Found {
     pub user_id: Uuid,
     pub state: String,
     pub auth_method: String,
+    pub authenticated_at: OffsetDateTime,
     pub last_seen_at: OffsetDateTime,
     pub username: String,
     pub is_admin: bool,
@@ -57,7 +58,7 @@ pub struct Found {
 pub async fn find(pool: &PgPool, token_hash: &[u8]) -> Result<Option<Found>, sqlx::Error> {
     sqlx::query_as!(
         Found,
-        r#"SELECT s.id, s.user_id, s.state, s.auth_method, s.last_seen_at,
+        r#"SELECT s.id, s.user_id, s.state, s.auth_method, s.authenticated_at, s.last_seen_at,
                   u.username, u.is_admin, u.must_change_password, now() AS "now!"
            FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.token_hash = $1
@@ -87,6 +88,61 @@ pub async fn touch(pool: &PgPool, found: &Found) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+/// Ends a session waiting for its second factor and returns its user, if it
+/// is still live (5 minutes from its start). Only one request can take it, so
+/// one password step never yields two sessions.
+pub async fn take_pending(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "DELETE FROM sessions
+         WHERE id = $1 AND state = 'totp_pending' AND created_at > now() - interval '5 minutes'
+         RETURNING user_id",
+        id
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// Counts a wrong code typed in a session waiting for its second factor;
+/// returns the new count (`None`: the session is gone).
+pub async fn add_code_failure(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<Option<i32>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "UPDATE sessions SET code_failures = code_failures + 1
+         WHERE id = $1 AND state = 'totp_pending'
+         RETURNING code_failures",
+        id
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// Records that the password was typed again now (step-up).
+pub async fn reauthenticated(executor: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE sessions SET authenticated_at = now() WHERE id = $1",
+        id
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Deletes the session with this token hash, whatever its state.
+pub async fn delete_by_token(
+    executor: impl PgExecutor<'_>,
+    token_hash: &[u8],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("DELETE FROM sessions WHERE token_hash = $1", token_hash)
+        .execute(executor)
+        .await?;
     Ok(())
 }
 
@@ -125,14 +181,34 @@ pub async fn delete_all_of_user(
     Ok(done.rows_affected())
 }
 
-/// Removes a user's expired sessions (they no longer work anyway).
+/// Ends every session of a user but `keep` (the second factor changed: other
+/// devices must sign in again). Returns how many were ended.
+pub async fn delete_others_of_user(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+    keep: Uuid,
+) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query!(
+        "DELETE FROM sessions WHERE user_id = $1 AND id <> $2",
+        user_id,
+        keep
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// Removes a user's expired sessions (they no longer work anyway), including
+/// password steps whose 5 minutes for the second factor are over.
 pub async fn purge_expired_of_user(
     executor: impl PgExecutor<'_>,
     user_id: Uuid,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "DELETE FROM sessions
-         WHERE user_id = $1 AND (idle_expires_at <= now() OR absolute_expires_at <= now())",
+         WHERE user_id = $1
+           AND (idle_expires_at <= now() OR absolute_expires_at <= now()
+                OR (state = 'totp_pending' AND created_at <= now() - interval '5 minutes'))",
         user_id
     )
     .execute(executor)

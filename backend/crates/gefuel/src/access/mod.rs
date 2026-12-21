@@ -8,6 +8,10 @@
 //!   password and logging out for a session that must change its password
 //!   (403 `password_change_required`). A route added without thinking about
 //!   access is therefore closed, not open.
+//! - A session waiting for its TOTP code (`totp_pending`) is no principal, so
+//!   it is refused everywhere but on public routes and [`PENDING_SESSION_ROUTES`]
+//!   (logout, to end it); the guard hands it to the handlers as
+//!   `auth::PendingSession`, and only `POST /auth/totp` and logout use it.
 //! - Handlers get access through extractor types, so the check is also in the
 //!   function signature: [`CurrentUser`], [`AdminUser`], and (M1)
 //!   [`car::CarAccess`].
@@ -45,6 +49,10 @@ pub const PASSWORD_CHANGE_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/v1/me/password"),
     ("POST", "/api/v1/auth/logout"),
 ];
+
+/// What a session waiting for its TOTP code may call besides the public
+/// routes: logout ("Back" on the code step ends the password step).
+pub const PENDING_SESSION_ROUTES: &[(&str, &str)] = &[("POST", "/api/v1/auth/logout")];
 
 /// The routes that need no principal, as (method, full route template). Built
 /// from the `public` router, so the list and the routes cannot drift apart.
@@ -137,9 +145,10 @@ pub async fn guard(State(guard): State<GuardState>, mut request: Request, next: 
         },
     };
     let stale_cookie = matches!(lookup, Lookup::None) && cookie.present(request.headers());
-    let principal = match lookup {
-        Lookup::Active(principal) => Some(principal),
-        Lookup::Pending | Lookup::None => None,
+    let (principal, pending) = match lookup {
+        Lookup::Active(principal) => (Some(principal), None),
+        Lookup::Pending(pending) => (None, Some(pending)),
+        Lookup::None => (None, None),
     };
 
     let requester = principal
@@ -150,7 +159,16 @@ pub async fn guard(State(guard): State<GuardState>, mut request: Request, next: 
         .extensions()
         .get::<MatchedPath>()
         .map(|path| path.as_str().to_owned());
+    let pending_allowed = pending.is_some()
+        && route.as_deref().is_some_and(|route| {
+            PENDING_SESSION_ROUTES
+                .iter()
+                .any(|(m, p)| *m == request.method().as_str() && *p == route)
+        });
     let decision = state.auth.limiters.check_general(requester).and_then(|()| {
+        if pending_allowed {
+            return Ok(());
+        }
         guard
             .policy
             .decide(request.method(), route.as_deref(), principal.as_ref())
@@ -160,6 +178,10 @@ pub async fn guard(State(guard): State<GuardState>, mut request: Request, next: 
         Ok(()) => {
             if let Some(principal) = principal {
                 request.extensions_mut().insert(principal);
+            }
+            // Acts for nobody: only the TOTP step and logout read it.
+            if let Some(pending) = pending {
+                request.extensions_mut().insert(pending);
             }
             next.run(request).await
         }
@@ -269,6 +291,8 @@ mod tests {
             is_admin: admin,
             must_change_password: must_change,
             auth_method: AuthMethod::Password,
+            authenticated_at: time::OffsetDateTime::UNIX_EPOCH,
+            looked_up_at: time::OffsetDateTime::UNIX_EPOCH,
         })
     }
 
