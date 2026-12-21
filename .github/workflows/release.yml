@@ -1,0 +1,111 @@
+# A release: pushing a tag vX.Y.Z publishes ghcr.io/<owner>/gefuel with the tags X.Y.Z,
+# X.Y, X and latest (X and latest only when it is the newest release of its line), and a
+# GitHub release with the changelog section and the install files (compose.yaml and
+# env.example, which the README's quick start downloads). The tag must be on main, and
+# the versions in Cargo.toml, package.json, CHANGELOG.md and the image tag compose.yaml
+# follows by default must match it. Started by hand, it only builds and tests the image
+# of the chosen branch (a dry run) and publishes nothing.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: check tag and versions
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tags: ${{ steps.plan.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan
+        id: plan
+        run: |
+          set -eu
+          cargo_v="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p;}' backend/Cargo.toml | head -n 1)"
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "Dry run on $GITHUB_REF_NAME ($cargo_v): build and test only."
+            { echo "version=$cargo_v"; echo "tags="; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="$GITHUB_REF_NAME"
+          if ! [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::tag $tag is not vX.Y.Z"; exit 1
+          fi
+          version="${tag#v}"; major="${BASH_REMATCH[1]}"; minor="$major.${BASH_REMATCH[2]}"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$tag is not on main"; exit 1; }
+          [ "$cargo_v" = "$version" ] || { echo "::error::backend/Cargo.toml has $cargo_v, the tag $version"; exit 1; }
+          grep -q "^## \[$version\] - [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}" CHANGELOG.md \
+            || { echo "::error::CHANGELOG.md has no section '## [$version] - YYYY-MM-DD'"; exit 1; }
+          grep -qF "ghcr.io/madotha/gefuel:\${GEFUEL_VERSION:-$major}" deploy/compose.yaml \
+            || { echo "::error::deploy/compose.yaml does not follow the image tag $major by default"; exit 1; }
+          # Versions of package.json and the changelog, migrations, workflows, secrets.
+          scripts/repo-check.sh
+          # X.Y always; X and latest only for the newest release of the major line / overall.
+          tags="$version $minor"
+          newest() { git tag --list "$1" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1; }
+          [ "$(newest "v$major.*")" = "$tag" ] && tags="$tags $major"
+          [ "$(newest 'v*')" = "$tag" ] && tags="$tags latest"
+          echo "Release $version, image tags: $tags"
+          { echo "version=$version"; echo "tags=$tags"; } >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: verify
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      ref: ${{ github.sha }}
+      version: ${{ needs.verify.outputs.version }}
+      tags: ${{ needs.verify.outputs.tags }}
+
+  release:
+    name: GitHub release
+    needs: [verify, image]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -eu
+          # The changelog section of this version, without its heading.
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          {
+            echo
+            echo "Image: \`ghcr.io/$GITHUB_REPOSITORY:$VERSION\` (amd64, arm64). Install: see the README's quick start."
+          } >> "$RUNNER_TEMP/notes.md"
+          cp deploy/.env.example "$RUNNER_TEMP/env.example"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Gefuel $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" deploy/compose.yaml "$RUNNER_TEMP/env.example"

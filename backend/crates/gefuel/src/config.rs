@@ -3,7 +3,11 @@
 //! Every problem is collected and reported together, so an operator fixes the
 //! whole file in one go instead of one error per restart.
 
-use std::{fmt, net::SocketAddr, path::PathBuf};
+use std::{
+    fmt,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
 
 use base64::{
     Engine,
@@ -16,9 +20,13 @@ use crate::{
     auth::password::{self, Rejected},
     first_run,
     secret::Secret,
+    secrets_dir::{self, DB_PASSWORD_FILE, SECRET_KEY_FILE, Source},
 };
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
+
+/// `PUBLIC_URL` when it is not set: the quick start on this machine.
+pub const DEFAULT_PUBLIC_URL: &str = "http://localhost:8080";
 
 /// The development key in the repository's `.env.example` (base64 of
 /// `gefuel-dev-only-NOT-A-SECRET-key`). Public, so refused (recognised by its
@@ -57,6 +65,20 @@ pub struct Config {
     pub initial_admin_password: Option<Secret<String>>,
     /// Single sign-on; `None` (the default) switches it off.
     pub oidc: Option<OidcSettings>,
+    /// Where the secrets and defaults came from, for the startup log.
+    pub sources: Sources,
+}
+
+/// Where `SECRET_KEY` and the database password came from, and whether
+/// `PUBLIC_URL` is the default. Logged once at startup, never the values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sources {
+    pub secret_key: Source,
+    /// `None`: `DATABASE_URL` has no password and none was found (the server
+    /// may still accept the connection, e.g. on a local socket).
+    pub database_password: Option<Source>,
+    /// `PUBLIC_URL` was not set and [`DEFAULT_PUBLIC_URL`] is used.
+    pub public_url_is_default: bool,
 }
 
 /// The identity provider (`OpenID` Connect), from `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
@@ -131,53 +153,52 @@ impl Config {
             });
         };
 
+        let public_url_is_default = get("PUBLIC_URL").is_none();
         let public_url = match get("PUBLIC_URL") {
-            None => {
-                fail("PUBLIC_URL", "required, e.g. https://gefuel.example.org");
-                None
-            }
+            None => Some(DEFAULT_PUBLIC_URL.to_owned()),
             Some(value) => parse_public_url(value.trim())
                 .map_err(|message| fail("PUBLIC_URL", message))
                 .ok(),
         };
 
-        let database_url = match get("DATABASE_URL") {
-            None => {
-                fail(
-                    "DATABASE_URL",
-                    "required, e.g. postgres://user:password@host:5432/dbname",
-                );
-                None
+        let secrets_dir = get("SECRETS_DIR").map(|dir| PathBuf::from(dir.trim()));
+
+        let database_url = read_database_url(&get, secrets_dir.as_deref())
+            .map_err(|message| fail("DATABASE_URL", &message))
+            .ok();
+
+        // Never echoed. The environment wins; else the file in SECRETS_DIR,
+        // generated at the first start.
+        let secret_key_value = match (get("SECRET_KEY"), &secrets_dir) {
+            (Some(value), _) => Some((value, Source::Env("SECRET_KEY"))),
+            (None, Some(dir)) => {
+                match secrets_dir::read_or_create(dir, SECRET_KEY_FILE, generate_secret_key) {
+                    Ok(found) => Some(found),
+                    Err(message) => {
+                        fail("SECRET_KEY", &message);
+                        None
+                    }
+                }
             }
-            Some(value)
-                if value.starts_with("postgres://") || value.starts_with("postgresql://") =>
-            {
-                Some(Secret::new(value))
-            }
-            // The value is not echoed: it usually contains a password.
-            Some(_) => {
+            (None, None) => {
                 fail(
-                    "DATABASE_URL",
-                    "must start with postgres:// or postgresql://",
+                    "SECRET_KEY",
+                    "required: 32 random bytes in base64 (openssl rand -base64 32), or set \
+                     SECRETS_DIR to a directory where the app keeps a generated one",
                 );
                 None
             }
         };
-
-        // Never echoed.
-        let secret_key = match get("SECRET_KEY") {
-            None => {
-                fail(
-                    "SECRET_KEY",
-                    "required: 32 random bytes in base64, e.g. the output of: openssl rand -base64 32",
-                );
-                None
-            }
-            Some(value) => match parse_secret_key(value.trim()) {
+        let secret_key = match secret_key_value {
+            None => None,
+            Some((value, source)) => match parse_secret_key(value.trim()) {
                 None => {
                     fail(
                         "SECRET_KEY",
-                        "must be 32 random bytes in base64, e.g. the output of: openssl rand -base64 32",
+                        &match &source {
+                            Source::Env(_) => "must be 32 random bytes in base64, e.g. the output of: openssl rand -base64 32".to_owned(),
+                            _ => format!("the {source} must hold 32 random bytes in base64; restore it from a backup"),
+                        },
                     );
                     None
                 }
@@ -192,7 +213,7 @@ impl Config {
                     );
                     None
                 }
-                Some(key) => Some(Secret::new(key)),
+                Some(key) => Some((Secret::new(key), source)),
             },
         };
 
@@ -310,8 +331,8 @@ impl Config {
         ) {
             (
                 Some(public_url),
-                Some(database_url),
-                Some(secret_key),
+                Some((database_url, database_password)),
+                Some((secret_key, secret_key_source)),
                 Some(bind_addr),
                 Some(trusted_proxies),
                 Some(log_level),
@@ -330,10 +351,88 @@ impl Config {
                 static_dir,
                 initial_admin_password,
                 oidc,
+                sources: Sources {
+                    secret_key: secret_key_source,
+                    database_password,
+                    public_url_is_default,
+                },
             }),
             _ => Err(ConfigError(problems)),
         }
     }
+}
+
+impl Config {
+    /// Logs where the secrets came from (never their values) and the hints
+    /// for settings left at their defaults. Call once logging is set up.
+    pub fn log_sources(&self) {
+        let sources = &self.sources;
+        if sources.public_url_is_default {
+            tracing::warn!(
+                public_url = DEFAULT_PUBLIC_URL,
+                "PUBLIC_URL is not set, so the app works only when opened as {DEFAULT_PUBLIC_URL}; \
+                 set PUBLIC_URL to the https:// address users open"
+            );
+        }
+        match &sources.secret_key {
+            Source::Generated(path) => tracing::warn!(
+                file = %path.display(),
+                "SECRET_KEY was not set: generated a new one and saved it to the file. Back up this \
+                 file together with the database dumps; without it no TOTP code and no recovery \
+                 code works any more"
+            ),
+            source => tracing::info!(source = %source, "SECRET_KEY loaded"),
+        }
+        if let Some(source) = &sources.database_password {
+            tracing::info!(source = %source, "database password loaded");
+        } else {
+            tracing::info!("no database password set; connecting without one");
+        }
+    }
+}
+
+/// `DATABASE_URL`, with the password filled in when the URL has none: from
+/// `DATABASE_PASSWORD`, else from the file `db_password` in `SECRETS_DIR`.
+/// Also used by `gefuel admin`. Messages never contain the URL.
+pub fn read_database_url(
+    get: &impl Fn(&str) -> Option<String>,
+    secrets_dir: Option<&Path>,
+) -> Result<(Secret<String>, Option<Source>), String> {
+    let Some(value) = get("DATABASE_URL").map(|url| url.trim().to_owned()) else {
+        return Err("required, e.g. postgres://user:password@host:5432/dbname".to_owned());
+    };
+    if !(value.starts_with("postgres://") || value.starts_with("postgresql://")) {
+        return Err("must start with postgres:// or postgresql://".to_owned());
+    }
+    let parsed = openidconnect::url::Url::parse(&value).ok();
+    if parsed.as_ref().is_some_and(|url| url.password().is_some()) {
+        return Ok((Secret::new(value), Some(Source::Env("DATABASE_URL"))));
+    }
+    let password = match get("DATABASE_PASSWORD") {
+        Some(password) => Some((password, Source::Env("DATABASE_PASSWORD"))),
+        None => match secrets_dir {
+            Some(dir) => secrets_dir::read(dir, DB_PASSWORD_FILE)?,
+            None => None,
+        },
+    };
+    let Some((password, source)) = password else {
+        return Ok((Secret::new(value), None));
+    };
+    let mut url = parsed.ok_or("is not a valid URL")?;
+    if url.username().is_empty() || url.set_password(Some(&password)).is_err() {
+        return Err(format!(
+            "needs a user name and host to add the password from the {source} \
+             (e.g. postgres://gefuel@db:5432/gefuel)"
+        ));
+    }
+    Ok((Secret::new(url.into()), Some(source)))
+}
+
+/// A new `SECRET_KEY`: 32 random bytes in base64.
+fn generate_secret_key() -> String {
+    let mut bytes = [0_u8; SECRET_KEY_BYTES];
+    rand::fill(&mut bytes);
+    STANDARD.encode(bytes)
 }
 
 /// The single sign-on settings: all of `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
@@ -622,7 +721,178 @@ mod tests {
     fn missing_required_settings_are_listed() {
         let error = Config::from_lookup(lookup(&[("PUBLIC_URL", "  ")])).unwrap_err();
         let variables: Vec<_> = error.0.iter().map(|p| p.variable).collect();
-        assert_eq!(variables, ["PUBLIC_URL", "DATABASE_URL", "SECRET_KEY"]);
+        assert_eq!(variables, ["DATABASE_URL", "SECRET_KEY"]);
+        assert!(error.to_string().contains("SECRETS_DIR"));
+    }
+
+    #[test]
+    fn public_url_defaults_to_localhost() {
+        let config = Config::from_lookup(lookup(&VALID[1..])).unwrap();
+        assert_eq!(config.public_url, DEFAULT_PUBLIC_URL);
+        assert!(config.sources.public_url_is_default);
+        let config = Config::from_lookup(lookup(&VALID)).unwrap();
+        assert!(!config.sources.public_url_is_default);
+    }
+
+    /// A directory for `SECRETS_DIR`, removed after the test.
+    fn secrets_dir(label: &str) -> crate::secrets_dir::tests::TempDir {
+        crate::secrets_dir::tests::TempDir::new(label)
+    }
+
+    #[test]
+    fn secret_key_from_the_environment_wins_over_the_secrets_dir() {
+        let dir = secrets_dir("config-env-wins");
+        let path = dir.0.to_str().unwrap();
+        let mut pairs = VALID.to_vec();
+        pairs.push(("SECRETS_DIR", path));
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(
+            config.secret_key.expose(),
+            b"gefuel-TEST-only-not-a-real-key!"
+        );
+        assert_eq!(config.sources.secret_key, Source::Env("SECRET_KEY"));
+        // Nothing is generated while the environment sets the key ...
+        assert!(!dir.0.join(SECRET_KEY_FILE).exists());
+        // ... and a file that exists is ignored.
+        std::fs::write(dir.0.join(SECRET_KEY_FILE), STANDARD.encode([7_u8; 32])).unwrap();
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(
+            config.secret_key.expose(),
+            b"gefuel-TEST-only-not-a-real-key!"
+        );
+    }
+
+    #[test]
+    fn secret_key_is_generated_once_and_then_reused() {
+        let dir = secrets_dir("config-generate");
+        let path = dir.0.to_str().unwrap();
+        let pairs = [
+            ("PUBLIC_URL", "https://gefuel.example.org"),
+            ("DATABASE_URL", "postgres://u:p@db:5432/gefuel"),
+            ("SECRETS_DIR", path),
+        ];
+        let first = Config::from_lookup(lookup(&pairs)).unwrap();
+        let file = dir.0.join(SECRET_KEY_FILE);
+        assert_eq!(first.sources.secret_key, Source::Generated(file.clone()));
+        assert_eq!(
+            parse_secret_key(std::fs::read_to_string(&file).unwrap().trim()).as_ref(),
+            Some(first.secret_key.expose())
+        );
+        // Never the development key, never all zeros.
+        assert_ne!(
+            Some(*first.secret_key.expose()),
+            parse_secret_key(DEV_SECRET_KEY)
+        );
+        assert_ne!(first.secret_key.expose(), &[0; 32]);
+        let second = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(second.secret_key.expose(), first.secret_key.expose());
+        assert_eq!(second.sources.secret_key, Source::File(file));
+    }
+
+    #[test]
+    fn a_broken_key_file_is_reported_and_kept() {
+        let dir = secrets_dir("config-broken");
+        let file = dir.0.join(SECRET_KEY_FILE);
+        std::fs::write(&file, "not-a-key-but-secret-text\n").unwrap();
+        let path = dir.0.to_str().unwrap();
+        let error = Config::from_lookup(lookup(&[
+            ("DATABASE_URL", "postgres://u:p@db:5432/gefuel"),
+            ("SECRETS_DIR", path),
+        ]))
+        .unwrap_err();
+        assert_eq!(error.0[0].variable, "SECRET_KEY");
+        assert!(error.to_string().contains("restore it from a backup"));
+        assert!(!error.to_string().contains("secret-text"));
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "not-a-key-but-secret-text\n"
+        );
+    }
+
+    #[test]
+    fn a_secrets_dir_that_does_not_exist_is_reported() {
+        let dir = secrets_dir("config-no-dir");
+        let missing = dir.0.join("missing");
+        let error = Config::from_lookup(lookup(&[
+            ("DATABASE_URL", "postgres://u:p@db:5432/gefuel"),
+            ("SECRETS_DIR", missing.to_str().unwrap()),
+        ]))
+        .unwrap_err();
+        assert_eq!(error.0[0].variable, "SECRET_KEY");
+        assert!(!missing.exists());
+    }
+
+    #[test]
+    fn a_key_file_with_the_development_key_follows_the_same_rule() {
+        // A file holding the public development key counts like the variable.
+        let dir = secrets_dir("config-dev-file");
+        std::fs::write(dir.0.join(SECRET_KEY_FILE), DEV_SECRET_KEY).unwrap();
+        let path = dir.0.to_str().unwrap();
+        let mut pairs = vec![
+            ("PUBLIC_URL", "https://gefuel.example.org"),
+            ("DATABASE_URL", "postgres://u:p@db:5432/gefuel"),
+            ("SECRETS_DIR", path),
+        ];
+        let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+        assert!(error.to_string().contains("development key"));
+        pairs.remove(0);
+        assert!(Config::from_lookup(lookup(&pairs)).is_ok());
+    }
+
+    #[test]
+    fn database_password_precedence() {
+        let dir = secrets_dir("config-db-password");
+        std::fs::write(dir.0.join(DB_PASSWORD_FILE), "from-file\n").unwrap();
+        let path = dir.0.to_str().unwrap();
+        let resolve = |pairs: &[(&str, &str)]| {
+            let get = lookup(pairs);
+            let secrets = pairs
+                .iter()
+                .find(|(k, _)| *k == "SECRETS_DIR")
+                .map(|(_, v)| Path::new(*v));
+            read_database_url(&|name| get(name), secrets)
+        };
+        // 1. A password in the URL wins.
+        let (url, source) = resolve(&[
+            ("DATABASE_URL", "postgres://gefuel:in-url@db:5432/gefuel"),
+            ("DATABASE_PASSWORD", "from-env"),
+            ("SECRETS_DIR", path),
+        ])
+        .unwrap();
+        assert_eq!(url.expose(), "postgres://gefuel:in-url@db:5432/gefuel");
+        assert_eq!(source, Some(Source::Env("DATABASE_URL")));
+        // 2. Then DATABASE_PASSWORD, encoded for the URL.
+        let (url, source) = resolve(&[
+            ("DATABASE_URL", "postgres://gefuel@db:5432/gefuel"),
+            ("DATABASE_PASSWORD", "p@ss/w:rd"),
+            ("SECRETS_DIR", path),
+        ])
+        .unwrap();
+        assert_eq!(
+            url.expose(),
+            "postgres://gefuel:p%40ss%2Fw%3Ard@db:5432/gefuel"
+        );
+        assert_eq!(source, Some(Source::Env("DATABASE_PASSWORD")));
+        // 3. Then the file in SECRETS_DIR.
+        let (url, source) = resolve(&[
+            ("DATABASE_URL", "postgres://gefuel@db:5432/gefuel"),
+            ("SECRETS_DIR", path),
+        ])
+        .unwrap();
+        assert_eq!(url.expose(), "postgres://gefuel:from-file@db:5432/gefuel");
+        assert_eq!(source, Some(Source::File(dir.0.join(DB_PASSWORD_FILE))));
+        // 4. Else no password at all.
+        let (url, source) =
+            resolve(&[("DATABASE_URL", "postgres://gefuel@db:5432/gefuel")]).unwrap();
+        assert_eq!(url.expose(), "postgres://gefuel@db:5432/gefuel");
+        assert_eq!(source, None);
+        // A password that cannot go into the URL is reported without the password.
+        let error = resolve(&[
+            ("DATABASE_URL", "postgres:///gefuel"),
+            ("DATABASE_PASSWORD", "hunter2-hunter2"),
+        ])
+        .unwrap_err();
+        assert!(!error.contains("hunter2"), "{error}");
     }
 
     #[test]

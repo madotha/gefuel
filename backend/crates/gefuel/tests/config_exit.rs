@@ -6,6 +6,7 @@ use std::process::Command;
 fn bad_config_lists_all_problems_and_fails() {
     let output = Command::new(env!("CARGO_BIN_EXE_gefuel"))
         .env_clear()
+        .env("PUBLIC_URL", "ftp://example.org")
         .env("DATABASE_URL", "mysql://user:s3cret@host/db")
         .env("BIND_ADDR", "not-an-address")
         .env("LOG_LEVEL", "loud")

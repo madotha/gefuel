@@ -17,7 +17,9 @@ local/
 *.pem
 secrets/
 
-# Runtime data (databases, uploads, logs)
+# Runtime data (databases, uploads, logs); the folders of an install next to its compose.yaml
+/deploy/postgres/
+/deploy/backup/
 data/
 *.db
 *.db-*

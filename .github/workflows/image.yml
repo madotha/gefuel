@@ -1,0 +1,152 @@
+# The production image for both architectures, called by release.yml and rebuild.yml.
+# Each architecture builds natively on its own runner (no emulation) and is tested before
+# anything is published: `./dev quickstart` starts it the way the README's quick start
+# does (compose.yaml alone, no settings) and runs the smoke checks, the secret checks and
+# a backup. With tags given, both images are pushed by digest (with provenance and SBOM
+# attestations) and joined into one multi-arch tag list on GHCR.
+name: image
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build (a release tag)
+        type: string
+        required: true
+      version:
+        description: Version for the image label, e.g. 0.1.0
+        type: string
+        required: true
+      tags:
+        description: Space-separated image tags to publish; empty builds and tests only
+        type: string
+        default: ""
+      runtime-base:
+        description: Base of the final image (name@digest); empty uses the one the Dockerfile pins
+        type: string
+        default: ""
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build:
+    name: build and test (${{ matrix.arch }})
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The build arguments and labels of both builds below (the second reuses the cache).
+      - name: Build settings
+        env:
+          VERSION: ${{ inputs.version }}
+          RUNTIME_BASE: ${{ inputs.runtime-base }}
+        run: |
+          set -eu
+          base="${RUNTIME_BASE:-$(sed -n 's/^ARG RUNTIME_BASE=//p' deploy/docker/Dockerfile)}"
+          [ -n "$base" ] || { echo "::error::no ARG RUNTIME_BASE in deploy/docker/Dockerfile"; exit 1; }
+          {
+            echo "BUILD_ARGS<<EOF"
+            echo "--file deploy/docker/Dockerfile"
+            echo "--build-arg RUNTIME_BASE=$base"
+            echo "--label org.opencontainers.image.version=$VERSION"
+            echo "--label org.opencontainers.image.revision=$(git rev-parse HEAD)"
+            echo "--label org.opencontainers.image.base.name=$base"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          # shellcheck disable=SC2086 # BUILD_ARGS is a list of arguments
+          docker buildx build $BUILD_ARGS --load --tag gefuel:test .
+
+      - name: Quick start test (./dev quickstart)
+        run: ./dev quickstart gefuel:test
+
+      - name: Log in to GHCR
+        if: inputs.tags != ''
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push by digest
+        if: inputs.tags != ''
+        run: |
+          set -eu
+          # shellcheck disable=SC2086 # BUILD_ARGS is a list of arguments
+          docker buildx build $BUILD_ARGS --provenance=mode=max --sbom=true \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file "$RUNNER_TEMP/metadata.json" .
+          digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")"
+          [[ "$digest" == sha256:* ]] || { echo "::error::no digest in the build metadata"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.tags != ''
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish the tags
+    needs: build
+    if: inputs.tags != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Join both architectures under the tags
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          TAGS: ${{ inputs.tags }}
+        run: |
+          set -eu
+          [ "$(find . -type f | wc -l)" -eq 2 ] || { echo "::error::expected two digests"; ls -la; exit 1; }
+          args=()
+          for tag in $TAGS; do args+=(--tag "$IMAGE:$tag"); done
+          sources=()
+          for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
+          # The annotations give the package page on GitHub its description and repository link.
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=Self-hosted, phone-first fuel log" \
+            --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+            "${args[@]}" "${sources[@]}"
+          for tag in $TAGS; do echo "published $IMAGE:$tag"; done
+          docker buildx imagetools inspect "$IMAGE:${TAGS%% *}"

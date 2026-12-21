@@ -5,6 +5,11 @@
 # architecture-specific paths. Base images are pinned by tag and digest (multi-arch
 # index); update the tags and digests on purpose, together with the dev images.
 
+# The base of the final image. A release pins it (below); the weekly rebuild of the
+# newest release (.github/workflows/rebuild.yml) passes the newest digest of the same
+# tag, so security updates of the base reach installs without a new Gefuel version.
+ARG RUNTIME_BASE=gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+
 # --- Stage 1: the web app (SvelteKit static build) ------------------------------
 FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
 WORKDIR /src/frontend
@@ -37,7 +42,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # manager. The Rust build links glibc dynamically, so "static" would not run it, and the
 # same Debian release as the build stage keeps the glibc versions compatible. The
 # "nonroot" variant runs as the numeric user 65532 by default.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+FROM ${RUNTIME_BASE}
 
 LABEL org.opencontainers.image.title="Gefuel" \
       org.opencontainers.image.description="Self-hosted, phone-first fuel log" \

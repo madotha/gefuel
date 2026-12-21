@@ -3,10 +3,13 @@
 ## Deployment
 
 - Runs in Docker behind a reverse proxy with HTTPS; OIDC is optional.
+- Quick start: `compose.yaml` alone in an empty folder and `docker compose up -d`; secrets are generated into
+  `secrets/`, the data lives in `postgres/`, dumps in `backup/`, all next to `compose.yaml`.
 
 ## Backups
 
 - Nightly database dump, kept 30 days plus 12 monthly ones.
+- `secrets/` is backed up together with the dumps (without `SECRET_KEY` the second factors in a dump are lost).
 - Export button in the app (CSV/JSON).
 
 ## Updates
@@ -16,8 +19,10 @@
 ## Releases
 
 - SemVer; changelog in Keep a Changelog format, written per change.
-- Tag `vX.Y.Z` builds and publishes the image to GHCR via GitHub Actions on GitHub-hosted runners.
-- First public release v1.0.0 after M4.
+- Tag `vX.Y.Z` builds and publishes the image to GHCR via GitHub Actions on GitHub-hosted runners; the release
+  carries `compose.yaml` and `env.example`. A weekly rebuild brings base-image security updates to the newest release.
+- First releases v0.x during M0 to M4 (v0.1.0: the M0 foundation).
+- v1.0.0 after M4.
 
 ## Repo workflow
 

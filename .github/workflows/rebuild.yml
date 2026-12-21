@@ -1,0 +1,82 @@
+# Weekly rebuild of the newest release on the newest digest of its base image (the
+# distroless tag the Dockerfile pins), so security updates of the base reach installs
+# without a new Gefuel version. The rebuilt image is tested like a release and moves the
+# tags X.Y, X and latest; it also gets X.Y.Z-<date>. X.Y.Z itself never changes. A
+# scheduled run does nothing while the published image already has the newest base;
+# a run started by hand always rebuilds.
+name: rebuild
+
+on:
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rebuild
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: newest release and base
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      ref: ${{ steps.plan.outputs.ref }}
+      version: ${{ steps.plan.outputs.version }}
+      tags: ${{ steps.plan.outputs.tags }}
+      base: ${{ steps.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan
+        id: plan
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          set -eu
+          tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ -z "$tag" ]; then
+            echo "No release yet: nothing to rebuild."
+            echo "tags=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="${tag#v}"; minor="${version%.*}"; major="${version%%.*}"
+          pinned="$(git show "$tag:deploy/docker/Dockerfile" | sed -n 's/^ARG RUNTIME_BASE=//p')"
+          [ -n "$pinned" ] || { echo "::error::$tag has no ARG RUNTIME_BASE"; exit 1; }
+          name="${pinned%@*}"
+          digest="$(docker buildx imagetools inspect "$name" --format '{{json .Manifest}}' | jq -r .digest)"
+          base="$name@$digest"
+          published="$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{json .Image}}' 2>/dev/null \
+            | jq -r '[.. | objects | .config?.Labels?["org.opencontainers.image.base.name"]? // empty] | first // ""' || true)"
+          echo "Release $version; base now $base; published image built on ${published:-unknown}"
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$published" = "$base" ]; then
+            echo "The published image already has the newest base: nothing to do."
+            echo "tags=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "ref=refs/tags/$tag"
+            echo "version=$version"
+            echo "tags=$version-$(date -u +%Y%m%d) $minor $major latest"
+            echo "base=$base"
+          } >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: plan
+    if: needs.plan.outputs.tags != ''
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      ref: ${{ needs.plan.outputs.ref }}
+      version: ${{ needs.plan.outputs.version }}
+      tags: ${{ needs.plan.outputs.tags }}
+      runtime-base: ${{ needs.plan.outputs.base }}

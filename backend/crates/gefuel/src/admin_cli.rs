@@ -326,14 +326,15 @@ pub async fn main(args: &[String]) -> ExitCode {
     }
 }
 
-/// Only `DATABASE_URL` is needed (and never printed).
+/// Only `DATABASE_URL` is needed (and never printed); its password may come
+/// from `DATABASE_PASSWORD` or `SECRETS_DIR`, as for the server.
 async fn connect() -> Result<PgPool, String> {
-    let url = std::env::var("DATABASE_URL")
-        .ok()
-        .filter(|url| url.starts_with("postgres://") || url.starts_with("postgresql://"))
-        .ok_or("DATABASE_URL must be set to a postgres:// URL")?;
+    let get = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    let secrets_dir = get("SECRETS_DIR").map(std::path::PathBuf::from);
+    let (url, _) = crate::config::read_database_url(&get, secrets_dir.as_deref())
+        .map_err(|message| format!("DATABASE_URL: {message}"))?;
     let options =
-        PgConnectOptions::from_str(&url).map_err(|_| "DATABASE_URL is not a valid URL")?;
+        PgConnectOptions::from_str(url.expose()).map_err(|_| "DATABASE_URL is not a valid URL")?;
     PgPoolOptions::new()
         .max_connections(1)
         .connect_with(options)

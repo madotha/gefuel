@@ -39,6 +39,11 @@ Newest first.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-21 | Quick start without settings: `SECRET_KEY` generated into `secrets/` (env always wins), database password written by a one-shot `init` container, `PUBLIC_URL` defaults to `http://localhost:8080` | Trying Gefuel is one file and `docker compose up -d`; a generated key is never replaced, so it cannot be lost by a restart |
+| 2026-12-21 | Install data in bind-mounted folders next to `compose.yaml` (`postgres/`, `secrets/`, `backup/`); `POSTGRES_PATH` can switch the database to a named volume | Visible, easy to back up and move; Docker Desktop's shared folders do not keep owners reliably for PostgreSQL |
+| 2026-12-21 | The backup script lives inside `compose.yaml`; releases attach `compose.yaml` and `env.example` | The install needs no other file; the quick start downloads the files of the newest release |
+| 2026-12-21 | Release images built natively per architecture and tested with the quick start before publishing; weekly rebuild of the newest release on the newest distroless digest | Nothing untested is published; base-image fixes arrive without a new version |
+| 2026-12-21 | First releases are v0.x; v1.0.0 after M4 | Early installs get updates through the `0` tag before the fuel log is complete |
 | 2026-12-21 | Logo: fuel pump with a heart on its display and price lines; a simplified drawing for small sizes; teal with a coral heart | Chosen from six mock-ups; readable as an app icon and at 16 px |
 | 2026-12-20 | Dependabot alerts only, no update pull requests; updates via a local `./dev outdated` | Its pull requests would create branches on GitHub |
 | 2026-12-20 | A stop with unknown odometer counts its litres but is not a measuring point | Keeps consumption exact instead of dropping a whole stretch |

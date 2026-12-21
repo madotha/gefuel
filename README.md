@@ -19,8 +19,9 @@ Gefuel is a self-hosted, phone-first app for logging fuel stops and keeping an e
 prices, consumption and other car expenses. Logging a stop at the pump takes seconds; the statistics are there when
 you sit down for them. In German and English.
 
-> 🚧 **Work in progress:** Gefuel is in its early development stage; there is no release to install yet.
-> Screenshots follow once the first fuel-log screens exist.
+> 🚧 **Early stage:** version 0.1 is the foundation (sign-in, users and invitations, single sign-on, the
+> installable app); logging fuel stops follows in the next milestone. Screenshots follow with the first fuel-log
+> screens.
 
 ## Features
 
@@ -42,23 +43,86 @@ What Gefuel is meant to become, and why, is written down in [concept/](concept/R
 
 ## Install
 
-Gefuel runs as two containers (the app and PostgreSQL) behind a reverse proxy of your own, which provides HTTPS.
-The example install is [deploy/compose.yaml](deploy/compose.yaml):
+Gefuel runs as two containers (the app and PostgreSQL) with Docker Compose, on amd64 and arm64. To try it, all
+you need is Docker and one file:
 
 ```
-cd deploy
-cp .env.example .env     # set PUBLIC_URL, DB_PASSWORD and SECRET_KEY; see the comments in the file
+mkdir gefuel && cd gefuel
+curl -fsSLO https://github.com/madotha/gefuel/releases/latest/download/compose.yaml
+docker compose up -d
+docker compose logs app | grep "GEFUEL FIRST RUN"     # the password of the first admin
+```
+
+Open <http://localhost:8080> and log in as `admin` with that password (on a server without a browser:
+`ssh -L 8080:localhost:8080 <server>` first). No settings file is needed: the database password and
+`SECRET_KEY` are generated at the first start. Everything the install keeps is in three folders next to
+`compose.yaml`:
+
+| Folder | What | Back it up? |
+|---|---|---|
+| `postgres/` | The database | Through the dumps in `backup/` (below) |
+| `secrets/` | `db_password` and `secret_key`, generated unless set in `.env` | **Yes, together with the dumps** |
+| `backup/` | Nightly dumps, with the backup profile | Copy them to another machine |
+
+`secret_key` protects the second factor (TOTP secrets and recovery codes) in the database: a dump restored with
+another key has no working TOTP codes or recovery codes, and every user with TOTP needs a reset (by an admin, or
+`docker compose exec app /app/gefuel admin reset-totp <user>`). The folders belong to the containers' users; read
+them with `sudo`.
+
+### Full setup
+
+For everyday use Gefuel runs behind a reverse proxy of your own, which provides HTTPS. Put a `.env` next to
+`compose.yaml`; the example explains every setting, grouped from "just try it" to a full setup:
+
+```
+curl -fsSL -o .env https://github.com/madotha/gefuel/releases/latest/download/env.example
+# edit .env: at least PUBLIC_URL, the https:// address users open
 docker compose up -d
 ```
 
-`SECRET_KEY` protects the second factor (TOTP secrets and recovery codes) in the database. Generate it once with
-`openssl rand -base64 32` and keep it safe together with your backups: with another key, neither TOTP codes nor
-recovery codes work any more, and every user with TOTP needs a reset (by an admin, or
-`docker compose exec app /app/gefuel admin reset-totp <user>`).
+The app listens on `127.0.0.1:8080` by default; point your reverse proxy at it (`GEFUEL_BIND` and `GEFUEL_PORT`
+for a proxy on another host). The containers run read-only, without capabilities and with memory limits. The
+image tag `0` follows the newest 0.x release; set `GEFUEL_VERSION` to a full version to update only on purpose
+(`docker compose pull && docker compose up -d`). To build the image yourself, see the top of `compose.yaml`.
 
-The app listens on `127.0.0.1:8080` by default; point your reverse proxy at it and set `PUBLIC_URL` to the
-`https://` address users open. The containers run read-only, without capabilities and with memory limits. To
-build the image yourself instead of pulling it, see the top of `deploy/compose.yaml`.
+<details>
+<summary><b>Set it up with an AI agent</b></summary>
+
+If you use an AI coding agent that can run commands on your server (e.g. Claude Code), you can let it do the full
+setup. Start it in the folder where Gefuel should live and paste this prompt. It asks you for everything that
+depends on your environment before changing anything:
+
+> Set up "Gefuel" (a self-hosted fuel log) on this machine with Docker Compose, following the README of
+> `https://github.com/madotha/gefuel` (sections Install, Full setup, First start, Single sign-on, Backups) and the
+> comments in its `deploy/compose.yaml` and `deploy/.env.example`. Read them completely and follow them; don't
+> invent steps or settings that aren't in them. Use the files of the latest release
+> (`https://github.com/madotha/gefuel/releases/latest/download/compose.yaml` and `.../env.example`).
+>
+> Before you change anything, check the system (operating system, architecture, free disk space, Docker and
+> Docker Compose versions, which ports are in use, which containers and reverse proxy already run), then ask me,
+> one topic at a time:
+>
+> 1. The folder for the install, and the public address (domain) users will open, e.g. `https://gefuel.example.com`.
+> 2. My reverse proxy (e.g. Caddy, Traefik, nginx, Nginx Proxy Manager): whether it runs on this host, in a
+>    container or on another machine. Propose the proxy configuration for Gefuel and how the proxy reaches the app
+>    (`GEFUEL_BIND`, `GEFUEL_PORT`, the `web` network, `TRUSTED_PROXIES`), and show me the change before you make it.
+> 3. Single sign-on: whether I use an OpenID Connect provider (e.g. Pocket ID, Authelia, Authentik, Keycloak).
+>    If yes, tell me how to register Gefuel there (confidential client, redirect URL `PUBLIC_URL` +
+>    `/api/v1/auth/oidc/callback`) and let me put the client secret into `.env` myself; and ask whether sign-up
+>    through the provider should need an invitation (`OIDC_SIGNUP`).
+> 4. Backups: whether to start the nightly backup, where the dumps should go (`BACKUP_PATH`, e.g. a mounted
+>    share), and how they get to another machine. Remind me that `secrets/` must be backed up together with the
+>    dumps.
+>
+> Then write `.env` with my answers. Never invent secret values into files: leave `SECRET_KEY` and `DB_PASSWORD`
+> unset so Gefuel generates them into `secrets/`, and never print, log or repeat a secret or a password. If the
+> folder is a git repository, make sure `.env`, `secrets/`, `postgres/` and `backup/` are ignored and never
+> committed. Start Gefuel with `docker compose up -d` (with `--profile backup` if I want backups), and verify it:
+> all containers are running and healthy, the public address answers `/api/v1/health` over HTTPS, and the log
+> says where `SECRET_KEY` came from. Show me the command that prints the first admin password, but let me run it
+> and log in myself. Finish with a short summary: what you set up, where the files are, what to back up, and how
+> to update, stop and remove the install.
+</details>
 
 ### First start
 
@@ -76,7 +140,7 @@ out later? Reset a password or remove a lost second factor from the host:
 ### Single sign-on
 
 Gefuel can sign in through an OpenID Connect provider such as Pocket ID. Register Gefuel there as a confidential
-client with the redirect URL `https://gefuel.example.org/api/v1/auth/oidc/callback` (your `PUBLIC_URL` followed by
+client with the redirect URL `https://gefuel.example.com/api/v1/auth/oidc/callback` (your `PUBLIC_URL` followed by
 `/api/v1/auth/oidc/callback`) and set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and optionally
 `OIDC_NAME` (the name on the buttons) in `.env`. Without them single sign-on is off.
 
@@ -91,17 +155,20 @@ in case the provider is down). To open password login to everyone again from the
 ## Backups
 
 Start the optional backup service with `docker compose --profile backup up -d`. Every night (03:00 UTC, set
-`BACKUP_HOUR`) it writes a `pg_dump` file and keeps the newest 30 daily and 12 monthly ones, in the Docker volume
-`backups` or in the directory `BACKUP_PATH` (it must be writable by root). Keep a copy of them on another machine.
+`BACKUP_HOUR`) it writes a `pg_dump` file and keeps the newest 30 daily and 12 monthly ones, in `backup/` next to
+`compose.yaml` or in the directory `BACKUP_PATH` (it must be writable by root). Keep a copy of the dumps **and of
+`secrets/`** on another machine: without `secrets/secret_key` (or your own `SECRET_KEY`) the TOTP codes and
+recovery codes in a restored dump do not work. A dump right now:
+`docker compose --profile backup run --rm -e BACKUP_ONCE=1 backup`.
 
-To restore a dump into the running install (this replaces the current data):
+To restore a dump into the running install (this replaces the current data; on a new machine, put the saved
+`secrets/` next to `compose.yaml` before the first `docker compose up -d`):
 
 ```
+sudo ls backup/daily backup/monthly                 # pick a file
 docker compose stop app
-docker compose --profile backup run --rm --entrypoint sh backup -c \
-  'ls /backups/daily /backups/monthly'          # pick a file
-docker compose --profile backup run --rm --entrypoint sh backup -c \
-  'pg_restore --clean --if-exists --no-owner -d gefuel /backups/daily/gefuel-YYYY-MM-DD.dump'
+sudo cat backup/daily/gefuel-YYYY-MM-DD.dump \
+  | docker compose exec -T db pg_restore --clean --if-exists --no-owner -U gefuel -d gefuel
 docker compose start app
 ```
 
@@ -110,7 +177,7 @@ docker compose start app
 Every API call needs a sign-in, apart from a short, fixed list (sign-in, single sign-on, health check); a test makes sure no new route slips through. Gefuel sends strict security headers
 (a Content Security Policy without inline scripts), checks the origin of every change, and limits sign-in attempts per
 network and per account. Codes from an authenticator app are encrypted with `SECRET_KEY`; passwords and recovery codes
-are stored only as hashes. Run it behind a reverse proxy with HTTPS and keep `.env` private. The details are in
+are stored only as hashes. Run it behind a reverse proxy with HTTPS and keep `.env` and `secrets/` private. The details are in
 [concept/security-and-privacy.md](concept/security-and-privacy.md) and [concept/architecture.md](concept/architecture.md).
 
 ## Development
@@ -125,6 +192,7 @@ The only prerequisite is Docker with Compose; Rust and Node.js run in containers
 ./dev outdated # newer versions of crates, npm packages, base images and pinned actions (read-only)
 ./dev image   # build the production image (gefuel:dev)
 ./dev ci      # the whole gate: check + test + dependency audit + image smoke test
+./dev quickstart # the README's quick start, checked: compose.yaml alone, no settings, generated secrets
 ./dev openapi # regenerate backend/openapi.json and the frontend's API types after API changes
 ./dev hooks   # install the pre-push hook (only main and tags; main only after a passing ./dev ci)
 ```
@@ -153,6 +221,14 @@ secrets:
   build cache and the cargo and npm caches are kept with `actions/cache`, keyed by the Dockerfiles and lock files.
 - `arm64` (`ubuntu-26.04-arm`): builds the production image natively and runs the e2e checks (smoke and browser tests), which proves
   the image on arm64.
+
+Releases: pushing a tag `vX.Y.Z` on `main` runs `release.yml`. It checks that the versions in `Cargo.toml`,
+`package.json` and `CHANGELOG.md` (a section `## [X.Y.Z] - date`) match the tag, builds the image natively on
+amd64 and arm64 (`image.yml`), tests each with `./dev quickstart`, publishes `ghcr.io/madotha/gefuel` with the tags
+`X.Y.Z`, `X.Y`, `X` and `latest` (with provenance and SBOM attestations) and creates the GitHub release with the
+changelog section, `compose.yaml` and `env.example`. Started by hand it only builds and tests. `rebuild.yml`
+rebuilds the newest release every week on the newest digest of its base image, when that changed, and moves
+`X.Y`, `X` and `latest` (plus `X.Y.Z-<date>`); `X.Y.Z` itself never changes.
 
 Every action is pinned by commit SHA; the workflow is checked by `./dev check` (`scripts/repo-check.sh` and
 actionlint). Dependabot alerts are enabled, but not Dependabot update pull requests (they would create branches):

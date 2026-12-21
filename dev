@@ -63,6 +63,12 @@ Checks
                   test file and project on a freshly created database.
                   Traces and screenshots of failures: frontend/test-results.
                   E2E_ONLY='<regex>' limits the browser tests to <file>:<project>
+  quickstart [image]
+                  The README's quick start: deploy/compose.yaml alone in an
+                  empty directory, `docker compose up -d` without settings;
+                  smoke checks, generated secrets (modes, not in the log),
+                  restart keeps the key, one backup. Builds gefuel:dev first
+                  unless an image is given. QUICKSTART_PORT (default 18080)
   ci              The single gate: check + test + audit + e2e. Run it before
                   every merge. On success with a clean working tree it records
                   the checked tree hash, which the pre-push hook looks for
@@ -208,35 +214,61 @@ PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cb
 # The Playwright projects of frontend/playwright.config.ts (keep in sync).
 PLAYWRIGHT_PROJECTS=(phone-small phone-large desktop phone-landscape)
 
+# A new, empty directory for a test install (compose.yaml and settings).
+#
+# Its folders (postgres/, secrets/, backup/) are always reached through their own bind
+# mounts, never through the parent directory: on Linux that is the same, but Docker
+# Desktop keeps folders that do not exist on the Mac inside its VM, with real owners
+# like on a server, while the parent directory exists on the Mac and is shared from it.
+install_dir() {
+  mktemp -d
+}
+
+# Empties folders of an install that belong to the containers' users, as root in a
+# container (the host user may not delete them). The empty folders stay.
+install_wipe() { # <install dir> <folder>...
+  local dir="$1" mounts=() p
+  shift
+  for p in "$@"; do mounts+=(-v "$dir/$p:/install/$p"); done
+  docker run --rm -u 0 "${mounts[@]}" --entrypoint find "$CURL_IMAGE" /install -mindepth 2 -delete
+}
+
+# Removes an install's containers, networks and folders, then its directory.
+install_remove() { # <install dir> <compose command...>
+  local dir="$1"
+  shift
+  "$@" --profile backup down --volumes --remove-orphans >/dev/null 2>&1 || true
+  install_wipe "$dir" postgres secrets backup >/dev/null 2>&1 || true
+  rm -rf -- "$dir"
+}
+
 e2e_cleanup() {
   trap - EXIT INT TERM
-  [[ -n "${E2E_ENVFILE:-}" ]] || return 0
+  [[ -n "${E2E_DIR:-}" ]] || return 0
   [[ -z "${E2E_PLAYWRIGHT:-}" ]] || docker rm -f "$E2E_PLAYWRIGHT" >/dev/null 2>&1 || true
-  "${E2E_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-  rm -f "$E2E_ENVFILE"
-  E2E_ENVFILE=
+  install_remove "$E2E_DIR" "${E2E_COMPOSE[@]}"
+  E2E_DIR=
 }
 
 # Image that the example install runs: the production image, started the way an
-# installer would start it, in its own compose project (gefuel-e2e), so it does not
-# touch the dev stack. Everything is removed at the end.
+# installer would start it, in its own compose project (gefuel-e2e) and directory (a
+# temporary one, which holds its postgres/ and secrets/), so it does not touch the dev
+# stack. Like the quick start it has no PUBLIC_URL, DB_PASSWORD or SECRET_KEY: the
+# defaults and the generated secrets are what is tested. Everything is removed at the end.
 e2e_all() {
   echo "==> e2e: production image"
   image_build
   local failed=0
-  E2E_ENVFILE="$(mktemp)"
+  E2E_DIR="$(install_dir)"
   # Next to the dev stack's project: parallel checkouts with their own
   # COMPOSE_PROJECT_NAME do not share (and remove) each other's e2e install.
-  local envfile="$E2E_ENVFILE" project="${COMPOSE_PROJECT_NAME:-gefuel}-e2e"
+  local envfile="$E2E_DIR/e2e.env" project="${COMPOSE_PROJECT_NAME:-gefuel}-e2e"
   {
     echo "GEFUEL_IMAGE=gefuel:dev"
-    echo "PUBLIC_URL=http://localhost:8080"
-    echo "DB_PASSWORD=$(LC_ALL=C tr -dc 'a-f0-9' < /dev/urandom | head -c 32)"
-    echo "SECRET_KEY=$(head -c 32 /dev/urandom | base64)"
     # Not the default subnet, so the check also runs next to a real install.
     echo "GEFUEL_SUBNET=10.213.99.0/24" # repo-check: allow
   } > "$envfile"
-  E2E_COMPOSE=(docker compose --progress quiet -p "$project" --env-file "$envfile" -f deploy/compose.yaml -f deploy/compose.e2e.yaml)
+  E2E_COMPOSE=(docker compose --progress quiet -p "$project" --project-directory "$E2E_DIR" --env-file "$envfile" -f "$ROOT/deploy/compose.yaml" -f "$ROOT/deploy/compose.e2e.yaml")
   local e2e=("${E2E_COMPOSE[@]}")
   # Removes the e2e containers, network and volume, and the temporary settings file.
   trap e2e_cleanup EXIT INT TERM
@@ -270,6 +302,76 @@ e2e_all() {
   e2e_cleanup
   [[ $failed -eq 0 ]] || { echo "e2e: FAILED" >&2; return 1; }
   echo "e2e: passed"
+}
+
+# ./dev quickstart [image]: the README's quick start, checked. Copies only
+# deploy/compose.yaml into an empty directory and runs `docker compose up -d` there
+# without any settings (only the image, a free port and subnet are given, so it runs
+# next to other installs). Then: smoke checks, the generated secrets (files, owners,
+# modes, never in the log), the same key after a restart, and one backup. Without an
+# image argument the production image is built first (gefuel:dev).
+quickstart_all() {
+  local image="${1:-}"
+  if [[ -z "$image" ]]; then
+    image_build
+    image=gefuel:dev
+  fi
+  local dir project="${COMPOSE_PROJECT_NAME:-gefuel}-quickstart" failed=0
+  dir="$(install_dir)"
+  cp deploy/compose.yaml "$dir/compose.yaml"
+  local qs=(env "GEFUEL_IMAGE=$image" "GEFUEL_PORT=${QUICKSTART_PORT:-18080}"
+    "GEFUEL_SUBNET=10.213.98.0/24" # repo-check: allow
+    docker compose --progress quiet -p "$project" --project-directory "$dir" -f "$dir/compose.yaml")
+  QUICKSTART_CLEANUP=("$dir" "${qs[@]}")
+  trap 'install_remove "${QUICKSTART_CLEANUP[@]}"' EXIT INT TERM
+  ok() { echo "  ok   $*"; }
+  bad() { echo "  FAIL $*" >&2; failed=1; }
+  # Runs a command on the install's folders as root (they belong to the containers' users).
+  peek() {
+    docker run --rm -u 0 -v "$dir/secrets:/install/secrets:ro" -v "$dir/backup:/install/backup:ro" \
+      --entrypoint sh "$CURL_IMAGE" -c "$1"
+  }
+
+  echo "==> quickstart: docker compose up -d in an empty directory ($image)"
+  if ! "${qs[@]}" up -d --wait --wait-timeout 180 app; then
+    "${qs[@]}" logs --tail 50 >&2 || true
+    return 1
+  fi
+  docker run --rm --network "${project}_web" -v "$ROOT/scripts/smoke.sh:/smoke.sh:ro" \
+    --entrypoint sh "$CURL_IMAGE" /smoke.sh http://app:8080 || failed=1
+
+  echo "==> quickstart: generated secrets"
+  local modes key log
+  modes="$(peek 'stat -c "%n %a %u:%g" /install/secrets/secret_key /install/secrets/db_password' 2>&1 || true)"
+  grep -qx '/install/secrets/secret_key 600 65532:65532' <<<"$modes" && ok "secret_key: mode 600, owned by the app" || bad "secret_key: $modes"
+  grep -qx '/install/secrets/db_password 440 70:65532' <<<"$modes" && ok "db_password: mode 440, postgres and the app's group" || bad "db_password: $modes"
+  key="$(peek 'cat /install/secrets/secret_key')"
+  [[ "$(printf '%s' "$key" | base64 -d 2>/dev/null | wc -c | tr -d ' ')" == 32 ]] && ok "secret_key holds 32 bytes" || bad "secret_key is not 32 bytes of base64"
+  log="$("${qs[@]}" logs app 2>&1)"
+  grep -q 'generated a new one and saved it' <<<"$log" && ok "the log says the key was generated" || bad "no log line about the generated key"
+  grep -q 'PUBLIC_URL is not set' <<<"$log" && ok "the log hints at PUBLIC_URL" || bad "no PUBLIC_URL hint in the log"
+  grep -q 'GEFUEL FIRST RUN' <<<"$log" && ok "the first admin password is in the log" || bad "no GEFUEL FIRST RUN line"
+  grep -qF "$key" <<<"$log" && bad "the key is in the log" || ok "the key is not in the log"
+  grep -qF "$(peek 'cat /install/secrets/db_password')" <<<"$log" && bad "the database password is in the log" || ok "the database password is not in the log"
+
+  echo "==> quickstart: restart keeps the key"
+  "${qs[@]}" up -d --wait --wait-timeout 120 --force-recreate app || bad "restart"
+  [[ "$(peek 'cat /install/secrets/secret_key')" == "$key" ]] && ok "same secret_key after a restart" || bad "secret_key changed"
+  # Into a variable first: grep -q stops reading early, which fails the pipe under pipefail.
+  log="$("${qs[@]}" logs app 2>&1)"
+  grep -q '"source":"file /secrets/secret_key"' <<<"$log" && ok "the key was read from the file" || bad "the restarted app did not read the key file"
+
+  echo "==> quickstart: one backup"
+  if "${qs[@]}" --profile backup run --rm -e BACKUP_ONCE=1 backup >/dev/null; then
+    grep -q '^gefuel-.*\.dump$' <<<"$(peek 'ls /install/backup/daily')" && ok "backup/daily holds a dump" || bad "no dump in backup/daily"
+  else
+    bad "the backup failed"
+  fi
+
+  install_remove "${QUICKSTART_CLEANUP[@]}"
+  trap - EXIT INT TERM
+  [[ $failed -eq 0 ]] || { echo "quickstart: FAILED" >&2; return 1; }
+  echo "quickstart: passed"
 }
 
 # Browser tests: one long-lived Playwright container on the install's web network. The
@@ -318,7 +420,7 @@ e2e_browser_tests() {
       grep -q '^Total: [1-9]' <<<"$listed" || continue
       echo "==> e2e: $name on $p (fresh database)"
       "${E2E_COMPOSE[@]}" rm -sf app db >/dev/null
-      docker volume rm "${project}_db-data" >/dev/null
+      install_wipe "$E2E_DIR" postgres
       # Test files named oidc*: the install uses the test identity provider.
       sso=()
       [[ "$name" != oidc* ]] || sso=("OIDC_ISSUER=$issuer" "OIDC_CLIENT_ID=$client_id" \
@@ -460,7 +562,7 @@ cmd="${1:-help}"
 # Heavy commands run in a child process while this one holds the lock, so the
 # commands' own traps (e2e clean-up) cannot remove the lock's release.
 case "$cmd" in
-  check|test|e2e|ci|image|build|cargo|npm|prepare|openapi|fmt|clean)
+  check|test|e2e|quickstart|ci|image|build|cargo|npm|prepare|openapi|fmt|clean)
     if [[ -z "${GEFUEL_NO_LOCK:-}" && -z "${GEFUEL_HEAVY_LOCK_HELD:-}" ]]; then
       heavy_lock "./dev $cmd${*:+ $*}"
       trap heavy_unlock EXIT
@@ -493,6 +595,7 @@ case "$cmd" in
   outdated) outdated_all ;;
   image)  image_build ;;
   e2e)    e2e_all ;;
+  quickstart) quickstart_all "$@" ;;
   ci)     ci_all ;;
   hooks)  install_hooks ;;
   build)  build_tools ;;

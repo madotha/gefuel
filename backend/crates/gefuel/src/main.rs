@@ -50,6 +50,7 @@ async fn run(command: Command) -> ExitCode {
         },
         Command::Serve => {
             logging::init(&config);
+            config.log_sources();
             match web::serve(config).await {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {

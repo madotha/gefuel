@@ -25,6 +25,7 @@ are the truth afterwards.
 |---|---|---|
 | `app` container | One Rust binary: JSON API under `/api/v1`, the static PWA, background jobs (exchange rates, clean-up) | One process to run, update and secure |
 | `db` container | PostgreSQL 18 (pinned minor and digest) | Exact decimals, constraints, native `uuidv7()`; 19.0 is too fresh |
+| `init` container (one-shot) | Before `db` starts: owners of `postgres/` and `secrets/`, writes `secrets/db_password` unless it exists | Bind-mounted folders are created by Docker as root; the hardened containers cannot fix that themselves |
 | `backup` container (optional profile) | `pg_dump` nightly, keeps 30 daily + 12 monthly dumps | Concept requirement; same image as `db`, no extra software |
 | Reverse proxy | Not part of Gefuel; the installer brings their own | Every self-hoster already has one; TLS stays in one place |
 
@@ -33,6 +34,7 @@ are the truth afterwards.
 | Shape | How | Status |
 |---|---|---|
 | A. Default | Compose: `app` + `db` (+ `backup`) behind the reverse proxy | Built and tested in M0 |
+| A0. Quick start | The same `compose.yaml` alone in an empty folder, `docker compose up -d`, no settings: `http://localhost:8080`, generated secrets | M0 step 18; checked by `./dev quickstart` and before every release |
 | B. External database | `DATABASE_URL` points to an existing PostgreSQL; `db` service removed | Supported by config only |
 | C. Split frontend | Static files on any web server, `/api` proxied to `app` **on the same origin**; `STATIC_DIR` unset makes the app API-only | Possible later; no CORS, ever |
 | D. Native apps | Talk to `/api/v1` with a bearer token | Later; the API is designed for it |
@@ -56,8 +58,8 @@ are the truth afterwards.
 
 ### Reverse-proxy assumptions
 
-- HTTPS only. `PUBLIC_URL` (required) is the one public origin; it must be `https://`, except `http://localhost`
-  for development. Startup fails otherwise. *Why: service workers and secure cookies need HTTPS anyway.*
+- HTTPS only. `PUBLIC_URL` is the one public origin; it must be `https://`, except `http://localhost`
+  for development and the quick start (the default when unset, with a warning). Startup fails otherwise. *Why: service workers and secure cookies need HTTPS anyway.*
 - The app never trusts the `Host` header: cookie flags, origin checks and OIDC redirect URLs come from `PUBLIC_URL`.
 - `X-Forwarded-For` is read only when the direct peer is inside `TRUSTED_PROXIES` (list of CIDR ranges, default
   empty = header ignored); the right-most address outside that list is the client. *Why: rate limits must not be
@@ -77,13 +79,34 @@ are the truth afterwards.
 - `app`: distroless `cc-debian13` base (pinned by digest; `cc`, not `static`, because the Rust binary links glibc;
   about 50 MB in total), non-root, `read_only: true`, `cap_drop: [ALL]`,
   `no-new-privileges`, a small `tmpfs` for `/tmp`, memory and PID limits. Health check is a subcommand of the binary
-  (`gefuel healthcheck`). *Why: no shell, no package manager, nothing writable.*
+  (`gefuel healthcheck`). *Why: no shell, no package manager, nothing writable.* The only writable place is
+  the bind-mounted `secrets/` (for a generated `SECRET_KEY`).
 - `db`: runs as the image's `postgres` user, read-only root filesystem with `tmpfs` for run files, all capabilities
-  dropped, data in a named volume, on an internal network (no route out) that only `app` and `backup` join. It is
+  dropped, data in the bind-mounted folder `postgres/` (`POSTGRES_PATH` moves it, e.g. to a named volume on Docker
+  Desktop, whose shared folders do not keep owners reliably), on an internal network (no route out) that only `app` and `backup` join. It is
   started as the numeric user `postgres` (70:70), so no capabilities are needed to switch users.
-- `backup`: the `db` image running `deploy/docker/backup.sh` (dump, then prune: 30 daily, 12 monthly), read-only
-  root, all capabilities dropped, root user inside (so a bind-mounted backup directory only needs to be writable by
-  root).
+- `backup`: the `db` image running a short script that is part of `compose.yaml` (dump, then prune: 30 daily, 12
+  monthly; inline so the install needs no other file), read-only root, all capabilities dropped, root user inside (so
+  a bind-mounted backup directory only needs to be writable by root), group 65532 to read `secrets/db_password`.
+- `init`: the `db` image as root with only `CHOWN`, `DAC_OVERRIDE` and `FOWNER`, no network, read-only root; exits
+  after setting owners (`postgres/` 70, `secrets/` 65532 mode 0711, `db_password` 70:65532 mode 0440).
+
+### Secrets and defaults (M0 step 18)
+
+- An environment variable that is set always wins. Otherwise `SECRET_KEY` is read from `SECRETS_DIR/secret_key`,
+  and generated there at the first start (32 random bytes, base64, mode 0600, created exclusively and never
+  replaced; an empty or invalid file stops the start instead of being overwritten). *Why: `docker compose up -d`
+  without any settings file, without ever losing a key.*
+- The database password: in `DATABASE_URL`, else `DATABASE_PASSWORD`, else `SECRETS_DIR/db_password`; it is put
+  into the URL percent-encoded. The app never generates it: the database needs it first, so `init` writes it
+  (`DB_PASSWORD` from `.env` if set, else 32 random letters and digits), and PostgreSQL reads it through
+  `POSTGRES_PASSWORD_FILE`. `gefuel admin` follows the same rules.
+- `PUBLIC_URL` defaults to `http://localhost:8080`, with a warning at startup. The rule that the public development
+  key works only on localhost is unchanged and applies to a key file too.
+- The startup log names the source of each secret (variable, file, or generated with the advice to back it up),
+  never a value.
+- **Backups:** `secrets/` belongs to every backup next to the dumps; a dump restored with another `SECRET_KEY` has no
+  working TOTP codes or recovery codes (`gefuel admin reset-totp` is the way back).
 - The app keeps no state on disk; everything is in PostgreSQL. *Why: a backup is one dump.*
 
 ## 2. Repository layout
@@ -101,11 +124,11 @@ frontend/           SvelteKit app
   tests/            Playwright
 testdata/calc/      shared test vectors (JSON) for the Rust and TypeScript calculations
 deploy/
-  compose.yaml      example install: app + db (+ backup profile)
+  compose.yaml      the install: init + app + db (+ backup profile); also a release asset
   compose.e2e.yaml  overlay for `./dev e2e` (no published port)
-  .env.example      settings of the example install (copy to `.env` next to compose.yaml)
+  .env.example      settings of the install, grouped from "try it" to a full setup (release asset `env.example`)
   compose.dev.yaml  dev stack and tool containers
-  docker/           Dockerfile (production), backup.sh, rust.dev.Dockerfile, node.dev.Dockerfile
+  docker/           Dockerfile (production), rust.dev.Dockerfile, node.dev.Dockerfile
 .github/            workflows/
 concept/            this concept
 dev                 the one helper script
@@ -213,14 +236,16 @@ workspace (the Gefuel version).
 
 ### Settings (`.env.example`)
 
-`PUBLIC_URL`, `DATABASE_URL`, `SECRET_KEY` (32 random bytes, base64; required; the public development key of
+`PUBLIC_URL` (default `http://localhost:8080`), `DATABASE_URL`, `DATABASE_PASSWORD` (optional, when the URL has
+none), `SECRET_KEY` (32 random bytes, base64; required unless `SECRETS_DIR` is set; the public development key of
 `.env.example`, recognised by its bytes, is refused unless `PUBLIC_URL` is on `localhost`, `127.0.0.1` or
-`[::1]`), `BIND_ADDR`, `TRUSTED_PROXIES`,
+`[::1]`), `SECRETS_DIR` (generated `secret_key`, `db_password`; see section 1), `BIND_ADDR`, `TRUSTED_PROXIES`,
 `INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
 `OIDC_SIGNUP` (`invited` default: only an invitation creates an account through the provider; `open`: an unknown
 identity gets a new account at its first sign-in, username suggested from `preferred_username` or `email`), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
-`STATIC_DIR`. The example compose file adds `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
-`GEFUEL_SUBNET`, `BACKUP_PATH` and `BACKUP_HOUR` (in `deploy/.env.example`).
+`STATIC_DIR`. The compose file adds `GEFUEL_VERSION`, `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
+`GEFUEL_SUBNET`, `POSTGRES_PATH`, `BACKUP_PATH`, `BACKUP_HOUR`, `BACKUP_KEEP_DAILY` and `BACKUP_KEEP_MONTHLY` (in
+`deploy/.env.example`, grouped from "try it" to a full setup). None of them is required.
 
 ## 4. Data
 
@@ -916,8 +941,9 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 | Workflow | Trigger | Jobs |
 |---|---|---|
 | `checks.yml` | Push to `main`, weekly, manual | `gate`: `./dev ci` as one job on `ubuntu-26.04` (not split: the gate shares one database, the tool images and the build caches); `arm64`: `./dev e2e` (native production image build, smoke checks and browser tests) on `ubuntu-26.04-arm` |
-| `release.yml` | Tag `vX.Y.Z` | Check that the tag is on `main` and matches the version and the changelog; build the image natively on `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm` (arm64); start each with a database and run the health check; push by digest to GHCR; join into one manifest tagged `X.Y.Z`, `X.Y`, `X`, `latest`; provenance and SBOM attestations; GitHub release from the changelog section |
-| `rebuild.yml` | Weekly | Rebuild the newest release with fresh base images; move `X`, `X.Y`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
+| `release.yml` | Tag `vX.Y.Z`; manual (dry run: build and test only) | Check that the tag is on `main` and matches `Cargo.toml`, the changelog section `## [X.Y.Z] - date` and the major tag `compose.yaml` follows; repo checks; then `image.yml`; then the GitHub release with the changelog section and the assets `compose.yaml` and `env.example` (the quick start downloads them from `releases/latest`, so releases are never marked as pre-releases). `X` and `latest` move only for the newest release of their line |
+| `image.yml` | Called by the two above | Build natively on `ubuntu-26.04` (amd64) and `ubuntu-26.04-arm` (arm64); `./dev quickstart` on each (compose.yaml alone, no settings: smoke checks, generated secrets, restart, backup); push by digest to GHCR with provenance and SBOM attestations; join into one manifest with the given tags |
+| `rebuild.yml` | Weekly, manual | Rebuild the newest release on the newest digest of its distroless base (`ARG RUNTIME_BASE` in the Dockerfile; the label `org.opencontainers.image.base.name` records it; a scheduled run skips when it did not change); move `X.Y`, `X`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
 
 - Every action is pinned by commit SHA with the version as a comment; workflows start with `permissions: {}` and
   each job gets only what it needs (`packages: write` only in the publishing jobs). `actionlint` (official image, pinned by digest) runs in `./dev check`;

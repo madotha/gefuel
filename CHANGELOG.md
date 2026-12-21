@@ -12,6 +12,20 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 
 ### Added
 
+- Quick start: `compose.yaml` alone in an empty folder and `docker compose up -d` give a working instance on
+  `http://localhost:8080`. Without settings, `SECRET_KEY` is generated once into `secrets/secret_key` (mode 0600,
+  never replaced) and the database password into `secrets/db_password` by a one-shot `init` container; a value set
+  in `.env` always wins. `PUBLIC_URL` defaults to `http://localhost:8080` with a warning. The log names where each
+  secret came from, never its value. Back up `secrets/` together with the dumps.
+- The install keeps its data in folders next to `compose.yaml` (`postgres/`, `secrets/`, `backup/`) instead of
+  Docker volumes (`POSTGRES_PATH` can move the database to a named volume, e.g. on Docker Desktop); the backup
+  script is part of `compose.yaml`, so no other file is needed. `.env.example` is grouped from "try it" to a
+  full setup, the image version is set with `GEFUEL_VERSION`, and the README has a quick start and a prompt for
+  setting Gefuel up with an AI agent.
+- Release workflows: a tag `vX.Y.Z` builds the image natively for amd64 and arm64, tests it with the quick start
+  (`./dev quickstart`), publishes it to GHCR (`X.Y.Z`, `X.Y`, `X`, `latest`, with provenance and SBOM) and creates
+  the GitHub release with `compose.yaml` and `env.example`; a weekly rebuild brings base-image updates to the
+  newest release.
 - UI polish: list rows and dividers share one left edge, text fields are visible (filled, bordered, focus ring), the provider name no longer wraps at its hyphen, and the German texts use "du" throughout.
 - `./dev`: heavy commands wait for each other (one lock per machine, also across worktrees), and the development
   containers have CPU and memory limits, set in `.env`. Heavy commands refuse to start when Docker's disk is
