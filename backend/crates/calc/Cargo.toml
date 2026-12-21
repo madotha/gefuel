@@ -13,9 +13,11 @@ workspace = true
 [lib]
 name = "gefuel_calc"
 
-# Purity is enforced by this list: no I/O, no async, no floats.
+# Purity is enforced by this list: no I/O, no async, no floats. `time` only for the date and
+# instant types of the inputs; the crate never reads the clock.
 [dependencies]
 rust_decimal.workspace = true
+time.workspace = true
 
 [dev-dependencies]
 serde.workspace = true

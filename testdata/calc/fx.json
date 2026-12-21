@@ -1,0 +1,302 @@
+{
+	"description": "Currency vectors (concept/architecture.md, section 5, table F). All decimals are strings, compared as strings. Input: stop_currency, car_currency, local_date, paid_total (in the stop currency), car_decimals, optional typed_rate, rates (ECB rows: rate_date, currency, eur_rate = units per 1 EUR; EUR itself is implicit 1). Output: either 'expected' with fx_rate (cross rates have 8 decimals, typed rates unchanged, same currency '1'), fx_source (same, ecb, manual), fx_rate_date (null for same and manual) and paid_total_car (car_decimals), or 'errors' as [{field, code}].",
+	"cases": [
+		{
+			"id": "F1",
+			"name": "stop and car in the same currency",
+			"input": {
+				"stop_currency": "CHF",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"expected": { "fx_rate": "1", "fx_source": "same", "fx_rate_date": null, "paid_total_car": "60.00" }
+		},
+		{
+			"id": "F1b",
+			"name": "same currency: a typed rate is ignored",
+			"input": {
+				"stop_currency": "CHF",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"typed_rate": "0.95",
+				"rates": []
+			},
+			"expected": { "fx_rate": "1", "fx_source": "same", "fx_rate_date": null, "paid_total_car": "60.00" }
+		},
+		{
+			"id": "F2",
+			"name": "stop EUR, car CHF (EUR-CHF 0.9412), paid 60.00 (56.472)",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"expected": { "fx_rate": "0.94120000", "fx_source": "ecb", "fx_rate_date": "2026-03-06", "paid_total_car": "56.47" }
+		},
+		{
+			"id": "F3",
+			"name": "stop CZK (24.500), car CHF (0.9412): cross rate; 1500.00 x 0.03841633 = 57.624495",
+			"input": {
+				"stop_currency": "CZK",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "1500.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"expected": { "fx_rate": "0.03841633", "fx_source": "ecb", "fx_rate_date": "2026-03-06", "paid_total_car": "57.62" }
+		},
+		{
+			"id": "F4",
+			"name": "stop CHF, car EUR: 1 / 0.9412; 50.00 x 1.06247344 = 53.123672",
+			"input": {
+				"stop_currency": "CHF",
+				"car_currency": "EUR",
+				"local_date": "2026-03-06",
+				"paid_total": "50.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"expected": { "fx_rate": "1.06247344", "fx_source": "ecb", "fx_rate_date": "2026-03-06", "paid_total_car": "53.12" }
+		},
+		{
+			"id": "F5",
+			"name": "stop on a Sunday, rates up to Friday: Friday's rate",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-08",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"expected": { "fx_rate": "0.94120000", "fx_source": "ecb", "fx_rate_date": "2026-03-06", "paid_total_car": "56.47" }
+		},
+		{
+			"id": "F5b",
+			"name": "a currency missing on the newest date: the newest date with both",
+			"input": {
+				"stop_currency": "CZK",
+				"car_currency": "CHF",
+				"local_date": "2026-03-08",
+				"paid_total": "1500.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" }
+				]
+			},
+			"expected": { "fx_rate": "0.03839869", "fx_source": "ecb", "fx_rate_date": "2026-03-05", "paid_total_car": "57.60" }
+		},
+		{
+			"id": "F6",
+			"name": "stop today (Tuesday) before publication: the previous working day (Monday)",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-10",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" },
+					{ "rate_date": "2026-03-09", "currency": "CHF", "eur_rate": "0.9420" }
+				]
+			},
+			"expected": { "fx_rate": "0.94200000", "fx_source": "ecb", "fx_rate_date": "2026-03-09", "paid_total_car": "56.52" }
+		},
+		{
+			"id": "F7a",
+			"name": "newest rate 8 days old: rate required",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-14",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"errors": [
+				{ "field": "fx_rate", "code": "fx_rate_required" }
+			]
+		},
+		{
+			"id": "F7b",
+			"name": "currency not in the list: rate required",
+			"input": {
+				"stop_currency": "ISK",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "6000",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"errors": [
+				{ "field": "fx_rate", "code": "fx_rate_required" }
+			]
+		},
+		{
+			"id": "F7c",
+			"name": "newest rate exactly 7 days old: used",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-13",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"expected": { "fx_rate": "0.94120000", "fx_source": "ecb", "fx_rate_date": "2026-03-06", "paid_total_car": "56.47" }
+		},
+		{
+			"id": "F7d",
+			"name": "rates after the stop's date are not used",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-04",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"errors": [
+				{ "field": "fx_rate", "code": "fx_rate_required" }
+			]
+		},
+		{
+			"id": "F8",
+			"name": "typed rate: used as typed, manual, even when an ECB rate exists",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"typed_rate": "0.95",
+				"rates": [
+					{ "rate_date": "2026-03-05", "currency": "CHF", "eur_rate": "0.9400" },
+					{ "rate_date": "2026-03-05", "currency": "CZK", "eur_rate": "24.480" },
+					{ "rate_date": "2026-03-06", "currency": "CHF", "eur_rate": "0.9412" },
+					{ "rate_date": "2026-03-06", "currency": "CZK", "eur_rate": "24.500" }
+				]
+			},
+			"expected": { "fx_rate": "0.95", "fx_source": "manual", "fx_rate_date": null, "paid_total_car": "57.00" }
+		},
+		{
+			"id": "F8b",
+			"name": "typed rate with 9 decimals",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"typed_rate": "0.123456789",
+				"rates": []
+			},
+			"errors": [
+				{ "field": "fx_rate", "code": "too_many_decimals" }
+			]
+		},
+		{
+			"id": "F8c",
+			"name": "typed rate 0",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "60.00",
+				"car_decimals": 2,
+				"typed_rate": "0",
+				"rates": []
+			},
+			"errors": [
+				{ "field": "fx_rate", "code": "not_positive" }
+			]
+		},
+		{
+			"id": "F9",
+			"name": "conversion result on a midpoint (0.125) rounds away from zero",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "CHF",
+				"local_date": "2026-03-06",
+				"paid_total": "1.00",
+				"car_decimals": 2,
+				"typed_rate": "0.125",
+				"rates": []
+			},
+			"expected": { "fx_rate": "0.125", "fx_source": "manual", "fx_rate_date": null, "paid_total_car": "0.13" }
+		},
+		{
+			"id": "F9b",
+			"name": "car currency with 0 decimals: 10.00 x 162.35 = 1623.5",
+			"input": {
+				"stop_currency": "EUR",
+				"car_currency": "JPY",
+				"local_date": "2026-03-06",
+				"paid_total": "10.00",
+				"car_decimals": 0,
+				"typed_rate": "162.35",
+				"rates": []
+			},
+			"expected": { "fx_rate": "162.35", "fx_source": "manual", "fx_rate_date": null, "paid_total_car": "1624" }
+		}
+	]
+}

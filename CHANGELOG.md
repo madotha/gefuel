@@ -8,6 +8,15 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [Unreleased]
+
+### Added
+
+- Consumption and currency calculations (`gefuel-calc` and `frontend/src/lib/calc`, shared test vectors in
+  `testdata/calc/`): segments between full fills with a known odometer, partial fills, missed stops and stops
+  without odometer, consumption per stop and per period, cost per 100 km; exchange rates (same currency, ECB cross
+  rate, typed rate) and the conversion of the amount paid into the car's currency.
+
 ## [0.1.3] - 2026-12-21
 
 ### Fixed

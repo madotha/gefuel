@@ -11,7 +11,18 @@
     clippy::cast_precision_loss
 )]
 
+pub mod consumption;
+pub mod fx;
 pub mod pricing;
+
+pub use consumption::{
+    ConsumptionStop, PER_100_KM_DECIMALS, PeriodSummary, Segment, StopConsumption, StopResult,
+    per_100_km, period_summary, segments, sort_stops, stop_consumptions, stop_order,
+};
+pub use fx::{
+    EurRate, FX_RATE_DECIMALS, Fx, FxSource, MAX_RATE_AGE_DAYS, convert_to_car, cross_rate,
+    ecb_rate, resolve_fx, validate_fx_rate,
+};
 
 pub use pricing::{
     ErrorCode, Field, PaidEntry, PriceEntry, Pricing, PricingError, PricingInput, compute_pricing,

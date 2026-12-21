@@ -49,6 +49,8 @@ pub enum Field {
     CouponPerL,
     PaidTotal,
     CurrencyDecimals,
+    /// The exchange rate of a stop in another currency than its car's (see [`crate::fx`]).
+    FxRate,
 }
 
 impl Field {
@@ -61,6 +63,7 @@ impl Field {
             Self::CouponPerL => "coupon_per_l",
             Self::PaidTotal => "paid_total",
             Self::CurrencyDecimals => "currency_decimals",
+            Self::FxRate => "fx_rate",
         }
     }
 }
@@ -80,6 +83,8 @@ pub enum ErrorCode {
     PaidAboveTotal,
     /// Currency decimals outside 0 to 3 (a programming error, not user input).
     OutOfRange,
+    /// No automatic exchange rate for the stop's date; the user must type one.
+    FxRateRequired,
 }
 
 impl ErrorCode {
@@ -92,6 +97,7 @@ impl ErrorCode {
             Self::CouponTooLarge => "coupon_too_large",
             Self::PaidAboveTotal => "paid_above_total",
             Self::OutOfRange => "out_of_range",
+            Self::FxRateRequired => "fx_rate_required",
         }
     }
 }
@@ -103,7 +109,7 @@ pub struct PricingError {
 }
 
 impl PricingError {
-    fn new(field: Field, code: ErrorCode) -> Self {
+    pub(crate) fn new(field: Field, code: ErrorCode) -> Self {
         Self { field, code }
     }
 }
@@ -182,7 +188,7 @@ fn decimals_of(value: Decimal) -> u32 {
     value.normalize().scale()
 }
 
-fn check(
+pub(crate) fn check(
     errors: &mut Vec<PricingError>,
     field: Field,
     value: Decimal,

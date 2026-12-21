@@ -44,7 +44,8 @@ export type PricingField =
 	| 'pump_price_per_l'
 	| 'coupon_per_l'
 	| 'paid_total'
-	| 'currency_decimals';
+	| 'currency_decimals'
+	| 'fx_rate';
 
 export type PricingErrorCode =
 	| 'not_positive'
@@ -52,7 +53,8 @@ export type PricingErrorCode =
 	| 'too_large'
 	| 'coupon_too_large'
 	| 'paid_above_total'
-	| 'out_of_range';
+	| 'out_of_range'
+	| 'fx_rate_required';
 
 export interface PricingError {
 	field: PricingField;
@@ -112,7 +114,8 @@ export function paidTotalWithCoupon(
 	return roundHalfAway(sub(pumpTotal, discount), decimals);
 }
 
-function check(
+/** Pushes {field, code} if value is not positive, has too many decimals or reaches limit. */
+export function checkValue(
 	errors: PricingError[],
 	field: PricingField,
 	value: Decimal,
@@ -137,17 +140,23 @@ export function validatePricing(input: PricingInput): PricingError[] {
 	if (!Number.isInteger(d) || d < 0 || d > MAX_CURRENCY_DECIMALS) {
 		return [{ field: 'currency_decimals', code: 'out_of_range' }];
 	}
-	check(errors, 'volume_l', input.volumeL, VOLUME_DECIMALS, MAX_VOLUME);
+	checkValue(errors, 'volume_l', input.volumeL, VOLUME_DECIMALS, MAX_VOLUME);
 	if (input.price.kind === 'total') {
-		check(errors, 'pump_total', input.price.value, d, MAX_TOTAL);
+		checkValue(errors, 'pump_total', input.price.value, d, MAX_TOTAL);
 	} else {
-		check(errors, 'pump_price_per_l', input.price.value, PRICE_PER_L_DECIMALS, MAX_PRICE_PER_L);
+		checkValue(
+			errors,
+			'pump_price_per_l',
+			input.price.value,
+			PRICE_PER_L_DECIMALS,
+			MAX_PRICE_PER_L
+		);
 	}
 	if (input.couponPerL !== null) {
-		check(errors, 'coupon_per_l', input.couponPerL, COUPON_DECIMALS, MAX_COUPON);
+		checkValue(errors, 'coupon_per_l', input.couponPerL, COUPON_DECIMALS, MAX_COUPON);
 	}
 	if (input.paid.kind === 'typed') {
-		check(errors, 'paid_total', input.paid.value, d, MAX_TOTAL);
+		checkValue(errors, 'paid_total', input.paid.value, d, MAX_TOTAL);
 	}
 	return errors;
 }

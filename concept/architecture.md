@@ -391,6 +391,12 @@ the currency's decimals `d`.
   rate (the preview is marked "approximate") or with a typed one; the server sets the rate when it syncs, using the
   stop's local date.
 - A car's currency can be changed only while the car has no stops. *Why: stored rates point to it.*
+- Order of precedence (decided 2026-12-21): same currency gives `1`/`same` even when a rate was typed; else a typed
+  rate (`manual`, checked like a column value: positive, at most 8 decimals, below `NUMERIC(18,8)`'s limit, errors on
+  field `fx_rate`); else the ECB rate. `fx_rate_date` is set only for `ecb`.
+- Both ECB rates of a cross rate come from the same publication date: the newest date in the 7-day window on which
+  both currencies (EUR is always 1) have a rate. *Why: a cross rate from two different days is not a rate anyone
+  published.* "At most 7 days back" includes the 7th day (stop on the 13th, rate of the 6th: used).
 
 ### Consumption
 
@@ -430,6 +436,28 @@ Further rules:
 - Odometer order is validated when writing: a stop's odometer must lie between the nearest earlier and later known
   odometers (by time). Otherwise `odometer_out_of_order` with both neighbours, so the form can say what is wrong.
 - Results are kept unrounded for sums and rounded to 2 decimals in the API (shown with 1).
+- Details fixed with the functions (2026-12-21): the functions sort the stops themselves (`occurred_at`, then the
+  odometer with unknown ones last, then `id`), so callers pass them in any order. A segment's money is the
+  `paid_total_car` of the same stops as its litres. A per-100-km value is one division of exact sums, rounded half
+  away from zero to 2 decimals. A period summary has two kinds of totals: stop count, litres and money of every stop
+  whose own `local_date` is in the period (void segments and stops before the first anchor included: the money was
+  spent), and distance, litres and money of the non-void segments ending in it, which give L/100 km and cost per
+  100 km.
+
+### Functions
+
+In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`), mirrored in camelCase in
+`frontend/src/lib/calc/` (dates as ISO strings there, instants as RFC 3339 strings, IDs as strings). Steps 5, 8 and
+13 call them directly.
+
+| Function | Input | Output |
+|---|---|---|
+| `resolve_fx` | stop and car currency, `local_date`, typed rate (optional), ECB rows (`EurRate`: `rate_date`, `currency`, `eur_rate`; any dates, any order) | `Fx {rate, source, rate_date}` or `{field: fx_rate, code}` (`fx_rate_required`, or a check of the typed rate) |
+| `ecb_rate`, `cross_rate` | as above; two rates per EUR | the ECB `Fx` or none; the rate rounded to 8 decimals |
+| `convert_to_car` | `paid_total`, `fx_rate`, car currency decimals | `paid_total_car` |
+| `segments` | the car's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_car`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
+| `stop_consumptions` | the car's stops | every stop in order with none, `void` or its L/100 km |
+| `period_summary` | the car's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above |
 
 ### Test tables
 
@@ -484,6 +512,9 @@ Consumption (F = full, P = partial, odometer / litres):
 | C14 | Void segment in a period | excluded from consumption, included in cost |
 | C15 | Two stops at the same time | stable order |
 | C16 | Cost per 100 km with a foreign-currency stop | uses `paid_total_car` |
+
+The vectors split some rows into cases (`C3a`, `C9a` to `C9c`, `C15a` to `C15c`, `F7a` to `F7d`, ...) and add a few
+edge cases; `testdata/calc/*.json` is the full list.
 
 ## 6. Authentication
 
