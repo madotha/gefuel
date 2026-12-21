@@ -188,7 +188,8 @@ audit_all() {
 
 # Builds the production image for the host architecture (BuildKit).
 image_build() {
-  docker build --quiet -f deploy/docker/Dockerfile -t gefuel:dev . >/dev/null
+  docker build --quiet --build-arg "CARGO_BUILD_JOBS=$(env_value CARGO_BUILD_JOBS 4)" \
+    -f deploy/docker/Dockerfile -t gefuel:dev . >/dev/null
   echo "Built gefuel:dev ($(docker image inspect gefuel:dev --format '{{.Size}}' | awk '{printf "%.1f MB", $1 / 1000000}'))"
 }
 
@@ -286,6 +287,7 @@ e2e_browser_tests() {
   local issuer=http://oidc:9090 client_id=gefuel-e2e client_secret
   client_secret="$(LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 32)"
   docker run -d --name "$E2E_PLAYWRIGHT" --init --ipc=host --network "$web" --network-alias oidc \
+    --cpus "$(env_value DEV_PLAYWRIGHT_CPUS 2)" --memory "$(env_value DEV_PLAYWRIGHT_MEMORY 2g)" \
     --user "$HOST_UID:$HOST_GID" -e HOME=/tmp/home -e CI=1 -e E2E_BASE_URL=http://localhost:8080 \
     --tmpfs /tmp:mode=1777,exec --tmpfs /work/node_modules:mode=1777,size=2g,exec \
     -v "$ROOT/frontend/package.json:/work/package.json:ro" \
@@ -394,8 +396,63 @@ install_hooks() {
   echo "Installed $target"
 }
 
+# A setting from the environment, else from .env, else the given default.
+env_value() {
+  local name="$1" default="$2" value="${!1:-}"
+  [[ -n "$value" ]] || value="$(sed -n "s/^${name}=//p" "$ROOT/.env" | tail -n 1)"
+  echo "${value:-$default}"
+}
+
+# Heavy commands (builds, tests, checks) wait for each other, across all checkouts
+# and worktrees of this machine, so two of them never compete for memory with each
+# other and with other services. The lock is a directory (mkdir is atomic) holding
+# the holder's process id; a lock whose process is gone is taken over.
+# GEFUEL_NO_LOCK=1 skips it (emergencies only).
+HEAVY_LOCK="${GEFUEL_LOCK_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/gefuel-dev}/heavy.lock"
+heavy_lock() {
+  [[ -z "${GEFUEL_NO_LOCK:-}" && -z "${GEFUEL_HEAVY_LOCK_HELD:-}" ]] || return 0
+  mkdir -p "$(dirname "$HEAVY_LOCK")"
+  local waited=0 holder
+  until mkdir "$HEAVY_LOCK" 2>/dev/null; do
+    holder="$(cat "$HEAVY_LOCK/pid" 2>/dev/null || true)"
+    if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
+      echo "==> lock: taking over a stale lock ($(cat "$HEAVY_LOCK/label" 2>/dev/null), process $holder is gone)" >&2
+      rm -rf "$HEAVY_LOCK"
+      continue
+    fi
+    if (( waited == 0 )); then
+      echo "==> lock: waiting for $(cat "$HEAVY_LOCK/label" 2>/dev/null || echo 'another heavy command') to finish" >&2
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+  echo "$$" >"$HEAVY_LOCK/pid"
+  echo "$1 ($ROOT)" >"$HEAVY_LOCK/label"
+  (( waited == 0 )) || echo "==> lock: got it after ${waited}s" >&2
+  export GEFUEL_HEAVY_LOCK_HELD=1
+}
+heavy_unlock() {
+  [[ "$(cat "$HEAVY_LOCK/pid" 2>/dev/null)" == "$$" ]] && rm -rf "$HEAVY_LOCK"
+  return 0
+}
+
 cmd="${1:-help}"
 [[ $# -gt 0 ]] && shift
+
+# Heavy commands run in a child process while this one holds the lock, so the
+# commands' own traps (e2e clean-up) cannot remove the lock's release.
+case "$cmd" in
+  check|test|e2e|ci|image|build|cargo|npm|prepare|openapi|fmt)
+    if [[ -z "${GEFUEL_NO_LOCK:-}" && -z "${GEFUEL_HEAVY_LOCK_HELD:-}" ]]; then
+      heavy_lock "./dev $cmd${*:+ $*}"
+      trap heavy_unlock EXIT
+      trap 'heavy_unlock; exit 130' INT TERM
+      status=0
+      "$ROOT/dev" "$cmd" "$@" || status=$?
+      exit "$status"
+    fi
+    ;;
+esac
 
 case "$cmd" in
   up)     "${COMPOSE[@]}" up -d --wait db ;;

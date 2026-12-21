@@ -32,6 +32,10 @@ services:
     image: gefuel-dev-rust:1.100.1
     profiles: ["tools"]
     <<: *host-user
+    # Limits keep builds from starving other services on the same machine
+    # (see DEV_RUST_CPUS, DEV_RUST_MEMORY and CARGO_BUILD_JOBS in .env.example).
+    cpus: ${DEV_RUST_CPUS:-4}
+    mem_limit: ${DEV_RUST_MEMORY:-4g}
     volumes:
       - ..:/work
       - cargo-registry:/usr/local/cargo/registry
@@ -42,6 +46,7 @@ services:
       # Build from the committed query metadata (backend/.sqlx) so cargo works
       # without a running database; `./dev prepare` refreshes it.
       SQLX_OFFLINE: "true"
+      CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-4}
       # Settings for `./dev serve` (cargo run); the built frontend is served from
       # frontend/build. Tests do not read these (they pass their own settings).
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
@@ -61,6 +66,8 @@ services:
     image: gefuel-dev-node:26.15.0
     profiles: ["tools"]
     <<: *host-user
+    cpus: ${DEV_NODE_CPUS:-2}
+    mem_limit: ${DEV_NODE_MEMORY:-2g}
     volumes:
       - ..:/work
       # node_modules in a volume: faster than the macOS file share, and Linux-only

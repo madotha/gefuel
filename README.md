@@ -129,6 +129,11 @@ The only prerequisite is Docker with Compose; Rust and Node.js run in containers
 
 The first `./dev` run creates `.env` from `.env.example`.
 
+Heavy commands (builds, tests, checks) wait for each other, also across worktrees, so two of them never run at
+the same time. The development containers are limited to 4 CPUs and 4 GB (Rust), 2 CPUs and 2 GB (Node.js and the
+browser tests), and Rust compiles with 4 parallel jobs, so builds leave room for other services on the same
+machine; raise the limits in `.env` on a machine of its own.
+
 Run `./dev ci` before every merge into `main`; it records the checked tree, and the pre-push hook refuses to push
 a `main` that was not checked. `./dev e2e` builds the production image, starts it with a database and runs smoke
 checks and the browser tests (Playwright, in its official container) against it.
