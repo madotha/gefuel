@@ -34,7 +34,7 @@ Planned for the first release; what is already built is marked ✅.
 - **Statistics:** price per litre over time, consumption, how often you fuel, costs per month and per car.
 - **Shared cars:** invite others in your household to the same car.
 - ✅ **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
-- **On your phone:** installs as an app on the home screen, light and dark.
+- ✅ **On your phone:** installs as an app on the home screen, light and dark.
 - **Dashboards:** a read-only API for tiles such as Homepage (days since the last stop, price, litres).
 - **Import:** from Fuelio, Spritmonitor, LubeLogger and Fuelly; export of all your data.
 

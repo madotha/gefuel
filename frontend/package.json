@@ -12,10 +12,11 @@
 		"build": "vite build",
 		"preview": "vite preview --host",
 		"i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide",
-		"check": "npm run i18n && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check": "npm run i18n && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.service-worker.json",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test": "vitest run",
+		"icons": "node scripts/make-icons.mjs",
 		"api-types": "openapi-typescript ../backend/openapi.json --output src/lib/api/schema.d.ts"
 	},
 	"devDependencies": {
@@ -24,6 +25,7 @@
 		"@inlang/paraglide-js": "^3.5.1",
 		"@inlang/plugin-message-format": "^4.6.4",
 		"@playwright/test": "1.66.1",
+		"@resvg/resvg-js": "2.6.2",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.5.3",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",

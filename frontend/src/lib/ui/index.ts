@@ -8,3 +8,4 @@ export { default as Notice } from './Notice.svelte';
 export { default as SegmentedControl } from './SegmentedControl.svelte';
 export { default as TextField } from './TextField.svelte';
 export { default as LanguageSwitch } from './LanguageSwitch.svelte';
+export { default as UpdateNotice } from './UpdateNotice.svelte';

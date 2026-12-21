@@ -22,6 +22,10 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   static serving of the web app), SvelteKit frontend skeleton with German and English messages, pricing
   calculations in Rust and TypeScript sharing one set of test vectors, and the quality gate (`./dev check`,
   `./dev test`, `./dev ci`, repo checks, dependency audit, pre-push hook).
+- Installable app (PWA): web manifest, icons (favicon in light and dark, 192 and 512 px for "any" and "maskable",
+  apple-touch-icon; made reproducibly by `./dev npm run icons`), and a hand-written service worker that keeps the
+  app shell for offline start. It never caches `/api` or `no-store` responses, removes old caches on update and
+  waits for the person to tap "Reload" in a small notice before a new version takes over.
 - Production image (multi-stage, distroless, non-root, multi-architecture), example install with Docker Compose
   (hardened containers, optional nightly backup with 30 daily and 12 monthly dumps) and `./dev e2e` smoke test.
 - Password login (Argon2id) with server-side sessions in a host-only cookie (30 days idle, 180 days at most),

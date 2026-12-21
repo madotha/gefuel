@@ -5,7 +5,8 @@
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Button, Notice } from '#lib/ui/index.ts';
+	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
+	import { Button, Notice, UpdateNotice } from '#lib/ui/index.ts';
 
 	let { data, children } = $props();
 
@@ -15,6 +16,8 @@
 			? failureMessage(data.failure)
 			: null
 	);
+
+	$effect(startUpdateWatch);
 
 	$effect(() => {
 		document.documentElement.lang = getLocale();
@@ -29,3 +32,4 @@
 	</div>
 {/if}
 {@render children()}
+<UpdateNotice />

@@ -26,6 +26,8 @@
 	"action_back": "Back",
 	"action_skip": "Skip",
 	"action_retry": "Try again",
+	"update_available": "New version available",
+	"update_reload": "Reload",
 	"action_logout": "Sign out",
 	"language_label": "Language",
 	"login_intro": "Sign in to {instance}.",

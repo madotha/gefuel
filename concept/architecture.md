@@ -827,11 +827,24 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### PWA and service worker
 
-- Web manifest with own icons, `display: standalone`, theme colours for light and dark.
+- Web manifest (`static/manifest.webmanifest`) with own icons, `display: standalone`; `theme-color` meta tags for
+  light and dark in `app.html`. Icons: SVG favicon (a second file for dark mode, linked with a `media` query, because
+  an inline `<style>` in an SVG would be blocked by the CSP), PNG 192 and 512 for `any` and `maskable` (white pump and
+  coral heart on teal, inside the 40 % safe zone), apple-touch-icon 180. The PNGs are made from `docs/*.svg` by
+  `frontend/scripts/make-icons.mjs` (`./dev npm run icons`, pinned resvg) and committed.
 - SvelteKit's own service worker (`src/service-worker.ts`), written by hand, no Workbox. *Why: small and readable.*
-- It caches the app shell and static files (hashed files cache-first) and answers navigations from the cached shell
-  when offline. **It never caches or answers `/api` requests.** *Why: no personal data in a cache nobody clears.*
-- Updates: a new version waits; the app shows "update available" and reloads on tap, never in the middle of a form.
+  SvelteKit 3 modules: `$app/manifest` (`immutable`, `assets`), `$app/env` (`version`), `$app/service-worker`
+  (`self`); the file has its own `tsconfig.service-worker.json`, checked by `npm run check`.
+- It pre-caches the shell (`/index.html`), the build's hashed files and the static files in one cache named by the
+  build version, answers navigations (any app route, not file paths) from the cached shell and files cache-first.
+  Nothing is cached at run time. **It never caches or answers `/api` requests**, and refuses to cache `no-store`
+  responses. *Why: no personal data in a cache nobody clears.* Old caches (prefix `gefuel-shell-`) are deleted on
+  activation; the worker claims open pages.
+- Registration is SvelteKit's own (no inline script, so the CSP needs no new hash). `/service-worker.js` is sent with
+  `Cache-Control: no-cache` and `Service-Worker-Allowed: /`.
+- Updates: a new version waits (no `skipWaiting` on its own); the app shows the notice "New version available -
+  Reload" and, on tap, sends `SKIP_WAITING`, then reloads when the new worker has taken over: never in the middle of a
+  form. It looks for a new version when the app comes back to the foreground.
 
 ### Offline queue for fuel stops
 

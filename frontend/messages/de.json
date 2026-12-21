@@ -26,6 +26,8 @@
 	"action_back": "Zurück",
 	"action_skip": "Überspringen",
 	"action_retry": "Erneut versuchen",
+	"update_available": "Neue Version verfügbar",
+	"update_reload": "Neu laden",
 	"action_logout": "Abmelden",
 	"language_label": "Sprache",
 	"login_intro": "Melde dich bei {instance} an.",

@@ -143,6 +143,14 @@ pub fn apply(policy: &SecurityPolicy, path: &str, status: StatusCode, headers: &
         HeaderName::from_static("cross-origin-resource-policy"),
         "same-origin",
     );
+    if path == "/service-worker.js" {
+        // The worker lives at the root and controls the whole app; say so explicitly.
+        set(
+            headers,
+            HeaderName::from_static("service-worker-allowed"),
+            "/",
+        );
+    }
     if policy.hsts {
         set(headers, header::STRICT_TRANSPORT_SECURITY, HSTS);
     }
@@ -222,6 +230,10 @@ mod tests {
             "/index.html",
             "/service-worker.js",
             "/manifest.webmanifest",
+            "/favicon.svg",
+            "/icon-192.png",
+            "/icon-maskable-512.png",
+            "/apple-touch-icon.png",
             "/_app/version.json",
             "/stops/1",
         ] {
@@ -269,6 +281,12 @@ mod tests {
         apply(&policy, "/invite", StatusCode::OK, &mut invite);
         assert_eq!(invite[header::REFERRER_POLICY], "no-referrer");
         assert_eq!(referrer_policy("/invitee"), "same-origin");
+
+        let mut worker = HeaderMap::new();
+        apply(&policy, "/service-worker.js", StatusCode::OK, &mut worker);
+        assert_eq!(worker["service-worker-allowed"], "/");
+        assert_eq!(worker[header::CACHE_CONTROL], "no-cache");
+        assert!(!headers.contains_key("service-worker-allowed"));
 
         let plain = SecurityPolicy {
             hsts: false,

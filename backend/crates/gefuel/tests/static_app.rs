@@ -42,6 +42,9 @@ impl Site {
         std::fs::write(dir.join("_app/immutable/entry/app.abc123.js"), "export {};").unwrap();
         std::fs::write(dir.join("_app/version.json"), "{}").unwrap();
         std::fs::write(dir.join("service-worker.js"), "// sw").unwrap();
+        std::fs::write(dir.join("manifest.webmanifest"), "{}").unwrap();
+        std::fs::write(dir.join("icon-192.png"), "png").unwrap();
+        std::fs::write(dir.join("favicon.svg"), "<svg/>").unwrap();
         std::fs::write(root.join("secret.txt"), SECRET).unwrap();
         Self { root, dir }
     }
@@ -114,6 +117,40 @@ async fn hashed_assets_are_immutable_and_the_rest_revalidates(pool: PgPool) {
         let (status, headers, _) = fetch(&app, path).await;
         assert_eq!(status, StatusCode::OK, "{path}");
         assert_eq!(header_str(&headers, "cache-control"), "no-cache", "{path}");
+    }
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn pwa_files_have_the_right_types_and_headers(pool: PgPool) {
+    let site = Site::new();
+    let app = site.app(pool, "https://gefuel.example.org");
+
+    let (status, headers, _) = fetch(&app, "/manifest.webmanifest").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(header_str(&headers, "content-type").starts_with("application/manifest+json"));
+    assert_eq!(header_str(&headers, "cache-control"), "no-cache");
+    // The CSP lets the page load it.
+    assert!(header_str(&headers, "content-security-policy").contains("manifest-src 'self'"));
+
+    let (status, headers, _) = fetch(&app, "/service-worker.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        header_str(&headers, "content-type").contains("javascript"),
+        "browsers refuse a worker script with another type"
+    );
+    assert_eq!(header_str(&headers, "cache-control"), "no-cache");
+    assert_eq!(header_str(&headers, "service-worker-allowed"), "/");
+    assert!(header_str(&headers, "content-security-policy").contains("worker-src 'self'"));
+
+    for (path, kind) in [
+        ("/icon-192.png", "image/png"),
+        ("/favicon.svg", "image/svg+xml"),
+    ] {
+        let (status, headers, _) = fetch(&app, path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(header_str(&headers, "content-type"), kind, "{path}");
+        assert_eq!(header_str(&headers, "cache-control"), "no-cache", "{path}");
+        assert!(!headers.contains_key("service-worker-allowed"), "{path}");
     }
 }
 
