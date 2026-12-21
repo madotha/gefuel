@@ -1031,3 +1031,48 @@ quick-fill form.
 4. The amount paid can be typed instead of calculated (section 5).
 5. A login through the identity provider does not ask for Gefuel's TOTP.
 6. Sessions: 30 days without use, 180 days at most.
+
+## 13. M1 build order (2026-12-21)
+
+Same rules as M0: each step is one local branch, squash-merged after `./dev ci` passes; every step ends in something
+testable. Three releases, so real stops can be logged early (M1 is done when real stops have been logged for two
+weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewed independently before the start.
+
+**Release 0.2.0: log real stops (online)**
+
+| # | Step | Done when |
+|---|---|---|
+| 1 | Consumption and currency functions in `gefuel-calc` and `frontend/src/lib/calc`, test vectors in `testdata/calc/` | Tables C1 to C17 and F1 to F9 pass in Rust and TypeScript; the property test (insertion order never changes results) runs |
+| 2 | Cars backend: migration (`cars`, `car_plates`, `car_members`; foreign keys for `users.default_car_id` and `invitations.car_id` while the tables are empty), `CarAccess<Read/Write/Own>` reading owner and members, car API (create, list, edit, delete, plates; currency locked once a car has stops; currency inherited from the user's default, else the instance's), default car (any car the user can see, owned or shared; a user with exactly one car has it as default automatically) and `PATCH /me` for the user's defaults; what happens to the default car when its car is deleted, left or the membership removed | API tests incl. the generated access matrix of section 7 with members seeded directly (no role: 404, role too low: 403) |
+| 3 | Design: mockups of the main screens (dashboard, quick-fill form, history, car switcher, tab bar) in two or three directions; runs in parallel to steps 1 and 2, the owner chooses | A chosen direction with tokens (colour, type scale, spacing, radius) and component list, written into [ux.md](ux.md) |
+| 4a | App shell in the chosen look: tab bar (dashboard, history, add, statistics as a placeholder until M3, more), top bar with the car switcher, side navigation from 1100 px, the components (tile, sheet, toast, segmented control, switch), the M0 pages restyled | Browser tests: navigation on all projects, axe, 44 px check |
+| 4b | Car pages `/cars`, `/cars/[id]`, the empty state on the dashboard and `/add` for a user without any car (invited users never see the wizard): "add your own car" or wait for a shared one, which then appears by itself; no car is forced, the wizard's "first car" page, settings for default car and currency | Browser tests: a new user adds a car from the empty state; the wizard's car page |
+| 5 | Fuel stops API: migration (`fuel_stops`, every `CHECK` final; `fx_source` includes `ecb` from the start), create with a client UUIDv7 (idempotent; the same ID with another body, car or user, or for a deleted stop, gets a defined answer), list, get, edit (`version` conflicts), delete (soft) and restore, odometer order check, pricing with coupon and typed paid amount, typed exchange rate, fuel type, station (text; optional coordinates), tags, note, consumption per stop | API tests for every rule of section 5 through the API, the idempotency cases, version conflict, child IDs of another car give 404 |
+| 6 | Quick-fill form `/add`: number fields, date and time prefilled, last odometer as hint, full/partial, coupon, typed paid amount, currency and rate, plausibility warnings, confirmation with the consumption since the last full tank; an unsent form is kept as a local draft with a retry on network errors | Browser test of the whole flow with a tap count (fixed upper bound), both languages; the draft survives a failed save |
+| 7 | History and detail: `/history` as tiles (newest first, consumption per anchor), `/history/[id]` edit with the extra fields (fuel type, station with "use my location" for the coordinates, tags, note), delete with undo, "missed previous stop" and "odometer unknown" | Browser tests: edit, delete and undo, flagged and unknown-odometer stops change the consumption as in C4 to C7 |
+| 8 | Summary endpoint per car (period averages as in C12 to C14, cost per 100 km, last stop, days since it) and the dashboard's fixed tiles with the add button | API test against the calc vectors; browser test with seeded stops |
+| 9 | `./dev migrate-check` (a dump restored into a throwaway database, migrations run), release 0.2.0, update of the homelab instance | migrate-check passes on a copy of the real data; the previous release starts on the new schema; real stops can be logged on the phone |
+
+**Release 0.3.0: family sharing**
+
+| # | Step | Done when |
+|---|---|---|
+| 10 | Sharing API: car invitations (role `member` or `read_only`), accept, change roles, remove, leave, transfer ownership, `invite_new_users = everyone` for car invitations, audit; open car invitations become void when the car is deleted or its owner changes | API tests for every invitation rule of section 7 and the void rules |
+| 11 | Sharing UI: `/cars/[id]/sharing`, link and QR code, the car variant of `/invite`, write actions hidden for read-only members, the dialog for `409` version conflicts | Browser test: share a car, the other user logs a stop; a read-only member sees no edit buttons |
+| 12 | Release 0.3.0 | Shared cars work on the instance |
+
+**Release 0.4.0: background jobs, exchange rates, offline, export (end of M1)**
+
+| # | Step | Done when |
+|---|---|---|
+| 13 | Job runner (Tokio task with a PostgreSQL advisory lock), the purge of deleted cars and stops after 30 days, ECB exchange rates (`exchange_rates`, daily file, 90-day file at first start, full history on demand, `FX_PROVIDER`, newest rate up to 7 days back, `fx_rate_required`) | Tests for the purge and for F5 to F7 against stored rates; the fetcher is tested against saved ECB files, never the network |
+| 14 | Offline: IndexedDB cache and outbox, sync state machine (section 8 table, incl. 403 and 404 for a car one was removed from), "not synced yet" icon and count, provisional consumption, warning on logout with a full outbox, `navigator.storage.persist()` | Vitest for the state machine (`fake-indexeddb`); browser test: create offline, go online, the stop syncs once |
+| 15 | Export: CSV per car and full JSON backup (format version, explicit units), from the settings | Golden-file tests of both formats; the JSON backup validates against its schema |
+| 16 | Release 0.4.0 | M1 is done once real stops have been logged for two weeks |
+
+Notes:
+
+- Units stay km and litres (section 4); `cars.distance_unit` and `volume_unit` are left out until other units come.
+- Car photos (`car_photos`) wait until after M1; the car pages show the placeholder.
+- The JSON backup's round trip (export, wipe, import) needs the import, so its test comes with M4; step 15 fixes the
+  format.
