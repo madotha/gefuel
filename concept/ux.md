@@ -3,7 +3,7 @@
 ## Look
 
 - iOS-native look, simple, modern, natural; reference: the Apple Health app.
-- Default colour: bright teal. Custom colours after the MVP.
+- Default colour: bright teal. Custom colours after the MVP, later perhaps more of the app's look (not only colours).
 - Light and dark mode, following the system by default.
 
 ## Phone rules
@@ -26,4 +26,4 @@
 
 ## Future native apps
 
-- Native iOS and Android apps (offline use, sync) are possible later on the same API; not a current priority.
+- Native iOS and Android apps (offline use, sync) are possible later on the same API; not a current priority. A native app could also work offline on its own and sync to iCloud or to a Gefuel instance of the user's choice.
