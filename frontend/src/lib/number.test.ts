@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { decimalText, editableNumber, formatDate, formatNumber, regionLocale } from './number.ts';
+
+describe('decimalText', () => {
+	it.each([
+		['55', '55'],
+		['55,5', '55.5'],
+		['55.50', '55.50'],
+		[' 0,5 ', '0.5'],
+		['12.345', '12345'],
+		['12,345', '12345'],
+		['12’345', '12345'],
+		["12'345,6", '12345.6'],
+		['12 345.6', '12345.6'],
+		['1.234.567', '1234567'],
+		['1.234,5', '1234.5'],
+		['1,234.5', '1234.5'],
+		// Not thousands, so three decimals: the server says there are too many.
+		['0,123', '0.123']
+	])('%s is %s', (typed, expected) => {
+		expect(decimalText(typed)).toBe(expected);
+	});
+
+	it.each(['', 'abc', '-5', '1e3', ',5', '5,', '1,2,3', '12.34,5', '1.2.3', '1,2.3.4'])(
+		'%s is no number',
+		(typed) => {
+			expect(decimalText(typed)).toBeNull();
+		}
+	);
+
+	it('reads back what an input is filled with', () => {
+		for (const locale of ['de-CH', 'de-DE', 'en-GB']) {
+			for (const value of ['55.5', '0.25', '1000', '9999999.9']) {
+				expect(decimalText(editableNumber(value, locale)), `${value} ${locale}`).toBe(value);
+			}
+		}
+	});
+});
+
+describe('for the screen', () => {
+	it('takes the region of the browser', () => {
+		expect(regionLocale('de', ['en-US', 'de-CH', 'de'])).toBe('de-CH');
+		expect(regionLocale('de', ['fr-CH'])).toBe('de');
+		expect(formatNumber('12345.6', 'de-DE')).toBe('12.345,6');
+		// The apostrophe differs between ICU versions.
+		expect(formatNumber('12345.6', 'de-CH')).toMatch(/^12['’]345\.6$/);
+	});
+
+	it('shows a date as it is, in every time zone', () => {
+		expect(formatDate('2024-02-29', 'de-DE')).toBe('29.02.2024');
+	});
+});

@@ -1195,6 +1195,11 @@ export interface components {
         /** @description The signed-in user's own account. */
         MeResponse: {
             /**
+             * @description The version of the running server. Only here, for signed-in users:
+             *     nothing public names it (see `/instance` and `/health`).
+             */
+            app_version: string;
+            /**
              * @description May create invitations (`POST /invitations`): an instance admin, or
              *     anyone while the instance lets everyone invite.
              */
@@ -1215,6 +1220,11 @@ export interface components {
             display_name: string;
             /** Format: uuid */
             id: string;
+            /**
+             * @description The instance's default currency: what new cars get while
+             *     `default_currency` is `None`, so a form can prefill it.
+             */
+            instance_currency: string;
             is_admin: boolean;
             /** @description `None`: the instance default. */
             language?: string | null;

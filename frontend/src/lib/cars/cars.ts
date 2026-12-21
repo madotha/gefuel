@@ -1,4 +1,4 @@
-import type { Car } from '#lib/api/client.ts';
+import type { Car, FuelType } from '#lib/api/client.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { CarChoice } from '#lib/ui/CarSheet.svelte';
 
@@ -14,13 +14,23 @@ export function activeCar(cars: Car[] | null, defaultId: string | null | undefin
 /** Whether the user may log stops for the car. Convenience only: the server decides. */
 export const canLog = (car: Car | null): boolean => car !== null && car.role !== 'read_only';
 
-const fuel: Record<Car['fuel_type'], () => string> = {
+const fuel: Record<FuelType, () => string> = {
 	petrol: m.fuel_petrol,
 	diesel: m.fuel_diesel,
 	lpg: m.fuel_lpg,
 	cng: m.fuel_cng,
 	other: m.fuel_other
 };
+export const fuelTypes = Object.keys(fuel) as FuelType[];
+export const fuelName = (type: FuelType): string => fuel[type]();
+
+/** The role on a shared car; nothing on one's own. */
+const roleName = (role: Car['role']): string | undefined =>
+	role === 'member'
+		? m.car_role_member()
+		: role === 'read_only'
+			? m.car_role_read_only()
+			: undefined;
 
 /** A car as the car sheet and the car list show it. */
 export function carChoice(car: Car, defaultId: string | null | undefined): CarChoice {
@@ -33,11 +43,6 @@ export function carChoice(car: Car, defaultId: string | null | undefined): CarCh
 		id: car.id,
 		name: car.name,
 		detail: parts.join(' · '),
-		badge:
-			car.role === 'member'
-				? m.car_role_member()
-				: car.role === 'read_only'
-					? m.car_role_read_only()
-					: undefined
+		badge: roleName(car.role)
 	};
 }

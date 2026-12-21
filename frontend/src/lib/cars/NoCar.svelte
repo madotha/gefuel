@@ -15,7 +15,7 @@
 <div class="stack">
 	<EmptyState title={m.home_no_car_title()} text={m.home_no_car_text()}>
 		{#snippet action()}
-			<Button variant="light" size="large" href={resolve('/cars')}>
+			<Button variant="light" size="large" href={resolve('/cars/new')}>
 				<Icon name="plus" size={20} weight={2.6} />
 				{m.home_no_car_action()}
 			</Button>

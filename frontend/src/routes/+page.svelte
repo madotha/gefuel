@@ -4,6 +4,7 @@
 	import CarSwitcher from '#lib/cars/CarSwitcher.svelte';
 	import NoCar from '#lib/cars/NoCar.svelte';
 	import { activeCar, canLog } from '#lib/cars/cars.ts';
+	import { carNotice } from '#lib/cars/notice.ts';
 	import { carSheet } from '#lib/cars/sheet.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
@@ -11,6 +12,7 @@
 
 	let { data } = $props();
 
+	const notice = carNotice.take();
 	const car = $derived(activeCar(data.cars, data.me?.default_car_id));
 </script>
 
@@ -28,6 +30,8 @@
 				{m.home_failed_code_attempts({ count: String(lastLogin.failedCodeAttempts) })}
 			</Notice>
 		{/if}
+
+		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 
 		<div class="stack">
 			{#if data.cars === null}

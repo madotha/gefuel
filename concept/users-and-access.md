@@ -40,5 +40,6 @@
 ## First-run setup wizard
 
 - Default user `admin`; initial password from the environment, or if unset generated and printed once to the container log.
-- The wizard forces a new password, then guides through the basic instance setup.
+- The wizard forces a new password, then guides through the basic instance setup and
+  offers to add the first car (can be skipped). Invited users never see the wizard.
 - Documented in the wiki.

@@ -923,6 +923,12 @@ async fn the_first_car_becomes_the_default(pool: PgPool) {
     let reply = me(&app, &token).await;
     assert_eq!(reply["default_car_id"], Value::Null);
     assert_eq!(reply["default_currency"], Value::Null);
+    // What a new car gets then, for the form to prefill.
+    let instance: String = sqlx::query_scalar("SELECT default_currency FROM instance_settings")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(reply["instance_currency"], instance.trim());
 
     let first = id_of(
         &create_car(

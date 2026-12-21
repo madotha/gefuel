@@ -144,6 +144,7 @@ function pairs(tokens: Record<string, string>, isDark: boolean) {
 		['secondary text on the wash', c('text-secondary'), wash, AA],
 		['accent text on the wash', c('accent-text'), wash, AA],
 		['error on a card', c('danger'), card, AA],
+		['button that deletes', c('danger'), c('surface'), AA],
 		['key number on a card', c('text'), card, AAA],
 		['secondary text on a card', c('text-secondary'), card, AA],
 		['accent text on a card', c('accent-text'), card, AA],

@@ -48,6 +48,9 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'user_disabled') return m.error_user_disabled();
 			if (failure.code === 'target_is_admin') return m.error_target_is_admin();
 			if (failure.code === 'single_sign_on_only') return m.error_single_sign_on_only();
+			if (failure.code === 'version_conflict') return m.error_version_conflict();
+			if (failure.code === 'currency_locked') return m.error_currency_locked();
+			if (failure.code === 'too_many_plates') return m.error_too_many_plates();
 			if (failure.code === 'not_found') return m.error_not_found();
 			return failure.requestId === null
 				? m.error_unexpected()
@@ -108,9 +111,32 @@ export function fieldMessage(field: string, code: string): string {
 			return m.field_username_reserved();
 		case 'display_name:invalid':
 		case 'note:invalid':
+		case 'name:invalid':
+		case 'plate:invalid':
 			return m.field_text_invalid();
+		case 'currency:unknown_currency':
 		case 'default_currency:unknown_currency':
 			return m.field_currency_unknown();
+		case 'currency:locked':
+			return m.error_currency_locked();
+		case 'fuel_type:required':
+			return m.field_choose();
+		case 'default_car_id:unknown':
+			return m.field_car_unknown();
+		case 'plate:taken':
+			return m.field_plate_taken();
+		case 'plate:too_long':
+			return m.field_plate_too_long();
+		case 'tank_capacity_l:out_of_range':
+			return m.field_tank_out_of_range();
+		case 'tank_capacity_l:too_many_decimals':
+			return m.field_two_decimals();
+		case 'purchase_odometer_km:out_of_range':
+			return m.field_odometer_out_of_range();
+		case 'purchase_odometer_km:too_many_decimals':
+			return m.field_one_decimal();
+		case 'purchase_date:out_of_range':
+			return m.field_purchase_date_out_of_range();
 		case 'default_language:unsupported':
 			return m.field_language_unsupported();
 	}
@@ -123,6 +149,8 @@ export function fieldMessage(field: string, code: string): string {
 			return field === 'password' || field.endsWith('_password')
 				? m.field_password_too_long()
 				: m.field_name_too_long();
+		case 'invalid_number':
+			return m.field_number_invalid();
 		case 'too_common':
 			return m.field_password_too_common();
 		case 'same_as_username':

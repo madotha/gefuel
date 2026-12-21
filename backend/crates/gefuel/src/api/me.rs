@@ -63,6 +63,12 @@ pub struct MeResponse {
     pub default_car_id: Option<Uuid>,
     /// The currency new cars get (ISO 4217). `None`: the instance's default.
     pub default_currency: Option<String>,
+    /// The instance's default currency: what new cars get while
+    /// `default_currency` is `None`, so a form can prefill it.
+    pub instance_currency: String,
+    /// The version of the running server. Only here, for signed-in users:
+    /// nothing public names it (see `/instance` and `/health`).
+    pub app_version: String,
 }
 
 impl From<Profile> for MeResponse {
@@ -79,6 +85,8 @@ impl From<Profile> for MeResponse {
             can_invite: profile.can_invite,
             default_car_id: profile.default_car_id,
             default_currency: profile.default_currency,
+            instance_currency: profile.instance_currency,
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
         }
     }
 }

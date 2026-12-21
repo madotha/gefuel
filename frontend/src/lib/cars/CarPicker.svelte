@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, failureOf, redirectFor, type Car } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
@@ -27,7 +27,8 @@
 		busy = true;
 		try {
 			await api.setDefaultCar(id);
-			await invalidateAll();
+			// Keeps page.state, so closing the sheet also takes its history entry away.
+			await refreshAll();
 			carSheet.close();
 		} catch (caught) {
 			const failure = failureOf(caught);
@@ -66,7 +67,7 @@
 		add: m.car_add(),
 		manage: m.car_manage()
 	}}
-	addHref={resolve('/cars')}
+	addHref={resolve('/cars/new')}
 	manageHref={resolve('/cars')}
 	onpick={pick}
 	onlink={follow}

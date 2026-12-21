@@ -16,11 +16,11 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo } from '#lib/nav.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import CarDefaults from '#lib/cars/CarDefaults.svelte';
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { providerName } from '#lib/sso/name.ts';
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
 	import SsoConnect from '#lib/sso/SsoConnect.svelte';
-	import { version } from '#lib/version.ts';
 	import RecoveryRenew from '#lib/totp/RecoveryRenew.svelte';
 	import TotpEnrol from '#lib/totp/TotpEnrol.svelte';
 	import {
@@ -300,6 +300,10 @@
 		</form>
 	{/if}
 
+	{#if data.me}
+		<CarDefaults me={data.me} cars={data.cars} />
+	{/if}
+
 	{#if sso}
 		<form onsubmit={savePassword}>
 			<!-- Lets password managers store the new password under the right name. -->
@@ -517,7 +521,9 @@
 		<Invitations returnTo="settings" />
 	{/if}
 
-	<p class="version">{m.app_version({ version })}</p>
+	{#if data.me}
+		<p class="version">{m.app_version({ version: data.me.app_version })}</p>
+	{/if}
 </main>
 
 <style>

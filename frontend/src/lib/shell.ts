@@ -9,19 +9,23 @@ const parents: Record<string, TabPath> = {
 	'/admin': '/more'
 };
 
+/** The tab a page lies below, if any: also every car's page, but not the form for a new car. */
+const parentOf = (path: string): TabPath | undefined =>
+	parents[path] ?? (/^\/cars\/(?!new$)[^/]+$/.test(path) ? '/more' : undefined);
+
 export const isTab = (path: string): path is TabPath =>
 	(tabPaths as readonly string[]).includes(path);
 
 /**
  * Whether a page shows the navigation (tab bar, or side navigation on wide screens). Not without an account, and not
- * on the form (/add) and the pages before the app starts (/login, /setup, /password, /invite).
+ * on the forms (/add, /cars/new) and the pages before the app starts (/login, /setup, /password, /invite).
  */
 export function hasNavigation(path: string, signedIn: boolean): boolean {
-	return signedIn && (isTab(path) || path in parents);
+	return signedIn && (isTab(path) || parentOf(path) !== undefined);
 }
 
 /** `aria-current` of a tab: `page` on the tab itself, `true` on a page below it. */
 export function currentTab(tab: TabPath, path: string): 'page' | 'true' | undefined {
 	if (tab === path) return 'page';
-	return parents[path] === tab ? 'true' : undefined;
+	return parentOf(path) === tab ? 'true' : undefined;
 }

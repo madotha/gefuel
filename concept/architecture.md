@@ -722,6 +722,8 @@ edge cases; `testdata/calc/*.json` is the full list.
   `setup_pending` (an admin, setup not finished), and the app's routes `/login`, `/password`, `/setup` follow it.
 - `GET /api/v1/instance` is public and returns only: instance name, languages, whether OIDC is on and its display
   name, the password-login mode. No version, no user data.
+- The app's version is only in the answers to signed-in users (`app_version` in `GET /me`, for the settings). It is not
+  compiled into the web app either: its files are public. *Why: a version helps an attacker pick exploits.*
 
 ### Rate limiting and lockout
 
@@ -881,7 +883,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### Routes
 
-`/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/cars`, `/cars/[id]`, `/cars/[id]/sharing`,
+`/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/cars`, `/cars/new`, `/cars/[id]`,
+`/cars/[id]/sharing`,
 `/settings`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
 - The root layout loads `/api/v1/me`, `/api/v1/instance` and (signed in) `/api/v1/cars`, and redirects to `/login` or
@@ -890,14 +893,18 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the car
   switcher. From 1100 px the same navigation stands at the side, plain for now: a detailed desktop design comes later.
 - "More" leads to the cars, the settings, the administration (admins only), the language and signing out.
-- The navigation is shown on the tabs and the pages below them (`/cars`, `/settings`, `/admin`), not on the form
-  (`/add`) and the pages before the app starts (`/login`, `/setup`, `/password`, `/invite`). `src/lib/shell.ts`
+- The navigation is shown on the tabs and the pages below them (`/cars`, `/cars/[id]`, `/settings`, `/admin`), not on
+  the forms (`/add`, `/cars/new`) and the pages before the app starts (`/login`, `/setup`, `/password`, `/invite`). `src/lib/shell.ts`
   decides it in one place.
 - "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/cars`,
-  `/settings` and `/admin` to `/more`, `/add` to the dashboard). A view inside a page (an opened list item, such as a
-  user in the administration, or the car sheet) is a history entry of its own, so the phone's back gesture and the
+  `/settings` and `/admin` to `/more`, `/cars/[id]` and `/cars/new` to `/cars`, `/add` to the dashboard). The app
+  remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not change
+  where its "Back" leads. `/cars/new` returns to whatever page it was opened from. A view inside a page (an opened list item, such as a
+  user in the administration, the form or the delete question on a car's page, or the car sheet) is a history entry of its own, so the phone's back gesture and the
   button lead to the same place.
+- After a version conflict the car's form merges field by field (`src/lib/cars/form.ts`): typed values stay, untouched
+  fields take the current value, both are named, and the next save sends the current version.
 - The active car is the account's default car (`default_car_id`); choosing one in the car sheet sets it with
   `PATCH /me`. With several cars and no default the app asks and never guesses. *Why: a stop must not end up on the
   wrong car.* Without an active car, or on a car the user may only read, the add button is dimmed (`aria-disabled`).
@@ -917,7 +924,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   presentational only: texts, resolved addresses and callbacks come from the caller. Shell: tab bar, top bar, car
   pill, car sheet, sheet, update notice. Content: hero card, stat tile, sparkline tile, list group with cells, month
   header, stop row, status pill (value, partial, pending), empty state, info card, notice (error, warning, info).
-  Forms: button, text field, number row, segmented control, switch row, form footer with the calculated value. The
+  Forms: button, text field, select field (native picker, for rare choices), disclosure (optional fields), number row, segmented control, switch row, form footer with the calculated value. The
   toast comes with the first step that needs it (undo, M1 step 7).
 - System font stack. *Why: looks native on each platform and loads no font.*
 - **Tokens** live in `src/app.css` only, in groups: accent, neutrals, finish, fonts and type scale, spacing, shape,
@@ -947,6 +954,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   `type="number"`. *Why: `type="number"` rejects the decimal comma in some browser and language combinations.*
 - Accepts comma and point as decimal separator; grouping characters are removed; the value is a decimal string that
   goes into the BigInt fixed-point type. Too many decimals are refused while typing.
+- The optional numbers of a car use the plain text field with the same rules (`src/lib/number.ts`; with at most two
+  decimals, a separator before exactly three digits groups thousands).
 - `enterkeyhint` moves through the form (litres, price, odometer, save). Date and time use the native picker.
 
 ### PWA and service worker

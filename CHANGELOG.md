@@ -16,7 +16,15 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   `testdata/calc/`): segments between full fills with a known odometer, partial fills, missed stops and stops
   without odometer, consumption per stop and per period, cost per 100 km; exchange rates (same currency, ECB cross
   rate, typed rate) and the conversion of the amount paid into the car's currency.
-- Cars (API only, no pages yet): `GET`/`POST /cars`, `GET`/`PUT`/`DELETE /cars/{car_id}` and the plates
+- Car pages: the list (own and shared cars with role, fuel type, plates and the default car), a form to add a car (name,
+  fuel type and prefilled currency; tank size, plate, purchase date and odometer optional), and a page per car where
+  the owner edits it, manages up to 10 plates, makes it the default car or deletes it for everyone. Members see it
+  without the controls. An edit that meets a change from another device keeps what was typed and names what differs.
+- The setup wizard ends with adding the first car, which can be skipped; without a car the dashboard and the form for a
+  fuel stop lead straight to adding one.
+- Settings: default car and currency for new cars. `GET /me` also returns the instance's currency
+  (`instance_currency`) for the form.
+- Cars (API): `GET`/`POST /cars`, `GET`/`PUT`/`DELETE /cars/{car_id}` and the plates
   (`/cars/{car_id}/plates`, up to 10 per car, stored in capitals). Each car has exactly one owner; members and
   read-only members (shared cars) come with the sharing in 0.3.0 and are already part of the schema and of every
   access check: no role gives 404, a role that is too low 403, and an instance admin sees no car contents.
@@ -33,13 +41,15 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   surfaces with "reduce transparency" or without browser support. The settings, administration, login, setup,
   password and invitation pages are restyled.
 - Car switcher: a sheet with the cars you own or that are shared with you; choosing one makes it the default car. The
-  dashboard shows what is missing: no car yet, no car chosen, or no fuel stop yet. History, statistics, the form for a
-  fuel stop and the car pages are placeholders until their steps.
+  dashboard shows what is missing: no car yet, no car chosen, or no fuel stop yet. History, statistics and the form for
+  a fuel stop are placeholders until their steps.
 - The tab "More" with cars, settings, administration, language and signing out (before on the start page).
-- The settings show the app's version at the bottom.
+- The settings show the app's version at the bottom. It comes from `GET /me` (`app_version`), so only signed-in users
+  learn it.
 
 ### Changed
 
+- All texts say "Fahrzeug" / "vehicle" instead of "Auto" / "car": Gefuel is also for motorbikes, mopeds and others.
 - "Back" in the settings and the administration is now at the top and leads to the tab the page was opened from.
 
 ## [0.1.3] - 2026-12-21

@@ -12,15 +12,17 @@
 		options: Option[];
 		value?: string;
 		name?: string;
+		/** Shown below the options and announced with the group. */
+		error?: string;
 	}
 
-	let { label, options, value = $bindable(''), name }: Props = $props();
+	let { label, options, value = $bindable(''), name, error }: Props = $props();
 
 	const id = $props.id();
 </script>
 
 <!-- Native radio buttons: keyboard and screen readers work without extra code. -->
-<fieldset>
+<fieldset aria-describedby={error ? `${id}-error` : undefined}>
 	<legend>{label}</legend>
 	<div class="segments">
 		{#each options as option (option.value)}
@@ -30,6 +32,7 @@
 			</label>
 		{/each}
 	</div>
+	{#if error}<p id="{id}-error">{error}</p>{/if}
 </fieldset>
 
 <style>
@@ -74,6 +77,11 @@
 		opacity: 0;
 		margin: 0;
 		cursor: pointer;
+	}
+	p {
+		margin-top: var(--space-1);
+		font-size: var(--text-footnote);
+		color: var(--danger);
 	}
 	label:has(input:checked) {
 		background: var(--control-thumb);

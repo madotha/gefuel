@@ -14,6 +14,8 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	can_invite: true,
 	default_car_id: null,
 	default_currency: null,
+	instance_currency: 'EUR',
+	app_version: '1.2.3',
 	...overrides
 });
 

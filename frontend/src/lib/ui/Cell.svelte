@@ -7,6 +7,8 @@
 		label?: string;
 		/** Small text below the label. */
 		hint?: string;
+		/** A second small line. */
+		note?: string;
 		/** Right-aligned value; use `children` for richer content such as an input. */
 		value?: string;
 		icon?: IconName;
@@ -17,7 +19,7 @@
 		children?: Snippet;
 	}
 
-	let { label, hint, value, icon, href, onclick, children }: Props = $props();
+	let { label, hint, note, value, icon, href, onclick, children }: Props = $props();
 </script>
 
 {#snippet content()}
@@ -26,6 +28,7 @@
 		<span class="label">
 			<span>{label}</span>
 			{#if hint}<span class="hint">{hint}</span>{/if}
+			{#if note}<span class="hint">{note}</span>{/if}
 		</span>
 	{/if}
 	{#if children}

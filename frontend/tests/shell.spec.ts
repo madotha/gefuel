@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { checkPage, expect, test } from './fixtures.ts';
+import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
 import {
 	expectHome,
 	expectMore,
 	firstRunToTotpStep,
 	newPassword,
 	newUsername,
-	openFromMore
+	openFromMore,
+	skipCar
 } from './totp-flow.ts';
 
 /**
@@ -18,11 +19,11 @@ import {
 const navigation = (page: Page) =>
 	page.getByRole('navigation', { name: 'Hauptnavigation', exact: true });
 const tab = (page: Page, name: string) => navigation(page).getByRole('link', { name, exact: true });
-const pill = (page: Page) => page.getByRole('button', { name: /: Auto wechseln$/ });
-const sheet = (page: Page) => page.getByRole('dialog', { name: 'Auto wählen', exact: true });
+const pill = (page: Page) => page.getByRole('button', { name: /: Fahrzeug wechseln$/ });
+const sheet = (page: Page) => page.getByRole('dialog', { name: 'Fahrzeug wählen', exact: true });
 const pageTitle = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 
-/** A new car, made by the app's own API as the signed-in user (its page comes later). */
+/** A new car, made by the app's own API as the signed-in user (its page has tests/cars.spec.ts). */
 async function addCar(page: Page, name: string, fuel: string): Promise<void> {
 	const status = await page.evaluate(
 		async (body) => {
@@ -36,22 +37,6 @@ async function addCar(page: Page, name: string, fuel: string): Promise<void> {
 		{ name, fuel_type: fuel }
 	);
 	expect(status).toBe(201);
-}
-
-/** Nothing is wider than the window. */
-async function expectNoOverflow(page: Page, what: string): Promise<void> {
-	const wide = await page.evaluate(() => {
-		const width = document.documentElement.clientWidth;
-		const found = [...document.querySelectorAll('body *')]
-			.filter((element) => {
-				if (element.closest('.visually-hidden, #svelte-announcer, svg')) return false;
-				const box = element.getBoundingClientRect();
-				return box.width > 0 && (box.right > width + 1 || box.left < -1);
-			})
-			.map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 30)}`);
-		return { found, scroll: document.documentElement.scrollWidth - width };
-	});
-	expect(wide, what).toEqual({ found: [], scroll: 0 });
 }
 
 test('the login page has no navigation', async ({ page }) => {
@@ -69,22 +54,24 @@ test('tabs, "Back", the states without a car and without stops, and the car swit
 	await firstRunToTotpStep(page);
 	await expect(navigation(page)).toHaveCount(0);
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
-	await page.getByRole('button', { name: 'Einrichtung abschließen', exact: true }).click();
+	await skipCar(page);
 	await expectHome(page);
 
 	// No car: the way to one's own, the hint about shared ones, the add button does nothing.
-	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Auto' })).toBeVisible();
-	await expect(page.getByText('Wartest du auf ein geteiltes Auto?', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Fahrzeug' })).toBeVisible();
+	await expect(
+		page.getByText('Wartest du auf ein geteiltes Fahrzeug?', { exact: true })
+	).toBeVisible();
 	const add = tab(page, 'Tankstopp erfassen');
 	await expect(add).toHaveAttribute('aria-disabled', 'true');
 	await add.click({ force: true });
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('main').getByText('Tankstopp erfassen')).toHaveCount(0);
 	await checkPage(page);
-	await page.getByRole('link', { name: 'Eigenes Auto hinzufügen', exact: true }).click();
-	await expect(pageTitle(page, 'Autos')).toBeVisible();
+	await page.getByRole('link', { name: 'Eigenes Fahrzeug hinzufügen', exact: true }).click();
+	await expect(pageTitle(page, 'Neues Fahrzeug')).toBeVisible();
 	await checkPage(page);
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await page.getByRole('button', { name: 'Abbrechen', exact: true }).click();
 	await expectHome(page);
 
 	// The tabs.
@@ -134,12 +121,12 @@ test('tabs, "Back", the states without a car and without stops, and the car swit
 
 	// A car appears by itself when the app comes back to the foreground: no stops yet.
 	await tab(page, 'Übersicht').click();
-	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Auto' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Fahrzeug' })).toBeVisible();
 	await addCar(page, 'Kombi', 'petrol');
 	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Tankstopp' })).toBeVisible();
 	await expect(page.getByText('Erfasse den ersten Tankstopp für Kombi.')).toBeVisible();
-	await expect(pill(page)).toHaveAccessibleName('Kombi: Auto wechseln');
+	await expect(pill(page)).toHaveAccessibleName('Kombi: Fahrzeug wechseln');
 	await expect(add).not.toHaveAttribute('aria-disabled');
 	await checkPage(page);
 
@@ -198,11 +185,11 @@ test('tabs, "Back", the states without a car and without stops, and the car swit
 		.getByRole('button', { name: /^Zweitwagen/ })
 		.click();
 	await expect(sheet(page)).toBeHidden();
-	await expect(pill(page)).toHaveAccessibleName('Zweitwagen: Auto wechseln');
+	await expect(pill(page)).toHaveAccessibleName('Zweitwagen: Fahrzeug wechseln');
 	await expect(pill(page)).toBeFocused();
 	await expect(page.getByText('Erfasse den ersten Tankstopp für Zweitwagen.')).toBeVisible();
 	await page.reload();
-	await expect(pill(page)).toHaveAccessibleName('Zweitwagen: Auto wechseln');
+	await expect(pill(page)).toHaveAccessibleName('Zweitwagen: Fahrzeug wechseln');
 
 	// The back gesture, the close button and a tap beside the sheet close it, on the same page.
 	await pill(page).click();
@@ -221,9 +208,9 @@ test('tabs, "Back", the states without a car and without stops, and the car swit
 
 	// From the sheet to the cars, and back to the page it was opened on, without the sheet.
 	await pill(page).click();
-	await sheet(page).getByRole('link', { name: 'Alle Autos verwalten', exact: true }).click();
-	await expect(pageTitle(page, 'Autos')).toBeVisible();
-	await expect(page.getByText('Diesel · dein Auto · Standard', { exact: true })).toBeVisible();
+	await sheet(page).getByRole('link', { name: 'Alle Fahrzeuge verwalten', exact: true }).click();
+	await expect(pageTitle(page, 'Fahrzeuge')).toBeVisible();
+	await expect(page.getByText('Diesel · dein Fahrzeug · Standard', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
 	await expectHome(page);
 	await expect(sheet(page)).toBeHidden();
@@ -243,7 +230,16 @@ test('small windows, very large text and less transparency', async ({ page, brow
 		[320, 568, '200%']
 	] as const) {
 		await page.setViewportSize({ width, height });
-		for (const path of ['/', '/history', '/more', '/cars', '/settings', '/admin', '/add']) {
+		for (const path of [
+			'/',
+			'/history',
+			'/more',
+			'/cars',
+			'/cars/new',
+			'/settings',
+			'/admin',
+			'/add'
+		]) {
 			const what = `${path} at ${width}x${height}, text ${text}`;
 			await page.goto(path);
 			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

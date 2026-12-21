@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  (SELECT a.car_id FROM car_access a\n                   WHERE a.user_id = u.id AND a.car_id = u.default_car_id) AS default_car_id,\n                  u.default_currency\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
+  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  (SELECT a.car_id FROM car_access a\n                   WHERE a.user_id = u.id AND a.car_id = u.default_car_id) AS default_car_id,\n                  u.default_currency, s.default_currency AS instance_currency\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
   "describe": {
     "columns": [
       {
@@ -119,6 +119,17 @@
             "name": "default_currency"
           }
         }
+      },
+      {
+        "ordinal": 12,
+        "name": "instance_currency",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "default_currency"
+          }
+        }
       }
     ],
     "parameters": {
@@ -138,8 +149,9 @@
       null,
       null,
       null,
-      true
+      true,
+      false
     ]
   },
-  "hash": "e2ec6d599ca37987bfdc17b73c7db9943cc0befbf2d179851ec85b0bc9dc3b08"
+  "hash": "52abaaaa51774208f720d785ac3726467522c41319c8f40a1418a35c0878a085"
 }

@@ -40,7 +40,7 @@
 		if (event.key !== 'Tab') return;
 		const stops = [
 			...dialog.querySelectorAll<HTMLElement>(
-				'a[href], button:not(:disabled), input:not(:disabled)'
+				'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled)'
 			)
 		];
 		const first = stops[0];

@@ -6,9 +6,9 @@
 		/**
 		 * `filled`: the main action; `outline`: a second choice of the same weight; `tinted`:
 		 * everything next to the main action; `plain`: text only; `light`: the main action on an
-		 * accent surface (hero card, form footer).
+		 * accent surface (hero card, form footer); `danger`: deletes something.
 		 */
-		variant?: 'filled' | 'outline' | 'tinted' | 'plain' | 'light';
+		variant?: 'filled' | 'outline' | 'tinted' | 'plain' | 'light' | 'danger';
 		/** `large`: the one main action of a card or form footer, over the full width. */
 		size?: 'normal' | 'large';
 		/** Renders a link that looks like the button. The caller passes a resolved address. */
@@ -42,6 +42,9 @@
 		gap: var(--space-2);
 		min-height: 3rem;
 		min-width: var(--tap);
+		max-width: 100%;
+		/* Long words with very large text break instead of leaving the window. */
+		overflow-wrap: anywhere;
 		padding: var(--space-2) var(--space-5);
 		border: 0;
 		border-radius: var(--radius-button);
@@ -84,6 +87,12 @@
 		background: #ffffff;
 		color: var(--on-hero-button);
 		box-shadow: var(--shadow-button-light);
+	}
+	/* A solid surface: the same contrast on the page and on the sheet's glass. */
+	.danger {
+		background: var(--surface);
+		color: var(--danger);
+		box-shadow: inset 0 0 0 1.5px var(--danger);
 	}
 	button:active:not(:disabled),
 	a:active {

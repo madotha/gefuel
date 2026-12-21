@@ -50,6 +50,8 @@ pub struct Profile {
     pub default_car_id: Option<Uuid>,
     /// The user's own default currency; `None`: the instance's.
     pub default_currency: Option<String>,
+    /// The instance's default currency.
+    pub instance_currency: String,
 }
 
 pub async fn profile(
@@ -64,7 +66,7 @@ pub async fn profile(
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
                   (SELECT a.car_id FROM car_access a
                    WHERE a.user_id = u.id AND a.car_id = u.default_car_id) AS default_car_id,
-                  u.default_currency
+                  u.default_currency, s.default_currency AS instance_currency
            FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
         id,
     )

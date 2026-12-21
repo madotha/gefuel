@@ -1,16 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vitest/config';
 
-const { version } = JSON.parse(
-	readFileSync(new URL('./package.json', import.meta.url), 'utf8')
-) as { version: string };
-
 export default defineConfig({
-	// Shown in the settings, so an update can be checked.
-	define: { __APP_VERSION__: JSON.stringify(version) },
 	plugins: [
 		paraglideVitePlugin({
 			project: './project.inlang',

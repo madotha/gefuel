@@ -20,7 +20,7 @@
 
 - The active car is shown in the top bar; tap it to switch or open the car overview.
 - From there: add, edit, delete a car and set the default car.
-- Required: name, fuel type. Everything else optional (see [data-model.md](data-model.md)).
+- Required: name, fuel type; the currency is prefilled. Everything else optional (see [data-model.md](data-model.md)).
 
 ## Statistics
 

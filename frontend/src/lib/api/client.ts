@@ -36,6 +36,13 @@ export type AdminUserInfo = Schemas['AdminUserInfo'];
 export type UserPage = Schemas['UserPage'];
 export type OneTimePassword = Schemas['OneTimePassword'];
 export type Car = Schemas['CarResponse'];
+export type Plate = Schemas['PlateResponse'];
+export type FuelType = Schemas['FuelType'];
+export type CreateCar = Schemas['CreateCar'];
+export type UpdateCar = Schemas['UpdateCar'];
+export type CreatePlate = Schemas['CreatePlate'];
+export type UpdatePlate = Schemas['UpdatePlate'];
+export type UpdateProfile = Schemas['UpdateProfile'];
 
 export type Failure =
 	/**
@@ -57,6 +64,8 @@ export type Failure =
 			requestId: string | null;
 			/** Only for users_without_single_sign_on: how many users it concerns. */
 			affectedUsers?: number;
+			/** Only for version_conflict: the entry as it is now. */
+			current?: unknown;
 	  }
 	/** No answer at all (offline, server down, blocked). */
 	| { kind: 'network' };
@@ -90,6 +99,7 @@ interface ProblemBody {
 	errors?: unknown;
 	request_id?: unknown;
 	affected_users?: unknown;
+	current?: unknown;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -125,7 +135,10 @@ export function toFailure(status: number, headers: Headers, body: unknown): Fail
 		status,
 		code,
 		requestId: typeof problem.request_id === 'string' ? problem.request_id : null,
-		...(typeof problem.affected_users === 'number' ? { affectedUsers: problem.affected_users } : {})
+		...(typeof problem.affected_users === 'number'
+			? { affectedUsers: problem.affected_users }
+			: {}),
+		...(isObject(problem.current) ? { current: problem.current } : {})
 	};
 }
 
@@ -196,6 +209,8 @@ export async function request<T>(
 	throw new ApiError(toFailure(response.status, response.headers, parsed));
 }
 
+const carPath = (id: string) => `/api/v1/cars/${encodeURIComponent(id)}` as const;
+
 /** The endpoints the app uses. `fetchFn` lets SvelteKit load functions pass their own fetch. */
 export const api = {
 	instance: (fetchFn?: Fetch) =>
@@ -212,6 +227,20 @@ export const api = {
 	cars: (fetchFn?: Fetch) => request<Car[]>('GET', '/api/v1/cars', undefined, fetchFn),
 	/** The car the app shows and logs stops for. */
 	setDefaultCar: (id: string) => request<Me>('PATCH', '/api/v1/me', { default_car_id: id }),
+	/** The default car and the currency of new cars; `null`: none chosen, the instance's. */
+	updateCarDefaults: (body: Pick<UpdateProfile, 'default_car_id' | 'default_currency'>) =>
+		request<Me>('PATCH', '/api/v1/me', body),
+	createCar: (body: CreateCar) => request<Car>('POST', '/api/v1/cars', body),
+	/** Refused with version_conflict (and the car as it is now) unless `version` is the current one. */
+	updateCar: (id: string, body: UpdateCar) => request<Car>('PUT', carPath(id), body),
+	/** For everyone who sees it. There is no way back in the app. */
+	deleteCar: (id: string) => request<void>('DELETE', carPath(id)),
+	addPlate: (car: string, body: CreatePlate) =>
+		request<Plate>('POST', `${carPath(car)}/plates`, body),
+	updatePlate: (car: string, id: string, body: UpdatePlate) =>
+		request<Plate>('PUT', `${carPath(car)}/plates/${encodeURIComponent(id)}`, body),
+	deletePlate: (car: string, id: string) =>
+		request<void>('DELETE', `${carPath(car)}/plates/${encodeURIComponent(id)}`),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
 	reauthenticate: (password: string) =>
 		request<void>('POST', '/api/v1/me/reauthenticate', { password }),

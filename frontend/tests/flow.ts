@@ -23,7 +23,6 @@ export interface Words {
 	skip: string;
 	totpTitle: string;
 	carTitle: string;
-	finish: string;
 	homeTitle: string;
 	noCar: string;
 	navigation: string;
@@ -53,10 +52,9 @@ export const german: Words = {
 	next: 'Weiter',
 	skip: 'Überspringen',
 	totpTitle: 'Zwei-Faktor-Anmeldung',
-	carTitle: 'Dein erstes Auto',
-	finish: 'Einrichtung abschließen',
+	carTitle: 'Dein erstes Fahrzeug',
 	homeTitle: 'Übersicht',
-	noCar: 'Noch kein Auto',
+	noCar: 'Noch kein Fahrzeug',
 	navigation: 'Hauptnavigation',
 	more: 'Mehr',
 	signedInAs: 'Angemeldet als',
@@ -84,10 +82,9 @@ export const english: Words = {
 	next: 'Continue',
 	skip: 'Skip',
 	totpTitle: 'Two-factor sign-in',
-	carTitle: 'Your first car',
-	finish: 'Finish setup',
+	carTitle: 'Your first vehicle',
 	homeTitle: 'Overview',
-	noCar: 'No car yet',
+	noCar: 'No vehicle yet',
 	navigation: 'Main navigation',
 	more: 'More',
 	signedInAs: 'Signed in as',
@@ -141,9 +138,9 @@ export async function firstRun(page: Page, t: Words): Promise<void> {
 
 	await expect(page.getByRole('heading', { level: 1, name: t.carTitle })).toBeVisible();
 	await checkPage(page);
-	await page.getByRole('button', { name: t.finish, exact: true }).click();
+	await page.getByRole('button', { name: t.skip, exact: true }).click();
 
-	// Start page: no car yet.
+	// Skipped: start page, no car yet.
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('heading', { level: 1, name: t.homeTitle })).toBeVisible();
 	await expect(page.getByRole('heading', { level: 2, name: t.noCar })).toBeVisible();

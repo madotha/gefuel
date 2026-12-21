@@ -323,6 +323,32 @@ async fn the_instance_route_tells_only_what_the_login_page_needs(pool: PgPool) {
     assert!(!reply.json.to_string().contains(env!("CARGO_PKG_VERSION")));
 }
 
+/// The app's version helps an attacker pick exploits, so only a signed-in user
+/// sees it (`GET /me`). Every route is called signed out: neither body
+/// nor headers name it.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn only_signed_in_users_see_the_app_version(pool: PgPool) {
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
+    create_user(&pool, "driver", PASSWORD, NewUser::default()).await;
+    let app = app(pool);
+    for (method, path) in operations() {
+        let reply = hit(&app, &method, &path, None).await;
+        assert!(
+            !reply.json.to_string().contains(VERSION),
+            "{method} {path} names the version: {}",
+            reply.json
+        );
+        assert!(
+            !format!("{:?}", reply.headers).contains(VERSION),
+            "{method} {path} names the version in a header"
+        );
+    }
+    let token = login(&app, "driver", PASSWORD).await;
+    let reply = get_as("/api/v1/me", &token).send(&app).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["app_version"], VERSION);
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn the_served_document_is_the_committed_one(pool: PgPool) {
     let reply = get(&app(pool), "/api/v1/openapi.json").await;

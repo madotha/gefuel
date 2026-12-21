@@ -3,13 +3,30 @@ import { currentTab, hasNavigation } from './shell.ts';
 
 describe('navigation of the app shell', () => {
 	it('shows on the tabs and the pages below them', () => {
-		for (const path of ['/', '/history', '/stats', '/more', '/cars', '/settings', '/admin']) {
+		for (const path of [
+			'/',
+			'/history',
+			'/stats',
+			'/more',
+			'/cars',
+			'/cars/0190f5d4',
+			'/settings',
+			'/admin'
+		]) {
 			expect(hasNavigation(path, true), path).toBe(true);
 		}
 	});
 
 	it('hides on the form and on the pages before the app starts', () => {
-		for (const path of ['/add', '/login', '/setup', '/password', '/invite', '/unknown']) {
+		for (const path of [
+			'/add',
+			'/cars/new',
+			'/login',
+			'/setup',
+			'/password',
+			'/invite',
+			'/unknown'
+		]) {
 			expect(hasNavigation(path, true), path).toBe(false);
 		}
 	});
@@ -23,6 +40,7 @@ describe('navigation of the app shell', () => {
 		expect(currentTab('/', '/')).toBe('page');
 		expect(currentTab('/more', '/more')).toBe('page');
 		expect(currentTab('/more', '/settings')).toBe('true');
+		expect(currentTab('/more', '/cars/0190f5d4')).toBe('true');
 		expect(currentTab('/', '/settings')).toBeUndefined();
 	});
 });

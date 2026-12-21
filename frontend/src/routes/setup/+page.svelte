@@ -3,8 +3,17 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, failureOf, fieldErrors, redirectFor, type Failure } from '#lib/api/client.ts';
+	import {
+		api,
+		failureOf,
+		fieldErrors,
+		redirectFor,
+		type Car,
+		type Failure
+	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
+	import AddCar from '#lib/cars/AddCar.svelte';
+	import CurrencyField from '#lib/cars/CurrencyField.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale, locales } from '#lib/paraglide/runtime.js';
 	import { providerName } from '#lib/sso/name.ts';
@@ -42,6 +51,8 @@
 	// Step "sso": whether the account is linked already.
 	let ssoLinked = $state(false);
 	let ssoNotice = $state('');
+	// Step "car": added already (also before a reload), only the end of the setup is missing.
+	let car = $state<Car | null>(null);
 	const provider = $derived(providerName(data.instance));
 
 	const languageNames: Record<string, string> = { de: 'Deutsch', en: 'English' };
@@ -50,8 +61,6 @@
 		label: languageNames[value] ?? value,
 		lang: value
 	}));
-	// Proposals only; any ISO 4217 code can be typed.
-	const commonCurrencies = ['CHF', 'EUR', 'USD', 'GBP', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'HUF'];
 
 	const error = (field: string) => (errors[field] ? fieldMessage(field, errors[field]) : undefined);
 
@@ -70,6 +79,7 @@
 			const settings = await api.instanceSettings();
 			name = settings.instance_name;
 			currency = settings.default_currency;
+			car = (await api.cars())[0] ?? null;
 			totpOn = (await api.totpStatus()).enabled;
 			if (data.instance?.oidc_enabled) {
 				ssoLinked = (await api.oidcStatus()).identities.length > 0;
@@ -116,10 +126,20 @@
 		index += by;
 	}
 
+	function leaveCar(by: number) {
+		message = '';
+		index += by;
+	}
+
 	function totpDone() {
 		totpOn = true;
 		enrolling = false;
 		index += 1;
+	}
+
+	async function carAdded(added: Car) {
+		car = added;
+		await finish();
 	}
 
 	async function finish() {
@@ -166,21 +186,13 @@
 					/>
 				</Cell>
 				<Cell>
-					<TextField
+					<CurrencyField
 						label={m.setup_currency()}
 						bind:value={currency}
-						list="currencies"
-						maxlength={3}
-						autocomplete="off"
-						autocapitalize="characters"
-						spellcheck="false"
 						hint={m.setup_currency_hint()}
 						error={error('default_currency') ?? error('default_language')}
 						required
 					/>
-					<datalist id="currencies">
-						{#each commonCurrencies as code (code)}<option value={code}></option>{/each}
-					</datalist>
 				</Cell>
 			</ListGroup>
 			{#if message}<Notice>{message}</Notice>{/if}
@@ -231,16 +243,23 @@
 		</div>
 	{:else}
 		<h1 class="page-title">{m.setup_car_title()}</h1>
-		<p class="page-intro">{m.setup_car_text()}</p>
-		{#if message}<Notice>{message}</Notice>{/if}
-		<div class="actions">
-			{#if index === steps.length - 1}
+		{#if car}
+			<Notice tone="info">{m.car_added({ name: car.name })}</Notice>
+			{#if message}<Notice>{message}</Notice>{/if}
+			<div class="actions">
 				<Button onclick={finish} disabled={busy}>{m.setup_finish()}</Button>
-			{:else}
-				<Button onclick={() => (index += 1)}>{m.action_skip()}</Button>
-			{/if}
-			<Button variant="tinted" onclick={() => (index -= 1)}>{m.action_back()}</Button>
-		</div>
+				<Button variant="tinted" onclick={() => leaveCar(-1)}>{m.action_back()}</Button>
+			</div>
+		{:else}
+			<p class="page-intro">{m.setup_car_text()}</p>
+			<AddCar currency={currency.trim().toUpperCase()} onadded={carAdded}>
+				{#snippet actions()}
+					<Button variant="tinted" onclick={finish} disabled={busy}>{m.action_skip()}</Button>
+					<Button variant="tinted" onclick={() => leaveCar(-1)}>{m.action_back()}</Button>
+				{/snippet}
+			</AddCar>
+			{#if message}<Notice>{message}</Notice>{/if}
+		{/if}
 	{/if}
 </main>
 

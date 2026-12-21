@@ -152,6 +152,22 @@ export async function expectAccessible(page: Page): Promise<void> {
 	).toEqual([]);
 }
 
+/** Nothing is wider than the window. */
+export async function expectNoOverflow(page: Page, what: string): Promise<void> {
+	const wide = await page.evaluate(() => {
+		const width = document.documentElement.clientWidth;
+		const found = [...document.querySelectorAll('body *')]
+			.filter((element) => {
+				if (element.closest('.visually-hidden, #svelte-announcer, svg')) return false;
+				const box = element.getBoundingClientRect();
+				return box.width > 0 && (box.right > width + 1 || box.left < -1);
+			})
+			.map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 30)}`);
+		return { found, scroll: document.documentElement.scrollWidth - width };
+	});
+	expect(wide, what).toEqual({ found: [], scroll: 0 });
+}
+
 /** The checks every visited page goes through. */
 export async function checkPage(page: Page): Promise<void> {
 	await expectAccessible(page);

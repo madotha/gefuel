@@ -34,12 +34,36 @@
 - All texts in translation files from day one, never hard-coded; a test checks both languages have the same keys.
 - Code, comments, docs, changelog and commit messages in English.
 
+## Wording: vehicles
+
+- Gefuel is also for motorbikes, mopeds and other vehicles: every text a user sees says "Fahrzeug" (German) or
+  "vehicle" (English), never "Auto" or "car". Code, API, routes and this concept still say car; renaming them is a
+  separate, mechanical step.
+
 ## Cars in the app shell
 
 - The car switcher at the top opens a sheet with the user's cars (fuel type, whose car it is, the role on a shared
   car); a tap makes one the default car. From there also: add a car, manage all cars.
-- Without a car the dashboard offers "Add your own car" and says that a shared car appears by itself; the app looks
-  again whenever it comes back to the foreground. The add button is dimmed.
+- Without a car the dashboard offers "Add your own car", which leads straight to the form, and says that a shared car
+  appears by itself (until sharing is released: that it arrives with an update); the app looks again whenever it
+  comes back to the foreground. The add button is dimmed.
+
+## Car pages
+
+- The list shows every car the user sees: fuel type, whose car it is, the plates, the role on a shared car and which
+  one is the default.
+- Adding a car asks for the name, the fuel type (never preselected) and the currency (prefilled). Everything else is
+  folded away as "More details (optional)", with room for one plate; more plates are added on the car's page. Saving
+  or cancelling leads back to where "add" was tapped. A second car does not become the default by itself; a switch in
+  the form does that.
+- A car's page shows its details to everyone; only the owner has the controls: edit, plates (add, change, order with
+  arrow buttons, remove), delete. Everyone can make it their default car. Members read who can change it.
+- Deleting asks first and says that the car disappears for everyone it is shared with and that this cannot be undone.
+  The app has no way to restore a car, so no text may hint at one.
+- When a car changed on another device while its form was open, nothing is saved yet: the form keeps what was typed,
+  takes the current value where nothing was typed, and names every field that differs. The user saves again or takes
+  the current values.
+- A car that is gone (deleted, or no longer shared) says so on its page and leads to the list.
 
 ## Settings and invitations
 
@@ -48,7 +72,8 @@
   `display_name_changed`). Then the password: a change asks for the current one; an account that signs in through
   single sign-on only gets "Set a password" instead (confirmed with the provider, with a hint why: signing in
   also when the provider is down). Two-factor sign-in, the provider link and invitations follow.
-  The app's version stands at the very bottom, so an update can be checked.
+  Between the profile and the password: the default car (a choice only with several cars) and the currency for new
+  cars (empty means the instance's). The app's version stands at the very bottom, so an update can be checked.
 - The invitation page, when single sign-on is on: first the account (username, optional display name; the hint says
   the provider's name is used when it is left empty), then the provider button as the main action, then "Or
   with a password:" and the password fields with their own "Create account" button. Under `break_glass` only

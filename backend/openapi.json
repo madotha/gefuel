@@ -3605,9 +3605,15 @@
           "must_change_password",
           "color_mode",
           "setup_pending",
-          "can_invite"
+          "can_invite",
+          "instance_currency",
+          "app_version"
         ],
         "properties": {
+          "app_version": {
+            "type": "string",
+            "description": "The version of the running server. Only here, for signed-in users:\nnothing public names it (see `/instance` and `/health`)."
+          },
           "can_invite": {
             "type": "boolean",
             "description": "May create invitations (`POST /invitations`): an instance admin, or\nanyone while the instance lets everyone invite."
@@ -3636,6 +3642,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "instance_currency": {
+            "type": "string",
+            "description": "The instance's default currency: what new cars get while\n`default_currency` is `None`, so a form can prefill it."
           },
           "is_admin": {
             "type": "boolean"

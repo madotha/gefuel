@@ -58,6 +58,15 @@
 		color: var(--text);
 		font-size: var(--input-size);
 	}
+	/* iOS centres a date and gives the empty field no height of its own. */
+	input[type='date'] {
+		appearance: none;
+		text-align: start;
+	}
+	input[type='date']::-webkit-date-and-time-value {
+		margin: 0;
+		text-align: start;
+	}
 	input:focus-visible {
 		border-color: var(--focus);
 		outline-width: 2px;
