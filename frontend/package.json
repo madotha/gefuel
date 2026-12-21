@@ -1,6 +1,6 @@
 {
 	"name": "gefuel-frontend",
-	"version": "0.1.1-dev",
+	"version": "0.1.1",
 	"private": true,
 	"type": "module",
 	"imports": {

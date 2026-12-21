@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "gefuel"
-version = "0.1.1-dev"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "axum",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "gefuel-calc"
-version = "0.1.1-dev"
+version = "0.1.1"
 dependencies = [
  "rust_decimal",
  "serde",
