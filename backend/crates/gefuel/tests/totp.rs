@@ -881,7 +881,7 @@ async fn an_admin_can_reset_another_users_totp(pool: PgPool) {
         [(
             Some(admin_id),
             Some(bob),
-            json!({ "via": "admin", "sessions_ended": 2 })
+            json!({ "via": "admin", "sessions_ended": 2, "invitations_revoked": 0 })
         )]
     );
 }

@@ -27,9 +27,11 @@ mod auth_routes;
 pub mod extract;
 mod health;
 mod instance;
+mod invitations;
 pub mod me;
 mod oidc;
 pub mod totp;
+mod users;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -47,6 +49,7 @@ pub mod totp;
         (name = "instance", description = "Public information about this instance"),
         (name = "auth", description = "Login (password, then TOTP if it is on; or single sign-on) and logout"),
         (name = "me", description = "The signed-in user's account, sessions, second factor and single sign-on links"),
+        (name = "invitations", description = "Invitation links that let a new person create an account"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
 )]
@@ -67,6 +70,11 @@ fn public() -> OpenApiRouter<AppState> {
         // (protected by the state and the flow cookie, see `oidc`).
         .routes(routes!(oidc::start))
         .routes(routes!(oidc::callback))
+        // The invitation page: the token in the body is the credential. Strictly
+        // rate limited; every token without an open invitation gets one answer.
+        .routes(routes!(invitations::check))
+        .routes(routes!(invitations::accept))
+        .routes(routes!(invitations::accept_with_provider))
 }
 
 /// Routes for any signed-in user.
@@ -87,6 +95,8 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(oidc::start_link))
         .routes(routes!(oidc::start_reauthenticate))
         .routes(routes!(oidc::unlink))
+        .routes(routes!(invitations::create, invitations::list))
+        .routes(routes!(invitations::revoke))
 }
 
 /// Routes for instance admins, all under `/admin`.
@@ -100,6 +110,11 @@ fn admin() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::complete_setup))
         .routes(routes!(admin::reset_user_totp))
         .routes(routes!(admin::set_password_login))
+        .routes(routes!(admin::set_invite_new_users))
+        .routes(routes!(users::list))
+        .routes(routes!(users::set_disabled))
+        .routes(routes!(users::set_admin))
+        .routes(routes!(users::reset_password))
 }
 
 /// (method, full route template) of every operation in a document.

@@ -44,7 +44,8 @@ impl Token {
     }
 
     /// Accepts only the exact shape we issue; anything else is not a token.
-    fn parse(value: &str) -> Option<Self> {
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
         let valid = value.len() == TOKEN_CHARS
             && value
                 .bytes()
@@ -58,7 +59,10 @@ impl Token {
         Sha256::digest(self.0.expose().as_bytes()).to_vec()
     }
 
-    fn expose(&self) -> &str {
+    /// The token itself: for the cookie, or for the one answer that hands an
+    /// invitation link to its creator. Never logged or stored.
+    #[must_use]
+    pub fn expose(&self) -> &str {
         self.0.expose()
     }
 }

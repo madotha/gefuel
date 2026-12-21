@@ -20,6 +20,11 @@
 //!   a new sign-in at the provider); never by matching email addresses.
 //! - A user can confirm who they are at the provider instead of typing the
 //!   password (`POST /me/oidc/reauthenticate`): needed by users without one.
+//! - A person with an invitation can create their account through the
+//!   provider (`POST /invitations/accept/oidc`, purpose `signup`): the flow
+//!   keeps the invitation and the chosen username; the callback creates the
+//!   account and links the identity. With `OIDC_SIGNUP=open`, a sign-in with
+//!   an identity that is linked to nobody creates an account too.
 
 use axum::{
     Extension, Json,
@@ -40,6 +45,7 @@ use crate::{
         auth_routes::open_session,
         extract::{ApiJson, ApiPath},
     },
+    auth::username,
     auth::{
         AuthMethod, PasswordLogin, Principal, SessionState,
         attempt::{self, Kind},
@@ -47,6 +53,7 @@ use crate::{
         session::{ABSOLUTE_LIFETIME, Token, short_user_agent},
     },
     client_ip::ClientIp,
+    config::OidcSignup,
     db::{self, audit::Action},
     error::{ApiError, ProblemDoc},
     web::AppState,
@@ -67,6 +74,8 @@ enum Purpose {
     Link,
     /// The signed-in user confirms who they are (step-up).
     Reauth,
+    /// A person with an invitation creates their account.
+    Signup,
 }
 
 impl Purpose {
@@ -75,6 +84,7 @@ impl Purpose {
             Self::Login => "login",
             Self::Link => "link",
             Self::Reauth => "reauth",
+            Self::Signup => "signup",
         }
     }
 
@@ -82,15 +92,18 @@ impl Purpose {
         match stored {
             "link" => Self::Link,
             "reauth" => Self::Reauth,
+            "signup" => Self::Signup,
             _ => Self::Login,
         }
     }
 
-    /// Linking and step-up need a new sign-in at the provider.
+    /// Linking, step-up and sign-up need a new sign-in at the provider: the
+    /// person at the keyboard proves who they are, not an old session at the
+    /// provider (a shared computer).
     fn freshness(self) -> Freshness {
         match self {
             Self::Login => Freshness::Any,
-            Self::Link | Self::Reauth => Freshness::NewSignIn,
+            Self::Link | Self::Reauth | Self::Signup => Freshness::NewSignIn,
         }
     }
 }
@@ -102,6 +115,7 @@ async fn begin(
     return_to: &'static str,
     purpose: Purpose,
     user_id: Option<Uuid>,
+    signup: Option<db::oidc::Signup<'_>>,
 ) -> Result<Response, ApiError> {
     let oidc = state.oidc.as_ref().ok_or(ApiError::NotFound)?;
     let started = oidc.start(purpose.freshness()).await.map_err(|error| {
@@ -119,6 +133,7 @@ async fn begin(
             return_to,
             purpose: purpose.as_str(),
             user_id,
+            signup,
         },
     )
     .await?;
@@ -160,7 +175,30 @@ pub async fn start(State(state): State<AppState>, client: ClientIp) -> Result<Re
     }
     // Each start makes a request to the provider: limited like a login.
     attempt::limit(&state, client, Kind::Oidc).await?;
-    begin(&state, "/", Purpose::Login, None).await
+    begin(&state, "/", Purpose::Login, None, None).await
+}
+
+/// Starts a sign-up through the provider with an invitation (checked by the
+/// caller, along with the username). The callback creates the account; until
+/// then the invitation stays open. Errors return to `/invite`.
+pub(crate) async fn begin_signup(
+    state: &AppState,
+    invitation_id: Uuid,
+    username: &str,
+    display_name: &str,
+) -> Result<Response, ApiError> {
+    begin(
+        state,
+        "/invite",
+        Purpose::Signup,
+        None,
+        Some(db::oidc::Signup {
+            invitation_id,
+            username,
+            display_name,
+        }),
+    )
+    .await
 }
 
 /// What the provider sends back. Unknown parameters (such as
@@ -200,6 +238,10 @@ enum Refused {
     /// Step-up: the provider vouched for an identity that is not one of the
     /// user's.
     OtherIdentity,
+    /// Sign-up: the invitation was used, revoked or expired meanwhile.
+    InvitationInvalid,
+    /// Sign-up: someone took the username meanwhile.
+    UsernameTaken,
 }
 
 impl Refused {
@@ -213,6 +255,8 @@ impl Refused {
             Self::AlreadyLinked => "already_linked",
             Self::SignedOut => "signed_out",
             Self::OtherIdentity => "other_identity",
+            Self::InvitationInvalid => "invitation_invalid",
+            Self::UsernameTaken => "username_taken",
         }
     }
 }
@@ -229,9 +273,11 @@ struct Outcome {
 /// flow started from) when signed in, with `?oidc=linked` after linking, and
 /// with `?oidc=reauthenticated` after a step-up, and with `?oidc_error=<code>`
 /// when not (`invalid_state`, `denied`, `failed`, `unavailable`, `not_linked`,
-/// `already_linked`, `signed_out`, `other_identity`). A sign-in gets a new
-/// session (new ID) and no TOTP step; linking replaces the current session
-/// with a new one (same step-up time).
+/// `already_linked`, `signed_out`, `other_identity`; a sign-up with an
+/// invitation also `invitation_invalid`, `username_taken`, and returns to
+/// `/invite`). A sign-in or sign-up gets a new session (new ID) and no TOTP
+/// step; linking replaces the current session with a new one (same step-up
+/// time).
 #[utoipa::path(
     get,
     path = "/auth/oidc/callback",
@@ -331,6 +377,8 @@ fn return_path(stored: &str) -> &'static str {
     match stored {
         "/settings" => "/settings",
         "/setup" => "/setup",
+        "/admin" => "/admin",
+        "/invite" => "/invite",
         _ => "/",
     }
 }
@@ -437,6 +485,21 @@ async fn handle_callback(
         (Purpose::Login, _) => {
             return sign_in(state, client, headers, &verified, return_to).await;
         }
+        (Purpose::Signup, _) => {
+            let signup = match (
+                flow.invitation_id,
+                flow.signup_username.as_deref(),
+                flow.signup_display_name.as_deref(),
+            ) {
+                (Some(invitation_id), Some(username), Some(display_name)) => db::oidc::Signup {
+                    invitation_id,
+                    username,
+                    display_name,
+                },
+                _ => return refused(state, None, fail(Refused::Failed)).await,
+            };
+            return sign_up(state, client, headers, &verified, &signup, return_to).await;
+        }
         (_, Some(user_id)) => user_id,
         (_, None) => return refused(state, None, fail(Refused::Failed)).await,
     };
@@ -462,9 +525,16 @@ async fn sign_in(
 ) -> Result<Outcome, Failure> {
     let identity = &verified.identity;
     let linked = db::oidc::find_identity(&state.pool, &identity.issuer, &identity.subject).await?;
-    // Never by email or name: an identity that is not linked signs nobody in.
-    let Some(linked) = linked.filter(|linked| !linked.disabled) else {
-        return refused(state, None, Failure::Refused(return_to, Refused::NotLinked)).await;
+    // Never by email or name: an identity that is not linked signs nobody in,
+    // unless everyone the provider knows may have an account (`OIDC_SIGNUP=open`).
+    let linked = match linked {
+        Some(linked) if !linked.disabled => linked,
+        None if state.config.oidc.as_ref().map(|oidc| oidc.signup) == Some(OidcSignup::Open) => {
+            return sign_up_open(state, client, headers, verified, return_to).await;
+        }
+        _ => {
+            return refused(state, None, Failure::Refused(return_to, Refused::NotLinked)).await;
+        }
     };
     let token = Token::generate();
     let mut tx = state.pool.begin().await?;
@@ -496,6 +566,178 @@ async fn sign_in(
         location: return_to.to_owned(),
         session: Some(token),
     })
+}
+
+/// Finishes a sign-up with an invitation: creates the account (no password)
+/// with the username chosen on the invitation page, links the identity, uses
+/// up the invitation and signs the new user in, all in one transaction.
+async fn sign_up(
+    state: &AppState,
+    client: ClientIp,
+    headers: &HeaderMap,
+    verified: &Verified,
+    signup: &db::oidc::Signup<'_>,
+    return_to: &'static str,
+) -> Result<Outcome, Failure> {
+    let identity = &verified.identity;
+    let fail = |refused: Refused| Failure::Refused(return_to, refused);
+    let mut tx = state.pool.begin().await?;
+    // An identity that has an account already is refused (`already_linked`):
+    // the person signs in with that account instead of making a second one.
+    if db::oidc::find_identity(&mut *tx, &identity.issuer, &identity.subject)
+        .await?
+        .is_some()
+    {
+        drop(tx);
+        return refused(state, None, fail(Refused::AlreadyLinked)).await;
+    }
+    let Some(invitation) = db::invitations::lock_open_by_id(&mut tx, signup.invitation_id).await?
+    else {
+        drop(tx);
+        return refused(state, None, fail(Refused::InvitationInvalid)).await;
+    };
+    let Some(user_id) =
+        db::users::create(&mut *tx, signup.username, signup.display_name, None).await?
+    else {
+        drop(tx);
+        return refused(state, None, fail(Refused::UsernameTaken)).await;
+    };
+    if db::oidc::link(
+        &mut *tx,
+        user_id,
+        &identity.issuer,
+        &identity.subject,
+        verified.label.as_deref(),
+    )
+    .await?
+    .is_none()
+    {
+        drop(tx);
+        return refused(state, None, fail(Refused::AlreadyLinked)).await;
+    }
+    db::invitations::mark_accepted(&mut *tx, invitation.id, user_id).await?;
+    db::audit::record(
+        &mut *tx,
+        Some(user_id),
+        Action::InvitationAccepted,
+        Some(("invitation", invitation.id)),
+        json!({ "via": "oidc", "invited_by": invitation.created_by }),
+    )
+    .await?;
+    let token = new_oidc_session(state, &mut tx, client, headers, verified, user_id).await?;
+    tx.commit().await?;
+    tracing::info!(%user_id, "sign-up with an invitation (single sign-on)");
+    Ok(Outcome {
+        location: "/".to_owned(),
+        session: Some(token),
+    })
+}
+
+/// `OIDC_SIGNUP=open`: an identity that is linked to nobody gets a new
+/// account (no password, no admin) at its first sign-in. The username comes
+/// from the provider's `preferred_username` or email (made valid, with a
+/// number appended while it is taken); the display name from its `name`.
+async fn sign_up_open(
+    state: &AppState,
+    client: ClientIp,
+    headers: &HeaderMap,
+    verified: &Verified,
+    return_to: &'static str,
+) -> Result<Outcome, Failure> {
+    let identity = &verified.identity;
+    let base = username::suggest(verified.label.as_deref());
+    let mut tx = state.pool.begin().await?;
+    let mut created = None;
+    for attempt in 1..=MAX_USERNAME_ATTEMPTS {
+        // A reserved name (`admin`, `support`, …) gets a number right away.
+        let candidate = if attempt == 1 && !username::is_reserved(&base) {
+            base.clone()
+        } else {
+            format!("{base}-{}", attempt.max(2))
+        };
+        let display_name = verified.name.as_deref().unwrap_or(&candidate).to_owned();
+        if let Some(id) = db::users::create(&mut *tx, &candidate, &display_name, None).await? {
+            created = Some(id);
+            break;
+        }
+    }
+    let Some(user_id) = created else {
+        drop(tx);
+        return refused(
+            state,
+            None,
+            Failure::Refused(return_to, Refused::UsernameTaken),
+        )
+        .await;
+    };
+    if db::oidc::link(
+        &mut *tx,
+        user_id,
+        &identity.issuer,
+        &identity.subject,
+        verified.label.as_deref(),
+    )
+    .await?
+    .is_none()
+    {
+        // Linked by a concurrent sign-in of the same person: sign in again.
+        drop(tx);
+        return refused(state, None, Failure::Refused(return_to, Refused::Failed)).await;
+    }
+    db::audit::record(
+        &mut *tx,
+        Some(user_id),
+        Action::UserSignedUp,
+        Some(("user", user_id)),
+        json!({ "via": "oidc" }),
+    )
+    .await?;
+    let token = new_oidc_session(state, &mut tx, client, headers, verified, user_id).await?;
+    tx.commit().await?;
+    tracing::info!(%user_id, "sign-up (single sign-on, open)");
+    Ok(Outcome {
+        location: return_to.to_owned(),
+        session: Some(token),
+    })
+}
+
+/// Usernames tried for an account made at the first sign-in (`name`,
+/// `name-2`, ...).
+const MAX_USERNAME_ATTEMPTS: u32 = 20;
+
+/// The session of a new account made through the provider: the cookie's old
+/// session ends, the network becomes known, the step-up time is the
+/// provider's `auth_time`.
+async fn new_oidc_session(
+    state: &AppState,
+    tx: &mut sqlx::PgConnection,
+    client: ClientIp,
+    headers: &HeaderMap,
+    verified: &Verified,
+    user_id: Uuid,
+) -> Result<Token, ApiError> {
+    let token = Token::generate();
+    if let Some(previous) = state.auth.cookie.read(headers) {
+        db::sessions::delete_by_token(&mut *tx, &previous.hash()).await?;
+    }
+    db::login_failures::remember_network(&mut *tx, user_id, client.network()).await?;
+    db::oidc::touch_identity_of(&mut *tx, user_id).await?;
+    open_session(
+        &mut *tx,
+        &token,
+        user_id,
+        AuthMethod::Oidc,
+        headers,
+        json!({ "method": AuthMethod::Oidc.as_str() }),
+    )
+    .await?;
+    db::sessions::set_authenticated_at(
+        &mut *tx,
+        &token.hash(),
+        verified.auth_time.unwrap_or(OffsetDateTime::UNIX_EPOCH),
+    )
+    .await?;
+    Ok(token)
 }
 
 /// Links the identity to the signed-in user and replaces their session with a
@@ -687,6 +929,8 @@ pub enum LinkReturn {
     Settings,
     /// The first-run setup wizard.
     Setup,
+    /// The administration page (users, invitations).
+    Admin,
 }
 
 impl LinkReturn {
@@ -694,6 +938,7 @@ impl LinkReturn {
         match self {
             Self::Settings => "/settings",
             Self::Setup => "/setup",
+            Self::Admin => "/admin",
         }
     }
 }
@@ -743,6 +988,7 @@ pub async fn start_link(
         body.return_to.path(),
         Purpose::Link,
         Some(user.id()),
+        None,
     )
     .await
 }
@@ -786,6 +1032,7 @@ pub async fn start_reauthenticate(
         body.return_to.path(),
         Purpose::Reauth,
         Some(user.id()),
+        None,
     )
     .await
 }

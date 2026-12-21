@@ -102,6 +102,19 @@ fn is_api(path: &str) -> bool {
     path == "/api" || path.starts_with("/api/")
 }
 
+/// `same-origin`: no other site learns which page of the app someone came
+/// from. The invitation page (its link carries the token in the fragment,
+/// which browsers never put into a `Referer`) sends none at all, not even to
+/// the app itself.
+#[must_use]
+pub fn referrer_policy(path: &str) -> &'static str {
+    if path == "/invite" || path.starts_with("/invite/") {
+        "no-referrer"
+    } else {
+        "same-origin"
+    }
+}
+
 /// Sets the headers on a response (existing values are replaced).
 pub fn apply(policy: &SecurityPolicy, path: &str, status: StatusCode, headers: &mut HeaderMap) {
     let csp = if is_api(path) {
@@ -114,7 +127,7 @@ pub fn apply(policy: &SecurityPolicy, path: &str, status: StatusCode, headers: &
     set(headers, header::CACHE_CONTROL, cache_control(path, status));
     set(headers, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     set(headers, header::X_FRAME_OPTIONS, "DENY");
-    set(headers, header::REFERRER_POLICY, "same-origin");
+    set(headers, header::REFERRER_POLICY, referrer_policy(path));
     set(
         headers,
         HeaderName::from_static("permissions-policy"),
@@ -246,9 +259,16 @@ mod tests {
             1
         );
 
+        assert_eq!(headers[header::REFERRER_POLICY], "same-origin");
+
         let mut api = HeaderMap::new();
         apply(&policy, "/api/v1/health", StatusCode::OK, &mut api);
         assert_eq!(api[header::CONTENT_SECURITY_POLICY], API_CSP);
+
+        let mut invite = HeaderMap::new();
+        apply(&policy, "/invite", StatusCode::OK, &mut invite);
+        assert_eq!(invite[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(referrer_policy("/invitee"), "same-origin");
 
         let plain = SecurityPolicy {
             hsts: false,

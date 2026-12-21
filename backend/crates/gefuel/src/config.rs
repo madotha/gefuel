@@ -60,7 +60,7 @@ pub struct Config {
 }
 
 /// The identity provider (`OpenID` Connect), from `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
-/// `OIDC_CLIENT_SECRET` and `OIDC_NAME`.
+/// `OIDC_CLIENT_SECRET`, `OIDC_NAME` and `OIDC_SIGNUP`.
 #[derive(Debug, Clone)]
 pub struct OidcSettings {
     /// Exactly as the provider names itself in its discovery document.
@@ -69,6 +69,19 @@ pub struct OidcSettings {
     pub client_secret: Secret<String>,
     /// Shown on the sign-in button; `None`: the app's generic label.
     pub name: Option<String>,
+    /// Who may get an account through the provider (`OIDC_SIGNUP`).
+    pub signup: OidcSignup,
+}
+
+/// `OIDC_SIGNUP`: whether a sign-in with an identity that is linked to nobody
+/// creates an account.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OidcSignup {
+    /// Only with an invitation (the default): such a sign-in is refused.
+    #[default]
+    Invited,
+    /// Everyone the provider vouches for gets an account at the first sign-in.
+    Open,
 }
 
 /// Longest `OIDC_NAME`, in characters.
@@ -326,6 +339,7 @@ impl Config {
 /// The single sign-on settings: all of `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
 /// `OIDC_CLIENT_SECRET`, or none of them (off: `Ok(None)`). `Err`: a problem
 /// was reported.
+#[allow(clippy::too_many_lines)] // one flat list of settings reads best
 fn read_oidc(
     get: &impl Fn(&str) -> Option<String>,
     public_url: Option<&str>,
@@ -336,17 +350,33 @@ fn read_oidc(
     // Never echoed.
     let client_secret = get("OIDC_CLIENT_SECRET");
     let name = get("OIDC_NAME");
+    let signup = get("OIDC_SIGNUP");
     if issuer.is_none() && client_id.is_none() && client_secret.is_none() {
-        if name.is_some() {
-            fail(
-                "OIDC_NAME",
-                "is set, but single sign-on is off: set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET too",
-            );
-            return Err(());
+        let mut ok = true;
+        for (variable, value) in [("OIDC_NAME", &name), ("OIDC_SIGNUP", &signup)] {
+            if value.is_some() {
+                fail(
+                    variable,
+                    "is set, but single sign-on is off: set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET too",
+                );
+                ok = false;
+            }
         }
-        return Ok(None);
+        return if ok { Ok(None) } else { Err(()) };
     }
     let mut ok = true;
+    let signup = match signup
+        .map(|value| value.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("invited") => OidcSignup::Invited,
+        Some("open") => OidcSignup::Open,
+        Some(_) => {
+            fail("OIDC_SIGNUP", "must be invited or open");
+            ok = false;
+            OidcSignup::Invited
+        }
+    };
     let issuer = match issuer {
         None => {
             fail(
@@ -416,6 +446,7 @@ fn read_oidc(
             client_id,
             client_secret,
             name,
+            signup,
         })),
         _ => Err(()),
     }
@@ -766,6 +797,31 @@ mod tests {
         pairs.push(("OIDC_NAME", "Example ID"));
         let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
         assert_eq!(error.0[0].variable, "OIDC_NAME");
+
+        let mut pairs = VALID.to_vec();
+        pairs.push(("OIDC_SIGNUP", "open"));
+        let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+        assert_eq!(error.0[0].variable, "OIDC_SIGNUP");
+    }
+
+    #[test]
+    fn sign_up_through_the_provider_needs_an_invitation_by_default() {
+        let mut pairs = VALID.to_vec();
+        pairs.extend([
+            ("OIDC_ISSUER", "https://id.example.org"),
+            ("OIDC_CLIENT_ID", "gefuel"),
+            ("OIDC_CLIENT_SECRET", "not-a-real-secret"),
+        ]);
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(config.oidc.unwrap().signup, OidcSignup::Invited);
+        let mut open = pairs.clone();
+        open.push(("OIDC_SIGNUP", " Open "));
+        let config = Config::from_lookup(lookup(&open)).unwrap();
+        assert_eq!(config.oidc.unwrap().signup, OidcSignup::Open);
+        let mut wrong = pairs.clone();
+        wrong.push(("OIDC_SIGNUP", "everyone"));
+        let error = Config::from_lookup(lookup(&wrong)).unwrap_err();
+        assert_eq!(error.0[0].variable, "OIDC_SIGNUP");
     }
 
     #[test]

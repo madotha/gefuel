@@ -153,6 +153,9 @@ pub struct Verified {
     pub auth_time: Option<OffsetDateTime>,
     /// `preferred_username` or `email`, for display only.
     pub label: Option<String>,
+    /// The person's name (`name`), if the provider sends it: the display name
+    /// of an account created at the first sign-in (`OIDC_SIGNUP=open`).
+    pub name: Option<String>,
 }
 
 /// Whether the flow must prove a new sign-in at the provider (linking and
@@ -623,6 +626,12 @@ impl Oidc {
                             .map(|name| name.as_str())
                             .or_else(|| claims.email().map(|email| email.as_str())),
                     ),
+                    name: label(
+                        claims
+                            .name()
+                            .and_then(|name| name.get(None))
+                            .map(|name| name.as_str()),
+                    ),
                 })
         };
         match verify(&verified_with) {
@@ -648,11 +657,12 @@ fn unix_now() -> i64 {
         })
 }
 
-/// A display label: printable characters only, at most [`LABEL_MAX`].
+/// A display label: printable characters only (no control or invisible
+/// format characters), at most [`LABEL_MAX`].
 fn label(value: Option<&str>) -> Option<String> {
     let cleaned: String = value?
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !crate::text::is_hidden(*c))
         .take(LABEL_MAX)
         .collect();
     let cleaned = cleaned.trim();
@@ -766,6 +776,10 @@ mod tests {
         assert_eq!(label(None), None);
         assert_eq!(label(Some("  ")), None);
         assert_eq!(label(Some("dana\u{7}\n")).as_deref(), Some("dana"));
+        assert_eq!(
+            label(Some("\u{202e}dana\u{200b} k\u{2066}")).as_deref(),
+            Some("dana k")
+        );
         assert_eq!(label(Some(&"x".repeat(300))).unwrap().len(), LABEL_MAX);
     }
 }

@@ -40,6 +40,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/instance/invite-new-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Lets every user invite new people (`everyone`) or only admins (`admins`).
+         *     Back to `admins`, the open invitations of users who are no admin stop
+         *     working (and come back if it is switched again before they expire). Needs
+         *     the admin's step-up; audited.
+         */
+        put: operations["set_invite_new_users"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/instance/password-login": {
         parameters: {
             query?: never;
@@ -86,6 +108,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All accounts, 100 per page, in username order. */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/admin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Makes a user an instance admin, or removes the role. Removing it is
+         *     refused for the last enabled admin and, while the password form is limited
+         *     to admins, for the last enabled admin with a password; admins may remove
+         *     their own role within those rules. Needs the step-up; audited.
+         */
+        put: operations["set_admin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/disabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Disables an account (it can no longer sign in; all its sessions end at
+         *     once) or enables it again. Not one's own (`409 own_account`), not the last
+         *     enabled admin, and while the password form is limited to admins not the
+         *     last enabled admin with a password. Needs the step-up; audited.
+         */
+        put: operations["set_disabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sets a new, generated one-time password for another user, which they must
+         *     change at the next sign-in; ends all their sessions and lifts their login
+         *     pauses, and revokes their open invitations. Their TOTP stays (reset it
+         *     separately if the phone is lost). Not one's own (`409 own_account`: use
+         *     the settings), not another enabled admin's (`409 target_is_admin`: remove
+         *     the role first; `gefuel admin reset-password` on the host stays the way
+         *     back), and not for an account that signs in through single sign-on only
+         *     (`409 single_sign_on_only`). Needs the step-up; audited (never the
+         *     password).
+         */
+        post: operations["reset_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{id}/totp": {
         parameters: {
             query?: never;
@@ -102,7 +212,9 @@ export interface paths {
          *     they set it up again. Audited. Needs the admin's password typed within the
          *     last 10 minutes (`POST /me/reauthenticate`). An admin's own TOTP is
          *     switched off in their settings (password and code), so a borrowed admin
-         *     session cannot remove it.
+         *     session cannot remove it; another enabled admin's TOTP is refused too
+         *     (`409 target_is_admin`: remove the role first, or use `gefuel admin
+         *     reset-totp` on the host). Also revokes the user's open invitations.
          */
         delete: operations["reset_user_totp"];
         options?: never;
@@ -166,9 +278,11 @@ export interface paths {
          *     flow started from) when signed in, with `?oidc=linked` after linking, and
          *     with `?oidc=reauthenticated` after a step-up, and with `?oidc_error=<code>`
          *     when not (`invalid_state`, `denied`, `failed`, `unavailable`, `not_linked`,
-         *     `already_linked`, `signed_out`, `other_identity`). A sign-in gets a new
-         *     session (new ID) and no TOTP step; linking replaces the current session
-         *     with a new one (same step-up time).
+         *     `already_linked`, `signed_out`, `other_identity`; a sign-up with an
+         *     invitation also `invitation_invalid`, `username_taken`, and returns to
+         *     `/invite`). A sign-in or sign-up gets a new session (new ID) and no TOTP
+         *     step; linking replaces the current session with a new one (same step-up
+         *     time).
          */
         get: operations["callback"];
         put?: never;
@@ -257,6 +371,119 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open invitations, newest first: all of them for admins, one's own for
+         *     everyone else. The links are not shown again.
+         */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Creates an invitation and returns its link, once. Admins may always
+         *     invite, other users only while `invite_new_users` is `everyone` (else
+         *     `403 forbidden`). Needs the step-up (password typed, or a sign-in at the
+         *     provider, within the last 10 minutes). Valid for 7 days, single use. At
+         *     most 20 open invitations per user.
+         */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accepts an invitation with a username and password: creates the account
+         *     (no admin), uses up the invitation and signs the new user in (new
+         *     session; a session the browser had before ends). Refused with `403
+         *     password_login_disabled` while the password form is limited to admins
+         *     (break-glass): such an account could not sign in; use
+         *     `POST /invitations/accept/oidc`.
+         */
+        post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/accept/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accepts an invitation through the identity provider: checks the
+         *     invitation and the username, then answers with the provider's sign-in
+         *     page (and the flow cookie). After a new sign-in there, the callback
+         *     creates the account (no password) with that username, links the identity,
+         *     uses up the invitation and signs the new user in (redirect to `/`); errors
+         *     return to `/invite?oidc_error=<code>`. An identity that has an account
+         *     already is refused (`already_linked`).
+         */
+        post: operations["accept_with_provider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The invitation page asks whether its link works, and by whom it is. */
+        post: operations["check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revokes an open invitation: one's own, or (admins) anyone's. Another
+         *     user's invitation, and one that is used, revoked or expired, gives 404.
+         */
+        delete: operations["revoke"];
         options?: never;
         head?: never;
         patch?: never;
@@ -564,6 +791,55 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AcceptInvitation: {
+            /**
+             * @description Shown to others (later: on shared cars). Default: the username. At
+             *     most 100 characters, no control or invisible format characters.
+             */
+            display_name?: string | null;
+            /** @description 12 to 128 characters, not a common password, not the username. */
+            password: string;
+            token: string;
+            /**
+             * @description ASCII letters, digits, `.`, `_`, `-`, 1 to 64 characters; stored in
+             *     lower case. A few official-sounding names (`admin`, `support`, …) are
+             *     reserved.
+             */
+            username: string;
+        };
+        AcceptWithProvider: {
+            display_name?: string | null;
+            token: string;
+            /** @description The same rules as for `POST /invitations/accept`. */
+            username: string;
+        };
+        /** @description An account as admins see it. Never the contents of anyone's cars. */
+        AdminUserInfo: {
+            /** Format: date-time */
+            created_at: string;
+            disabled: boolean;
+            display_name: string;
+            /** @description Sign-in methods: a local password. */
+            has_password: boolean;
+            /** Format: uuid */
+            id: string;
+            is_admin: boolean;
+            /**
+             * Format: date-time
+             * @description The last use of the app (any session); `null`: never signed in.
+             */
+            last_active_at?: string | null;
+            /** @description Must change the password at the next sign-in (after a reset). */
+            must_change_password: boolean;
+            /**
+             * Format: int64
+             * @description Sign-in methods: how many identities of the provider are linked.
+             */
+            single_sign_on: number;
+            /** @description Sign-in methods: TOTP as second factor of the password. */
+            totp_enabled: boolean;
+            username: string;
+        };
         AuditEntry: {
             action: string;
             /** Format: uuid */
@@ -600,6 +876,26 @@ export interface components {
              *     digits, `.`, `_`, `-`, 1 to 64 characters, stored in lower case.
              */
             new_username?: string | null;
+        };
+        CreateInvitation: {
+            /**
+             * @description Who it is for (1 to 100 characters, no control characters), so the
+             *     list can be told apart. Only the creator and admins see it.
+             */
+            note?: string | null;
+        };
+        /**
+         * @description A new invitation. The link is shown this once: only a hash of its token
+         *     is kept.
+         */
+        CreatedInvitation: {
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description `PUBLIC_URL` + `/invite#` + the token. Share it with the person. */
+            link: string;
+            note?: string | null;
         };
         DisableTotp: {
             /** @description A TOTP code or a recovery code. */
@@ -652,11 +948,41 @@ export interface components {
              */
             setup_completed_at?: string | null;
         };
+        /** @description An open invitation in the list. */
+        InvitationInfo: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by: string;
+            /** @description The creator's username. */
+            created_by_username: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            note?: string | null;
+        };
+        /** @description What the invitation page shows. */
+        InvitationPreview: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The display name of the person who sent the invitation. */
+            invited_by: string;
+        };
+        InvitationToken: {
+            /** @description The token from the link's fragment. */
+            token: string;
+        };
+        /**
+         * @description Who may invite people who have no account yet.
+         * @enum {string}
+         */
+        InviteNewUsers: "admins" | "everyone";
         /**
          * @description Where the app continues after linking.
          * @enum {string}
          */
-        LinkReturn: "settings" | "setup";
+        LinkReturn: "settings" | "setup" | "admin";
         /** @description One of the user's linked identities. */
         LinkedIdentity: {
             /**
@@ -679,6 +1005,11 @@ export interface components {
         };
         /** @description The signed-in user's own account. */
         MeResponse: {
+            /**
+             * @description May create invitations (`POST /invitations`): an instance admin, or
+             *     anyone while the instance lets everyone invite.
+             */
+            can_invite: boolean;
             color_mode: string;
             display_name: string;
             /** Format: uuid */
@@ -693,6 +1024,14 @@ export interface components {
              */
             setup_pending: boolean;
             username: string;
+        };
+        /** @description A one-time password, shown once. */
+        OneTimePassword: {
+            /**
+             * @description 20 random characters. Hand it to the user; they must choose a new
+             *     password at the next sign-in.
+             */
+            password: string;
         };
         /**
          * @description The password-login mode.
@@ -750,6 +1089,12 @@ export interface components {
             /** Format: date-time */
             signed_in_at: string;
             user_agent?: string | null;
+        };
+        SetAdmin: {
+            is_admin: boolean;
+        };
+        SetDisabled: {
+            disabled: boolean;
         };
         /** @description Single sign-on as the signed-in user sees it. */
         SingleSignOn: {
@@ -817,6 +1162,9 @@ export interface components {
             /** @description 1 to 100 characters (surrounding spaces are removed), no control characters. */
             instance_name: string;
         };
+        UpdateInviteNewUsers: {
+            invite_new_users: components["schemas"]["InviteNewUsers"];
+        };
         UpdatePasswordLogin: {
             /**
              * @description Switch to `break_glass` although users without a linked identity would
@@ -824,6 +1172,12 @@ export interface components {
              */
             confirm?: boolean;
             password_login: components["schemas"]["PasswordLoginMode"];
+        };
+        UserPage: {
+            /** @description Pass as `after` for the next page; `null` on the last page. */
+            next_cursor?: string | null;
+            /** @description In username order. */
+            users: components["schemas"]["AdminUserInfo"][];
         };
     };
     responses: never;
@@ -964,6 +1318,57 @@ export interface operations {
             };
         };
     };
+    set_invite_new_users: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInviteNewUsers"];
+            };
+        };
+        responses: {
+            /** @description Saved; the settings now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceSettings"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     set_password_login: {
         parameters: {
             query?: never;
@@ -1062,6 +1467,255 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: {
+                /** @description Cursor: the `next_cursor` of the previous page. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPage"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_admin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAdmin"];
+            };
+        };
+        responses: {
+            /** @description Done (also when it already was so) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `last_admin`, `no_break_glass_admin`, `user_disabled` (enable the account first) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_disabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDisabled"];
+            };
+        };
+        responses: {
+            /** @description Done (also when it already was so) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `own_account`, `last_admin`, `no_break_glass_admin` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reset_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The one-time password, shown only now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneTimePassword"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `own_account`: change your own password in the settings; `target_is_admin`: remove the admin role first; `single_sign_on_only`: the account has no password */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `busy`: too many password checks at once; see `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     reset_user_totp: {
         parameters: {
             query?: never;
@@ -1108,7 +1762,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `own_account`: use the settings for your own TOTP */
+            /** @description `own_account`: use the settings for your own TOTP; `target_is_admin`: remove the admin role first */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1398,6 +2052,305 @@ export interface operations {
             };
             /** @description `unavailable`: the database is not reachable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open invitations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationInfo"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvitation"];
+            };
+        };
+        responses: {
+            /** @description Created; `link` is shown only now */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedInvitation"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only admins may invite; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_open_invitations`: revoke one first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `note`: `too_long`, `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvitation"];
+            };
+        };
+        responses: {
+            /** @description Account created and signed in; sets the session cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description `password_login_disabled`: sign up with single sign-on instead */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invitation_invalid`: wrong, used, revoked or expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `username`: `required`, `invalid`, `reserved` (e.g. `admin`, `support`), `taken`; `display_name`: `too_long`, `invalid`; `password`: `too_short`, `too_long`, `too_common`, `same_as_username` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `busy`: too many password checks at once; see `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    accept_with_provider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptWithProvider"];
+            };
+        };
+        responses: {
+            /** @description Go to `authorization_url`; sets the flow cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationRedirect"];
+                };
+            };
+            /** @description `invitation_invalid`: wrong, used, revoked or expired; `not_found`: single sign-on is not configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `username`: `required`, `invalid`, `reserved` (e.g. `admin`, `support`), `taken`; `display_name`: `too_long`, `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `oidc_unavailable`: the identity provider cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationToken"];
+            };
+        };
+        responses: {
+            /** @description The invitation is open */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreview"];
+                };
+            };
+            /** @description `invitation_invalid`: wrong, used, revoked or expired (the same answer for all) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Invitation ID from the list */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked: the link no longer works */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

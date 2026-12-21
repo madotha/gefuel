@@ -46,7 +46,7 @@ are the truth afterwards.
 - Cache rules: `/_app/immutable/*` one year, `immutable`; `index.html`, `service-worker.js` and the web manifest
   `no-cache`. *Why: hashed files never change; the shell must update.*
 - Security headers on every response: a strict Content-Security-Policy (below), HSTS, `X-Content-Type-Options:
-  nosniff`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` with
+  nosniff`, `Referrer-Policy: same-origin` (`no-referrer` for `/invite`), `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` with
   everything off except `geolocation=(self)`.
 - CSP: `default-src 'self'; script-src 'self' 'sha256-<start script>'; style-src 'self'; img-src 'self' data: blob:;
   font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none';
@@ -217,7 +217,8 @@ workspace (the Gefuel version).
 `.env.example`, recognised by its bytes, is refused unless `PUBLIC_URL` is on `localhost`, `127.0.0.1` or
 `[::1]`), `BIND_ADDR`, `TRUSTED_PROXIES`,
 `INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
-`OIDC_SIGNUP` (`invited` default, `open`; comes with the invitations in step 16), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
+`OIDC_SIGNUP` (`invited` default: only an invitation creates an account through the provider; `open`: an unknown
+identity gets a new account at its first sign-in, username suggested from `preferred_username` or `email`), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
 `STATIC_DIR`. The example compose file adds `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
 `GEFUEL_SUBNET`, `BACKUP_PATH` and `BACKUP_HOUR` (in `deploy/.env.example`).
 
@@ -257,15 +258,15 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | Table | Columns (key ones) | Notes |
 |---|---|---|
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`) | Typed columns, not key/value |
-| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_car_id`, `password_changed_at`, `disabled_at` | No email needed for the MVP |
+| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_car_id`, `password_changed_at`, `disabled_at`, `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
 | `login_known_networks` | `user_id` FK cascade, `network_hash` (SHA-256 of the network), `last_success_at` | Networks with a successful login; kept 90 days; no plain IP stored |
-| `login_flows` | `state_hash`, `browser_hash` (hash of the flow cookie), `nonce`, `pkce_verifier`, `return_to` (`/`, `/settings`, `/setup`), `purpose` (`login`, `link`, `reauth`), `user_id` (the signed-in user of `link` and `reauth`), `expires_at` (10 min); `invitation_id` follows with the invitations | One row per running OIDC login; taken (deleted) at the callback, so a state works once |
+| `login_flows` | `state_hash`, `browser_hash` (hash of the flow cookie), `nonce`, `pkce_verifier`, `return_to` (`/`, `/settings`, `/setup`, `/admin`, `/invite`), `purpose` (`login`, `link`, `reauth`, `signup`), `user_id` (the signed-in user of `link` and `reauth`), `invitation_id`, `signup_username`, `signup_display_name` (only `signup`: the invitation and the chosen names, checked again at the callback), `expires_at` (10 min) | One row per running OIDC login; taken (deleted) at the callback, so a state works once |
 | `totp_credentials` | `user_id` PK, `secret_enc` (format version byte, nonce, ciphertext), `confirmed_at` (null: set-up not confirmed yet), `last_used_step`, `failed_codes` (wrong codes since the last accepted one) | Secret encrypted with `SECRET_KEY` |
 | `totp_recovery_codes` | `id`, `user_id` FK, `code_hash` (HMAC-SHA-256 under a key derived from `SECRET_KEY`), `used_at` | 10 single-use codes |
-| `invitations` | `id`, `token_hash`, `kind` (`instance`, `car`), `car_id`, `role`, `created_by`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at` | Token only as hash |
+| `invitations` | `id`, `token_hash`, `kind` (`instance`, `car`), `car_id`, `role`, `note` (who it is for, optional, 100 characters), `created_by`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at` | Token only as hash |
 | `audit_log` | `id`, `at`, `actor_user_id`, `action`, `target_type`, `target_id`, `detail` (jsonb, no secrets) | Logins, role and sharing changes, admin actions |
 
 **M1**
@@ -593,6 +594,20 @@ Consumption (F = full, P = partial, odometer / litres):
   `confirm: true`; the settings show the number and ask. Sessions that are open stay open (also those of
   users signed in with a password); only new password sign-ins of non-admins are refused.
 - `gefuel admin enable-password-login` sets `password_login` back to `all` from the host (audit log).
+- Admin user list (`/admin`, `GET /admin/users`, 100 per page in username order): role, disabled, the sign-in
+  methods (password, TOTP, number of linked identities) and the last activity; never anyone's cars. Admins can
+  disable and enable a user (disabling ends their sessions), grant and remove admin rights, reset another user's
+  password to a generated one-time password (shown once; must be changed at the next sign-in; ends their sessions
+  and lifts their login pauses) and reset their TOTP. Not for other admins: the password and TOTP of another
+  enabled admin are never reset through the API (`409 target_is_admin`; remove the role first, or use the host
+  command line), so one admin cannot take over another's account; and an account that signs in only through
+  single sign-on gets no password this way (`409 single_sign_on_only`). Every change needs the step-up and is
+  audited. Changes that concern users run one at a time (the settings row is locked), and under that lock the
+  acting admin is checked again (`403 forbidden` if another admin has just disabled or demoted them). The app
+  refuses to disable or demote the last enabled admin (`409 last_admin`) and, while `password_login` is
+  `break_glass`, the last enabled admin with a password (`409 no_break_glass_admin`). One's own account is changed
+  in the settings (`409 own_account`), except that an admin may give up the admin rights while another admin
+  remains.
 - `gefuel admin reset-password <user>` and `gefuel admin reset-totp <user>` run inside the container
   (`docker compose exec`). *Why: whoever controls the host can always get back in; nobody else can.*
 - `reset-password` sets a generated password (shown in the terminal only) or the first line of standard input
@@ -705,10 +720,35 @@ Consumption (F = full, P = partial, odometer / litres):
   proxy or server logs.*
 - Car invitation: created by the owner with a role (`member` or `read_only`). The page shows only the car's name,
   the inviter's display name and the role. A logged-in user accepts with one tap.
-- Instance invitation: created by an admin; lets a new person create an account (password, or single sign-on when
-  configured).
-- Setting `invite_new_users`: `admins` (default) means a car invitation works only for people who already have an
-  account; `everyone` lets a car invitation also create the account.
+- Instance invitation: created by an admin, or by any user while `invite_new_users` is `everyone`; lets a new
+  person create an account (password, or single sign-on when configured). Creating one needs the step-up; at
+  most 20 open invitations per user; an optional note says who it is for. The link is shown once. Admins see and
+  revoke all open invitations, other users their own. An invitation stops working when its creator is disabled
+  or may no longer invite (`everyone` switched back to `admins` for a user who is no admin). Disabling a user, an
+  admin's password or TOTP reset of a user (the account may be in the wrong hands) and removing the admin role
+  while `invite_new_users` is `admins` revoke the user's open invitations for good (`revoked_at`; enabling the
+  account or granting the role again does not bring them back); the audit entry counts them
+  (`invitations_revoked`). Accepting locks the invitation (`FOR UPDATE`) and the inviter's and the settings rows
+  (`FOR SHARE`) and checks all conditions on them, so a concurrent change waits or wins.
+- New usernames (accepting an invitation, `OIDC_SIGNUP=open`) may not be one of a short list of reserved names
+  (`admin`, `root`, `system`, `gefuel`, `support`, …; `422 reserved`; a suggestion from the provider gets a number
+  instead). Display names, notes and the instance name refuse control characters and invisible format characters
+  (Unicode category Cf: bidi overrides and isolates, zero-width characters, …); names from the provider have them
+  removed.
+- The page `/invite` reads the token from the fragment, takes it out of the address bar and the history at once
+  (`history.replaceState`) and keeps it in memory only; the page is served with `Referrer-Policy: no-referrer`.
+  `POST /invitations/check` shows who invited; `POST /invitations/accept` creates the account with username,
+  optional display name and password and signs it in (a session the browser had before ends);
+  `POST /invitations/accept/oidc` starts a sign-up at the provider (`prompt=login`), and the callback checks the
+  invitation and the username again, creates the account without a password and links the identity. While
+  `password_login` is `break_glass`, only the provider way is offered (the password way answers
+  `403 password_login_disabled`).
+- The public invitation endpoints are rate limited like the login (10 per minute and network). A wrong, used,
+  revoked, expired or malformed token gets one answer (`404 invitation_invalid`); refusals are audited at most
+  once a minute per network. The token is never written to logs or the audit log.
+- Setting `invite_new_users`: `admins` (default) or `everyone`. In M0 it decides who may create instance
+  invitations (above); with the car invitations (M1) `everyone` also lets a car invitation create the account,
+  while with `admins` a car invitation works only for people who already have an account.
 - There is no user search or list for non-admins. *Why: no way to find out who has an account.*
 
 ### Tests that prove deny by default
@@ -922,7 +962,7 @@ Each step is one local branch, squash-merged after `./dev ci` passes.
 | 13 | CI: `checks.yml`, pinned actions, `./dev outdated`, Dependabot alerts on | Green on `main`, on amd64 and arm64 |
 | 14 | TOTP with recovery codes | API and browser tests incl. replay and wrong codes |
 | 15 | OIDC: login, linking in the settings and the wizard, break-glass setting, test providers (in-process for the API tests, a small Node server in the Playwright container for `./dev e2e`) | API tests for the flow, for refused email matching and for login while the provider is down; browser test of linking and signing in |
-| 16 | Invitations to the instance, admin user list | Access tests; token never in logs |
+| 16 | Invitations to the instance (password or provider sign-up, `OIDC_SIGNUP`), admin user list (disable, admin rights, password and TOTP reset), `invite_new_users` | API tests (expired, used, revoked, enumeration-safe answers, rate limits, last admin, step-up, audit); token never in logs; browser test of invite, accept, TOTP reset with step-up and disabling |
 | 17 | PWA: manifest, icons, service worker with update prompt | Installable; opens offline to the shell; no `/api` in any cache |
 | 18 | `release.yml`, `rebuild.yml`, changelog, first tag `v0.1.0` | Multi-arch image on GHCR; the empty app runs behind its public address with OIDC |
 

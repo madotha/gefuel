@@ -34,6 +34,9 @@ pub enum Kind {
     /// A sign-in through the identity provider (start and callback; only the
     /// strict rate limit applies, there is nothing to guess).
     Oidc,
+    /// The public invitation endpoints (only the strict rate limit applies:
+    /// a token has 256 random bits).
+    Invitation,
 }
 
 impl Kind {
@@ -51,6 +54,7 @@ impl Kind {
             Self::PasswordCheck => "password_check",
             Self::Totp => "totp",
             Self::Oidc => "oidc",
+            Self::Invitation => "invitation",
         }
     }
 }
@@ -211,6 +215,7 @@ impl Attempt {
                 Kind::PasswordCheck => Action::PasswordCheckFailed,
                 Kind::Totp => Action::TotpFailed,
                 Kind::Oidc => Action::OidcLoginFailed,
+                Kind::Invitation => Action::InvitationRefused,
             };
             db::audit::record(&state.pool, self.user_id, action, None, json!({})).await?;
             let mut conn = state.pool.acquire().await?;

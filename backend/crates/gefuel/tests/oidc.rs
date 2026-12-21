@@ -1638,3 +1638,314 @@ async fn break_glass_asks_before_it_locks_users_out(pool: PgPool) {
     .unwrap();
     assert_eq!(refused, 1);
 }
+
+// --- Sign-up through the provider -------------------------------------------
+
+/// An admin (`inviter`) and the token of a new invitation.
+async fn invitation(app: &Router, pool: &PgPool) -> String {
+    create_user(
+        pool,
+        "inviter",
+        PASSWORD,
+        NewUser {
+            admin: true,
+            ..NewUser::default()
+        },
+    )
+    .await;
+    let admin = login(app, "inviter", PASSWORD).await;
+    new_invitation(app, &admin).await
+}
+
+async fn new_invitation(app: &Router, admin: &str) -> String {
+    let reply = call(Method::POST, "/api/v1/invitations")
+        .token(admin)
+        .json(&json!({}))
+        .send(app)
+        .await;
+    reply.assert(StatusCode::CREATED);
+    reply.json["link"]
+        .as_str()
+        .unwrap()
+        .split_once('#')
+        .unwrap()
+        .1
+        .to_owned()
+}
+
+fn accept_with_provider(token: &str, username: &str) -> common::Call {
+    call(Method::POST, "/api/v1/invitations/accept/oidc")
+        .ip("198.51.100.20")
+        .json(&json!({ "token": token, "username": username, "display_name": "Sam K." }))
+}
+
+/// The invitation page starts the sign-up; the person signs in at the
+/// provider as `subject`; the provider sends the browser back.
+async fn sign_up_as(
+    app: &Router,
+    provider: &Provider,
+    token: &str,
+    username: &str,
+    subject: &str,
+) -> Reply {
+    let auth = authorization(
+        &accept_with_provider(token, username).send(app).await,
+        provider,
+    );
+    // A new sign-in at the provider, not an old session there.
+    assert_eq!(auth.param("prompt"), "login");
+    assert_eq!(auth.param("max_age"), "0");
+    let code = provider.authorize(&auth, subject, Tweak::default());
+    callback(
+        app,
+        &query(&code, &auth.param("state")),
+        Some(&auth.flow_cookie),
+        None,
+    )
+    .await
+}
+
+async fn user_count(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_invitation_signs_up_through_the_provider(pool: PgPool) {
+    let (app, provider) = setup(&pool).await;
+    let token = invitation(&app, &pool).await;
+
+    let reply = sign_up_as(&app, &provider, &token, "Sam", "subject-sam").await;
+    assert_redirect(&reply, "/");
+    let session = reply.token().unwrap();
+    let me = get_as("/api/v1/me", &session).send(&app).await;
+    me.assert(StatusCode::OK);
+    assert_eq!(me.json["username"], "sam");
+    assert_eq!(me.json["display_name"], "Sam K.");
+    assert_eq!(me.json["is_admin"], false);
+    // No password: the provider is the way in.
+    let sam: (Uuid, Option<String>) =
+        sqlx::query_as("SELECT id, password_hash FROM users WHERE username = 'sam'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(sam.1, None);
+    assert_eq!(
+        sessions_of(&pool, sam.0).await,
+        [("active".to_owned(), "oidc".to_owned())]
+    );
+    let identities = get_as("/api/v1/me/oidc", &session).send(&app).await;
+    assert_eq!(identities.json["identities"].as_array().unwrap().len(), 1);
+    assert_eq!(identities.json["has_password"], false);
+    // A fresh sign-in at the provider: the step-up holds.
+    assert!(has_step_up(&app, &session).await);
+    let detail: Value =
+        sqlx::query_scalar("SELECT detail FROM audit_log WHERE action = 'invitation_accepted'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(detail["via"], "oidc");
+
+    // Used up; the next sign-in is an ordinary one.
+    let again = call(Method::POST, "/api/v1/invitations/check")
+        .json(&json!({ "token": token }))
+        .send(&app)
+        .await;
+    again.assert(StatusCode::NOT_FOUND);
+    assert_redirect(
+        &sign_in_as(&app, &provider, "subject-sam", Tweak::default(), None).await,
+        "/",
+    );
+    assert_eq!(user_count(&pool).await, 2);
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_sign_up_is_checked_again_when_the_provider_sends_the_person_back(pool: PgPool) {
+    let (app, provider, clock) = setup_with_clock(&pool).await;
+    let token = invitation(&app, &pool).await;
+    let admin = login(&app, "inviter", PASSWORD).await;
+
+    // The username is checked before the provider is asked...
+    let taken = accept_with_provider(&token, "inviter").send(&app).await;
+    taken.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        taken.json["errors"],
+        json!([{ "field": "username", "code": "taken" }])
+    );
+    let invalid = accept_with_provider(&"D".repeat(43), "sam")
+        .send(&app)
+        .await;
+    invalid.assert(StatusCode::NOT_FOUND);
+    assert_eq!(invalid.code(), "invitation_invalid");
+
+    // ...and again when the person comes back: taken meanwhile.
+    let auth = authorization(
+        &accept_with_provider(&token, "sam").send(&app).await,
+        &provider,
+    );
+    create_user(&pool, "sam", PASSWORD, NewUser::default()).await;
+    let code = provider.authorize(&auth, "subject-sam", Tweak::default());
+    let reply = callback(
+        &app,
+        &query(&code, &auth.param("state")),
+        Some(&auth.flow_cookie),
+        None,
+    )
+    .await;
+    assert_redirect(&reply, "/invite?oidc_error=username_taken");
+    assert!(reply.token().is_none());
+
+    // Revoked meanwhile.
+    let auth = authorization(
+        &accept_with_provider(&token, "sam2").send(&app).await,
+        &provider,
+    );
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM invitations WHERE accepted_at IS NULL")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    call(Method::DELETE, &format!("/api/v1/invitations/{id}"))
+        .token(&admin)
+        .send(&app)
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    let code = provider.authorize(&auth, "subject-sam", Tweak::default());
+    let reply = callback(
+        &app,
+        &query(&code, &auth.param("state")),
+        Some(&auth.flow_cookie),
+        None,
+    )
+    .await;
+    assert_redirect(&reply, "/invite?oidc_error=invitation_invalid");
+    clock.advance(std::time::Duration::from_secs(60));
+
+    // An identity that has an account already signs in with it instead.
+    let token = new_invitation(&app, &admin).await;
+    let rosa = login(&app, "sam", PASSWORD).await;
+    link_as(&app, &provider, &rosa, "subject-rosa").await;
+    let reply = sign_up_as(&app, &provider, &token, "rosa2", "subject-rosa").await;
+    assert_redirect(&reply, "/invite?oidc_error=already_linked");
+    // Nothing was created, and the invitation still works.
+    assert_eq!(user_count(&pool).await, 2);
+    call(Method::POST, "/api/v1/invitations/check")
+        .ip("198.51.100.21")
+        .json(&json!({ "token": token }))
+        .send(&app)
+        .await
+        .assert(StatusCode::OK);
+    let reasons: Vec<Value> = sqlx::query_scalar(
+        "SELECT detail->'reason' FROM audit_log WHERE action = 'oidc_login_failed' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        reasons,
+        [
+            json!("username_taken"),
+            json!("invitation_invalid"),
+            json!("already_linked")
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn without_an_invitation_the_provider_signs_nobody_up_unless_signup_is_open(pool: PgPool) {
+    // OIDC_SIGNUP unset: invited only.
+    let (app, provider) = setup(&pool).await;
+    let tweak = || Tweak {
+        username: Some("Dana.K".to_owned()),
+        ..Tweak::default()
+    };
+    let reply = sign_in_as(&app, &provider, "subject-dana", tweak(), None).await;
+    assert_redirect(&reply, "/login?oidc_error=not_linked");
+    assert_eq!(user_count(&pool).await, 0);
+
+    // OIDC_SIGNUP=open: the first sign-in creates the account.
+    let provider = Provider::start().await;
+    let open = config_with(&[
+        ("OIDC_ISSUER", &provider.url),
+        ("OIDC_CLIENT_ID", CLIENT_ID),
+        ("OIDC_CLIENT_SECRET", CLIENT_SECRET),
+        ("OIDC_SIGNUP", "open"),
+    ]);
+    let app = app_with(open, pool.clone());
+    let reply = sign_in_as(&app, &provider, "subject-dana", tweak(), None).await;
+    assert_redirect(&reply, "/");
+    let me = get_as("/api/v1/me", &reply.token().unwrap())
+        .send(&app)
+        .await;
+    assert_eq!(me.json["username"], "dana.k");
+    assert_eq!(me.json["is_admin"], false);
+    // The same sign-in again: the same account.
+    let reply = sign_in_as(&app, &provider, "subject-dana", tweak(), None).await;
+    assert_redirect(&reply, "/");
+    assert_eq!(user_count(&pool).await, 1);
+    // Someone else with the same name at the provider gets another username.
+    let reply = sign_in_as(&app, &provider, "subject-other-dana", tweak(), None).await;
+    assert_redirect(&reply, "/");
+    let me = get_as("/api/v1/me", &reply.token().unwrap())
+        .send(&app)
+        .await;
+    assert_eq!(me.json["username"], "dana.k-2");
+    // A reserved name at the provider gets a number, even though nobody has it.
+    let admin_like = || Tweak {
+        username: Some("Admin".to_owned()),
+        ..Tweak::default()
+    };
+    let reply = sign_in_as(&app, &provider, "subject-admin", admin_like(), None).await;
+    assert_redirect(&reply, "/");
+    let me = get_as("/api/v1/me", &reply.token().unwrap())
+        .send(&app)
+        .await;
+    assert_eq!(me.json["username"], "admin-2");
+    assert_eq!(me.json["is_admin"], false);
+    assert_eq!(
+        audit_actions(&pool)
+            .await
+            .iter()
+            .filter(|a| *a == "user_signed_up")
+            .count(),
+        3
+    );
+    // A disabled account stays shut; no new one is made for it.
+    sqlx::query("UPDATE users SET disabled_at = now() WHERE username = 'dana.k'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reply = sign_in_as(&app, &provider, "subject-dana", tweak(), None).await;
+    assert_redirect(&reply, "/login?oidc_error=not_linked");
+    assert_eq!(user_count(&pool).await, 3);
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn under_break_glass_an_invitation_is_accepted_through_the_provider_only(pool: PgPool) {
+    let (app, provider) = setup(&pool).await;
+    let token = invitation(&app, &pool).await;
+    sqlx::query("UPDATE instance_settings SET password_login = 'break_glass'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let refused = call(Method::POST, "/api/v1/invitations/accept")
+        .json(&json!({ "token": token, "username": "sam", "password": "a fresh long passphrase" }))
+        .send(&app)
+        .await;
+    refused.assert(StatusCode::FORBIDDEN);
+    assert_eq!(refused.code(), "password_login_disabled");
+    assert_redirect(
+        &sign_up_as(&app, &provider, &token, "sam", "subject-sam").await,
+        "/",
+    );
+
+    // Without single sign-on there is no such route.
+    let plain = app_with(config(), pool.clone());
+    let reply = call(Method::POST, "/api/v1/invitations/accept/oidc")
+        .json(&json!({ "token": token, "username": "x" }))
+        .send(&plain)
+        .await;
+    reply.assert(StatusCode::NOT_FOUND);
+    assert_eq!(reply.code(), "not_found");
+}

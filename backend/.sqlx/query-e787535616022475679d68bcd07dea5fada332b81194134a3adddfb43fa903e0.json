@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM login_flows\n         WHERE state_hash = $1 AND browser_hash = $2 AND expires_at > now()\n         RETURNING nonce, pkce_verifier, return_to, purpose, user_id",
+  "query": "DELETE FROM login_flows\n         WHERE state_hash = $1 AND browser_hash = $2 AND expires_at > now()\n         RETURNING nonce, pkce_verifier, return_to, purpose, user_id, invitation_id,\n                   signup_username, signup_display_name",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,39 @@
             "name": "user_id"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "invitation_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "login_flows",
+            "name": "invitation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "signup_username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "login_flows",
+            "name": "signup_username"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "signup_display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "login_flows",
+            "name": "signup_display_name"
+          }
+        }
       }
     ],
     "parameters": {
@@ -70,8 +103,11 @@
       false,
       false,
       false,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "9a1cc9e3d1b4336e0d68aded1b8d4fb7cd7a929ba57286e8eeecf061c31d1c40"
+  "hash": "e787535616022475679d68bcd07dea5fada332b81194134a3adddfb43fa903e0"
 }

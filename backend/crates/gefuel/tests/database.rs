@@ -19,6 +19,7 @@ async fn migrations_create_exactly_the_m0_tables(pool: PgPool) {
             "audit_log",
             "auth_identities",
             "instance_settings",
+            "invitations",
             "login_failures",
             "login_flows",
             "login_known_networks",
@@ -132,4 +133,35 @@ async fn deleting_a_user_ends_their_sessions_but_keeps_the_audit_log(pool: PgPoo
         .unwrap();
     assert_eq!(sessions, 0);
     assert_eq!(audit, (1, 0), "one entry kept, its actor cleared");
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn activity_does_not_count_as_a_change_of_the_account(pool: PgPool) {
+    let id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO users (username, display_name, updated_at)
+         VALUES ('sam', 'Sam', now() - interval '1 day') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let old = |pool: PgPool| async move {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT updated_at < now() - interval '1 hour' FROM users WHERE username = 'sam'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    sqlx::query("UPDATE users SET last_active_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(old(pool.clone()).await, "activity left updated_at alone");
+    sqlx::query("UPDATE users SET display_name = 'Sam K.' WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!old(pool.clone()).await, "a real change sets updated_at");
 }

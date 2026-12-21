@@ -83,6 +83,13 @@ pub async fn password_login_for_update(
         .await
 }
 
+/// The stored `invite_new_users` setting.
+pub async fn invite_new_users(executor: impl PgExecutor<'_>) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar!("SELECT invite_new_users FROM instance_settings")
+        .fetch_one(executor)
+        .await
+}
+
 /// The stored `password_login` mode.
 pub async fn password_login(executor: impl PgExecutor<'_>) -> Result<String, sqlx::Error> {
     sqlx::query_scalar!("SELECT password_login FROM instance_settings")
@@ -112,6 +119,22 @@ pub async fn break_glass_admins(executor: impl PgExecutor<'_>) -> Result<i64, sq
     sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM users
            WHERE is_admin AND disabled_at IS NULL AND password_hash IS NOT NULL"#
+    )
+    .fetch_one(executor)
+    .await
+}
+
+/// Sets `invite_new_users` (`admins` or `everyone`; the database checks it).
+pub async fn set_invite_new_users(
+    executor: impl PgExecutor<'_>,
+    value: &str,
+) -> Result<Settings, sqlx::Error> {
+    sqlx::query_as!(
+        Settings,
+        r#"UPDATE instance_settings SET invite_new_users = $1
+           RETURNING instance_name, default_language, default_currency AS "default_currency!",
+                     password_login, invite_new_users, setup_completed_at"#,
+        value,
     )
     .fetch_one(executor)
     .await

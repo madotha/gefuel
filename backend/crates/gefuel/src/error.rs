@@ -65,6 +65,10 @@ pub enum ApiError {
     CrossSite,
     #[error("not found")]
     NotFound,
+    /// The invitation token leads to no open invitation. The same answer for a
+    /// wrong, used, revoked or expired one.
+    #[error("invitation invalid")]
+    InvitationInvalid,
     #[error("method not allowed")]
     MethodNotAllowed,
     #[error("payload too large")]
@@ -126,7 +130,7 @@ impl ApiError {
             | Self::PasswordChangeRequired
             | Self::ReauthenticationRequired => StatusCode::FORBIDDEN,
             Self::Conflict(_) | Self::UsersWithoutSingleSignOn { .. } => StatusCode::CONFLICT,
-            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::NotFound | Self::InvitationInvalid => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -154,6 +158,7 @@ impl ApiError {
             Self::PasswordChangeRequired => "password_change_required",
             Self::CrossSite => "cross_site",
             Self::NotFound => "not_found",
+            Self::InvitationInvalid => "invitation_invalid",
             Self::MethodNotAllowed => "method_not_allowed",
             Self::PayloadTooLarge => "payload_too_large",
             Self::UnsupportedMediaType => "unsupported_media_type",
@@ -267,6 +272,7 @@ mod tests {
             ApiError::PasswordChangeRequired,
             ApiError::CrossSite,
             ApiError::NotFound,
+            ApiError::InvitationInvalid,
             ApiError::MethodNotAllowed,
             ApiError::PayloadTooLarge,
             ApiError::UnsupportedMediaType,
@@ -297,6 +303,7 @@ mod tests {
                 "password_change_required",
                 "cross_site",
                 "not_found",
+                "invitation_invalid",
                 "method_not_allowed",
                 "payload_too_large",
                 "unsupported_media_type",

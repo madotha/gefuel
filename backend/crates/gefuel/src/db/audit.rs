@@ -32,7 +32,9 @@ pub enum Action {
     SetupCompleted,
     /// A user picked another username (detail: old and new name).
     UsernameChanged,
-    /// An operator reset a password with `gefuel admin reset-password`.
+    /// A password was reset to a one-time password that must be changed at
+    /// the next sign-in: by an admin (detail `via: admin`) or an operator with
+    /// `gefuel admin reset-password` (`via: cli`).
     PasswordReset,
     /// A wrong password typed for a step-up or to switch TOTP off.
     PasswordCheckFailed,
@@ -67,6 +69,27 @@ pub enum Action {
     /// is limited to admins (break-glass); written at most once a minute per
     /// user.
     PasswordLoginRefused,
+    /// A user created an invitation (detail: when it expires; never the token).
+    InvitationCreated,
+    /// An invitation was revoked (by its creator or an admin).
+    InvitationRevoked,
+    /// Someone accepted an invitation and got an account (actor: the new
+    /// user; detail: `via` password or oidc, and the inviter).
+    InvitationAccepted,
+    /// A token that leads to no open invitation (wrong, used, revoked,
+    /// expired); at most one entry per client network and minute.
+    InvitationRefused,
+    /// The identity provider vouched for someone who got an account at their
+    /// first sign-in (`OIDC_SIGNUP=open`).
+    UserSignedUp,
+    /// An admin disabled an account (detail: how many sessions ended).
+    UserDisabled,
+    /// An admin enabled an account again.
+    UserEnabled,
+    /// An admin made a user an instance admin.
+    AdminGranted,
+    /// An admin took the instance admin role away.
+    AdminRevoked,
 }
 
 impl Action {
@@ -103,6 +126,15 @@ impl Action {
             Self::OidcUnlinked => "oidc_unlinked",
             Self::PasswordLoginChanged => "password_login_changed",
             Self::PasswordLoginRefused => "password_login_refused",
+            Self::InvitationCreated => "invitation_created",
+            Self::InvitationRevoked => "invitation_revoked",
+            Self::InvitationAccepted => "invitation_accepted",
+            Self::InvitationRefused => "invitation_refused",
+            Self::UserSignedUp => "user_signed_up",
+            Self::UserDisabled => "user_disabled",
+            Self::UserEnabled => "user_enabled",
+            Self::AdminGranted => "admin_granted",
+            Self::AdminRevoked => "admin_revoked",
         }
     }
 }

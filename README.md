@@ -80,7 +80,9 @@ client with the redirect URL `https://gefuel.example.org/api/v1/auth/oidc/callba
 `/api/v1/auth/oidc/callback`) and set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and optionally
 `OIDC_NAME` (the name on the buttons) in `.env`. Without them single sign-on is off.
 
-Users connect their provider account in the settings (or in the setup wizard); nobody is matched by email. A
+Users connect their provider account in the settings (or in the setup wizard); nobody is matched by email. New
+people sign up through the provider with an invitation link; set `OIDC_SIGNUP=open` to give every account of the
+provider a Gefuel account at its first sign-in instead. A
 sign-in through the provider does not ask for Gefuel's own TOTP code: the provider protects it. An admin can limit
 the password form to admins ("break-glass": everyone else signs in through the provider, admins keep their password
 in case the provider is down). To open password login to everyone again from the host:

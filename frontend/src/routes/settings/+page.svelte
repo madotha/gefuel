@@ -15,6 +15,7 @@
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { providerName } from '#lib/sso/name.ts';
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
 	import SsoConnect from '#lib/sso/SsoConnect.svelte';
@@ -328,6 +329,11 @@
 				oncancel={() => (pending = null)}
 			/>
 		{/if}
+	{/if}
+
+	{#if data.me?.can_invite && !data.me.is_admin}
+		<!-- Admins manage invitations on the administration page. -->
+		<Invitations returnTo="settings" />
 	{/if}
 
 	<div class="actions">

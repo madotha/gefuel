@@ -174,7 +174,7 @@ impl UpdateInstanceSettings {
             errors.push(FieldError::new("instance_name", "required"));
         } else if name.chars().count() > INSTANCE_NAME_MAX {
             errors.push(FieldError::new("instance_name", "too_long"));
-        } else if name.chars().any(char::is_control) {
+        } else if crate::text::has_hidden(name) {
             errors.push(FieldError::new("instance_name", "invalid"));
         }
         if !LANGUAGES.contains(&self.default_language.as_str()) {
@@ -268,7 +268,9 @@ pub async fn complete_setup(
 /// they set it up again. Audited. Needs the admin's password typed within the
 /// last 10 minutes (`POST /me/reauthenticate`). An admin's own TOTP is
 /// switched off in their settings (password and code), so a borrowed admin
-/// session cannot remove it.
+/// session cannot remove it; another enabled admin's TOTP is refused too
+/// (`409 target_is_admin`: remove the role first, or use `gefuel admin
+/// reset-totp` on the host). Also revokes the user's open invitations.
 #[utoipa::path(
     delete,
     path = "/users/{id}/totp",
@@ -279,7 +281,7 @@ pub async fn complete_setup(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: not an instance admin; `reauthentication_required`: type the password again first", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`own_account`: use the settings for your own TOTP", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`own_account`: use the settings for your own TOTP; `target_is_admin`: remove the admin role first", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn reset_user_totp(
@@ -294,22 +296,26 @@ pub async fn reset_user_totp(
     if id == admin_id {
         return Err(ApiError::Conflict("own_account"));
     }
-    if db::users::profile(&state.pool, id).await?.is_none() {
-        return Err(ApiError::NotFound);
-    }
     let mut tx = state.pool.begin().await?;
+    let (_, target) = super::users::begin_change(&mut tx, admin_id, id).await?;
+    super::users::refuse_admin_target(&target)?;
     let removed = db::totp::remove(&mut tx, id).await?;
     // Pauses from wrong codes no longer mean anything.
     db::login_failures::forget(&mut *tx, &[totp_hash(id)]).await?;
     if removed {
         // Whoever has the lost phone may have a session too.
         let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, id).await?;
+        let invitations_revoked = db::invitations::revoke_all_of(&mut *tx, id).await?;
         db::audit::record(
             &mut *tx,
             Some(admin_id),
             Action::TotpReset,
             Some(("user", id)),
-            json!({ "via": "admin", "sessions_ended": sessions_ended }),
+            json!({
+                "via": "admin",
+                "sessions_ended": sessions_ended,
+                "invitations_revoked": invitations_revoked,
+            }),
         )
         .await?;
     }
@@ -395,6 +401,73 @@ pub async fn set_password_login(
             Action::PasswordLoginChanged,
             None,
             json!({ "to": mode.as_str(), "via": "admin" }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(settings.into()))
+}
+
+/// Who may invite people who have no account yet.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InviteNewUsers {
+    /// Only instance admins (the default).
+    Admins,
+    /// Every signed-in user.
+    Everyone,
+}
+
+impl InviteNewUsers {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Admins => "admins",
+            Self::Everyone => "everyone",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateInviteNewUsers {
+    pub invite_new_users: InviteNewUsers,
+}
+
+/// Lets every user invite new people (`everyone`) or only admins (`admins`).
+/// Back to `admins`, the open invitations of users who are no admin stop
+/// working (and come back if it is switched again before they expire). Needs
+/// the admin's step-up; audited.
+#[utoipa::path(
+    put,
+    path = "/instance/invite-new-users",
+    tag = "admin",
+    request_body = UpdateInviteNewUsers,
+    responses(
+        (status = 200, description = "Saved; the settings now", body = InstanceSettings),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: not an instance admin; `reauthentication_required`: type the password again first", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn set_invite_new_users(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    ApiJson(body): ApiJson<UpdateInviteNewUsers>,
+) -> Result<Json<InstanceSettings>, ApiError> {
+    if !admin.0.0.recently_authenticated() {
+        return Err(ApiError::ReauthenticationRequired);
+    }
+    let value = body.invite_new_users.as_str();
+    let mut tx = state.pool.begin().await?;
+    let before = db::instance::settings(&mut *tx).await?.invite_new_users;
+    let settings = db::instance::set_invite_new_users(&mut *tx, value).await?;
+    if before != value {
+        db::audit::record(
+            &mut *tx,
+            Some(admin.0.id()),
+            Action::InstanceSettingsChanged,
+            None,
+            json!({ "invite_new_users": value }),
         )
         .await?;
     }

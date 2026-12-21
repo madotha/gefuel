@@ -29,6 +29,11 @@ const PUBLIC: &[(&str, &str)] = &[
     // the provider's redirect back, protected by the state and the flow cookie.
     ("POST", "/api/v1/auth/oidc/start"),
     ("GET", "/api/v1/auth/oidc/callback"),
+    // The invitation page: the token in the body is the credential (strictly
+    // rate limited, one answer for every token without an open invitation).
+    ("POST", "/api/v1/invitations/check"),
+    ("POST", "/api/v1/invitations/accept"),
+    ("POST", "/api/v1/invitations/accept/oidc"),
 ];
 
 /// What a session waiting for its TOTP code may call besides the public list.
@@ -169,6 +174,13 @@ async fn admin_routes_answer_403_to_everyone_but_admins(pool: PgPool) {
         },
     )
     .await;
+    // Everyone may invite: the one route outside `/admin` that depends on a
+    // setting (`POST /invitations`) is open to users too. Its 403 for users
+    // while only admins may invite is tested in `tests/invitations.rs`.
+    sqlx::query("UPDATE instance_settings SET invite_new_users = 'everyone'")
+        .execute(&pool)
+        .await
+        .unwrap();
     let app = app(pool);
     let user = login(&app, "user", PASSWORD).await;
     let admin = login(&app, "admin", PASSWORD).await;

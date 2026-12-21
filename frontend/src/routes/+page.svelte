@@ -29,6 +29,9 @@
 		<ListGroup header={m.home_account_title()}>
 			<Cell label={m.home_signed_in_as()} value={data.me.username} />
 			<Cell><a class="cell-link" href={resolve('/settings')}>{m.home_settings()}</a></Cell>
+			{#if data.me.is_admin}
+				<Cell><a class="cell-link" href={resolve('/admin')}>{m.home_admin()}</a></Cell>
+			{/if}
 		</ListGroup>
 		<div class="actions">
 			<Button variant="plain" onclick={logout}>{m.action_logout()}</Button>

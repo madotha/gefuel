@@ -19,6 +19,16 @@ pub struct NewFlow<'a> {
     pub purpose: &'a str,
     /// The signed-in user (link, reauth).
     pub user_id: Option<Uuid>,
+    /// Sign-up with an invitation: the invitation, and the username and
+    /// display name chosen on the invitation page.
+    pub signup: Option<Signup<'a>>,
+}
+
+/// What a sign-up flow keeps until the callback.
+pub struct Signup<'a> {
+    pub invitation_id: Uuid,
+    pub username: &'a str,
+    pub display_name: &'a str,
 }
 
 /// Stores a new flow; removes flows whose 10 minutes are over on the way.
@@ -29,8 +39,9 @@ pub async fn create_flow(pool: &PgPool, flow: &NewFlow<'_>) -> Result<(), sqlx::
         .await?;
     sqlx::query!(
         "INSERT INTO login_flows (state_hash, browser_hash, nonce, pkce_verifier, return_to,
-                                  purpose, user_id, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(mins => $8))",
+                                  purpose, user_id, expires_at, invitation_id, signup_username,
+                                  signup_display_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(mins => $8), $9, $10, $11)",
         flow.state_hash,
         flow.browser_hash,
         flow.nonce,
@@ -39,6 +50,9 @@ pub async fn create_flow(pool: &PgPool, flow: &NewFlow<'_>) -> Result<(), sqlx::
         flow.purpose,
         flow.user_id,
         FLOW_LIFETIME_MINUTES,
+        flow.signup.as_ref().map(|signup| signup.invitation_id),
+        flow.signup.as_ref().map(|signup| signup.username),
+        flow.signup.as_ref().map(|signup| signup.display_name),
     )
     .execute(&mut *tx)
     .await?;
@@ -53,6 +67,9 @@ pub struct Flow {
     pub return_to: String,
     pub purpose: String,
     pub user_id: Option<Uuid>,
+    pub invitation_id: Option<Uuid>,
+    pub signup_username: Option<String>,
+    pub signup_display_name: Option<String>,
 }
 
 /// Takes (deletes and returns) the live flow with this state that the same
@@ -67,7 +84,8 @@ pub async fn take_flow(
         Flow,
         "DELETE FROM login_flows
          WHERE state_hash = $1 AND browser_hash = $2 AND expires_at > now()
-         RETURNING nonce, pkce_verifier, return_to, purpose, user_id",
+         RETURNING nonce, pkce_verifier, return_to, purpose, user_id, invitation_id,
+                   signup_username, signup_display_name",
         state_hash,
         browser_hash,
     )
@@ -225,4 +243,19 @@ pub async fn users_without_identity(executor: impl PgExecutor<'_>) -> Result<i64
     )
     .fetch_one(executor)
     .await
+}
+
+/// Records a sign-in with every identity of a new user (they have the one
+/// just linked).
+pub async fn touch_identity_of(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE auth_identities SET last_login_at = now() WHERE user_id = $1",
+        user_id
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
 }

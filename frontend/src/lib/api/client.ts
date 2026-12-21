@@ -26,6 +26,15 @@ export type AuthorizationRedirect = Schemas['AuthorizationRedirect'];
 export type SingleSignOn = Schemas['SingleSignOn'];
 export type LinkReturn = Schemas['LinkReturn'];
 export type PasswordLoginMode = Schemas['PasswordLoginMode'];
+export type InviteNewUsers = Schemas['InviteNewUsers'];
+export type CreatedInvitation = Schemas['CreatedInvitation'];
+export type InvitationInfo = Schemas['InvitationInfo'];
+export type InvitationPreview = Schemas['InvitationPreview'];
+export type AcceptInvitation = Schemas['AcceptInvitation'];
+export type AcceptWithProvider = Schemas['AcceptWithProvider'];
+export type AdminUserInfo = Schemas['AdminUserInfo'];
+export type UserPage = Schemas['UserPage'];
+export type OneTimePassword = Schemas['OneTimePassword'];
 
 export type Failure =
 	/**
@@ -228,5 +237,46 @@ export const api = {
 		request<InstanceSettings>('PUT', '/api/v1/admin/instance/password-login', {
 			password_login: mode,
 			confirm
-		})
+		}),
+	setInviteNewUsers: (value: InviteNewUsers) =>
+		request<InstanceSettings>('PUT', '/api/v1/admin/instance/invite-new-users', {
+			invite_new_users: value
+		}),
+	/** A new invitation (step-up); its link is in this answer only. */
+	createInvitation: (note: string) =>
+		request<CreatedInvitation>('POST', '/api/v1/invitations', { note: note.trim() || null }),
+	/** Open invitations: an admin sees all, everyone else their own. */
+	invitations: () => request<InvitationInfo[]>('GET', '/api/v1/invitations'),
+	revokeInvitation: (id: string) =>
+		request<void>('DELETE', `/api/v1/invitations/${encodeURIComponent(id)}`),
+	/** Public: whether an invitation link works, and who sent it. */
+	checkInvitation: (token: string) =>
+		request<InvitationPreview>('POST', '/api/v1/invitations/check', { token }),
+	/** Public: creates the account with a password and signs it in. */
+	acceptInvitation: (body: AcceptInvitation) =>
+		request<Me>('POST', '/api/v1/invitations/accept', body),
+	/** Public: starts the sign-up through the provider: go to `authorization_url` next. */
+	acceptInvitationWithProvider: (body: AcceptWithProvider) =>
+		request<AuthorizationRedirect>('POST', '/api/v1/invitations/accept/oidc', body),
+	users: (after: string | null = null) =>
+		request<UserPage>(
+			'GET',
+			after === null
+				? '/api/v1/admin/users'
+				: `/api/v1/admin/users?after=${encodeURIComponent(after)}`
+		),
+	setUserDisabled: (id: string, disabled: boolean) =>
+		request<void>('PUT', `/api/v1/admin/users/${encodeURIComponent(id)}/disabled`, { disabled }),
+	setUserAdmin: (id: string, isAdmin: boolean) =>
+		request<void>('PUT', `/api/v1/admin/users/${encodeURIComponent(id)}/admin`, {
+			is_admin: isAdmin
+		}),
+	/** A one-time password the user must change at the next sign-in; shown only now. */
+	resetUserPassword: (id: string) =>
+		request<OneTimePassword>(
+			'POST',
+			`/api/v1/admin/users/${encodeURIComponent(id)}/password-reset`
+		),
+	resetUserTotp: (id: string) =>
+		request<void>('DELETE', `/api/v1/admin/users/${encodeURIComponent(id)}/totp`)
 };

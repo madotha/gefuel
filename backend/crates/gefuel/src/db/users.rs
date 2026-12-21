@@ -31,6 +31,7 @@ pub async fn find_for_login(
 
 /// The signed-in user's own view of their account.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // independent facts of one account, as the API sends them
 pub struct Profile {
     pub id: Uuid,
     pub username: String,
@@ -42,6 +43,9 @@ pub struct Profile {
     pub password_changed_at: Option<OffsetDateTime>,
     /// An admin, and the first-run setup is not finished yet.
     pub setup_pending: bool,
+    /// May create invitations: an admin, or anyone while `invite_new_users`
+    /// is `everyone`.
+    pub can_invite: bool,
 }
 
 pub async fn profile(
@@ -52,7 +56,8 @@ pub async fn profile(
         Profile,
         r#"SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,
                   u.color_mode, u.password_changed_at,
-                  (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!"
+                  (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
+                  (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!"
            FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
         id,
     )
@@ -261,4 +266,149 @@ pub async fn rename(
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+/// Creates an account for someone who accepted an invitation (or signed up
+/// through the identity provider): no admin, no forced password change.
+/// `password_hash` `None`: single sign-on only. `None` when the username is
+/// taken.
+pub async fn create(
+    executor: impl PgExecutor<'_>,
+    username: &str,
+    display_name: &str,
+    password_hash: Option<&str>,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let created = sqlx::query_scalar!(
+        "INSERT INTO users (username, display_name, password_hash, password_changed_at)
+         VALUES ($1, $2, $3, CASE WHEN $3::text IS NOT NULL THEN now() END)
+         ON CONFLICT (username) DO NOTHING
+         RETURNING id",
+        username,
+        display_name,
+        password_hash,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(created)
+}
+
+/// A user as the admin list shows them.
+#[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // independent facts of one account, as the API sends them
+pub struct AdminListed {
+    pub id: Uuid,
+    pub username: String,
+    pub display_name: String,
+    pub is_admin: bool,
+    pub disabled_at: Option<OffsetDateTime>,
+    pub must_change_password: bool,
+    pub has_password: bool,
+    pub totp_enabled: bool,
+    /// Linked identities of the identity provider.
+    pub single_sign_on: i64,
+    pub last_active_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
+}
+
+/// Users in username order, after `after` (a username; the cursor).
+pub async fn list_for_admin(
+    executor: impl PgExecutor<'_>,
+    after: Option<&str>,
+    limit: i64,
+) -> Result<Vec<AdminListed>, sqlx::Error> {
+    sqlx::query_as!(
+        AdminListed,
+        r#"SELECT u.id, u.username, u.display_name, u.is_admin, u.disabled_at,
+                  u.must_change_password, u.password_hash IS NOT NULL AS "has_password!",
+                  EXISTS (SELECT 1 FROM totp_credentials t
+                          WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS "totp_enabled!",
+                  (SELECT count(*) FROM auth_identities i WHERE i.user_id = u.id) AS "single_sign_on!",
+                  u.last_active_at, u.created_at
+           FROM users u
+           WHERE $1::text IS NULL OR u.username > $1
+           ORDER BY u.username
+           LIMIT $2"#,
+        after,
+        limit,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// What the admin actions on a user need to know, with the row locked.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub id: Uuid,
+    pub username: String,
+    pub is_admin: bool,
+    pub disabled: bool,
+    pub has_password: bool,
+}
+
+pub async fn target_for_update(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<Option<Target>, sqlx::Error> {
+    sqlx::query_as!(
+        Target,
+        r#"SELECT id, username, is_admin, disabled_at IS NOT NULL AS "disabled!",
+                  password_hash IS NOT NULL AS "has_password!"
+           FROM users WHERE id = $1 FOR UPDATE"#,
+        id,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// Whether this user is still an enabled admin, with the row shared until
+/// the transaction ends (an admin change checks the acting admin again under
+/// the lock).
+pub async fn is_enabled_admin_for_share(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let found = sqlx::query_scalar!(
+        r#"SELECT (is_admin AND disabled_at IS NULL) AS "ok!" FROM users WHERE id = $1 FOR SHARE"#,
+        id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(found.unwrap_or(false))
+}
+
+/// Disables or enables an account.
+pub async fn set_disabled(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    disabled: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET disabled_at = CASE WHEN $2 THEN now() END WHERE id = $1",
+        id,
+        disabled,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Makes a user an instance admin, or not.
+pub async fn set_admin(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    is_admin: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("UPDATE users SET is_admin = $2 WHERE id = $1", id, is_admin)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+/// Enabled instance admins.
+pub async fn enabled_admins(executor: impl PgExecutor<'_>) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM users WHERE is_admin AND disabled_at IS NULL"#
+    )
+    .fetch_one(executor)
+    .await
 }

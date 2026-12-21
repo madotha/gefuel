@@ -12,6 +12,19 @@
 
 - Access to someone else's car only by explicit invitation; deny by default.
 - Sign-up: by invitation or via OIDC at first. Open sign-up comes later, together with the legal pages (privacy policy, imprint).
+- An invitation is a single-use link with a one-time token (valid 7 days), shared by the inviter; no email. Admins
+  invite, or every user if the instance allows it. Open invitations end for good when their creator is disabled,
+  gets a password or TOTP reset by an admin, or loses the admin role while only admins may invite.
+- New usernames: a few official-sounding names (`admin`, `root`, `support`, `gefuel`, …) are reserved. Display
+  names and notes may not contain control or invisible format characters (bidi overrides, zero-width characters).
+
+## Managing users
+
+- Admins see every account with its role, sign-in methods and last activity (never anyone's cars), and can disable
+  and enable it, grant and remove admin rights, and reset another user's password (one-time password) or TOTP.
+- Not for other admins: an admin's password or TOTP is never reset by another admin (remove the role first; the
+  host command line stays the way back). An account that signs in only through OIDC gets no password this way.
+- There is always at least one enabled admin.
 
 ## Sign-in
 

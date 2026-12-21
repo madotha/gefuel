@@ -64,6 +64,22 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   signed in at the provider just now. Users can also confirm a step-up through the provider instead of the
   password. Admins can limit the password form to admins (break-glass setting; asks first when users without
   single sign-on would be locked out); `gefuel admin enable-password-login` opens it to everyone again.
+- Invitations to the instance: an admin (or every user, if the new setting "invite new users" is "everyone")
+  creates a link that works once within 7 days and shares it; there is no email. The invited person picks a
+  username and a password, or signs up through the single sign-on provider, and is signed in. The token stays out
+  of server logs, the audit log, the address bar and the Referer header; wrong, used, revoked and expired links
+  get the same answer, and the invitation page is rate limited like the login. Open invitations can be listed and
+  withdrawn; they end for good when their creator is disabled, gets a password or TOTP reset, or loses the admin
+  role while only admins may invite. Official-sounding usernames (`admin`, `support`, …) are reserved for new
+  accounts, and names and notes refuse invisible characters (bidi overrides, zero-width characters). New optional
+  setting `OIDC_SIGNUP` (`invited` by default; `open` gives every unknown identity of the provider an account at
+  its first sign-in).
+- Administration page with the user list (role, sign-in methods, last activity): admins can disable and enable
+  users (disabling ends their sessions), grant and remove admin rights, set a one-time password and reset
+  two-factor sign-in. Every change needs the password typed (or a sign-in at the provider) within the last 10
+  minutes and is audited; the last enabled admin, and under break-glass the last admin with a password, cannot be
+  disabled or demoted. Another admin's password or TOTP cannot be reset by an admin (remove the role first, or use
+  the host command line); this now also applies to the TOTP reset.
 - New required setting `SECRET_KEY` (32 random bytes in base64, e.g. `openssl rand -base64 32`): it encrypts the
   TOTP secrets and keys the recovery code hashes. Add it to an existing `.env` (the development `.env.example`
   has a public development key, accepted only for a `PUBLIC_URL` on localhost).

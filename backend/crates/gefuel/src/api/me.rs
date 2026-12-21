@@ -34,6 +34,7 @@ pub const MAX_PASSWORD_FAILURES_PER_SESSION: i32 = 10;
 
 /// The signed-in user's own account.
 #[derive(Debug, Serialize, ToSchema)]
+#[allow(clippy::struct_excessive_bools)] // independent facts of one account, as the API sends them
 pub struct MeResponse {
     pub id: Uuid,
     pub username: String,
@@ -46,6 +47,9 @@ pub struct MeResponse {
     /// An instance admin, and the first-run setup is not finished: the app
     /// shows the setup wizard.
     pub setup_pending: bool,
+    /// May create invitations (`POST /invitations`): an instance admin, or
+    /// anyone while the instance lets everyone invite.
+    pub can_invite: bool,
 }
 
 impl From<Profile> for MeResponse {
@@ -59,6 +63,7 @@ impl From<Profile> for MeResponse {
             language: profile.language,
             color_mode: profile.color_mode,
             setup_pending: profile.setup_pending,
+            can_invite: profile.can_invite,
         }
     }
 }

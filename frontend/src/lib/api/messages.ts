@@ -39,6 +39,16 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'no_break_glass_admin') return m.error_no_break_glass_admin();
 			if (failure.code === 'oidc_not_configured') return m.error_oidc_not_configured();
 			if (failure.code === 'no_linked_identity') return m.error_no_linked_identity();
+			if (failure.code === 'invitation_invalid') return m.error_invitation_invalid();
+			if (failure.code === 'too_many_open_invitations') {
+				return m.error_too_many_open_invitations();
+			}
+			if (failure.code === 'own_account') return m.error_own_account();
+			if (failure.code === 'last_admin') return m.error_last_admin();
+			if (failure.code === 'user_disabled') return m.error_user_disabled();
+			if (failure.code === 'target_is_admin') return m.error_target_is_admin();
+			if (failure.code === 'single_sign_on_only') return m.error_single_sign_on_only();
+			if (failure.code === 'not_found') return m.error_not_found();
 			return failure.requestId === null
 				? m.error_unexpected()
 				: m.error_unexpected_ref({ id: failure.requestId });
@@ -65,6 +75,10 @@ export function oidcErrorMessage(code: string): string {
 			return m.oidc_error_invalid_state();
 		case 'other_identity':
 			return m.oidc_error_other_identity();
+		case 'invitation_invalid':
+			return m.error_invitation_invalid();
+		case 'username_taken':
+			return m.field_username_taken();
 		default:
 			return m.oidc_error_failed();
 	}
@@ -86,7 +100,15 @@ export function fieldMessage(field: string, code: string): string {
 		case 'new_username:invalid':
 			return m.field_username_invalid();
 		case 'new_username:taken':
+		case 'username:taken':
 			return m.field_username_taken();
+		case 'username:invalid':
+			return m.field_username_invalid();
+		case 'username:reserved':
+			return m.field_username_reserved();
+		case 'display_name:invalid':
+		case 'note:invalid':
+			return m.field_text_invalid();
 		case 'default_currency:unknown_currency':
 			return m.field_currency_unknown();
 		case 'default_language:unsupported':
@@ -98,7 +120,9 @@ export function fieldMessage(field: string, code: string): string {
 		case 'too_short':
 			return m.field_password_too_short();
 		case 'too_long':
-			return field === 'instance_name' ? m.field_name_too_long() : m.field_password_too_long();
+			return field === 'password' || field.endsWith('_password')
+				? m.field_password_too_long()
+				: m.field_name_too_long();
 		case 'too_common':
 			return m.field_password_too_common();
 		case 'same_as_username':

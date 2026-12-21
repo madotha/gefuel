@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
+  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.disabled_at,\n                  u.must_change_password, u.password_hash IS NOT NULL AS \"has_password!\",\n                  EXISTS (SELECT 1 FROM totp_credentials t\n                          WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS \"totp_enabled!\",\n                  (SELECT count(*) FROM auth_identities i WHERE i.user_id = u.id) AS \"single_sign_on!\",\n                  u.last_active_at, u.created_at\n           FROM users u\n           WHERE $1::text IS NULL OR u.username > $1\n           ORDER BY u.username\n           LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "disabled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "disabled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "must_change_password",
         "type_info": "Bool",
         "origin": {
@@ -59,48 +70,50 @@
         }
       },
       {
-        "ordinal": 5,
-        "name": "language",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "language"
-          }
-        }
-      },
-      {
         "ordinal": 6,
-        "name": "color_mode",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "color_mode"
-          }
-        }
+        "name": "has_password!",
+        "type_info": "Bool",
+        "origin": "Expression"
       },
       {
         "ordinal": 7,
-        "name": "password_changed_at",
+        "name": "totp_enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "single_sign_on!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "last_active_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "users",
-            "name": "password_changed_at"
+            "name": "last_active_at"
           }
         }
       },
       {
-        "ordinal": 8,
-        "name": "setup_pending!",
-        "type_info": "Bool",
-        "origin": "Expression"
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
@@ -108,12 +121,14 @@
       false,
       false,
       false,
-      false,
       true,
       false,
+      null,
+      null,
+      null,
       true,
-      null
+      false
     ]
   },
-  "hash": "55c31f4d9e13bab1d1268586057b43db18373c3fafe1d82ae3426d863ffc1f02"
+  "hash": "97b12114d4b4e980691b45edf4bf34d11faedb1eb79ba180e428800a65219cf8"
 }

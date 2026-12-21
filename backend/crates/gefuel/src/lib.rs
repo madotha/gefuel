@@ -16,4 +16,5 @@ pub mod logging;
 pub mod secret;
 pub mod security;
 pub mod static_app;
+pub mod text;
 pub mod web;

@@ -11,6 +11,7 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	setup_pending: false,
 	language: null,
 	color_mode: 'system',
+	can_invite: true,
 	...overrides
 });
 
@@ -42,6 +43,20 @@ describe('gate', () => {
 		expect(gate('/login', me(), null)).toBe('/');
 		expect(gate('/setup', me(), null)).toBe('/');
 		expect(gate('/password', me({ is_admin: false }), null)).toBe('/');
+	});
+
+	it('lets visitors without an account open an invitation', () => {
+		const signedOut = { kind: 'unauthorized', code: 'unauthorized' } as const;
+		expect(gate('/invite', null, signedOut)).toBeNull();
+		expect(gate('/invite', null, { kind: 'network' })).toBeNull();
+		expect(gate('/invite', me(), null)).toBeNull();
+		expect(gate('/invite', me({ must_change_password: true }), null)).toBe('/password');
+	});
+
+	it('keeps users who are no admin off the administration page', () => {
+		expect(gate('/admin', me(), null)).toBeNull();
+		expect(gate('/admin', me({ is_admin: false }), null)).toBe('/');
+		expect(gate('/admin', null, { kind: 'unauthorized', code: 'unauthorized' })).toBe('/login');
 	});
 
 	it('stays put when the server cannot be reached', () => {
