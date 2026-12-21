@@ -92,7 +92,7 @@
 	<div class="actions">
 		<Button onclick={confirmWithProvider} disabled={busy}>{m.sso_reauth_with({ provider })}</Button>
 		{#if !withPassword}
-			<Button variant="plain" onclick={oncancel}>{m.action_cancel()}</Button>
+			<Button variant="tinted" onclick={oncancel}>{m.action_cancel()}</Button>
 		{/if}
 	</div>
 {/if}
@@ -115,7 +115,7 @@
 		{#if message}<Notice>{message}</Notice>{/if}
 		<div class="actions">
 			<Button type="submit" disabled={busy}>{m.totp_reauth_submit()}</Button>
-			<Button variant="plain" onclick={oncancel}>{m.action_cancel()}</Button>
+			<Button variant="tinted" onclick={oncancel}>{m.action_cancel()}</Button>
 		</div>
 	</form>
 {/if}

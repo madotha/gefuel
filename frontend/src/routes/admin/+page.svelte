@@ -14,9 +14,9 @@
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { backToHome } from '#lib/nav.ts';
+	import { backTo } from '#lib/nav.ts';
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
-	import { Button, Cell, ListGroup, Notice, SegmentedControl } from '#lib/ui/index.ts';
+	import { Button, Cell, ListGroup, Notice, SegmentedControl, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -100,7 +100,7 @@
 		}
 	});
 
-	const toHome = backToHome();
+	const toMore = backTo('/more');
 
 	function reset() {
 		confirming = null;
@@ -118,7 +118,7 @@
 		if (selectedId) {
 			reset();
 			history.back();
-		} else toHome();
+		} else toMore();
 	}
 
 	const doneText: Record<Action, () => string> = {
@@ -203,7 +203,7 @@
 </script>
 
 <main class="page">
-	<h1 class="page-title">{m.admin_title()}</h1>
+	<TopBar title={m.admin_title()} onback={back} backLabel={m.action_back()} />
 
 	{#if selected}
 		<ListGroup header={selected.username}>
@@ -237,27 +237,27 @@
 				<Button onclick={() => confirming && run(confirming)} disabled={busy}>
 					{m.admin_confirm()}
 				</Button>
-				<Button variant="plain" onclick={() => (confirming = null)}>{m.action_cancel()}</Button>
+				<Button variant="tinted" onclick={() => (confirming = null)}>{m.action_cancel()}</Button>
 			</div>
 		{:else}
 			<div class="actions">
 				{#if selected.id === data.me?.id}
 					{#if selected.is_admin}
-						<Button variant="plain" onclick={() => ask('revoke')} disabled={busy}>
+						<Button variant="tinted" onclick={() => ask('revoke')} disabled={busy}>
 							{m.admin_revoke()}
 						</Button>
 					{/if}
 				{:else}
 					{#if selected.disabled}
-						<Button variant="plain" onclick={() => ask('enable')} disabled={busy}>
+						<Button variant="tinted" onclick={() => ask('enable')} disabled={busy}>
 							{m.admin_enable()}
 						</Button>
 					{:else}
-						<Button variant="plain" onclick={() => ask('disable')} disabled={busy}>
+						<Button variant="tinted" onclick={() => ask('disable')} disabled={busy}>
 							{m.admin_disable()}
 						</Button>
 						<Button
-							variant="plain"
+							variant="tinted"
 							onclick={() => ask(selected.is_admin ? 'revoke' : 'grant')}
 							disabled={busy}
 						>
@@ -266,12 +266,12 @@
 					{/if}
 					<!-- Another admin's password or TOTP: remove the role first (the server refuses too). -->
 					{#if selected.has_password && !(selected.is_admin && !selected.disabled)}
-						<Button variant="plain" onclick={() => ask('password')} disabled={busy}>
+						<Button variant="tinted" onclick={() => ask('password')} disabled={busy}>
 							{m.admin_password_reset()}
 						</Button>
 					{/if}
 					{#if selected.totp_enabled && !(selected.is_admin && !selected.disabled)}
-						<Button variant="plain" onclick={() => ask('totp')} disabled={busy}>
+						<Button variant="tinted" onclick={() => ask('totp')} disabled={busy}>
 							{m.admin_totp_reset()}
 						</Button>
 					{/if}
@@ -283,17 +283,16 @@
 		{#if message}<Notice>{message}</Notice>{/if}
 		<ListGroup header={m.admin_users_section()}>
 			{#each users as user (user.id)}
-				<Cell>
-					<button type="button" class="row" onclick={() => select(user.id)}>
-						<span class="name">{user.username}</span>
-						<span class="meta">{summary(user)} · {methods(user)}</span>
-					</button>
-				</Cell>
+				<Cell
+					label={user.username}
+					hint="{summary(user)} · {methods(user)}"
+					onclick={() => select(user.id)}
+				/>
 			{/each}
 		</ListGroup>
 		{#if nextCursor}
 			<div class="actions">
-				<Button variant="plain" onclick={() => loadUsers(nextCursor)}>
+				<Button variant="tinted" onclick={() => loadUsers(nextCursor)}>
 					{m.admin_more_users()}
 				</Button>
 			</div>
@@ -326,40 +325,9 @@
 
 		<Invitations returnTo="admin" showCreator />
 	{/if}
-
-	<div class="actions">
-		<Button variant="plain" onclick={back}>{m.action_back()}</Button>
-	</div>
 </main>
 
 <style>
-	.row {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		flex: 1;
-		min-height: var(--tap);
-		justify-content: center;
-		padding: 0;
-		border: 0;
-		background: transparent;
-		color: var(--text);
-		font: inherit;
-		text-align: start;
-		cursor: pointer;
-	}
-	.row:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-		border-radius: var(--space-1);
-	}
-	.name {
-		color: var(--accent);
-	}
-	.meta {
-		font-size: var(--text-footnote);
-		color: var(--text-secondary);
-	}
 	.secret {
 		font-size: var(--input-size);
 		overflow-wrap: anywhere;

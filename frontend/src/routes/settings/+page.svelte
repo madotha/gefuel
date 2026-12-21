@@ -14,19 +14,28 @@
 	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { backToHome } from '#lib/nav.ts';
+	import { backTo } from '#lib/nav.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { providerName } from '#lib/sso/name.ts';
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
 	import SsoConnect from '#lib/sso/SsoConnect.svelte';
+	import { version } from '#lib/version.ts';
 	import RecoveryRenew from '#lib/totp/RecoveryRenew.svelte';
 	import TotpEnrol from '#lib/totp/TotpEnrol.svelte';
-	import { Button, Cell, ListGroup, Notice, SegmentedControl, TextField } from '#lib/ui/index.ts';
+	import {
+		Button,
+		Cell,
+		ListGroup,
+		Notice,
+		SegmentedControl,
+		TextField,
+		TopBar
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
-	const back = backToHome();
+	const back = backTo('/more');
 
 	let status = $state<TotpStatus | null>(null);
 	let enrolling = $state(false);
@@ -265,7 +274,7 @@
 </script>
 
 <main class="page">
-	<h1 class="page-title">{m.settings_title()}</h1>
+	<TopBar title={m.settings_title()} onback={back} backLabel={m.action_back()} />
 
 	{#if data.me}
 		<form onsubmit={saveProfile}>
@@ -383,7 +392,7 @@
 			<RecoveryRenew ondone={renewed} />
 		{:else if status.enabled}
 			<div class="actions">
-				<Button variant="plain" onclick={startRenew}>{m.totp_renew_start()}</Button>
+				<Button variant="tinted" onclick={startRenew}>{m.totp_renew_start()}</Button>
 			</div>
 			<form onsubmit={disable}>
 				<ListGroup header={m.totp_disable_title()} footer={m.totp_disable_intro()}>
@@ -452,7 +461,7 @@
 		{:else if sso.identities.length > 0}
 			<div class="actions">
 				{#each sso.identities as identity (identity.id)}
-					<Button variant="plain" onclick={() => unlink(identity.id)}>
+					<Button variant="tinted" onclick={() => unlink(identity.id)}>
 						{m.sso_disconnect({ provider })}
 					</Button>
 				{/each}
@@ -487,7 +496,7 @@
 						<Button onclick={(event: Event) => savePasswordLogin(event, true)}>
 							{m.password_login_confirm()}
 						</Button>
-						<Button variant="plain" onclick={() => (lockedOut = 0)}>{m.action_cancel()}</Button>
+						<Button variant="tinted" onclick={() => (lockedOut = 0)}>{m.action_cancel()}</Button>
 					{:else}
 						<Button type="submit">{m.password_login_save()}</Button>
 					{/if}
@@ -508,7 +517,14 @@
 		<Invitations returnTo="settings" />
 	{/if}
 
-	<div class="actions">
-		<Button variant="plain" onclick={back}>{m.action_back()}</Button>
-	</div>
+	<p class="version">{m.app_version({ version })}</p>
 </main>
+
+<style>
+	.version {
+		margin-top: var(--space-6);
+		font-size: var(--text-footnote);
+		color: var(--text-secondary);
+		text-align: center;
+	}
+</style>

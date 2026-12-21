@@ -9,7 +9,15 @@
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { providerName } from '#lib/sso/name.ts';
 	import { goToProvider } from '#lib/sso/provider.ts';
-	import { Button, Cell, LanguageSwitch, ListGroup, Notice, TextField } from '#lib/ui/index.ts';
+	import {
+		Button,
+		Cell,
+		LanguageSwitch,
+		ListGroup,
+		Logo,
+		Notice,
+		TextField
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -119,6 +127,7 @@
 </script>
 
 <main class="page">
+	<div class="brand"><Logo size={64} /></div>
 	<h1 class="page-title">{m.login_title()}</h1>
 
 	{#if step === 'password'}
@@ -134,7 +143,7 @@
 				{#if message}<Notice>{message}</Notice>{/if}
 				<p class="page-intro">{m.login_break_glass_intro()}</p>
 				<div class="actions">
-					<Button variant="plain" onclick={() => (showPassword = true)}>
+					<Button variant="tinted" onclick={() => (showPassword = true)}>
 						{m.login_break_glass_show()}
 					</Button>
 				</div>
@@ -216,10 +225,10 @@
 
 			<div class="actions">
 				<Button type="submit" disabled={busy}>{m.login_submit()}</Button>
-				<Button variant="plain" onclick={toggleRecovery}>
+				<Button variant="tinted" onclick={toggleRecovery}>
 					{recovery ? m.login_use_app_code() : m.login_use_recovery()}
 				</Button>
-				<Button variant="plain" onclick={back}>{m.action_back()}</Button>
+				<Button variant="tinted" onclick={back}>{m.action_back()}</Button>
 			</div>
 		</form>
 	{/if}

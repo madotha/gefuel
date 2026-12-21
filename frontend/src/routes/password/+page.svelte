@@ -5,7 +5,7 @@
 	import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
-	import { Button, Cell, ListGroup, Notice, TextField } from '#lib/ui/index.ts';
+	import { Button, Cell, ListGroup, Logo, Notice, TextField } from '#lib/ui/index.ts';
 
 	// Admins may pick another username in the same step (first run: instead of "admin").
 	// Known only right after the login: while the password must change, /me is refused.
@@ -62,6 +62,7 @@
 </script>
 
 <main class="page">
+	<div class="brand"><Logo size={64} /></div>
 	<h1 class="page-title">{m.password_title()}</h1>
 	<p class="page-intro">{m.password_intro()}</p>
 
@@ -133,7 +134,7 @@
 
 		<div class="actions">
 			<Button type="submit" disabled={busy}>{m.password_submit()}</Button>
-			<Button variant="plain" onclick={logout}>{m.action_logout()}</Button>
+			<Button variant="tinted" onclick={logout}>{m.action_logout()}</Button>
 		</div>
 	</form>
 </main>

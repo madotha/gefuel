@@ -10,7 +10,8 @@ import {
 	passwordStep,
 	signOut,
 	startSetUp,
-	wrongCode
+	wrongCode,
+	openFromMore
 } from './totp-flow.ts';
 import { codeAt, nowStep } from './otp.ts';
 
@@ -59,7 +60,7 @@ test('TOTP: set up in the wizard, then sign in with a code; wrong and replayed c
 	await checkPage(page);
 
 	// The settings say so.
-	await page.getByRole('link', { name: 'Einstellungen', exact: true }).click();
+	await openFromMore(page, 'Einstellungen');
 	await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
 	await expect(page.getByText('Ein', { exact: true })).toBeVisible();
 	await expect(page.getByText('10', { exact: true })).toBeVisible();

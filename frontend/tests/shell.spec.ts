@@ -1,0 +1,280 @@
+import { readFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import { checkPage, expect, test } from './fixtures.ts';
+import {
+	expectHome,
+	expectMore,
+	firstRunToTotpStep,
+	newPassword,
+	newUsername,
+	openFromMore
+} from './totp-flow.ts';
+
+/**
+ * The app shell: navigation, car switcher and the dashboard's states without stops. The tests run in this order on
+ * one fresh database (./dev e2e recreates it before this file runs): the second signs up, the third signs in again.
+ */
+
+const navigation = (page: Page) =>
+	page.getByRole('navigation', { name: 'Hauptnavigation', exact: true });
+const tab = (page: Page, name: string) => navigation(page).getByRole('link', { name, exact: true });
+const pill = (page: Page) => page.getByRole('button', { name: /: Auto wechseln$/ });
+const sheet = (page: Page) => page.getByRole('dialog', { name: 'Auto wählen', exact: true });
+const pageTitle = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
+
+/** A new car, made by the app's own API as the signed-in user (its page comes later). */
+async function addCar(page: Page, name: string, fuel: string): Promise<void> {
+	const status = await page.evaluate(
+		async (body) => {
+			const response = await fetch('/api/v1/cars', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+			return response.status;
+		},
+		{ name, fuel_type: fuel }
+	);
+	expect(status).toBe(201);
+}
+
+/** Nothing is wider than the window. */
+async function expectNoOverflow(page: Page, what: string): Promise<void> {
+	const wide = await page.evaluate(() => {
+		const width = document.documentElement.clientWidth;
+		const found = [...document.querySelectorAll('body *')]
+			.filter((element) => {
+				if (element.closest('.visually-hidden, #svelte-announcer, svg')) return false;
+				const box = element.getBoundingClientRect();
+				return box.width > 0 && (box.right > width + 1 || box.left < -1);
+			})
+			.map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 30)}`);
+		return { found, scroll: document.documentElement.scrollWidth - width };
+	});
+	expect(wide, what).toEqual({ found: [], scroll: 0 });
+}
+
+test('the login page has no navigation', async ({ page }) => {
+	await page.goto('/');
+	await expect(page).toHaveURL(/\/login$/);
+	await expect(pageTitle(page, 'Anmelden')).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toHaveCount(0);
+	await expect(pill(page)).toHaveCount(0);
+});
+
+test('tabs, "Back", the states without a car and without stops, and the car switcher', async ({
+	page
+}) => {
+	test.setTimeout(180_000);
+	await firstRunToTotpStep(page);
+	await expect(navigation(page)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
+	await page.getByRole('button', { name: 'Einrichtung abschließen', exact: true }).click();
+	await expectHome(page);
+
+	// No car: the way to one's own, the hint about shared ones, the add button does nothing.
+	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Auto' })).toBeVisible();
+	await expect(page.getByText('Wartest du auf ein geteiltes Auto?', { exact: true })).toBeVisible();
+	const add = tab(page, 'Tankstopp erfassen');
+	await expect(add).toHaveAttribute('aria-disabled', 'true');
+	await add.click({ force: true });
+	await expect(page).toHaveURL(/\/$/);
+	await expect(page.getByRole('main').getByText('Tankstopp erfassen')).toHaveCount(0);
+	await checkPage(page);
+	await page.getByRole('link', { name: 'Eigenes Auto hinzufügen', exact: true }).click();
+	await expect(pageTitle(page, 'Autos')).toBeVisible();
+	await checkPage(page);
+	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await expectHome(page);
+
+	// The tabs.
+	for (const [name, path] of [
+		['Verlauf', '/history'],
+		['Statistik', '/stats'],
+		['Mehr', '/more'],
+		['Übersicht', '/']
+	]) {
+		await tab(page, name).click();
+		await expect(page).toHaveURL((url) => url.pathname === path);
+		await expect(pageTitle(page, name)).toBeVisible();
+		await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
+		await expect(navigation(page).locator('[aria-current]')).toHaveCount(1);
+		await checkPage(page);
+	}
+	// The names are on screen, not only for screen readers.
+	const names = await navigation(page)
+		.locator('.label')
+		.evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().width));
+	expect(names).toHaveLength(4);
+	expect(Math.min(...names)).toBeGreaterThan(10);
+
+	// A page below a tab keeps the navigation; "Back" and the back gesture lead to the tab.
+	await openFromMore(page, 'Einstellungen');
+	await expect(tab(page, 'Mehr')).toHaveAttribute('aria-current', 'true');
+	const { version } = JSON.parse(
+		readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+	) as { version: string };
+	await expect(page.getByText(`Gefuel ${version}`, { exact: true })).toBeVisible();
+	// At the top the bar is clear; over scrolled content it is glass and names the page.
+	const bar = page.getByRole('main').locator('header');
+	await expect(bar).not.toHaveClass(/glass/);
+	await page.evaluate(() => window.scrollTo(0, 300));
+	await expect(bar).toHaveClass(/glass/);
+	await expect(bar.getByText('Einstellungen', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await expectMore(page);
+	await page.getByRole('link', { name: 'Verwaltung', exact: true }).click();
+	await expect(pageTitle(page, 'Verwaltung')).toBeVisible();
+	await page.goBack();
+	await expectMore(page);
+	// Opened directly, "Back" still goes up one level.
+	await page.goto('/settings');
+	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await expectMore(page);
+
+	// A car appears by itself when the app comes back to the foreground: no stops yet.
+	await tab(page, 'Übersicht').click();
+	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Auto' })).toBeVisible();
+	await addCar(page, 'Kombi', 'petrol');
+	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Tankstopp' })).toBeVisible();
+	await expect(page.getByText('Erfasse den ersten Tankstopp für Kombi.')).toBeVisible();
+	await expect(pill(page)).toHaveAccessibleName('Kombi: Auto wechseln');
+	await expect(add).not.toHaveAttribute('aria-disabled');
+	await checkPage(page);
+
+	// The labelled button and the add button lead to the form, which has no navigation.
+	for (const button of [
+		page.getByRole('main').getByRole('link', { name: 'Tankstopp erfassen', exact: true }),
+		add
+	]) {
+		await button.click();
+		await expect(page).toHaveURL(/\/add$/);
+		await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
+		await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toHaveCount(0);
+		await checkPage(page);
+		await page.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+		await expectHome(page);
+	}
+
+	// The car sheet with the keyboard: the focus moves in, stays in, and returns.
+	await addCar(page, 'Zweitwagen', 'diesel');
+	await page.reload();
+	await pill(page).focus();
+	await page.keyboard.press('Enter');
+	await expect(sheet(page)).toBeVisible();
+	const inside = () =>
+		page.evaluate(() => document.activeElement?.closest('dialog[open]') !== null);
+	expect(await inside()).toBe(true);
+	for (let i = 0; i < 7; i += 1) {
+		await page.keyboard.press('Tab');
+		expect(await inside(), `Tab ${i + 1}`).toBe(true);
+	}
+	for (let i = 0; i < 7; i += 1) {
+		await page.keyboard.press('Shift+Tab');
+		expect(await inside(), `Shift+Tab ${i + 1}`).toBe(true);
+	}
+	await checkPage(page);
+	// One blurred layer: the bars under the sheet are solid.
+	const blur = (selector: string) =>
+		page.evaluate((s) => {
+			const style = getComputedStyle(document.querySelector(s) as Element);
+			return style.backdropFilter || style.getPropertyValue('-webkit-backdrop-filter');
+		}, selector);
+	expect(await blur('dialog')).toContain('blur(30px)');
+	expect(await blur('nav.glass')).toBe('none');
+	await page.keyboard.press('Escape');
+	await expect(sheet(page)).toBeHidden();
+	await expect(pill(page)).toBeFocused();
+	expect(await blur('nav.glass')).toContain('blur(30px)');
+
+	// Choosing a car: the sheet closes and the whole app shows the other car, also later.
+	await pill(page).click();
+	await expect(sheet(page).getByRole('button', { name: /^Kombi/ })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await sheet(page)
+		.getByRole('button', { name: /^Zweitwagen/ })
+		.click();
+	await expect(sheet(page)).toBeHidden();
+	await expect(pill(page)).toHaveAccessibleName('Zweitwagen: Auto wechseln');
+	await expect(pill(page)).toBeFocused();
+	await expect(page.getByText('Erfasse den ersten Tankstopp für Zweitwagen.')).toBeVisible();
+	await page.reload();
+	await expect(pill(page)).toHaveAccessibleName('Zweitwagen: Auto wechseln');
+
+	// The back gesture, the close button and a tap beside the sheet close it, on the same page.
+	await pill(page).click();
+	await expect(sheet(page)).toBeVisible();
+	await page.goBack();
+	await expect(sheet(page)).toBeHidden();
+	await expectHome(page);
+	await pill(page).click();
+	await sheet(page).getByRole('button', { name: 'Schließen', exact: true }).click();
+	await expect(sheet(page)).toBeHidden();
+	await pill(page).click();
+	await expect(sheet(page)).toBeVisible();
+	await page.mouse.click(10, 10);
+	await expect(sheet(page)).toBeHidden();
+	await expectHome(page);
+
+	// From the sheet to the cars, and back to the page it was opened on, without the sheet.
+	await pill(page).click();
+	await sheet(page).getByRole('link', { name: 'Alle Autos verwalten', exact: true }).click();
+	await expect(pageTitle(page, 'Autos')).toBeVisible();
+	await expect(page.getByText('Diesel · dein Auto · Standard', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await expectHome(page);
+	await expect(sheet(page)).toBeHidden();
+});
+
+test('small windows, very large text and less transparency', async ({ page, browserName }) => {
+	await page.goto('/login');
+	await page.getByLabel('Benutzername', { exact: true }).fill(newUsername);
+	await page.getByLabel('Passwort', { exact: true }).fill(newPassword);
+	await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+	await expectHome(page);
+
+	for (const [width, height, text] of [
+		[320, 568, '100%'],
+		[375, 667, '100%'],
+		[390, 844, '200%'],
+		[320, 568, '200%']
+	] as const) {
+		await page.setViewportSize({ width, height });
+		for (const path of ['/', '/history', '/more', '/cars', '/settings', '/admin', '/add']) {
+			const what = `${path} at ${width}x${height}, text ${text}`;
+			await page.goto(path);
+			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+			await page.evaluate((size) => {
+				document.documentElement.style.fontSize = size;
+			}, text);
+			await expectNoOverflow(page, what);
+		}
+		await page.goto('/');
+		await page.evaluate((size) => {
+			document.documentElement.style.fontSize = size;
+		}, text);
+		await pill(page).click();
+		await expect(sheet(page)).toBeVisible();
+		await expectNoOverflow(page, `car sheet at ${width}x${height}, text ${text}`);
+		await checkPage(page);
+	}
+
+	// Playwright can ask for less transparency only through Chromium's own protocol.
+	if (browserName === 'chromium') {
+		await page.goto('/');
+		const session = await page.context().newCDPSession(page);
+		await session.send('Emulation.setEmulatedMedia', {
+			features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }]
+		});
+		const style = await page.evaluate(() => {
+			const { backdropFilter, backgroundColor } = getComputedStyle(
+				document.querySelector('nav.glass') as Element
+			);
+			return { backdropFilter, backgroundColor };
+		});
+		expect(style).toEqual({ backdropFilter: 'none', backgroundColor: 'rgb(249, 249, 249)' });
+	}
+});

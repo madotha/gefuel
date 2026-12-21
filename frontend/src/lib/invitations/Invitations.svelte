@@ -156,9 +156,9 @@
 		</Cell>
 	</ListGroup>
 	<div class="actions">
-		<Button variant="plain" onclick={copy}>{m.invitations_copy()}</Button>
+		<Button variant="tinted" onclick={copy}>{m.invitations_copy()}</Button>
 		{#if canShare}
-			<Button variant="plain" onclick={share}>{m.invitations_share()}</Button>
+			<Button variant="tinted" onclick={share}>{m.invitations_share()}</Button>
 		{/if}
 	</div>
 	{#if copied}<Notice tone="info">{m.totp_copied()}</Notice>{/if}
@@ -182,7 +182,7 @@
 				</span>
 			</div>
 			<Button
-				variant="plain"
+				variant="tinted"
 				onclick={() => revoke(invitation)}
 				disabled={busy}
 				aria-label={m.invitations_revoke_label({

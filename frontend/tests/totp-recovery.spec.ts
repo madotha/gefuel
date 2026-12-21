@@ -11,7 +11,9 @@ import {
 	passwordStep,
 	signOut,
 	startSetUp,
-	wrongCode
+	wrongCode,
+	openFromMore,
+	expectMore
 } from './totp-flow.ts';
 import { nowStep } from './otp.ts';
 
@@ -52,7 +54,7 @@ test('TOTP: a recovery code signs in once; TOTP is switched off in the settings'
 	await expectHome(page);
 
 	// Settings: on, 8 codes left; switched off with the password and a recovery code.
-	await page.getByRole('link', { name: 'Einstellungen', exact: true }).click();
+	await openFromMore(page, 'Einstellungen');
 	await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
 	await expect(page.getByText('8', { exact: true })).toBeVisible();
 	await page.getByLabel('Passwort', { exact: true }).fill(newPassword);
@@ -66,7 +68,7 @@ test('TOTP: a recovery code signs in once; TOTP is switched off in the settings'
 
 	// The password alone signs in again.
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectHome(page);
+	await expectMore(page);
 	await signOut(page);
 	await page.getByLabel('Benutzername', { exact: true }).fill(newUsername);
 	await page.getByLabel('Passwort', { exact: true }).fill(newPassword);

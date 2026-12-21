@@ -6,7 +6,9 @@ import {
 	firstRunToTotpStep,
 	newPassword,
 	passwordStep,
-	signOut
+	signOut,
+	openFromMore,
+	expectMore
 } from './totp-flow.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
 
@@ -18,7 +20,7 @@ test('TOTP: skipped in the wizard, set up later in the settings; new recovery co
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
 	await page.getByRole('button', { name: 'Einrichtung abschließen', exact: true }).click();
 	await expectHome(page);
-	await page.getByRole('link', { name: 'Einstellungen', exact: true }).click();
+	await openFromMore(page, 'Einstellungen');
 	await expect(page.getByText('Aus', { exact: true })).toBeVisible();
 	await checkPage(page);
 	await page.getByRole('button', { name: 'Zwei-Faktor-Anmeldung einrichten', exact: true }).click();
@@ -68,7 +70,7 @@ test('TOTP: skipped in the wizard, set up later in the settings; new recovery co
 
 	// "Back" on the code step ends the waiting login on the server too.
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectHome(page);
+	await expectMore(page);
 	await signOut(page);
 	await passwordStep(page);
 	expect(await answerTo(page, '/api/v1/auth/logout', 'Zurück')).toBe(204);

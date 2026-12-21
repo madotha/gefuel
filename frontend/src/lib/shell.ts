@@ -1,0 +1,27 @@
+/** The four tabs; the add button in the middle leads to /add. */
+export const tabPaths = ['/', '/history', '/stats', '/more'] as const;
+export type TabPath = (typeof tabPaths)[number];
+
+/** Pages below a tab, which keep the navigation. */
+const parents: Record<string, TabPath> = {
+	'/cars': '/more',
+	'/settings': '/more',
+	'/admin': '/more'
+};
+
+export const isTab = (path: string): path is TabPath =>
+	(tabPaths as readonly string[]).includes(path);
+
+/**
+ * Whether a page shows the navigation (tab bar, or side navigation on wide screens). Not without an account, and not
+ * on the form (/add) and the pages before the app starts (/login, /setup, /password, /invite).
+ */
+export function hasNavigation(path: string, signedIn: boolean): boolean {
+	return signedIn && (isTab(path) || path in parents);
+}
+
+/** `aria-current` of a tab: `page` on the tab itself, `true` on a page below it. */
+export function currentTab(tab: TabPath, path: string): 'page' | 'true' | undefined {
+	if (tab === path) return 'page';
+	return parents[path] === tab ? 'true' : undefined;
+}

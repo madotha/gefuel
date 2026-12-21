@@ -128,14 +128,14 @@
 {:else if phase === 'scan' && setup}
 	<p class="page-intro">{m.totp_scan_intro()}</p>
 	<div class="actions">
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- otpauth: opens the authenticator app, not a page of this app -->
-		<a class="app-link" href={setup.otpauth_uri}>{m.totp_open_app()}</a>
+		<!-- otpauth: opens the authenticator app, not a page of this app. -->
+		<Button href={setup.otpauth_uri}>{m.totp_open_app()}</Button>
 	</div>
 	<ListGroup header={m.totp_secret_label()}>
 		<Cell><code class="secret">{groupKey(setup.secret)}</code></Cell>
 	</ListGroup>
 	<div class="copy">
-		<Button variant="plain" onclick={copySecret}>
+		<Button variant="tinted" onclick={copySecret}>
 			{m.totp_copy_secret()}
 		</Button>
 		<span role="status">{copied}</span>
@@ -172,22 +172,6 @@
 {/if}
 
 <style>
-	.app-link {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-height: var(--tap);
-		padding: 0 var(--space-5);
-		border-radius: var(--radius);
-		background: var(--accent);
-		color: var(--on-accent);
-		font-weight: 600;
-		text-decoration: none;
-	}
-	.app-link:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
 	.secret {
 		font-family: var(--font-mono);
 		font-size: var(--input-size);

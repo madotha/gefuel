@@ -28,6 +28,19 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   shared) and `default_currency`; `GET /me` returns both. A user needs no car; one who sees exactly one car and
   has no default gets that one, and when the default car is deleted, left or no longer shared, the only remaining
   car takes its place, else none.
+- New look and app shell: tab bar with the add button in the middle (side navigation from 1100 px), a top bar with the
+  car switcher, glass bars, gradients and shadows in light and dark, all teal derived from one accent token. Solid
+  surfaces with "reduce transparency" or without browser support. The settings, administration, login, setup,
+  password and invitation pages are restyled.
+- Car switcher: a sheet with the cars you own or that are shared with you; choosing one makes it the default car. The
+  dashboard shows what is missing: no car yet, no car chosen, or no fuel stop yet. History, statistics, the form for a
+  fuel stop and the car pages are placeholders until their steps.
+- The tab "More" with cars, settings, administration, language and signing out (before on the start page).
+- The settings show the app's version at the bottom.
+
+### Changed
+
+- "Back" in the settings and the administration is now at the top and leads to the tab the page was opened from.
 
 ## [0.1.3] - 2026-12-21
 

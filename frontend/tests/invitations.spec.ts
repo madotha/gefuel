@@ -6,7 +6,10 @@ import {
 	firstRunToTotpStep,
 	newPassword,
 	newUsername,
-	signOut
+	signOut,
+	openFromMore,
+	openMore,
+	expectMore
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
 
@@ -47,7 +50,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expectHome(page);
 
 	// The admin creates an invitation; its link is shown once.
-	await page.getByRole('link', { name: 'Verwaltung', exact: true }).click();
+	await openFromMore(page, 'Verwaltung');
 	await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
 	await expect(page.getByText('Keine offenen Einladungen', { exact: true })).toBeVisible();
 	await checkPage(page);
@@ -61,7 +64,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expect(page.getByText(`Von ${newUsername}, gilt bis`, { exact: false })).toBeVisible();
 	await checkPage(page);
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectHome(page);
+	await expectMore(page);
 	await signOut(page);
 
 	// The invited person opens the link: the token leaves the address bar at once (1 request).
@@ -78,6 +81,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	// Accepting signs the new account in (1 request).
 	await page.getByRole('button', { name: 'Konto anlegen', exact: true }).click();
 	await expectHome(page);
+	await openMore(page);
 	await expect(page.getByText('mia', { exact: true })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Verwaltung', exact: true })).toHaveCount(0);
 	await checkPage(page);
@@ -112,7 +116,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	// The admin signs in (1 request) and finds Mia in the list.
 	await signIn(page, newUsername, newPassword);
 	await expectHome(page);
-	await page.getByRole('link', { name: 'Verwaltung', exact: true }).click();
+	await openFromMore(page, 'Verwaltung');
 	// Every row of the user list starts at the same left edge, and so do the dividers.
 	const rows = page.getByRole('button', { name: /^\S+ (Admin|Mitglied)/ });
 	await expect(rows.nth(1)).toBeVisible();
@@ -166,7 +170,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expect(page.getByRole('button', { name: 'Aktivieren', exact: true })).toBeVisible();
 	await checkPage(page);
 
-	// "Back" goes up one level: to the list, then to the dashboard; the back gesture does the same.
+	// "Back" goes up one level: to the list, then to the tab it was opened from; the back gesture does the same.
 	const mia = page.getByRole('button', { name: /^mia Mitglied/ });
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
 	await expect(mia).toBeVisible();
@@ -175,7 +179,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await page.goBack();
 	await expect(mia).toBeVisible();
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectHome(page);
+	await expectMore(page);
 	await signOut(page);
 
 	// 1 request: refused like a wrong password.

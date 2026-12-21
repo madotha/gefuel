@@ -1,38 +1,135 @@
 /*
- * Design tokens. Components use only these custom properties, so a custom accent
- * colour later changes --accent and --on-accent and nothing else.
- * Look: iOS (Apple Health as reference): grouped inset lists, large titles, system font.
+ * Design tokens and the few shared surfaces. Components use only these custom properties.
+ *
+ * Everything teal derives from --accent, so a custom accent colour later sets that one token.
+ * The look ("finish": glass, gradients, shadows, background wash) is only in the block
+ * "Finish" and its dark counterpart: a calmer finish is another set of values there, not a
+ * change in components. src/lib/theme.test.ts reads this file and checks the contrast of
+ * every text and surface pair, also over glass (rules: concept/architecture.md, section 8).
  */
 :root {
 	color-scheme: light dark;
 
-	/* Accent: teal. White on it and it on white/grouped backgrounds both pass 4.5:1. */
+	/* Accent: one token; the ones below it are derived. */
 	--accent: #007a7a;
 	--on-accent: #ffffff;
+	--accent-2: var(--accent); /* second colour of gradients and wash; hue shifted below */
+	--accent-text: color-mix(in srgb, var(--accent) 80%, black); /* on cards, tints and the page */
+	--accent-text-glass: color-mix(in srgb, var(--accent) 64%, black); /* on the sheet's glass */
+	--tint: color-mix(in srgb, var(--accent) 12%, white); /* pills, active tab */
+	--focus: var(--accent-text);
 
+	/* Neutrals */
 	--bg: #f2f2f7;
 	--surface: #ffffff;
-	--surface-pressed: #e5e5ea;
 	--text: #000000;
-	--text-secondary: #6c6c70;
-	--separator: #c6c6c8;
-	--danger: #c4161c;
-	--bar-bg: rgb(249 249 249 / 0.88);
+	--text-secondary: #5b5b5e; /* passes on cards and on the darkest point of the wash */
+	--separator: #d9d9de;
+	--outline: #8a8a8f; /* outlined pills */
+	--danger: #b81419;
+	--warning-bg: #fff4d6;
+	--warning-text: #6b4a00;
+	--control-track: #e3e3e8; /* segmented control */
+	--control-thumb: #ffffff;
+	--switch-off: #85858a; /* at least 3:1 against the card */
 	/* Text fields: filled, with a border of at least 3:1 against both the field and the card. */
 	--field-bg: #f2f2f7;
 	--field-border: #7c7c80;
+	--brand-heart: #f2644a; /* the logo's heart, never an interface colour */
+
+	/* ---- Finish (light) ---------------------------------------------------------------- */
+	/* Glass: colour of the glass, and the solid colour that replaces it. The blur itself is in the
+	   .glass rule below: older Safari versions ignore custom properties there. */
+	--glass-bar: rgb(249 249 249 / 0.56);
+	--glass-bar-solid: #f9f9f9;
+	--glass-sheet: rgb(242 242 247 / 0.74);
+	--glass-sheet-solid: #f2f2f7;
+	--glass-footer: linear-gradient(
+		180deg,
+		color-mix(in srgb, color-mix(in srgb, var(--accent) 56%, black) 88%, transparent),
+		color-mix(in srgb, color-mix(in srgb, var(--accent) 44%, black) 88%, transparent)
+	);
+	--on-glass: #242425; /* labels on the bars */
+	--scrim: rgb(0 0 0 / 0.35);
+	--tab-active: color-mix(in srgb, var(--tint) 85%, transparent);
+	/* Edges of the glass */
+	--edge-bar: rgb(255 255 255 / 0.8);
+	--edge-sheet: rgb(255 255 255 / 0.9);
+	--edge-footer: rgb(255 255 255 / 0.28);
+	/* Cards let a little of the wash through, without blur. */
+	--card: rgb(255 255 255 / 0.84);
+	--card-sheet: rgb(255 255 255 / 0.82);
+	/* Accent surfaces: hero card, form footer, chosen car */
+	--hero-from: color-mix(in srgb, var(--accent) 80%, black);
+	--hero-to: color-mix(in srgb, var(--accent-2) 50%, black);
+	--hero-sheen: rgb(255 255 255 / 0.14);
+	--hero-edge: rgb(255 255 255 / 0.22);
+	--hero-divider: rgb(255 255 255 / 0.16);
+	--on-hero: #ffffff;
+	--on-hero-secondary: color-mix(in srgb, var(--accent) 15%, white);
+	--on-hero-button: color-mix(in srgb, var(--hero-to) 90%, black); /* text of the white button */
+	/* Main actions: add button and filled buttons */
+	--action-from: color-mix(in srgb, var(--accent) 86%, white);
+	--action-to: color-mix(in srgb, var(--accent) 78%, black);
+	--button-from: color-mix(in srgb, var(--accent) 94%, white);
+	--add-ring: rgb(255 255 255 / 0.86);
+	/* Background wash */
+	--wash-1: color-mix(in srgb, var(--accent) 12%, transparent);
+	--wash-2: color-mix(in srgb, var(--accent-2) 10%, transparent);
+	/* Shadows: three heights, tinted with the accent */
+	--shadow-card:
+		inset 0 1px 0 #ffffff, 0 1px 1px rgb(0 0 0 / 0.04),
+		0 4px 10px color-mix(in srgb, var(--hero-from) 7%, transparent),
+		0 16px 32px color-mix(in srgb, var(--hero-from) 7%, transparent);
+	--shadow-hero:
+		inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 -1px 0 rgb(0 0 0 / 0.16),
+		0 2px 4px color-mix(in srgb, var(--hero-from) 16%, transparent),
+		0 10px 20px color-mix(in srgb, var(--hero-from) 22%, transparent),
+		0 24px 48px color-mix(in srgb, var(--hero-from) 18%, transparent);
+	--shadow-add:
+		inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 -2px 0 rgb(0 0 0 / 0.12),
+		0 3px 6px color-mix(in srgb, var(--hero-from) 24%, transparent),
+		0 10px 24px color-mix(in srgb, var(--hero-from) 36%, transparent),
+		0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent);
+	--shadow-button:
+		inset 0 1px 0 rgb(255 255 255 / 0.3), inset 0 -1px 0 rgb(0 0 0 / 0.12),
+		0 2px 4px color-mix(in srgb, var(--hero-from) 16%, transparent),
+		0 6px 14px color-mix(in srgb, var(--hero-from) 22%, transparent);
+	--shadow-button-light: inset 0 -1px 0 rgb(0 0 0 / 0.1), 0 4px 12px rgb(0 0 0 / 0.18);
+	--shadow-tabbar:
+		inset 0 1px 0 rgb(255 255 255 / 0.6), 0 -1px 0 rgb(0 0 0 / 0.08),
+		0 -10px 30px color-mix(in srgb, var(--hero-from) 12%, transparent);
+	--shadow-topbar:
+		0 1px 0 rgb(0 0 0 / 0.08), 0 10px 30px color-mix(in srgb, var(--hero-from) 10%, transparent);
+	--shadow-sheet: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 -12px 40px rgb(0 0 0 / 0.22);
+	--shadow-footer:
+		inset 0 1px 0 rgb(255 255 255 / 0.18),
+		0 -12px 32px color-mix(in srgb, var(--hero-from) 28%, transparent);
+	--shadow-control: 0 1px 2px rgb(0 0 0 / 0.12);
+	/* ---- End of the finish (light) ------------------------------------------------------ */
 
 	--font:
 		system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif,
 		'Apple Color Emoji', 'Segoe UI Emoji';
+	--font-number: ui-rounded, 'SF Pro Rounded', var(--font);
 	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
 	/* Type scale */
 	--text-large-title: 2.125rem;
 	--text-title: 1.375rem;
+	--text-heading: 1.25rem;
 	--text-body: 1.0625rem;
+	--text-callout: 0.9375rem;
 	--text-footnote: 0.8125rem;
-	--input-size: 16px; /* never below 16px: iOS zooms smaller inputs */
+	--text-caption: 0.75rem;
+	--text-tab: 0.6875rem;
+	--input-size: max(16px, 1rem); /* never below 16px: iOS zooms smaller inputs */
+	/* Numbers; the large ones shrink with a narrow window instead of overflowing it. */
+	--number-hero: min(3.75rem, 17vw);
+	--number-total: min(2.125rem, 11vw);
+	--number-tile: min(1.875rem, 10vw);
+	--number-row: min(1.625rem, 9vw);
+	--number-field: max(16px, min(1.875rem, 8.5vw));
 
 	/* Spacing */
 	--space-1: 0.25rem;
@@ -43,36 +140,103 @@
 	--space-6: 2rem;
 
 	/* Shape */
-	--radius: 0.75rem;
+	--radius-control: 0.5625rem;
+	--radius-field: 0.625rem;
+	--radius-button: 0.875rem;
+	--radius: 1rem; /* cards */
+	--radius-hero: 1.25rem;
+	--radius-sheet: 1.5rem; /* sheet and form footer */
+	--radius-tabbar: 1.625rem;
 	--radius-pill: 999px;
 
 	/* Phone rules */
 	--tap: 44px; /* minimum size of anything tappable */
-	--bar-height: 3.5rem;
+	--button-large: 3.375rem;
 	--content-max: 40rem;
+	--nav-width: 0px; /* side navigation, from 1100 px */
+	--nav-bottom: 0px; /* room the tab bar needs at the end of a page */
 
 	--safe-top: env(safe-area-inset-top, 0px);
 	--safe-right: env(safe-area-inset-right, 0px);
 	--safe-bottom: env(safe-area-inset-bottom, 0px);
 	--safe-left: env(safe-area-inset-left, 0px);
+}
 
-	--focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+/* The accent turned by 28 degrees; browsers without relative colours keep the accent itself. */
+@supports (color: oklch(from red l c h)) {
+	:root {
+		--accent-2: oklch(from var(--accent) l c calc(h + 28));
+	}
 }
 
 @media (prefers-color-scheme: dark) {
 	:root {
 		--accent: #3fd0cb;
-		--on-accent: #00201f;
+		--on-accent: color-mix(in srgb, var(--accent) 14%, black);
+		--accent-text: var(--accent);
+		--accent-text-glass: var(--accent);
+		--tint: color-mix(in srgb, var(--accent) 16%, #1c1c1e);
+
 		--bg: #000000;
 		--surface: #1c1c1e;
-		--surface-pressed: #2c2c2e;
 		--text: #ffffff;
-		--text-secondary: #a1a1a6;
-		--separator: #38383a;
-		--danger: #ff6961;
-		--bar-bg: rgb(28 28 30 / 0.88);
+		--text-secondary: #a8a8ad;
+		--separator: #48484a;
+		--outline: #7c7c80;
+		--danger: #ff8078;
+		--warning-bg: #3a2e0a;
+		--warning-text: #ffd97a;
+		--control-track: #2c2c2e;
+		--control-thumb: #636366;
+		--switch-off: #7c7c80;
 		--field-bg: #000000;
 		--field-border: #8e8e93;
+
+		/* ---- Finish (dark) ----------------------------------------------------------- */
+		--glass-bar: rgb(28 28 30 / 0.64);
+		--glass-bar-solid: #1c1c1e;
+		--glass-sheet: rgb(28 28 30 / 0.74);
+		--glass-sheet-solid: #1c1c1e;
+		--glass-footer: linear-gradient(
+			180deg,
+			color-mix(in srgb, color-mix(in srgb, var(--accent) 24%, black) 88%, transparent),
+			color-mix(in srgb, color-mix(in srgb, var(--accent) 16%, black) 88%, transparent)
+		);
+		--on-glass: #f1f1f3;
+		--scrim: rgb(0 0 0 / 0.6);
+		--tab-active: color-mix(in srgb, color-mix(in srgb, var(--accent) 20%, black) 72%, transparent);
+		--edge-bar: rgb(255 255 255 / 0.2);
+		--edge-sheet: rgb(255 255 255 / 0.22);
+		--edge-footer: rgb(255 255 255 / 0.2);
+		--card: rgb(44 44 46 / 0.72);
+		--card-sheet: rgb(58 58 60 / 0.78);
+		--hero-from: color-mix(in srgb, var(--accent) 38%, black);
+		--hero-to: color-mix(in srgb, var(--accent-2) 18%, black);
+		--hero-sheen: rgb(255 255 255 / 0.09);
+		--hero-edge: rgb(255 255 255 / 0.16);
+		--hero-divider: rgb(255 255 255 / 0.14);
+		--on-hero-secondary: color-mix(in srgb, var(--accent) 40%, white);
+		--action-from: color-mix(in srgb, var(--accent) 82%, white);
+		--action-to: color-mix(in srgb, var(--accent) 82%, black);
+		--button-from: var(--action-from);
+		--add-ring: rgb(28 28 30 / 0.9);
+		--wash-1: color-mix(in srgb, var(--accent) 16%, transparent);
+		--wash-2: color-mix(in srgb, var(--accent-2) 13%, transparent);
+		--shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 8px 24px rgb(0 0 0 / 0.5);
+		--shadow-hero:
+			inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 rgb(0 0 0 / 0.3),
+			0 10px 24px rgb(0 0 0 / 0.6), 0 0 32px color-mix(in srgb, var(--accent) 10%, transparent);
+		--shadow-add:
+			inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -2px 0 rgb(0 0 0 / 0.15),
+			0 6px 20px rgb(0 0 0 / 0.7), 0 0 28px color-mix(in srgb, var(--accent) 28%, transparent);
+		--shadow-button:
+			inset 0 1px 0 rgb(255 255 255 / 0.4), inset 0 -1px 0 rgb(0 0 0 / 0.15),
+			0 6px 14px rgb(0 0 0 / 0.5);
+		--shadow-tabbar: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -10px 30px rgb(0 0 0 / 0.5);
+		--shadow-topbar: 0 10px 30px rgb(0 0 0 / 0.5);
+		--shadow-sheet: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -12px 40px rgb(0 0 0 / 0.6);
+		--shadow-footer: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 -12px 32px rgb(0 0 0 / 0.6);
+		/* ---- End of the finish (dark) ------------------------------------------------- */
 	}
 }
 
@@ -83,19 +247,40 @@
 }
 
 html {
+	background: var(--bg);
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
+	/* Keyboard focus never ends up under the bars. */
+	scroll-padding-block: calc(4rem + var(--safe-top)) calc(7rem + var(--safe-bottom));
+}
+
+/* The page behind an open sheet does not scroll. */
+html:has(dialog[open]) {
+	overflow: hidden;
 }
 
 body {
 	margin: 0;
 	min-height: 100dvh;
-	background: var(--bg);
 	color: var(--text);
 	font-family: var(--font);
 	font-size: var(--text-body);
 	line-height: 1.35;
 	-webkit-font-smoothing: antialiased;
+}
+
+/* The two-colour wash behind everything: a fixed layer, because background-attachment: fixed
+   does not work on iOS. */
+body::before {
+	content: '';
+	position: fixed;
+	inset: 0 0 auto;
+	z-index: -1;
+	height: 100lvh;
+	background:
+		radial-gradient(90% 45% at 0% 0%, var(--wash-1), transparent),
+		radial-gradient(90% 50% at 100% 8%, var(--wash-2), transparent);
+	pointer-events: none;
 }
 
 h1,
@@ -111,8 +296,95 @@ input {
 }
 
 :focus-visible {
+	outline: 3px solid var(--focus);
+	outline-offset: 2px;
+}
+
+/* The page's own focus target after a navigation is not a control. */
+[tabindex='-1']:focus-visible {
 	outline: none;
-	box-shadow: var(--focus-ring);
+}
+
+/* ---- Shared surfaces ------------------------------------------------------------------ */
+
+/* Glass is for the bars, the sheet and the form footer only, never for cards (each blurred
+   layer costs drawing time on a phone). Part of the finish: change the blur in both lines. */
+.glass {
+	background: var(--glass-bar);
+	-webkit-backdrop-filter: blur(30px) saturate(200%);
+	backdrop-filter: blur(30px) saturate(200%);
+}
+.glass-sheet {
+	background: var(--glass-sheet);
+}
+.glass-footer {
+	background: var(--glass-footer);
+}
+
+/* Without glass the same surfaces are solid: no support, or less transparency asked for. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+	.glass {
+		background: var(--glass-bar-solid);
+	}
+	.glass-sheet {
+		background: var(--glass-sheet-solid);
+	}
+	.glass-footer {
+		background: linear-gradient(180deg, var(--hero-from), var(--hero-to));
+	}
+}
+@media (prefers-reduced-transparency: reduce) {
+	:root {
+		--card: var(--surface);
+		--card-sheet: var(--surface);
+	}
+	.glass {
+		background: var(--glass-bar-solid);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+	.glass-sheet {
+		background: var(--glass-sheet-solid);
+	}
+	.glass-footer {
+		background: linear-gradient(180deg, var(--hero-from), var(--hero-to));
+	}
+}
+/* Under an open sheet the bars are solid: one blurred layer at a time. */
+html:has(dialog[open]) .glass:not(dialog) {
+	background: var(--glass-bar-solid);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+html:has(dialog[open]) .glass-footer {
+	background: linear-gradient(180deg, var(--hero-from), var(--hero-to));
+}
+
+.card {
+	border-radius: var(--radius);
+	background: var(--card);
+	box-shadow: var(--shadow-card);
+}
+
+/* Accent surface: hero card, empty state, chosen car. */
+.hero {
+	--focus: var(--on-hero);
+	border: 1px solid var(--hero-edge);
+	border-radius: var(--radius-hero);
+	background:
+		radial-gradient(90% 70% at 100% 0%, var(--hero-sheen), transparent 60%),
+		linear-gradient(165deg, var(--hero-from), var(--hero-to));
+	color: var(--on-hero);
+	box-shadow: var(--shadow-hero);
+}
+
+/* Key numbers: rounded digits of equal width. */
+.number {
+	font-family: var(--font-number);
+	font-weight: 800;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.02em;
+	line-height: 1.15;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -130,25 +402,63 @@ input {
 	display: contents;
 }
 
-/* One column of content, centred, clear of the notch and the home indicator. */
+/* Room for the navigation of the signed-in pages: tab bar, or side navigation. */
+.with-nav {
+	--nav-bottom: calc(6rem + var(--safe-bottom));
+}
+@media (min-width: 1100px) {
+	.with-nav {
+		--nav-width: 15rem;
+		--nav-bottom: 0px;
+		padding-inline-start: var(--nav-width);
+	}
+}
+
+/* One column of content, centred, clear of the notch, the bars and the home indicator. */
 .page {
-	max-width: var(--content-max);
+	max-width: calc(var(--content-max) + 2 * var(--space-4));
 	margin-inline: auto;
-	padding: var(--safe-top) max(var(--space-4), var(--safe-right))
-		calc(var(--space-6) + var(--safe-bottom)) max(var(--space-4), var(--safe-left));
+	padding: calc(var(--space-6) + var(--safe-top)) max(var(--space-4), var(--safe-right))
+		calc(var(--space-6) + max(var(--nav-bottom), var(--safe-bottom)))
+		max(var(--space-4), var(--safe-left));
 }
 
 .page-title {
-	padding-top: var(--space-6);
+	margin-bottom: var(--space-4);
 	font-size: var(--text-large-title);
-	font-weight: 700;
+	font-weight: 800;
 	line-height: 1.15;
-	letter-spacing: -0.01em;
+	letter-spacing: -0.02em;
+	overflow-wrap: anywhere;
+	hyphens: auto;
+}
+
+/* The logo above the title on the pages without navigation (login, setup, invitation). */
+.brand {
+	margin-bottom: var(--space-4);
+	color: var(--accent-text);
 }
 
 .page-intro {
 	margin-top: var(--space-2);
 	color: var(--text-secondary);
+}
+.page-title + .page-intro {
+	margin-top: calc(-1 * var(--space-2));
+}
+
+/* A column of cards and tiles. */
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+}
+
+/* Stat tiles: two columns on every phone, one with very large text. */
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+	gap: var(--space-3);
 }
 
 /* A row of actions at the end of a form or step. */
@@ -156,7 +466,14 @@ input {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--space-3);
-	margin-top: var(--space-5);
+	margin-top: var(--space-4);
+}
+/* On a phone the main action of a form takes the whole width. */
+@media (max-width: 699.98px) {
+	.actions > :is(.filled, .outline) {
+		flex: 1 0 100%;
+		min-height: var(--button-large);
+	}
 }
 
 /* Present for assistive technology and password managers, invisible on screen.

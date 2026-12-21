@@ -10,7 +10,7 @@
 <nav aria-label={m.language_label()}>
 	{#each locales as locale (locale)}
 		<Button
-			variant="plain"
+			variant={getLocale() === locale ? 'tinted' : 'plain'}
 			aria-pressed={getLocale() === locale}
 			lang={locale}
 			onclick={() => setLocale(locale)}

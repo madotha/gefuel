@@ -97,7 +97,7 @@
 		{#if message}<Notice>{message}</Notice>{/if}
 		<div class="actions">
 			<Button type="submit" disabled={busy}>{m.totp_reauth_submit()}</Button>
-			<Button variant="plain" onclick={() => ondone(false)}>{m.action_cancel()}</Button>
+			<Button variant="tinted" onclick={() => ondone(false)}>{m.action_cancel()}</Button>
 		</div>
 	</form>
 {:else}
@@ -118,7 +118,7 @@
 		{#if message}<Notice>{message}</Notice>{/if}
 		<div class="actions">
 			<Button type="submit" disabled={busy}>{m.totp_renew_submit()}</Button>
-			<Button variant="plain" onclick={() => ondone(false)}>{m.action_cancel()}</Button>
+			<Button variant="tinted" onclick={() => ondone(false)}>{m.action_cancel()}</Button>
 		</div>
 	</form>
 {/if}

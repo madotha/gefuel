@@ -1,71 +1,90 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { m } from '#lib/paraglide/messages.js';
+	import { scrollY } from 'svelte/reactivity/window';
+	import Icon from './Icon.svelte';
 
 	interface Props {
-		/** Large title below the bar, as in iOS. */
+		/** Large title of the page (h1); shown small in the bar once it has scrolled away. */
 		title: string;
-		/** Name of the selected car; the real switcher arrives with the car list. */
-		carName?: string;
-		actions?: Snippet;
+		/** The button at the start of the bar goes up one level. */
+		onback?: () => void;
+		backLabel?: string;
+		/** Start of the bar instead of the back button: the car switcher. */
+		leading?: Snippet;
 	}
 
-	let { title, carName, actions }: Props = $props();
+	let { title, onback, backLabel, leading }: Props = $props();
+
+	// At the top the bar is only its buttons on the page's wash; glass as soon as content
+	// scrolls under it, and the small title when the large one is gone.
+	const scrolled = $derived((scrollY.current ?? 0) > 8);
+	const titleGone = $derived((scrollY.current ?? 0) > 48);
 </script>
 
-<header>
+<header class={{ glass: scrolled, scrolled }}>
 	<div class="bar">
-		<!-- Placeholder for the car switcher: a button that will open a sheet with the cars. -->
-		<!-- The name starts with the visible text (WCAG 2.5.3: label in name). -->
-		<button
-			type="button"
-			class="switcher"
-			aria-label="{carName ?? m.car_switcher_placeholder()}: {m.car_switcher_label()}"
-		>
-			<span>{carName ?? m.car_switcher_placeholder()}</span>
-			<svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true" focusable="false">
-				<path
-					d="M1 1.5l5 5 5-5"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.8"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				/>
-			</svg>
-		</button>
-		{#if actions}<div class="actions">{@render actions()}</div>{/if}
+		{#if onback}
+			<button type="button" class="back" onclick={onback}>
+				<Icon name="back" size={18} weight={2.8} />
+				{backLabel}
+			</button>
+		{:else}
+			{@render leading?.()}
+		{/if}
+		{#if titleGone}<span class="small-title" aria-hidden="true">{title}</span>{/if}
 	</div>
-	<h1>{title}</h1>
 </header>
+<h1 class="page-title">{title}</h1>
 
 <style>
 	header {
-		padding-top: var(--safe-top);
+		position: fixed;
+		inset: 0 0 auto var(--nav-width);
+		z-index: 10;
+		padding: calc(var(--safe-top) + var(--bar-gap)) max(var(--space-4), var(--safe-right))
+			var(--bar-gap) max(var(--space-4), var(--safe-left));
+		border-bottom: 1px solid transparent;
+		--bar-gap: 0.375rem;
+	}
+	.scrolled {
+		border-bottom-color: var(--edge-bar);
+		box-shadow: var(--shadow-topbar);
 	}
 	.bar {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		min-height: var(--bar-height);
-	}
-	.switcher {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
+		gap: var(--space-3);
+		max-width: var(--content-max);
 		min-height: var(--tap);
-		padding: 0 var(--space-3);
-		border: 0;
-		border-radius: var(--radius-pill);
-		background: transparent;
-		color: var(--accent);
-		font-weight: 600;
-		cursor: pointer;
+		margin-inline: auto;
 	}
 	h1 {
-		font-size: var(--text-large-title);
+		/* Room for the fixed bar; the page itself starts below the notch. */
+		padding-top: calc(var(--tap) - var(--space-4));
+	}
+	.small-title {
+		min-width: 0;
+		overflow: hidden;
 		font-weight: 700;
-		line-height: 1.15;
-		letter-spacing: -0.01em;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.back {
+		display: inline-flex;
+		align-items: center;
+		flex: none;
+		gap: var(--space-1);
+		min-height: var(--tap);
+		padding: 0 var(--space-4) 0 0.625rem;
+		border: 0;
+		border-radius: var(--radius-pill);
+		background: var(--tint);
+		color: var(--accent-text);
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.back:active {
+		opacity: 0.7;
 	}
 </style>

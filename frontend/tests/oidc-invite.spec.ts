@@ -1,5 +1,13 @@
 import { expect, test } from './fixtures.ts';
-import { checkPage, expectHome, firstRunToTotpStep, newPassword, signOut } from './totp-flow.ts';
+import {
+	checkPage,
+	expectHome,
+	firstRunToTotpStep,
+	newPassword,
+	signOut,
+	openFromMore,
+	expectMore
+} from './totp-flow.ts';
 import type { Page } from '@playwright/test';
 
 /**
@@ -31,7 +39,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
 	await page.getByRole('button', { name: 'Einrichtung abschließen', exact: true }).click();
 	await expectHome(page);
-	await page.getByRole('link', { name: 'Verwaltung', exact: true }).click();
+	await openFromMore(page, 'Verwaltung');
 	await page.getByRole('button', { name: 'Einladung erstellen', exact: true }).click();
 	const linkField = page.getByLabel('Link', { exact: true });
 	const password = page.getByLabel('Passwort', { exact: true });
@@ -42,7 +50,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	}
 	const link = new URL(await linkField.inputValue());
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectHome(page);
+	await expectMore(page);
 	await signOut(page);
 
 	// The page: account details, then the provider, then the password way.
@@ -75,7 +83,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	await expectHome(page);
 
 	// The settings: profile with the username, and the display name can be changed.
-	await page.getByRole('link', { name: 'Einstellungen', exact: true }).click();
+	await openFromMore(page, 'Einstellungen');
 	await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
 	await expect(page.getByText('Profil', { exact: true })).toBeVisible();
 	await expect(page.getByText('alex', { exact: true })).toBeVisible();
@@ -101,7 +109,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	await expect(page.getByRole('button', { name: 'Passwort ändern', exact: true })).toBeVisible();
 	await checkPage(page);
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectHome(page);
+	await expectMore(page);
 	await signOut(page);
 	await page.getByLabel('Benutzername', { exact: true }).fill('alex');
 	await page.getByLabel('Passwort', { exact: true }).fill('a long sentence for alex');

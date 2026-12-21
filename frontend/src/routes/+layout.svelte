@@ -1,12 +1,17 @@
 <script lang="ts">
 	import '../app.css';
 	import { invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { redirectFor } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
+	import CarPicker from '#lib/cars/CarPicker.svelte';
+	import { activeCar, canLog } from '#lib/cars/cars.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
-	import { Button, Notice, UpdateNotice } from '#lib/ui/index.ts';
+	import { currentTab, hasNavigation, type TabPath } from '#lib/shell.ts';
+	import { Button, Notice, TabBar, UpdateNotice, type Tab } from '#lib/ui/index.ts';
 
 	let { data, children } = $props();
 
@@ -17,6 +22,22 @@
 			: null
 	);
 
+	const path = $derived(page.url.pathname);
+	const navigation = $derived(hasNavigation(path, data.me !== null));
+	const tab = (to: TabPath, label: string, icon: Tab['icon']): Tab => ({
+		label,
+		icon,
+		href: resolve(to),
+		current: currentTab(to, path)
+	});
+	const tabs: [Tab, Tab, Tab, Tab] = $derived([
+		tab('/', m.home_title(), 'home'),
+		tab('/history', m.nav_history(), 'list'),
+		tab('/stats', m.nav_stats(), 'chart'),
+		tab('/more', m.nav_more(), 'more')
+	]);
+	const loggable = $derived(canLog(activeCar(data.cars, data.me?.default_car_id)));
+
 	$effect(startUpdateWatch);
 
 	$effect(() => {
@@ -25,11 +46,22 @@
 	});
 </script>
 
-{#if problem}
-	<div class="page">
-		<Notice>{problem}</Notice>
-		<Button onclick={() => invalidateAll()}>{m.action_retry()}</Button>
-	</div>
-{/if}
-{@render children()}
-<UpdateNotice />
+<div class={{ 'with-nav': navigation }}>
+	{#if problem}
+		<div class="page">
+			<Notice>{problem}</Notice>
+			<Button onclick={() => invalidateAll()}>{m.action_retry()}</Button>
+		</div>
+	{/if}
+	{@render children()}
+	{#if navigation}
+		<TabBar
+			label={m.nav_label()}
+			appName={m.app_name()}
+			{tabs}
+			add={{ label: m.nav_add(), href: loggable ? resolve('/add') : null }}
+		/>
+		<CarPicker cars={data.cars} defaultId={data.me?.default_car_id} />
+	{/if}
+	<UpdateNotice />
+</div>

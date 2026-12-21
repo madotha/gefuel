@@ -3,51 +3,94 @@
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 
 	interface Props extends HTMLButtonAttributes {
-		variant?: 'filled' | 'outline' | 'plain';
+		/**
+		 * `filled`: the main action; `outline`: a second choice of the same weight; `tinted`:
+		 * everything next to the main action; `plain`: text only; `light`: the main action on an
+		 * accent surface (hero card, form footer).
+		 */
+		variant?: 'filled' | 'outline' | 'tinted' | 'plain' | 'light';
+		/** `large`: the one main action of a card or form footer, over the full width. */
+		size?: 'normal' | 'large';
+		/** Renders a link that looks like the button. The caller passes a resolved address. */
+		href?: string;
 		children: Snippet;
 	}
 
-	let { variant = 'filled', type = 'button', children, ...rest }: Props = $props();
+	let {
+		variant = 'filled',
+		size = 'normal',
+		type = 'button',
+		href,
+		children,
+		...rest
+	}: Props = $props();
 </script>
 
-<button class={variant} {type} {...rest}>{@render children()}</button>
+{#if href !== undefined}
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
+	<a class={[variant, size]} {href}>{@render children()}</a>
+{:else}
+	<button class={[variant, size]} {type} {...rest}>{@render children()}</button>
+{/if}
 
 <style>
-	button {
+	button,
+	a {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		gap: var(--space-2);
-		min-height: var(--tap);
+		min-height: 3rem;
 		min-width: var(--tap);
-		padding: 0 var(--space-5);
+		padding: var(--space-2) var(--space-5);
 		border: 0;
-		border-radius: var(--radius);
-		font-weight: 600;
+		border-radius: var(--radius-button);
+		font-weight: 700;
+		text-align: center;
+		text-decoration: none;
 		cursor: pointer;
 		-webkit-tap-highlight-color: transparent;
 	}
+	.large {
+		width: 100%;
+		min-height: var(--button-large);
+	}
 	.filled {
-		background: var(--accent);
+		background: linear-gradient(180deg, var(--button-from), var(--action-to));
 		color: var(--on-accent);
+		box-shadow: var(--shadow-button);
 	}
 	.outline {
 		/* The second choice next to a filled button: same size, no fill. */
 		background: transparent;
-		color: var(--accent);
-		box-shadow: inset 0 0 0 1.5px var(--accent);
+		color: var(--accent-text);
+		box-shadow: inset 0 0 0 1.5px var(--accent-text);
+	}
+	.tinted {
+		min-height: var(--tap);
+		padding-inline: var(--space-4);
+		background: var(--tint);
+		color: var(--accent-text);
+		font-weight: 600;
 	}
 	.plain {
-		/* Text on the content edge of a list group (same inset as a cell). */
+		min-height: var(--tap);
 		padding-inline: var(--space-4);
 		background: transparent;
-		color: var(--accent);
+		color: var(--accent-text);
+		font-weight: 600;
 	}
-	button:active {
+	.light {
+		background: #ffffff;
+		color: var(--on-hero-button);
+		box-shadow: var(--shadow-button-light);
+	}
+	button:active:not(:disabled),
+	a:active {
 		opacity: 0.7;
 	}
 	button:disabled {
-		opacity: 0.4;
+		opacity: 0.45;
 		cursor: not-allowed;
 	}
 </style>

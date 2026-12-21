@@ -867,7 +867,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Language | TypeScript, strict | 6.0 (7.x exists; wait until the Svelte tooling supports it) | |
 | i18n | Paraglide JS | 3.5 | Typed message functions, unused texts drop out of the bundle |
 | Offline store | `idb` | 8.0.4 | Thin, typed IndexedDB wrapper |
-| Icons | `@lucide/svelte`, only the imported icons are bundled | 1.94 | No icon font, no CDN |
+| Icons | Own inline SVG line icons (`src/lib/ui/icons.ts`, drawn by `Icon.svelte`) | - | About twenty icons: no dependency, no icon font, no CDN |
 | Tests | Vitest, Playwright, `@axe-core/playwright` | 5.1, 1.66.1, 4.14 | |
 
 - SvelteKit 3 specifics (found in step 5): there is no `svelte.config.js`; the adapter is passed to
@@ -881,16 +881,26 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### Routes
 
-`/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/cars`, `/cars/[id]`, `/cars/[id]/sharing`,
+`/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/cars`, `/cars/[id]`, `/cars/[id]/sharing`,
 `/settings`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
-- The root layout loads `/api/v1/me` and `/api/v1/instance` and redirects to `/login` or `/setup`. This is
-  convenience only; the server decides.
+- The root layout loads `/api/v1/me`, `/api/v1/instance` and (signed in) `/api/v1/cars`, and redirects to `/login` or
+  `/setup`. This is convenience only; the server decides. Cars that could not be loaded are `null`, which the pages
+  show as an error, never as "no car".
 - Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the car
-  switcher. From 1100 px: side navigation.
-- "Back" goes up one level, never straight to the dashboard from a deeper view. A view inside a page (an opened
-  list item, such as a user in the administration) is a history entry of its own, so the phone's back gesture and
-  the button lead to the same place.
+  switcher. From 1100 px the same navigation stands at the side, plain for now: a detailed desktop design comes later.
+- "More" leads to the cars, the settings, the administration (admins only), the language and signing out.
+- The navigation is shown on the tabs and the pages below them (`/cars`, `/settings`, `/admin`), not on the form
+  (`/add`) and the pages before the app starts (`/login`, `/setup`, `/password`, `/invite`). `src/lib/shell.ts`
+  decides it in one place.
+- "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
+  that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/cars`,
+  `/settings` and `/admin` to `/more`, `/add` to the dashboard). A view inside a page (an opened list item, such as a
+  user in the administration, or the car sheet) is a history entry of its own, so the phone's back gesture and the
+  button lead to the same place.
+- The active car is the account's default car (`default_car_id`); choosing one in the car sheet sets it with
+  `PATCH /me`. With several cars and no default the app asks and never guesses. *Why: a stop must not end up on the
+  wrong car.* Without an active car, or on a car the user may only read, the add button is dimmed (`aria-disabled`).
 
 ### Languages
 
@@ -903,19 +913,37 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### Design system
 
-- Own components in `src/lib/ui/` (button, field, number field, switch, segmented control, list, tile, sheet,
-  toast, tab bar, navigation bar), styled with CSS custom properties (colour, spacing, radius, type scale).
+- Own components in `src/lib/ui/`, styled with CSS custom properties (colour, spacing, radius, type scale) and
+  presentational only: texts, resolved addresses and callbacks come from the caller. Shell: tab bar, top bar, car
+  pill, car sheet, sheet, update notice. Content: hero card, stat tile, sparkline tile, list group with cells, month
+  header, stop row, status pill (value, partial, pending), empty state, info card, notice (error, warning, info).
+  Forms: button, text field, number row, segmented control, switch row, form footer with the calculated value. The
+  toast comes with the first step that needs it (undo, M1 step 7).
 - System font stack. *Why: looks native on each platform and loads no font.*
-- Teal accent as one token; text on teal and teal on background are chosen to pass contrast (checked by axe).
-  Custom colours later change only tokens.
+- **Tokens** live in `src/app.css` only, in groups: accent, neutrals, finish, fonts and type scale, spacing, shape,
+  phone rules. Everything teal derives from `--accent` (`color-mix()`; the second gradient colour is the accent
+  turned by 28 degrees in OKLCH), so a custom colour later sets one token. No component holds a teal of its own.
+- **Finish** (glass, gradients, shadows, background wash; the look is described in [ux.md](ux.md)): one token block
+  for light and one for dark. Another finish is another set of values there, not a change in components.
+- **Glass rules**: blur only on the two bars, the sheet and the form footer (class `glass`), never on cards, which
+  are slightly translucent without blur. While a sheet is open the bars below it are solid (one blurred layer at a
+  time). `prefers-reduced-transparency: reduce` and browsers without `backdrop-filter` get solid surfaces,
+  `prefers-reduced-motion: reduce` no transitions. The blur itself is written out in the `.glass` rule, not in a token,
+  because older Safari versions ignore custom properties in `-webkit-backdrop-filter`.
+- **Contrast**: WCAG AA everywhere, AAA for key numbers, against the worst case behind the glass (black in light mode,
+  white in dark mode). axe checks the pages but cannot judge text over glass or gradients, so
+  `src/lib/theme.test.ts` reads the tokens from `app.css` and computes every text and surface pair in both modes.
+- The sheet is a native modal `<dialog>` (the page behind it is inert); it keeps the focus inside, closes with Escape,
+  the scrim, the close button or the back gesture, and gives the focus back.
 - Light and dark by `prefers-color-scheme`, with a user override.
 - Phone rules built into the components: targets at least 44 x 44 px, inputs at 16 px, safe-area insets, `100dvh`,
-  reduced motion respected.
+  reduced motion respected. Text sizes are in `rem`; with very large text on a narrow phone the tab bar shows only its
+  icons (the names stay for screen readers).
 - Two fixed breakpoints: 700 px and 1100 px.
 
 ### Number inputs
 
-- A `NumberField` component: `<input type="text" inputmode="decimal">` (odometer: `inputmode="numeric"`), never
+- The number row (`NumberInput`): `<input type="text" inputmode="decimal">` (odometer: `inputmode="numeric"`), never
   `type="number"`. *Why: `type="number"` rejects the decimal comma in some browser and language combinations.*
 - Accepts comma and point as decimal separator; grouping characters are removed; the value is a decimal string that
   goes into the BigInt fixed-point type. Too many decimals are refused while typing.
@@ -1101,7 +1129,7 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 | 1 | Consumption and currency functions in `gefuel-calc` and `frontend/src/lib/calc`, test vectors in `testdata/calc/` | Tables C1 to C17 and F1 to F9 pass in Rust and TypeScript; the property test (insertion order never changes results) runs |
 | 2 | Cars backend: migration (`cars`, `car_plates`, `car_members`; foreign keys for `users.default_car_id` and `invitations.car_id` while the tables are empty), `CarAccess<Read/Write/Own>` reading owner and members, car API (create, list, edit, delete, plates; currency locked once a car has stops; currency inherited from the user's default, else the instance's), default car (any car the user can see, owned or shared; a user with exactly one car has it as default automatically) and `PATCH /me` for the user's defaults; what happens to the default car when its car is deleted, left or the membership removed | API tests incl. the generated access matrix of section 7 with members seeded directly (no role: 404, role too low: 403) |
 | 3 | Design: mockups of the main screens (dashboard, quick-fill form, history, car switcher, tab bar) in two or three directions; runs in parallel to steps 1 and 2, the owner chooses | A chosen direction with tokens (colour, type scale, spacing, radius) and component list, written into [ux.md](ux.md) |
-| 4a | App shell in the chosen look: tab bar (dashboard, history, add, statistics as a placeholder until M3, more), top bar with the car switcher, side navigation from 1100 px, the components (tile, sheet, toast, segmented control, switch), the M0 pages restyled | Browser tests: navigation on all projects, axe, 44 px check |
+| 4a | App shell in the chosen look: tab bar (dashboard, history, add, statistics as a placeholder until M3, more), top bar with the car switcher, side navigation from 1100 px, the components (section 8), the M0 pages restyled | Browser tests: navigation on all projects, axe, 44 px check |
 | 4b | Car pages `/cars`, `/cars/[id]`, the empty state on the dashboard and `/add` for a user without any car (invited users never see the wizard): "add your own car" or wait for a shared one, which then appears by itself; no car is forced, the wizard's "first car" page, settings for default car and currency | Browser tests: a new user adds a car from the empty state; the wizard's car page |
 | 5 | Fuel stops API: migration (`fuel_stops`, every `CHECK` final; `fx_source` includes `ecb` from the start), create with a client UUIDv7 (idempotent; the same ID with another body, car or user, or for a deleted stop, gets a defined answer), list, get, edit (`version` conflicts), delete (soft) and restore, odometer order check, pricing with coupon and typed paid amount, typed exchange rate, fuel type, station (text; optional coordinates), tags, note, consumption per stop | API tests for every rule of section 5 through the API, the idempotency cases, version conflict, child IDs of another car give 404 |
 | 6 | Quick-fill form `/add`: number fields, date and time prefilled, last odometer as hint, full/partial, coupon, typed paid amount, currency and rate, plausibility warnings, confirmation with the consumption since the last full tank; an unsent form is kept as a local draft with a retry on network errors | Browser test of the whole flow with a tap count (fixed upper bound), both languages; the draft survives a failed save |

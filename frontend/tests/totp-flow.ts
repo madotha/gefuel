@@ -78,7 +78,32 @@ export async function expectHome(page: Page): Promise<void> {
 	await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
 }
 
+/** Opens the tab "Mehr" with the navigation. */
+export async function openMore(page: Page): Promise<void> {
+	await page
+		.getByRole('navigation', { name: 'Hauptnavigation', exact: true })
+		.getByRole('link', { name: 'Mehr', exact: true })
+		.click();
+	await expectMore(page);
+}
+
+export async function expectMore(page: Page): Promise<void> {
+	await expect(page).toHaveURL(/\/more$/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Mehr' })).toBeVisible();
+}
+
+/** Opens a page below the tab "Mehr": settings or administration. */
+export async function openFromMore(
+	page: Page,
+	name: 'Einstellungen' | 'Verwaltung'
+): Promise<void> {
+	await openMore(page);
+	await page.getByRole('link', { name, exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+}
+
 export async function signOut(page: Page): Promise<void> {
+	await openMore(page);
 	await page.getByRole('button', { name: 'Abmelden', exact: true }).click();
 	await expect(page).toHaveURL(/\/login$/);
 }

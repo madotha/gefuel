@@ -25,11 +25,11 @@
 
 <h2 class="codes-title">{m.totp_codes_title()}</h2>
 <p class="page-intro">{m.totp_codes_intro()}</p>
-<ol class="codes" aria-label={m.totp_codes_title()}>
+<ol class="codes card" aria-label={m.totp_codes_title()}>
 	{#each codes as recovery (recovery)}<li><code>{recovery}</code></li>{/each}
 </ol>
 <div class="copy">
-	<Button variant="plain" onclick={copy}>{m.totp_codes_copy()}</Button>
+	<Button variant="tinted" onclick={copy}>{m.totp_codes_copy()}</Button>
 	<span role="status">{copied}</span>
 </div>
 <div class="actions">
@@ -60,7 +60,5 @@
 		gap: var(--space-2) var(--space-4);
 		margin: var(--space-4) 0;
 		padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6);
-		border-radius: var(--radius);
-		background: var(--surface);
 	}
 </style>

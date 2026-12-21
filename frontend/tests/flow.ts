@@ -25,6 +25,9 @@ export interface Words {
 	carTitle: string;
 	finish: string;
 	homeTitle: string;
+	noCar: string;
+	navigation: string;
+	more: string;
 	signedInAs: string;
 	logout: string;
 }
@@ -53,6 +56,9 @@ export const german: Words = {
 	carTitle: 'Dein erstes Auto',
 	finish: 'Einrichtung abschließen',
 	homeTitle: 'Übersicht',
+	noCar: 'Noch kein Auto',
+	navigation: 'Hauptnavigation',
+	more: 'Mehr',
 	signedInAs: 'Angemeldet als',
 	logout: 'Abmelden'
 };
@@ -81,6 +87,9 @@ export const english: Words = {
 	carTitle: 'Your first car',
 	finish: 'Finish setup',
 	homeTitle: 'Overview',
+	noCar: 'No car yet',
+	navigation: 'Main navigation',
+	more: 'More',
 	signedInAs: 'Signed in as',
 	logout: 'Sign out'
 };
@@ -134,9 +143,14 @@ export async function firstRun(page: Page, t: Words): Promise<void> {
 	await checkPage(page);
 	await page.getByRole('button', { name: t.finish, exact: true }).click();
 
-	// Start page, signed in as the new username.
+	// Start page: no car yet.
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('heading', { level: 1, name: t.homeTitle })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: t.noCar })).toBeVisible();
+	await checkPage(page);
+
+	// The tab "More": signed in as the new username.
+	await openMore(page, t);
 	await expect(page.getByText(newUsername, { exact: true })).toBeVisible();
 	await expect(page.getByText(t.signedInAs, { exact: true })).toBeVisible();
 	await checkPage(page);
@@ -151,5 +165,15 @@ export async function firstRun(page: Page, t: Words): Promise<void> {
 	await page.getByRole('button', { name: t.loginSubmit, exact: true }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('heading', { level: 1, name: t.homeTitle })).toBeVisible();
+	await openMore(page, t);
 	await expect(page.getByText(newUsername, { exact: true })).toBeVisible();
+}
+
+async function openMore(page: Page, t: Words): Promise<void> {
+	await page
+		.getByRole('navigation', { name: t.navigation, exact: true })
+		.getByRole('link', { name: t.more, exact: true })
+		.click();
+	await expect(page).toHaveURL(/\/more$/);
+	await expect(page.getByRole('heading', { level: 1, name: t.more })).toBeVisible();
 }

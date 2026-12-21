@@ -11,7 +11,15 @@
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { providerName } from '#lib/sso/name.ts';
 	import { goToProvider } from '#lib/sso/provider.ts';
-	import { Button, Cell, LanguageSwitch, ListGroup, Notice, TextField } from '#lib/ui/index.ts';
+	import {
+		Button,
+		Cell,
+		LanguageSwitch,
+		ListGroup,
+		Logo,
+		Notice,
+		TextField
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -119,6 +127,7 @@
 </script>
 
 <main class="page">
+	<div class="brand"><Logo size={64} /></div>
 	<h1 class="page-title">{m.invite_title()}</h1>
 
 	{#if checking}
@@ -210,7 +219,7 @@
 		{#if message}<Notice>{message}</Notice>{/if}
 		<p class="page-intro">{m.invite_ask_again()}</p>
 		<div class="actions">
-			<Button variant="plain" onclick={() => goto(resolve(data.me ? '/' : '/login'))}>
+			<Button variant="tinted" onclick={() => goto(resolve(data.me ? '/' : '/login'))}>
 				{data.me ? m.action_back() : m.login_title()}
 			</Button>
 		</div>

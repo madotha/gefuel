@@ -41,6 +41,7 @@
 		flex-direction: column;
 		gap: var(--space-1);
 		flex: 1;
+		min-width: 0;
 		padding-block: var(--space-1);
 	}
 	label {
@@ -52,13 +53,15 @@
 		min-height: var(--tap);
 		padding: 0 var(--space-3);
 		border: 1px solid var(--field-border);
-		border-radius: var(--space-2);
+		border-radius: var(--radius-field);
 		background: var(--field-bg);
 		color: var(--text);
 		font-size: var(--input-size);
 	}
 	input:focus-visible {
-		border-color: var(--accent);
+		border-color: var(--focus);
+		outline-width: 2px;
+		outline-offset: 0;
 	}
 	input[aria-invalid='true'] {
 		border-color: var(--danger);

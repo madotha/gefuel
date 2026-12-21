@@ -5,7 +5,10 @@ import {
 	firstRunToTotpStep,
 	newPassword,
 	newUsername,
-	signOut
+	signOut,
+	openFromMore,
+	openMore,
+	expectMore
 } from './totp-flow.ts';
 import type { Locator, Page } from '@playwright/test';
 
@@ -67,16 +70,17 @@ test('single sign-on: linked in the wizard, signs in without the password, break
 	await page.getByRole('button', { name: `Mit ${provider} anmelden`, exact: true }).click();
 	await atProvider(page, subject);
 	await expectHome(page);
+	await openMore(page);
 	await expect(page.getByText(newUsername, { exact: true })).toBeVisible();
 
 	// The settings show the link; the admin limits the password form to admins.
-	await page.getByRole('link', { name: 'Einstellungen', exact: true }).click();
+	await openFromMore(page, 'Einstellungen');
 	await expect(page.getByText(new RegExp(`^${subject}, verbunden seit `))).toBeVisible();
 	await checkPage(page);
 	await page.getByRole('radio', { name: 'Nur Admins', exact: true }).check({ force: true });
 	await withStepUp(page, 'Speichern', page.getByText('Einstellung gespeichert.', { exact: true }));
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectHome(page);
+	await expectMore(page);
 
 	// Signed out: the password form hides behind the admins' button. A provider account
 	// that is linked to nobody does not sign in.
@@ -104,7 +108,7 @@ test('single sign-on: linked in the wizard, signs in without the password, break
 	await expectHome(page);
 
 	// Disconnect and connect again in the settings.
-	await page.getByRole('link', { name: 'Einstellungen', exact: true }).click();
+	await openFromMore(page, 'Einstellungen');
 	await withStepUp(
 		page,
 		`${provider} trennen`,

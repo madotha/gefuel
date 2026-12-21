@@ -35,6 +35,7 @@ export type AcceptWithProvider = Schemas['AcceptWithProvider'];
 export type AdminUserInfo = Schemas['AdminUserInfo'];
 export type UserPage = Schemas['UserPage'];
 export type OneTimePassword = Schemas['OneTimePassword'];
+export type Car = Schemas['CarResponse'];
 
 export type Failure =
 	/**
@@ -207,6 +208,10 @@ export const api = {
 	/** Also ends a login that waits for its TOTP code. */
 	logout: () => request<void>('POST', '/api/v1/auth/logout'),
 	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
+	/** The cars the user can see (own and shared), by name. */
+	cars: (fetchFn?: Fetch) => request<Car[]>('GET', '/api/v1/cars', undefined, fetchFn),
+	/** The car the app shows and logs stops for. */
+	setDefaultCar: (id: string) => request<Me>('PATCH', '/api/v1/me', { default_car_id: id }),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
 	reauthenticate: (password: string) =>
 		request<void>('POST', '/api/v1/me/reauthenticate', { password }),

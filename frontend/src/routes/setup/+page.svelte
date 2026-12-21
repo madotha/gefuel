@@ -10,7 +10,15 @@
 	import { providerName } from '#lib/sso/name.ts';
 	import SsoConnect from '#lib/sso/SsoConnect.svelte';
 	import TotpEnrol from '#lib/totp/TotpEnrol.svelte';
-	import { Button, Cell, ListGroup, Notice, SegmentedControl, TextField } from '#lib/ui/index.ts';
+	import {
+		Button,
+		Cell,
+		ListGroup,
+		Logo,
+		Notice,
+		SegmentedControl,
+		TextField
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -129,6 +137,7 @@
 </script>
 
 <main class="page">
+	<div class="brand"><Logo size={64} /></div>
 	<p class="step">
 		{m.setup_step({ current: String(index + 2), total: String(steps.length + 1) })}
 	</p>
@@ -185,7 +194,7 @@
 			<Notice tone="info">{m.setup_totp_on()}</Notice>
 			<div class="actions">
 				<Button onclick={() => (index += 1)}>{m.action_continue()}</Button>
-				<Button variant="plain" onclick={() => (index -= 1)}>{m.action_back()}</Button>
+				<Button variant="tinted" onclick={() => (index -= 1)}>{m.action_back()}</Button>
 			</div>
 		{:else}
 			<p class="page-intro">{m.setup_totp_text()}</p>
@@ -196,10 +205,10 @@
 				{#if !enrolling}
 					<Button onclick={() => (enrolling = true)}>{m.totp_setup_start()}</Button>
 				{/if}
-				<Button variant="plain" onclick={() => leaveTotp(1)}>
+				<Button variant="tinted" onclick={() => leaveTotp(1)}>
 					{m.action_skip()}
 				</Button>
-				<Button variant="plain" onclick={() => leaveTotp(-1)}>
+				<Button variant="tinted" onclick={() => leaveTotp(-1)}>
 					{m.action_back()}
 				</Button>
 			</div>
@@ -215,10 +224,10 @@
 			<SsoConnect {provider} returnTo="setup" />
 		{/if}
 		<div class="actions">
-			<Button variant={ssoLinked ? 'filled' : 'plain'} onclick={() => leaveSso(1)}>
+			<Button variant={ssoLinked ? 'filled' : 'tinted'} onclick={() => leaveSso(1)}>
 				{ssoLinked ? m.action_continue() : m.action_skip()}
 			</Button>
-			<Button variant="plain" onclick={() => leaveSso(-1)}>{m.action_back()}</Button>
+			<Button variant="tinted" onclick={() => leaveSso(-1)}>{m.action_back()}</Button>
 		</div>
 	{:else}
 		<h1 class="page-title">{m.setup_car_title()}</h1>
@@ -230,19 +239,16 @@
 			{:else}
 				<Button onclick={() => (index += 1)}>{m.action_skip()}</Button>
 			{/if}
-			<Button variant="plain" onclick={() => (index -= 1)}>{m.action_back()}</Button>
+			<Button variant="tinted" onclick={() => (index -= 1)}>{m.action_back()}</Button>
 		</div>
 	{/if}
 </main>
 
 <style>
 	.step {
-		padding-top: var(--space-5);
-		font-size: var(--text-footnote);
+		margin-bottom: var(--space-1);
+		font-size: var(--text-callout);
+		font-weight: 600;
 		color: var(--text-secondary);
-		text-transform: uppercase;
-	}
-	.step + :global(.page-title) {
-		padding-top: var(--space-2);
 	}
 </style>

@@ -48,19 +48,24 @@
 	}
 	.segments {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 2px;
 		padding: 2px;
-		border-radius: var(--radius);
-		background: var(--surface-pressed);
+		border-radius: var(--radius-control);
+		background: var(--control-track);
 	}
 	label {
 		position: relative;
-		flex: 1;
+		flex: 1 1 6rem;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		min-height: var(--tap);
-		border-radius: calc(var(--radius) - 2px);
+		padding-inline: var(--space-2);
+		border-radius: calc(var(--radius-control) - 2px);
+		font-size: var(--text-callout);
+		font-weight: 500;
+		text-align: center;
 		cursor: pointer;
 	}
 	input {
@@ -71,12 +76,12 @@
 		cursor: pointer;
 	}
 	label:has(input:checked) {
-		background: var(--surface);
+		background: var(--control-thumb);
 		font-weight: 600;
-		box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+		box-shadow: var(--shadow-control);
 	}
 	label:has(input:focus-visible) {
-		outline: 2px solid var(--accent);
+		outline: 3px solid var(--focus);
 		outline-offset: 1px;
 	}
 </style>
