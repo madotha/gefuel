@@ -8,6 +8,16 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.1.2] - 2026-12-21
+
+### Fixed
+
+- `deploy/compose.yaml`: the `init` step failed at every start after the first on hosts that refuse a `chown` on a
+  file that is read-only on the host (Docker Desktop with VirtioFS, since 4.103), so the app did not start. It now
+  changes owners and modes only where they differ, never replaces an existing `secrets/db_password` (an empty one
+  stops the start with a message instead), and the one-off backup (`run --rm --no-deps -e BACKUP_ONCE=1 backup`)
+  no longer runs `init` at all.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

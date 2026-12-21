@@ -158,8 +158,8 @@ Start the optional backup service with `docker compose --profile backup up -d`. 
 `BACKUP_HOUR`) it writes a `pg_dump` file and keeps the newest 30 daily and 12 monthly ones, in `backup/` next to
 `compose.yaml` or in the directory `BACKUP_PATH` (it must be writable by root). Keep a copy of the dumps **and of
 `secrets/`** on another machine: without `secrets/secret_key` (or your own `SECRET_KEY`) the TOTP codes and
-recovery codes in a restored dump do not work. A dump right now:
-`docker compose --profile backup run --rm -e BACKUP_ONCE=1 backup`.
+recovery codes in a restored dump do not work. A dump right now, while Gefuel runs:
+`docker compose --profile backup run --rm --no-deps -e BACKUP_ONCE=1 backup`.
 
 To restore a dump into the running install (this replaces the current data; on a new machine, put the saved
 `secrets/` next to `compose.yaml` before the first `docker compose up -d`):

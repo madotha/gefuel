@@ -362,7 +362,7 @@ quickstart_all() {
   grep -q '"source":"file /secrets/secret_key"' <<<"$log" && ok "the key was read from the file" || bad "the restarted app did not read the key file"
 
   echo "==> quickstart: one backup"
-  if "${qs[@]}" --profile backup run --rm -e BACKUP_ONCE=1 backup >/dev/null; then
+  if "${qs[@]}" --profile backup run --rm --no-deps -e BACKUP_ONCE=1 backup >/dev/null; then
     grep -q '^gefuel-.*\.dump$' <<<"$(peek 'ls /install/backup/daily')" && ok "backup/daily holds a dump" || bad "no dump in backup/daily"
   else
     bad "the backup failed"
