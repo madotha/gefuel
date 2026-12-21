@@ -32,6 +32,6 @@ addresses or other personal data.
 - `main` is the only branch on GitHub. Development happens on local branches that are never pushed.
 - Finished work goes into `main` with a squash merge (`git merge --squash <branch>`), so only the result becomes
   public, not the local history and its commit messages.
-- A local `pre-push` hook (`.git/hooks/pre-push`, not versioned) refuses to push any branch other than `main`;
-  tags are allowed.
+- The `pre-push` hook (`scripts/hooks/pre-push`, installed into `.git/hooks/` by `./dev hooks`) refuses to push any
+  branch other than `main`, and a `main` whose tree has not passed `./dev ci`; tags are allowed.
 - Never push without the user's OK: show what would be pushed first (`git log origin/main..main`, `git diff --stat`).
