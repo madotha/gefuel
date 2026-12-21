@@ -8,6 +8,7 @@ import type { Failure } from './client.ts';
 export function failureMessage(failure: Failure): string {
 	switch (failure.kind) {
 		case 'retry':
+			if (failure.code === 'oidc_unavailable') return m.error_oidc_unavailable();
 			if (failure.status === 429) {
 				return failure.seconds === null
 					? m.error_too_many_requests()
@@ -33,9 +34,39 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'totp_already_enabled') return m.error_totp_already_enabled();
 			if (failure.code === 'totp_not_enabled') return m.error_totp_not_enabled();
 			if (failure.code === 'totp_not_started') return m.error_totp_not_started();
+			if (failure.code === 'password_login_disabled') return m.error_password_login_disabled();
+			if (failure.code === 'last_sign_in_method') return m.error_last_sign_in_method();
+			if (failure.code === 'no_break_glass_admin') return m.error_no_break_glass_admin();
+			if (failure.code === 'oidc_not_configured') return m.error_oidc_not_configured();
+			if (failure.code === 'no_linked_identity') return m.error_no_linked_identity();
 			return failure.requestId === null
 				? m.error_unexpected()
 				: m.error_unexpected_ref({ id: failure.requestId });
+	}
+}
+
+/**
+ * A sentence for `?oidc_error=<code>`, set by the server when the identity provider sent the
+ * browser back without a sign-in (or a link).
+ */
+export function oidcErrorMessage(code: string): string {
+	switch (code) {
+		case 'denied':
+			return m.oidc_error_denied();
+		case 'not_linked':
+			return m.oidc_error_not_linked();
+		case 'already_linked':
+			return m.oidc_error_already_linked();
+		case 'unavailable':
+			return m.error_oidc_unavailable();
+		case 'signed_out':
+			return m.oidc_error_signed_out();
+		case 'invalid_state':
+			return m.oidc_error_invalid_state();
+		case 'other_identity':
+			return m.oidc_error_other_identity();
+		default:
+			return m.oidc_error_failed();
 	}
 }
 

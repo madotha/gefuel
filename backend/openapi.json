@@ -161,6 +161,77 @@
         }
       }
     },
+    "/api/v1/admin/instance/password-login": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Limits the password form to admins (`break_glass`) or opens it to everyone\nagain (`all`). Needs the admin's step-up. `break_glass` is refused while\nsingle sign-on is not configured, and while no enabled admin has a password\n(nobody could get in if the provider were down). While enabled users who\nare no admin have no linked identity, switching to `break_glass` needs\n`confirm: true` (else `409 users_without_single_sign_on` with their number\nin `affected_users`). Sessions that are open stay open. From the host,\n`gefuel admin enable-password-login` always switches back to `all`.",
+        "operationId": "set_password_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePasswordLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the settings now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin; `reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`oidc_not_configured`, `no_break_glass_admin`, `users_without_single_sign_on` (see `affected_users`; send `confirm: true`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/setup/complete": {
       "post": {
         "tags": [
@@ -273,7 +344,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Password login. Unknown user, wrong password, disabled account and an\naccount without a password all get the same answer in the same time. With\nTOTP on, the right password gives `202` and a session that can only call\n`POST /auth/totp`, for 5 minutes.",
+        "summary": "Password login. Unknown user, wrong password, disabled account and an\naccount without a password all get the same answer in the same time. While\npassword login is limited to admins (break-glass), other users get `403\npassword_login_disabled` (only after the right password). With TOTP on, the right password gives `202` and a session that can only call\n`POST /auth/totp`, for 5 minutes.",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -308,6 +379,16 @@
           },
           "401": {
             "description": "`invalid_credentials`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`password_login_disabled`: the password is right, but password login is limited to instance admins (break-glass); sign in with single sign-on",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -352,6 +433,119 @@
           },
           "401": {
             "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The provider's redirect back after the sign-in. Always answers with a\nredirect into the app and removes the flow cookie: to `/` (or the page the\nflow started from) when signed in, with `?oidc=linked` after linking, and\nwith `?oidc=reauthenticated` after a step-up, and with `?oidc_error=<code>`\nwhen not (`invalid_state`, `denied`, `failed`, `unavailable`, `not_linked`,\n`already_linked`, `signed_out`, `other_identity`). A sign-in gets a new\nsession (new ID) and no TOTP step; linking replaces the current session\nwith a new one (same step-up time).",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "The authorization code (success).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "The `state` of the flow.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Set by the provider when the sign-in did not happen (e.g. `access_denied`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iss",
+            "in": "query",
+            "description": "The provider's issuer (RFC 9207); must be the configured one when present.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Into the app (see the description); may set the session cookie, always removes the flow cookie"
+          },
+          "404": {
+            "description": "`not_found`: single sign-on is not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/start": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Starts a sign-in through the identity provider. The answer names the\nprovider's sign-in page; the browser goes there (a top-level navigation)\nand comes back to `GET /auth/oidc/callback`. Sets the flow cookie (10\nminutes).",
+        "operationId": "start",
+        "responses": {
+          "200": {
+            "description": "Go to `authorization_url`; sets the flow cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationRedirect"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: single sign-on is not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`oidc_unavailable`: the identity provider cannot be reached",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -514,6 +708,264 @@
           },
           "403": {
             "description": "`password_change_required`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/oidc": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "Single sign-on of the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SingleSignOn"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/oidc/link": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Starts linking an identity of the provider to the signed-in account: like\n`POST /auth/oidc/start`, but the callback links instead of signing in (and\nreturns to `/settings?oidc=linked`, or to the setup wizard). Needs the\nstep-up (password typed, or a sign-in at the provider, within the last 10\nminutes), and asks the provider for a new sign-in.",
+        "operationId": "start_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Go to `authorization_url`; sets the flow cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationRedirect"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: single sign-on is not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`oidc_unavailable`: the identity provider cannot be reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/oidc/reauthenticate": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Step-up through the provider instead of the password: starts a flow that\nasks the provider for a new sign-in. If it vouches for one of the user's\nlinked identities, the callback marks the session as freshly authenticated\nand returns to the page with `?oidc=reauthenticated`.",
+        "operationId": "start_reauthenticate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Go to `authorization_url`; sets the flow cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationRedirect"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: single sign-on is not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`no_linked_identity`: the account has no identity of the provider",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`oidc_unavailable`: the identity provider cannot be reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/oidc/{id}": {
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Removes a linked identity. Needs the step-up. The last one cannot be\nremoved while it is the account's only way in: no password, or password\nlogin limited to admins (break-glass) and the user is no admin.",
+        "operationId": "unlink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Identity ID from `GET /me/oidc`",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`last_sign_in_method`: the account could not sign in any more",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1138,6 +1590,18 @@
           }
         }
       },
+      "AuthorizationRedirect": {
+        "type": "object",
+        "description": "Where to send the browser: the provider's sign-in page.",
+        "required": [
+          "authorization_url"
+        ],
+        "properties": {
+          "authorization_url": {
+            "type": "string"
+          }
+        }
+      },
       "ChangePassword": {
         "type": "object",
         "required": [
@@ -1244,7 +1708,7 @@
           },
           "password_login": {
             "type": "string",
-            "description": "`all`, or `break_glass` (only admins may use the password form)."
+            "description": "`all`, or `break_glass` (only admins may use the password form). The\nmode in force: `all` while single sign-on is not configured."
           }
         }
       },
@@ -1285,6 +1749,51 @@
             ],
             "format": "date-time",
             "description": "When the first-run setup was finished; `null` while it is not."
+          }
+        }
+      },
+      "LinkReturn": {
+        "type": "string",
+        "description": "Where the app continues after linking.",
+        "enum": [
+          "settings",
+          "setup"
+        ]
+      },
+      "LinkedIdentity": {
+        "type": "object",
+        "description": "One of the user's linked identities.",
+        "required": [
+          "id",
+          "issuer",
+          "linked_at"
+        ],
+        "properties": {
+          "display_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`preferred_username` or `email` from the provider, for display only\n(never used to find an account)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The provider (its issuer URL)."
+          },
+          "last_login_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "linked_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -1349,6 +1858,14 @@
           }
         }
       },
+      "PasswordLoginMode": {
+        "type": "string",
+        "description": "The password-login mode.",
+        "enum": [
+          "all",
+          "break_glass"
+        ]
+      },
       "Problem": {
         "type": "object",
         "description": "The error body as documented in the `OpenAPI` document\n(`application/problem+json`, RFC 9457). Only for the documentation; the\nresponse itself is built from [`Problem`].",
@@ -1359,6 +1876,14 @@
           "code"
         ],
         "properties": {
+          "affected_users": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only for `users_without_single_sign_on`: how many users it concerns."
+          },
           "code": {
             "type": "string",
             "description": "Stable, `snake_case`; clients translate it."
@@ -1473,6 +1998,49 @@
           }
         }
       },
+      "SingleSignOn": {
+        "type": "object",
+        "description": "Single sign-on as the signed-in user sees it.",
+        "required": [
+          "enabled",
+          "identities",
+          "has_password"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether single sign-on is configured on this instance."
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "Whether the account has a password (else single sign-on is its only\nway in, and its last identity cannot be removed)."
+          },
+          "identities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkedIdentity"
+            },
+            "description": "Oldest first."
+          },
+          "provider_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name for the button (`OIDC_NAME`), if configured."
+          }
+        }
+      },
+      "StartLink": {
+        "type": "object",
+        "properties": {
+          "return_to": {
+            "$ref": "#/components/schemas/LinkReturn",
+            "description": "Default `settings`."
+          }
+        },
+        "additionalProperties": false
+      },
       "TotpCode": {
         "type": "object",
         "description": "A code from the authenticator app (6 digits) or one of the recovery codes.",
@@ -1575,6 +2143,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "UpdatePasswordLogin": {
+        "type": "object",
+        "required": [
+          "password_login"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "description": "Switch to `break_glass` although users without a linked identity would\nthen be unable to sign in (see `users_without_single_sign_on`)."
+          },
+          "password_login": {
+            "$ref": "#/components/schemas/PasswordLoginMode"
+          }
+        },
+        "additionalProperties": false
       }
     }
   },
@@ -1585,11 +2169,11 @@
     },
     {
       "name": "auth",
-      "description": "Login (password, then TOTP if it is on) and logout"
+      "description": "Login (password, then TOTP if it is on; or single sign-on) and logout"
     },
     {
       "name": "me",
-      "description": "The signed-in user's account, sessions and second factor"
+      "description": "The signed-in user's account, sessions, second factor and single sign-on links"
     },
     {
       "name": "admin",

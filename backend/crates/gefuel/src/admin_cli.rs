@@ -17,6 +17,7 @@ use sqlx::{
 
 use crate::{
     auth::{
+        PasswordLogin,
         password::{self, Hasher, Rejected},
         throttle::{totp_hash, user_hash, username_hash},
         username,
@@ -40,6 +41,10 @@ Commands
       of their sessions and lifts the pauses from wrong codes. They then sign
       in with the password alone until setting it up again. Also the way back
       after SECRET_KEY was changed.
+  enable-password-login
+      Lets everyone use the password form again (instance setting
+      password_login = all), for when it was limited to admins (break-glass)
+      and nobody can get in through single sign-on.
   help
       Shows this text.
 
@@ -49,6 +54,7 @@ Needs DATABASE_URL (set in the app container).";
 pub enum Command {
     ResetPassword { user: String, from_stdin: bool },
     ResetTotp { user: String },
+    EnablePasswordLogin,
     Help,
 }
 
@@ -69,6 +75,7 @@ impl Command {
             ["reset-totp", user] => Ok(Self::ResetTotp {
                 user: (*user).to_owned(),
             }),
+            ["enable-password-login"] => Ok(Self::EnablePasswordLogin),
             [] | ["help" | "-h" | "--help"] => Ok(Self::Help),
             _ => Err(USAGE.to_owned()),
         }
@@ -182,6 +189,27 @@ pub async fn reset_totp(pool: &PgPool, typed_user: &str) -> Result<(String, bool
     Ok((name, removed))
 }
 
+/// `enable-password-login`: sets `password_login` to `all` and writes the
+/// audit log. Returns whether it was limited before.
+pub async fn enable_password_login(pool: &PgPool) -> Result<bool, Error> {
+    let mut tx = pool.begin().await?;
+    let before = db::instance::password_login_for_update(&mut *tx).await?;
+    let changed = before != PasswordLogin::All.as_str();
+    if changed {
+        db::instance::set_password_login(&mut *tx, PasswordLogin::All.as_str()).await?;
+        db::audit::record(
+            &mut *tx,
+            None,
+            Action::PasswordLoginChanged,
+            None,
+            json!({ "to": PasswordLogin::All.as_str(), "via": "cli" }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(changed)
+}
+
 /// Runs a command and writes what it did to `out`. `input` is standard input
 /// (for `--password-stdin`).
 pub async fn run(
@@ -218,6 +246,19 @@ pub async fn run(
                 let _ = writeln!(
                     out,
                     "Note: this account is disabled and cannot log in until an admin enables it."
+                );
+            }
+        }
+        Command::EnablePasswordLogin => {
+            if enable_password_login(pool).await? {
+                let _ = writeln!(
+                    out,
+                    "Password login is open to everyone again (it was limited to admins)."
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "Password login was already open to everyone. Nothing changed."
                 );
             }
         }
@@ -327,6 +368,10 @@ mod tests {
         assert_eq!(
             Command::parse(&args(&["reset-totp", "bob"])),
             Ok(Command::ResetTotp { user: "bob".into() })
+        );
+        assert_eq!(
+            Command::parse(&args(&["enable-password-login"])),
+            Ok(Command::EnablePasswordLogin)
         );
         assert_eq!(Command::parse(&args(&[])), Ok(Command::Help));
         assert!(Command::parse(&args(&["reset-password"])).is_err());

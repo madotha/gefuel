@@ -2,10 +2,13 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { api, failureOf, fieldErrors, redirectFor, type Failure } from '#lib/api/client.ts';
-	import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
+	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale, locales } from '#lib/paraglide/runtime.js';
+	import { providerName } from '#lib/sso/name.ts';
+	import SsoConnect from '#lib/sso/SsoConnect.svelte';
 	import TotpEnrol from '#lib/totp/TotpEnrol.svelte';
 	import { Button, Cell, ListGroup, Notice, SegmentedControl, TextField } from '#lib/ui/index.ts';
 
@@ -28,6 +31,10 @@
 	let totpOn = $state(false);
 	let enrolling = $state(false);
 	let errors = $state<Record<string, string>>({});
+	// Step "sso": whether the account is linked already.
+	let ssoLinked = $state(false);
+	let ssoNotice = $state('');
+	const provider = $derived(providerName(data.instance));
 
 	const languageNames: Record<string, string> = { de: 'Deutsch', en: 'English' };
 	const languageOptions = locales.map((value) => ({
@@ -56,6 +63,17 @@
 			name = settings.instance_name;
 			currency = settings.default_currency;
 			totpOn = (await api.totpStatus()).enabled;
+			if (data.instance?.oidc_enabled) {
+				ssoLinked = (await api.oidcStatus()).identities.length > 0;
+				// Back from the provider (linked or not): continue at the single sign-on step.
+				const oidcError = page.url.searchParams.get('oidc_error');
+				const back = page.url.searchParams.get('oidc');
+				if (oidcError || back === 'linked' || back === 'reauthenticated') {
+					index = steps.indexOf('sso');
+					if (oidcError) message = oidcErrorMessage(oidcError);
+					if (back === 'reauthenticated') ssoNotice = m.sso_reauthenticated_notice();
+				}
+			}
 		} catch (caught) {
 			await fail(failureOf(caught));
 		}
@@ -82,6 +100,11 @@
 
 	function leaveTotp(by: number) {
 		enrolling = false;
+		index += by;
+	}
+
+	function leaveSso(by: number) {
+		message = ssoNotice = '';
 		index += by;
 	}
 
@@ -181,16 +204,25 @@
 				</Button>
 			</div>
 		{/if}
-	{:else}
-		{#if step === 'sso'}
-			<h1 class="page-title">{m.setup_sso_title()}</h1>
-			<p class="page-intro">
-				{m.setup_sso_text({ provider: data.instance?.oidc_name ?? m.setup_sso_title() })}
-			</p>
+	{:else if step === 'sso'}
+		<h1 class="page-title">{m.setup_sso_title()}</h1>
+		{#if ssoLinked}
+			<Notice tone="info">{m.setup_sso_linked({ provider })}</Notice>
 		{:else}
-			<h1 class="page-title">{m.setup_car_title()}</h1>
-			<p class="page-intro">{m.setup_car_text()}</p>
+			<p class="page-intro">{m.setup_sso_text({ provider })}</p>
+			{#if ssoNotice}<Notice tone="info">{ssoNotice}</Notice>{/if}
+			{#if message}<Notice>{message}</Notice>{/if}
+			<SsoConnect {provider} returnTo="setup" />
 		{/if}
+		<div class="actions">
+			<Button variant={ssoLinked ? 'filled' : 'plain'} onclick={() => leaveSso(1)}>
+				{ssoLinked ? m.action_continue() : m.action_skip()}
+			</Button>
+			<Button variant="plain" onclick={() => leaveSso(-1)}>{m.action_back()}</Button>
+		</div>
+	{:else}
+		<h1 class="page-title">{m.setup_car_title()}</h1>
+		<p class="page-intro">{m.setup_car_text()}</p>
 		{#if message}<Notice>{message}</Notice>{/if}
 		<div class="actions">
 			{#if index === steps.length - 1}

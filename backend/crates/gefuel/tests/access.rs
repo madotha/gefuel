@@ -25,6 +25,10 @@ const PUBLIC: &[(&str, &str)] = &[
     ("POST", "/api/v1/auth/login"),
     // The TOTP step: only a session waiting for its code gets past the handler.
     ("POST", "/api/v1/auth/totp"),
+    // Single sign-on: starting a sign-in (404 while it is not configured), and
+    // the provider's redirect back, protected by the state and the flow cookie.
+    ("POST", "/api/v1/auth/oidc/start"),
+    ("GET", "/api/v1/auth/oidc/callback"),
 ];
 
 /// What a session waiting for its TOTP code may call besides the public list.

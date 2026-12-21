@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auth_identities SET display_label = coalesce($2, display_label) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3e25786ebf13745e16fcbefa30535e52c886f51cf6e6fcc2e891a00dfdf0f52b"
+}

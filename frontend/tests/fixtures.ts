@@ -16,13 +16,15 @@ const KNOWN_STYLE_VIOLATION =
 export class Guard {
 	readonly problems: string[] = [];
 	private readonly allowedLoads: RegExp[] = [];
+	private readonly allowedOrigins: string[] = [];
 
 	constructor(page: Page, origin: string, browserName: string) {
 		page.on('request', (request) => {
 			const url = new URL(request.url());
 			// data: and blob: stay inside the page; everything else must be the app itself.
 			if (url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'about:') return;
-			if (url.origin !== origin) this.problems.push(`request to another origin: ${request.url()}`);
+			if (url.origin !== origin && !this.allowedOrigins.includes(url.origin))
+				this.problems.push(`request to another origin: ${request.url()}`);
 		});
 		page.on('console', (message) => {
 			if (message.type() !== 'error') return;
@@ -57,6 +59,11 @@ export class Guard {
 				);
 			});
 		});
+	}
+
+	/** Requests to this origin are expected in this test (e.g. a test identity provider). */
+	allowOrigin(origin: string): void {
+		this.allowedOrigins.push(origin);
 	}
 
 	/** Failed loads (HTTP error statuses) of these paths are expected in this test. */

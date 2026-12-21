@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { api, failureOf, fieldErrors, needsSecondFactor, type Me } from '#lib/api/client.ts';
-	import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
+	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { gate } from '#lib/gate.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
+	import { providerName } from '#lib/sso/name.ts';
+	import { goToProvider } from '#lib/sso/provider.ts';
 	import { Button, Cell, LanguageSwitch, ListGroup, Notice, TextField } from '#lib/ui/index.ts';
 
 	let { data } = $props();
@@ -17,8 +20,32 @@
 	let password = $state('');
 	let code = $state('');
 	let busy = $state(false);
-	let message = $state('');
+	// The provider sent the browser back without a sign-in.
+	const oidcError = page.url.searchParams.get('oidc_error');
+	let message = $state(oidcError ? oidcErrorMessage(oidcError) : '');
 	let errors = $state<Record<string, string>>({});
+
+	const sso = $derived(data.instance?.oidc_enabled === true);
+	const provider = $derived(providerName(data.instance));
+	// Break-glass: the password form is for admins; it opens on request.
+	const breakGlass = $derived(sso && data.instance?.password_login === 'break_glass');
+	let showPassword = $state(false);
+
+	async function signInWithProvider() {
+		busy = true;
+		message = '';
+		try {
+			const { authorization_url } = await api.oidcStart();
+			// To the provider; it sends the browser back to the callback, which signs in.
+			if (!goToProvider(authorization_url)) {
+				message = m.error_provider_address();
+				busy = false;
+			}
+		} catch (error) {
+			message = failureMessage(failureOf(error));
+			busy = false;
+		}
+	}
 
 	async function signedIn(me: Me, failedCodeAttempts = 0) {
 		lastLogin.me = me;
@@ -99,39 +126,58 @@
 			{m.login_intro({ instance: data.instance?.instance_name ?? m.app_name() })}
 		</p>
 
-		<form onsubmit={submit}>
-			<ListGroup>
-				<Cell>
-					<TextField
-						label={m.login_username()}
-						bind:value={username}
-						name="username"
-						autocomplete="username"
-						autocapitalize="none"
-						spellcheck="false"
-						enterkeyhint="next"
-						required
-					/>
-				</Cell>
-				<Cell>
-					<TextField
-						label={m.login_password()}
-						type="password"
-						bind:value={password}
-						name="password"
-						autocomplete="current-password"
-						enterkeyhint="go"
-						required
-					/>
-				</Cell>
-			</ListGroup>
-
-			{#if message}<Notice>{message}</Notice>{/if}
-
+		{#if sso}
 			<div class="actions">
-				<Button type="submit" disabled={busy}>{m.login_submit()}</Button>
+				<Button onclick={signInWithProvider} disabled={busy}>{m.login_sso({ provider })}</Button>
 			</div>
-		</form>
+			{#if breakGlass && !showPassword}
+				{#if message}<Notice>{message}</Notice>{/if}
+				<p class="page-intro">{m.login_break_glass_intro()}</p>
+				<div class="actions">
+					<Button variant="plain" onclick={() => (showPassword = true)}>
+						{m.login_break_glass_show()}
+					</Button>
+				</div>
+			{:else}
+				<p class="page-intro">{m.login_or_password()}</p>
+			{/if}
+		{/if}
+
+		{#if !breakGlass || showPassword}
+			<form onsubmit={submit}>
+				<ListGroup>
+					<Cell>
+						<TextField
+							label={m.login_username()}
+							bind:value={username}
+							name="username"
+							autocomplete="username"
+							autocapitalize="none"
+							spellcheck="false"
+							enterkeyhint="next"
+							required
+						/>
+					</Cell>
+					<Cell>
+						<TextField
+							label={m.login_password()}
+							type="password"
+							bind:value={password}
+							name="password"
+							autocomplete="current-password"
+							enterkeyhint="go"
+							required
+						/>
+					</Cell>
+				</ListGroup>
+
+				{#if message}<Notice>{message}</Notice>{/if}
+
+				<div class="actions">
+					<Button type="submit" disabled={busy}>{m.login_submit()}</Button>
+				</div>
+			</form>
+		{/if}
 	{:else}
 		<p class="page-intro">{recovery ? m.login_recovery_intro() : m.login_code_intro()}</p>
 

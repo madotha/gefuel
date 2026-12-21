@@ -40,6 +40,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/instance/password-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Limits the password form to admins (`break_glass`) or opens it to everyone
+         *     again (`all`). Needs the admin's step-up. `break_glass` is refused while
+         *     single sign-on is not configured, and while no enabled admin has a password
+         *     (nobody could get in if the provider were down). While enabled users who
+         *     are no admin have no linked identity, switching to `break_glass` needs
+         *     `confirm: true` (else `409 users_without_single_sign_on` with their number
+         *     in `affected_users`). Sessions that are open stay open. From the host,
+         *     `gefuel admin enable-password-login` always switches back to `all`.
+         */
+        put: operations["set_password_login"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/setup/complete": {
         parameters: {
             query?: never;
@@ -95,8 +121,9 @@ export interface paths {
         put?: never;
         /**
          * Password login. Unknown user, wrong password, disabled account and an
-         *     account without a password all get the same answer in the same time. With
-         *     TOTP on, the right password gives `202` and a session that can only call
+         *     account without a password all get the same answer in the same time. While
+         *     password login is limited to admins (break-glass), other users get `403
+         *     password_login_disabled` (only after the right password). With TOTP on, the right password gives `202` and a session that can only call
          *     `POST /auth/totp`, for 5 minutes.
          */
         post: operations["login"];
@@ -120,6 +147,54 @@ export interface paths {
          *     waiting for its TOTP code ("Back" on the code step).
          */
         post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The provider's redirect back after the sign-in. Always answers with a
+         *     redirect into the app and removes the flow cookie: to `/` (or the page the
+         *     flow started from) when signed in, with `?oidc=linked` after linking, and
+         *     with `?oidc=reauthenticated` after a step-up, and with `?oidc_error=<code>`
+         *     when not (`invalid_state`, `denied`, `failed`, `unavailable`, `not_linked`,
+         *     `already_linked`, `signed_out`, `other_identity`). A sign-in gets a new
+         *     session (new ID) and no TOTP step; linking replaces the current session
+         *     with a new one (same step-up time).
+         */
+        get: operations["callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts a sign-in through the identity provider. The answer names the
+         *     provider's sign-in page; the browser goes there (a top-level navigation)
+         *     and comes back to `GET /auth/oidc/callback`. Sets the flow cookie (10
+         *     minutes).
+         */
+        post: operations["start"];
         delete?: never;
         options?: never;
         head?: never;
@@ -198,6 +273,88 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/oidc/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts linking an identity of the provider to the signed-in account: like
+         *     `POST /auth/oidc/start`, but the callback links instead of signing in (and
+         *     returns to `/settings?oidc=linked`, or to the setup wizard). Needs the
+         *     step-up (password typed, or a sign-in at the provider, within the last 10
+         *     minutes), and asks the provider for a new sign-in.
+         */
+        post: operations["start_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/oidc/reauthenticate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Step-up through the provider instead of the password: starts a flow that
+         *     asks the provider for a new sign-in. If it vouches for one of the user's
+         *     linked identities, the callback marks the session as freshly authenticated
+         *     and returns to the page with `?oidc=reauthenticated`.
+         */
+        post: operations["start_reauthenticate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/oidc/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes a linked identity. Needs the step-up. The last one cannot be
+         *     removed while it is the account's only way in: no password, or password
+         *     login limited to admins (break-glass) and the user is no admin.
+         */
+        delete: operations["unlink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -430,6 +587,10 @@ export interface components {
              */
             next_cursor?: string | null;
         };
+        /** @description Where to send the browser: the provider's sign-in page. */
+        AuthorizationRedirect: {
+            authorization_url: string;
+        };
         ChangePassword: {
             current_password: string;
             new_password: string;
@@ -468,7 +629,10 @@ export interface components {
             oidc_enabled: boolean;
             /** @description The name shown on the single sign-on button. */
             oidc_name?: string | null;
-            /** @description `all`, or `break_glass` (only admins may use the password form). */
+            /**
+             * @description `all`, or `break_glass` (only admins may use the password form). The
+             *     mode in force: `all` while single sign-on is not configured.
+             */
             password_login: string;
         };
         /** @description All instance settings (admins only). */
@@ -487,6 +651,27 @@ export interface components {
              * @description When the first-run setup was finished; `null` while it is not.
              */
             setup_completed_at?: string | null;
+        };
+        /**
+         * @description Where the app continues after linking.
+         * @enum {string}
+         */
+        LinkReturn: "settings" | "setup";
+        /** @description One of the user's linked identities. */
+        LinkedIdentity: {
+            /**
+             * @description `preferred_username` or `email` from the provider, for display only
+             *     (never used to find an account).
+             */
+            display_label?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The provider (its issuer URL). */
+            issuer: string;
+            /** Format: date-time */
+            last_login_at?: string | null;
+            /** Format: date-time */
+            linked_at: string;
         };
         LoginRequest: {
             password: string;
@@ -510,11 +695,21 @@ export interface components {
             username: string;
         };
         /**
+         * @description The password-login mode.
+         * @enum {string}
+         */
+        PasswordLoginMode: "all" | "break_glass";
+        /**
          * @description The error body as documented in the `OpenAPI` document
          *     (`application/problem+json`, RFC 9457). Only for the documentation; the
          *     response itself is built from [`Problem`].
          */
         Problem: {
+            /**
+             * Format: int64
+             * @description Only for `users_without_single_sign_on`: how many users it concerns.
+             */
+            affected_users?: number | null;
             /** @description Stable, `snake_case`; clients translate it. */
             code: string;
             /** @description Only for `validation`. */
@@ -555,6 +750,24 @@ export interface components {
             /** Format: date-time */
             signed_in_at: string;
             user_agent?: string | null;
+        };
+        /** @description Single sign-on as the signed-in user sees it. */
+        SingleSignOn: {
+            /** @description Whether single sign-on is configured on this instance. */
+            enabled: boolean;
+            /**
+             * @description Whether the account has a password (else single sign-on is its only
+             *     way in, and its last identity cannot be removed).
+             */
+            has_password: boolean;
+            /** @description Oldest first. */
+            identities: components["schemas"]["LinkedIdentity"][];
+            /** @description The name for the button (`OIDC_NAME`), if configured. */
+            provider_name?: string | null;
+        };
+        StartLink: {
+            /** @description Default `settings`. */
+            return_to?: components["schemas"]["LinkReturn"];
         };
         /** @description A code from the authenticator app (6 digits) or one of the recovery codes. */
         TotpCode: {
@@ -603,6 +816,14 @@ export interface components {
             default_language: string;
             /** @description 1 to 100 characters (surrounding spaces are removed), no control characters. */
             instance_name: string;
+        };
+        UpdatePasswordLogin: {
+            /**
+             * @description Switch to `break_glass` although users without a linked identity would
+             *     then be unable to sign in (see `users_without_single_sign_on`).
+             */
+            confirm?: boolean;
+            password_login: components["schemas"]["PasswordLoginMode"];
         };
     };
     responses: never;
@@ -733,6 +954,66 @@ export interface operations {
                 };
             };
             /** @description `instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_password_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePasswordLogin"];
+            };
+        };
+        responses: {
+            /** @description Saved; the settings now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceSettings"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `oidc_not_configured`, `no_break_glass_admin`, `users_without_single_sign_on` (see `affected_users`; send `confirm: true`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `body`: `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -878,6 +1159,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description `password_login_disabled`: the password is right, but password login is limited to instance admins (break-glass); sign in with single sign-on */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Rate limit or login pause; see `Retry-After` */
             429: {
                 headers: {
@@ -916,6 +1206,89 @@ export interface operations {
             };
             /** @description `unauthorized`: not signed in */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    callback: {
+        parameters: {
+            query?: {
+                /** @description The authorization code (success). */
+                code?: string;
+                /** @description The `state` of the flow. */
+                state?: string;
+                /** @description Set by the provider when the sign-in did not happen (e.g. `access_denied`). */
+                error?: string;
+                /** @description The provider's issuer (RFC 9207); must be the configured one when present. */
+                iss?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Into the app (see the description); may set the session cookie, always removes the flow cookie */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_found`: single sign-on is not configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Go to `authorization_url`; sets the flow cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationRedirect"];
+                };
+            };
+            /** @description `not_found`: single sign-on is not configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `oidc_unavailable`: the identity provider cannot be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1063,6 +1436,230 @@ export interface operations {
             };
             /** @description `password_change_required` */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Single sign-on of the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleSignOn"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    start_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartLink"];
+            };
+        };
+        responses: {
+            /** @description Go to `authorization_url`; sets the flow cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationRedirect"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: single sign-on is not configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `oidc_unavailable`: the identity provider cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    start_reauthenticate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartLink"];
+            };
+        };
+        responses: {
+            /** @description Go to `authorization_url`; sets the flow cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationRedirect"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: single sign-on is not configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `no_linked_identity`: the account has no identity of the provider */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `oidc_unavailable`: the identity provider cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identity ID from `GET /me/oidc` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `last_sign_in_method`: the account could not sign in any more */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

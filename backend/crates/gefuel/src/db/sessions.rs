@@ -135,6 +135,24 @@ pub async fn reauthenticated(executor: impl PgExecutor<'_>, id: Uuid) -> Result<
     Ok(())
 }
 
+/// Sets when the session's user last proved who they are (step-up), at most
+/// now: the provider's `auth_time` for a sign-in through it, or the previous
+/// session's value when a session is replaced.
+pub async fn set_authenticated_at(
+    executor: impl PgExecutor<'_>,
+    token_hash: &[u8],
+    at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE sessions SET authenticated_at = least($2, now()) WHERE token_hash = $1",
+        token_hash,
+        at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
 /// Deletes the session with this token hash, whatever its state.
 pub async fn delete_by_token(
     executor: impl PgExecutor<'_>,

@@ -28,6 +28,7 @@ pub mod extract;
 mod health;
 mod instance;
 pub mod me;
+mod oidc;
 pub mod totp;
 
 #[derive(OpenApi)]
@@ -44,8 +45,8 @@ pub mod totp;
     ),
     tags(
         (name = "instance", description = "Public information about this instance"),
-        (name = "auth", description = "Login (password, then TOTP if it is on) and logout"),
-        (name = "me", description = "The signed-in user's account, sessions and second factor"),
+        (name = "auth", description = "Login (password, then TOTP if it is on; or single sign-on) and logout"),
+        (name = "me", description = "The signed-in user's account, sessions, second factor and single sign-on links"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
 )]
@@ -62,6 +63,10 @@ fn public() -> OpenApiRouter<AppState> {
         // The TOTP step of a login: no principal yet, only a password step
         // waiting for its code (checked by the handler).
         .routes(routes!(auth_routes::login_totp))
+        // Single sign-on: starting a sign-in, and the provider's redirect back
+        // (protected by the state and the flow cookie, see `oidc`).
+        .routes(routes!(oidc::start))
+        .routes(routes!(oidc::callback))
 }
 
 /// Routes for any signed-in user.
@@ -78,6 +83,10 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(totp::confirm))
         .routes(routes!(totp::disable))
         .routes(routes!(totp::renew_recovery_codes))
+        .routes(routes!(oidc::status))
+        .routes(routes!(oidc::start_link))
+        .routes(routes!(oidc::start_reauthenticate))
+        .routes(routes!(oidc::unlink))
 }
 
 /// Routes for instance admins, all under `/admin`.
@@ -90,6 +99,7 @@ fn admin() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(admin::complete_setup))
         .routes(routes!(admin::reset_user_totp))
+        .routes(routes!(admin::set_password_login))
 }
 
 /// (method, full route template) of every operation in a document.

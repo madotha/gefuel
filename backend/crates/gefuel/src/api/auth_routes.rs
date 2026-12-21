@@ -19,7 +19,7 @@ use crate::{
         totp::{Checked, TotpCode, check_code, code_failed, locked},
     },
     auth::{
-        AuthMethod, PendingSession, Principal, SessionState,
+        AuthMethod, PasswordLogin, PendingSession, Principal, SessionState,
         attempt::{self, Kind},
         password::Verified,
         session::{
@@ -49,8 +49,9 @@ pub struct SecondFactorRequired {
 }
 
 /// Password login. Unknown user, wrong password, disabled account and an
-/// account without a password all get the same answer in the same time. With
-/// TOTP on, the right password gives `202` and a session that can only call
+/// account without a password all get the same answer in the same time. While
+/// password login is limited to admins (break-glass), other users get `403
+/// password_login_disabled` (only after the right password). With TOTP on, the right password gives `202` and a session that can only call
 /// `POST /auth/totp`, for 5 minutes.
 #[utoipa::path(
     post,
@@ -61,6 +62,7 @@ pub struct SecondFactorRequired {
         (status = 200, description = "Signed in; sets the session cookie (a new session ID every time)", body = MeResponse),
         (status = 202, description = "Password right, TOTP on: sets the cookie of a session that waits 5 minutes for `POST /auth/totp`", body = SecondFactorRequired),
         (status = 401, description = "`invalid_credentials`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`password_login_disabled`: the password is right, but password login is limited to instance admins (break-glass); sign in with single sign-on", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "Rate limit or login pause; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 503, description = "`busy`: too many password checks at once; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
     )
@@ -102,6 +104,15 @@ pub async fn login(
         (Some(user), Some(stored)) if verified != Verified::No && !user.disabled => (user, stored),
         _ => return Err(attempt.failed(&state, ApiError::InvalidCredentials).await),
     };
+    // Break-glass: only admins may use the password form. Checked after the
+    // password (so the answer tells nothing about accounts to someone who
+    // does not know it); not counted as a failure, nothing was guessed wrong.
+    if !password_form_allowed(&state, user.is_admin).await? {
+        audit_password_form_refused(&state, user.id).await?;
+        return Err(attempt
+            .abandoned(&state, ApiError::PasswordLoginDisabled)
+            .await);
+    }
     // The new hash is optional: when the hasher is busy, it is redone next time.
     let rehashed = if verified == Verified::YesRehash {
         state.auth.hasher.hash(&body.password).await.ok()
@@ -133,7 +144,7 @@ pub async fn login(
     db::sessions::purge_expired_of_user(&mut *tx, user.id).await?;
 
     // A password login of a user with TOTP waits for the code. (Single sign-on
-    // logins will not: the identity provider owns its second factor.)
+    // logins do not: the identity provider owns its second factor.)
     if db::totp::is_enabled(&mut *tx, user.id).await? {
         let session_id = db::sessions::create(
             &mut *tx,
@@ -170,6 +181,7 @@ pub async fn login(
         &mut tx,
         &token,
         user.id,
+        AuthMethod::Password,
         &headers,
         json!({ "method": AuthMethod::Password.as_str() }),
     )
@@ -179,12 +191,43 @@ pub async fn login(
     Ok(signed_in(&state, &token, profile))
 }
 
+/// Whether the password form is open to this user: always for admins, for
+/// others unless it is limited to admins (break-glass).
+async fn password_form_allowed(state: &AppState, is_admin: bool) -> Result<bool, ApiError> {
+    if is_admin {
+        return Ok(true);
+    }
+    let stored = db::instance::password_login(&state.pool).await?;
+    Ok(PasswordLogin::effective(&stored, state.oidc.is_some()) == PasswordLogin::All)
+}
+
+/// Audits a refusal of the password form (break-glass), at most once a minute
+/// per user.
+async fn audit_password_form_refused(state: &AppState, user_id: Uuid) -> Result<(), ApiError> {
+    if state
+        .auth
+        .limiters
+        .audit_allowed(Action::PasswordLoginRefused.as_str(), user_id.as_bytes())
+    {
+        db::audit::record(
+            &state.pool,
+            Some(user_id),
+            Action::PasswordLoginRefused,
+            None,
+            json!({}),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// Creates the active session at the end of a login and audits it, in the
 /// caller's transaction. Returns the account for the answer.
-async fn open_session(
+pub(crate) async fn open_session(
     conn: &mut PgConnection,
     token: &Token,
     user_id: Uuid,
+    method: AuthMethod,
     headers: &HeaderMap,
     detail: Value,
 ) -> Result<MeResponse, ApiError> {
@@ -193,7 +236,7 @@ async fn open_session(
         &token.hash(),
         user_id,
         SessionState::Active.as_str(),
-        AuthMethod::Password.as_str(),
+        method.as_str(),
         short_user_agent(headers).as_deref(),
     )
     .await?;
@@ -314,6 +357,7 @@ pub async fn login_totp(
         &mut tx,
         &token,
         user_id,
+        AuthMethod::Password,
         &headers,
         json!({
             "method": AuthMethod::Password.as_str(),

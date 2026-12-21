@@ -36,6 +36,11 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
       # Only used while the instance has no admin yet (first start); see the wiki.
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      # Single sign-on (OpenID Connect), off unless the first three are set; see .env.example.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-}
     ports:
       # Only the app port, only on this address. 127.0.0.1: a reverse proxy on the same
       # host. Another proxy host: set GEFUEL_BIND to an address on a private network.

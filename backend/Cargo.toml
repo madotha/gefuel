@@ -28,6 +28,8 @@ chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["
 governor = { version = "0.10.4", default-features = false, features = ["std", "dashmap"] }
 hkdf = "0.13.0"
 hmac = "0.13.0"
+# Single sign-on. Its own reqwest (0.12, rustls) is the one outbound HTTP client.
+openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls", "timing-resistant-secret-traits"] }
 ipnet = "2.12.3"
 qrcodegen = "1.8.0"
 rand = "0.10.5"
@@ -55,4 +57,11 @@ uuid = { version = "1.29.3", features = ["v7", "serde"] }
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# The test identity provider makes RSA keys; unoptimised that takes many seconds.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
+[profile.dev.package.rsa]
 opt-level = 3

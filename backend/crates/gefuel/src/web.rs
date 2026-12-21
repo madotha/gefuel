@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     api,
-    auth::Auth,
+    auth::{Auth, oidc::Oidc},
     config::Config,
     db,
     error::{ApiError, REQUEST_ID},
@@ -33,6 +33,8 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub pool: PgPool,
     pub auth: Arc<Auth>,
+    /// Single sign-on, when configured.
+    pub oidc: Option<Arc<Oidc>>,
 }
 
 impl AppState {
@@ -45,10 +47,12 @@ impl AppState {
     /// With the given authentication state (tests use a manual limiter clock).
     #[must_use]
     pub fn with_auth(config: Config, pool: PgPool, auth: Auth) -> Self {
+        let oidc = Oidc::new(config.oidc.as_ref(), &config.public_url).map(Arc::new);
         Self {
             config: Arc::new(config),
             pool,
             auth: Arc::new(auth),
+            oidc,
         }
     }
 }

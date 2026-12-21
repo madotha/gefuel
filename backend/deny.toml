@@ -6,7 +6,17 @@ all-features = true
 [advisories]
 # Vulnerabilities, unmaintained and yanked crates fail the check. An advisory
 # that cannot be fixed yet is ignored here with an id, a reason and a review date.
-ignore = []
+ignore = [
+  # rsa 0.9 (through openidconnect 4.1): the timing leak concerns operations with an RSA
+  # *private* key. Gefuel only verifies ID-token signatures with the provider's public
+  # keys; private keys exist only in the test identity provider. Remove when openidconnect
+  # moves to rsa 0.10. Review: 2027-03-31.
+  { id = "RUSTSEC-2023-0071", reason = "only public-key verification in production; private keys only in tests" },
+  # chrono (through openidconnect 4.1, which uses it for token times): unmaintained, no
+  # known vulnerability. Gefuel's own code uses `time`. Remove when openidconnect drops it.
+  # Review: 2027-03-31.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; required by openidconnect" },
+]
 
 [licenses]
 # Dependencies must be usable in a program distributed under AGPL-3.0-or-later.

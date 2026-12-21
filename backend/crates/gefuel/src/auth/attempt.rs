@@ -31,6 +31,9 @@ pub enum Kind {
     PasswordCheck,
     /// A TOTP or recovery code (login, switching TOTP off, confirming an enrolment).
     Totp,
+    /// A sign-in through the identity provider (start and callback; only the
+    /// strict rate limit applies, there is nothing to guess).
+    Oidc,
 }
 
 impl Kind {
@@ -47,6 +50,7 @@ impl Kind {
             Self::PasswordChange => "password_change",
             Self::PasswordCheck => "password_check",
             Self::Totp => "totp",
+            Self::Oidc => "oidc",
         }
     }
 }
@@ -206,6 +210,7 @@ impl Attempt {
                 Kind::PasswordChange => Action::PasswordChangeFailed,
                 Kind::PasswordCheck => Action::PasswordCheckFailed,
                 Kind::Totp => Action::TotpFailed,
+                Kind::Oidc => Action::OidcLoginFailed,
             };
             db::audit::record(&state.pool, self.user_id, action, None, json!({})).await?;
             let mut conn = state.pool.acquire().await?;

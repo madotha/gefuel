@@ -33,7 +33,7 @@ Planned for the first release; what is already built is marked ✅.
 - **Numbers you can trust:** exact decimals everywhere; consumption only between two full tanks.
 - **Statistics:** price per litre over time, consumption, how often you fuel, costs per month and per car.
 - **Shared cars:** invite others in your household to the same car.
-- **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
+- ✅ **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
 - **On your phone:** installs as an app on the home screen, light and dark.
 - **Dashboards:** a read-only API for tiles such as Homepage (days since the last stop, price, litres).
 - **Import:** from Fuelio, Spritmonitor, LubeLogger and Fuelly; export of all your data.
@@ -73,6 +73,19 @@ Log in with it, choose a new password and finish the setup wizard (setting up TO
 out later? Reset a password or remove a lost second factor from the host:
 `docker compose exec app /app/gefuel admin reset-password <user>` or `... admin reset-totp <user>`.
 
+### Single sign-on
+
+Gefuel can sign in through an OpenID Connect provider such as Pocket ID. Register Gefuel there as a confidential
+client with the redirect URL `https://gefuel.example.org/api/v1/auth/oidc/callback` (your `PUBLIC_URL` followed by
+`/api/v1/auth/oidc/callback`) and set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and optionally
+`OIDC_NAME` (the name on the buttons) in `.env`. Without them single sign-on is off.
+
+Users connect their provider account in the settings (or in the setup wizard); nobody is matched by email. A
+sign-in through the provider does not ask for Gefuel's own TOTP code: the provider protects it. An admin can limit
+the password form to admins ("break-glass": everyone else signs in through the provider, admins keep their password
+in case the provider is down). To open password login to everyone again from the host:
+`docker compose exec app /app/gefuel admin enable-password-login`.
+
 ## Backups
 
 Start the optional backup service with `docker compose --profile backup up -d`. Every night (03:00 UTC, set
@@ -92,7 +105,7 @@ docker compose start app
 
 ## Security
 
-Every API call needs a sign-in, apart from a short, fixed list (sign-in, health check); a test makes sure no new route slips through. Gefuel sends strict security headers
+Every API call needs a sign-in, apart from a short, fixed list (sign-in, single sign-on, health check); a test makes sure no new route slips through. Gefuel sends strict security headers
 (a Content Security Policy without inline scripts), checks the origin of every change, and limits sign-in attempts per
 network and per account. Codes from an authenticator app are encrypted with `SECRET_KEY`; passwords and recovery codes
 are stored only as hashes. Run it behind a reverse proxy with HTTPS and keep `.env` private. The details are in

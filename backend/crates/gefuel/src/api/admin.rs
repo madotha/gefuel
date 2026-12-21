@@ -18,7 +18,7 @@ use crate::{
         extract::{ApiJson, ApiPath},
         instance::LANGUAGES,
     },
-    auth::throttle::totp_hash,
+    auth::{PasswordLogin, throttle::totp_hash},
     currency,
     db::{self, audit::Action},
     error::{ApiError, FieldError, ProblemDoc},
@@ -315,4 +315,89 @@ pub async fn reset_user_totp(
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The password-login mode.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PasswordLoginMode {
+    /// Everyone with a password may use the password form.
+    All,
+    /// Only instance admins (break-glass, for when the identity provider is
+    /// down); everyone else signs in with single sign-on.
+    BreakGlass,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdatePasswordLogin {
+    pub password_login: PasswordLoginMode, // repo-check: allow (a type, no value)
+    /// Switch to `break_glass` although users without a linked identity would
+    /// then be unable to sign in (see `users_without_single_sign_on`).
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+/// Limits the password form to admins (`break_glass`) or opens it to everyone
+/// again (`all`). Needs the admin's step-up. `break_glass` is refused while
+/// single sign-on is not configured, and while no enabled admin has a password
+/// (nobody could get in if the provider were down). While enabled users who
+/// are no admin have no linked identity, switching to `break_glass` needs
+/// `confirm: true` (else `409 users_without_single_sign_on` with their number
+/// in `affected_users`). Sessions that are open stay open. From the host,
+/// `gefuel admin enable-password-login` always switches back to `all`.
+#[utoipa::path(
+    put,
+    path = "/instance/password-login",
+    tag = "admin",
+    request_body = UpdatePasswordLogin,
+    responses(
+        (status = 200, description = "Saved; the settings now", body = InstanceSettings),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: not an instance admin; `reauthentication_required`: type the password again first", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`oidc_not_configured`, `no_break_glass_admin`, `users_without_single_sign_on` (see `affected_users`; send `confirm: true`)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn set_password_login(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    ApiJson(body): ApiJson<UpdatePasswordLogin>,
+) -> Result<Json<InstanceSettings>, ApiError> {
+    if !admin.0.0.recently_authenticated() {
+        return Err(ApiError::ReauthenticationRequired);
+    }
+    let mode = match body.password_login {
+        PasswordLoginMode::All => PasswordLogin::All,
+        PasswordLoginMode::BreakGlass => PasswordLogin::BreakGlass,
+    };
+    let mut tx = state.pool.begin().await?;
+    let before = db::instance::password_login_for_update(&mut *tx).await?;
+    if mode == PasswordLogin::BreakGlass {
+        if state.oidc.is_none() {
+            return Err(ApiError::Conflict("oidc_not_configured"));
+        }
+        if db::instance::break_glass_admins(&mut *tx).await? == 0 {
+            return Err(ApiError::Conflict("no_break_glass_admin"));
+        }
+        if before != mode.as_str() && !body.confirm {
+            let count = db::oidc::users_without_identity(&mut *tx).await?;
+            if count > 0 {
+                return Err(ApiError::UsersWithoutSingleSignOn { count });
+            }
+        }
+    }
+    let settings = db::instance::set_password_login(&mut *tx, mode.as_str()).await?;
+    if before != mode.as_str() {
+        db::audit::record(
+            &mut *tx,
+            Some(admin.0.id()),
+            Action::PasswordLoginChanged,
+            None,
+            json!({ "to": mode.as_str(), "via": "admin" }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(settings.into()))
 }

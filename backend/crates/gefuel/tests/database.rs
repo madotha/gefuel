@@ -17,8 +17,10 @@ async fn migrations_create_exactly_the_m0_tables(pool: PgPool) {
         tables,
         [
             "audit_log",
+            "auth_identities",
             "instance_settings",
             "login_failures",
+            "login_flows",
             "login_known_networks",
             "sessions",
             "totp_credentials",

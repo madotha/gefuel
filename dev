@@ -281,7 +281,11 @@ e2e_browser_tests() {
   rm -rf "$results"
   mkdir -p "$results"
   echo "==> e2e: browser tests (Playwright container)"
-  docker run -d --name "$E2E_PLAYWRIGHT" --init --ipc=host --network "$web" \
+  # The test identity provider (tests/oidc-provider.ts) runs in the same container; app and
+  # browser reach it as http://oidc:9090. A new client secret for every run.
+  local issuer=http://oidc:9090 client_id=gefuel-e2e client_secret
+  client_secret="$(LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 32)"
+  docker run -d --name "$E2E_PLAYWRIGHT" --init --ipc=host --network "$web" --network-alias oidc \
     --user "$HOST_UID:$HOST_GID" -e HOME=/tmp/home -e CI=1 -e E2E_BASE_URL=http://localhost:8080 \
     --tmpfs /tmp:mode=1777,exec --tmpfs /work/node_modules:mode=1777,size=2g,exec \
     -v "$ROOT/frontend/package.json:/work/package.json:ro" \
@@ -296,7 +300,11 @@ e2e_browser_tests() {
     const net = require('net');
     net.createServer((c) => { const u = net.connect(8080, 'app'); c.pipe(u); u.pipe(c); u.on('error', () => c.destroy()); c.on('error', () => u.destroy()); })
       .listen(8080, '127.0.0.1');"
-  local file name p listed password attempt
+  docker exec -d -e "OIDC_TEST_ISSUER=$issuer" -e "OIDC_TEST_CLIENT_ID=$client_id" \
+    -e "OIDC_TEST_CLIENT_SECRET=$client_secret" \
+    -e "OIDC_TEST_REDIRECT_URI=http://localhost:8080/api/v1/auth/oidc/callback" \
+    "$E2E_PLAYWRIGHT" node tests/oidc-provider.ts
+  local file name p listed password attempt sso
   for file in "$ROOT"/frontend/tests/*.spec.ts; do
     name="$(basename "$file" .spec.ts)"
     for p in "${PLAYWRIGHT_PROJECTS[@]}"; do
@@ -307,7 +315,11 @@ e2e_browser_tests() {
       echo "==> e2e: $name on $p (fresh database)"
       "${E2E_COMPOSE[@]}" rm -sf app db >/dev/null
       docker volume rm "${project}_db-data" >/dev/null
-      if ! "${E2E_COMPOSE[@]}" up -d --wait --wait-timeout 120 app; then
+      # Test files named oidc*: the install uses the test identity provider.
+      sso=()
+      [[ "$name" != oidc* ]] || sso=("OIDC_ISSUER=$issuer" "OIDC_CLIENT_ID=$client_id" \
+        "OIDC_CLIENT_SECRET=$client_secret" "OIDC_NAME=Test-ID")
+      if ! env ${sso[@]+"${sso[@]}"} "${E2E_COMPOSE[@]}" up -d --wait --wait-timeout 120 app; then
         "${E2E_COMPOSE[@]}" logs --tail 50 >&2 || true
         return 1
       fi

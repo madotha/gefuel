@@ -3,10 +3,11 @@
 //! Only `active` sessions become a [`Principal`]. A password login of a user
 //! with TOTP first creates a `totp_pending` session, which acts for nobody and
 //! can only be turned into an active one by `POST /auth/totp`. Single sign-on
-//! (`auth_method = oidc`, M0 step 15) will create active sessions directly: the
-//! identity provider is responsible for its own second factor.
+//! (`auth_method = oidc`) creates active sessions directly: the identity
+//! provider is responsible for its own second factor.
 
 pub mod attempt;
+pub mod oidc;
 pub mod password;
 pub mod session;
 pub mod throttle;
@@ -26,6 +27,8 @@ pub struct Auth {
     pub hasher: Hasher,
     pub limiters: Limiters,
     pub cookie: SessionCookie,
+    /// The cookie of a login on its way through the identity provider.
+    pub flow_cookie: SessionCookie,
 }
 
 impl Auth {
@@ -35,6 +38,7 @@ impl Auth {
             hasher: Hasher::default(),
             limiters: Limiters::default(),
             cookie: SessionCookie::for_public_url(public_url),
+            flow_cookie: SessionCookie::flow_for_public_url(public_url),
         }
     }
 }
@@ -60,6 +64,45 @@ impl AuthMethod {
             "password" => Some(Self::Password),
             "oidc" => Some(Self::Oidc),
             _ => None,
+        }
+    }
+}
+
+/// Who may use the password form (instance setting `password_login`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordLogin {
+    /// Everyone with a password.
+    All,
+    /// Break-glass: only instance admins; everyone else signs in with single
+    /// sign-on. In force only while single sign-on is configured, so removing
+    /// the provider from the settings cannot lock people out.
+    BreakGlass,
+}
+
+impl PasswordLogin {
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "all" => Some(Self::All),
+            "break_glass" => Some(Self::BreakGlass),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::BreakGlass => "break_glass",
+        }
+    }
+
+    /// The mode in force: the stored one, but `all` while single sign-on is off.
+    #[must_use]
+    pub fn effective(stored: &str, oidc_configured: bool) -> Self {
+        match Self::parse(stored) {
+            Some(Self::BreakGlass) if oidc_configured => Self::BreakGlass,
+            _ => Self::All,
         }
     }
 }

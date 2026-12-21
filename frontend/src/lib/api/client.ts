@@ -22,6 +22,10 @@ export type TotpSetup = Schemas['TotpSetup'];
 export type RecoveryCodes = Schemas['RecoveryCodes'];
 export type DisableTotp = Schemas['DisableTotp'];
 export type TotpLoginResponse = Schemas['TotpLoginResponse'];
+export type AuthorizationRedirect = Schemas['AuthorizationRedirect'];
+export type SingleSignOn = Schemas['SingleSignOn'];
+export type LinkReturn = Schemas['LinkReturn'];
+export type PasswordLoginMode = Schemas['PasswordLoginMode'];
 
 export type Failure =
 	/**
@@ -36,7 +40,14 @@ export type Failure =
 	/** 422 with the rejected fields. */
 	| { kind: 'validation'; errors: FieldError[] }
 	/** Any other answer, e.g. invalid_credentials, forbidden, not_found, internal. */
-	| { kind: 'problem'; status: number; code: string; requestId: string | null }
+	| {
+			kind: 'problem';
+			status: number;
+			code: string;
+			requestId: string | null;
+			/** Only for users_without_single_sign_on: how many users it concerns. */
+			affectedUsers?: number;
+	  }
 	/** No answer at all (offline, server down, blocked). */
 	| { kind: 'network' };
 
@@ -68,6 +79,7 @@ interface ProblemBody {
 	code?: unknown;
 	errors?: unknown;
 	request_id?: unknown;
+	affected_users?: unknown;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -102,7 +114,8 @@ export function toFailure(status: number, headers: Headers, body: unknown): Fail
 		kind: 'problem',
 		status,
 		code,
-		requestId: typeof problem.request_id === 'string' ? problem.request_id : null
+		requestId: typeof problem.request_id === 'string' ? problem.request_id : null,
+		...(typeof problem.affected_users === 'number' ? { affectedUsers: problem.affected_users } : {})
 	};
 }
 
@@ -197,5 +210,23 @@ export const api = {
 	instanceSettings: () => request<InstanceSettings>('GET', '/api/v1/admin/instance'),
 	updateInstanceSettings: (body: UpdateInstanceSettings) =>
 		request<InstanceSettings>('PUT', '/api/v1/admin/instance', body),
-	completeSetup: () => request<InstanceSettings>('POST', '/api/v1/admin/setup/complete')
+	completeSetup: () => request<InstanceSettings>('POST', '/api/v1/admin/setup/complete'),
+	/** Starts a sign-in through the identity provider: go to `authorization_url` next. */
+	oidcStart: () => request<AuthorizationRedirect>('POST', '/api/v1/auth/oidc/start'),
+	oidcStatus: () => request<SingleSignOn>('GET', '/api/v1/me/oidc'),
+	/** Starts linking the provider to this account (step-up): go to `authorization_url` next. */
+	oidcLink: (returnTo: LinkReturn) =>
+		request<AuthorizationRedirect>('POST', '/api/v1/me/oidc/link', { return_to: returnTo }),
+	/** Step-up through the provider instead of the password: go to `authorization_url` next. */
+	oidcReauthenticate: (returnTo: LinkReturn) =>
+		request<AuthorizationRedirect>('POST', '/api/v1/me/oidc/reauthenticate', {
+			return_to: returnTo
+		}),
+	oidcUnlink: (id: string) => request<void>('DELETE', `/api/v1/me/oidc/${encodeURIComponent(id)}`),
+	/** `confirm`: switch to break_glass although users without single sign-on are locked out. */
+	setPasswordLogin: (mode: PasswordLoginMode, confirm = false) =>
+		request<InstanceSettings>('PUT', '/api/v1/admin/instance/password-login', {
+			password_login: mode,
+			confirm
+		})
 };

@@ -55,7 +55,24 @@ pub struct Config {
     /// Password of the `admin` user created at the first start (when the
     /// `users` table is empty). Unset: a random one is generated and printed.
     pub initial_admin_password: Option<Secret<String>>,
+    /// Single sign-on; `None` (the default) switches it off.
+    pub oidc: Option<OidcSettings>,
 }
+
+/// The identity provider (`OpenID` Connect), from `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+/// `OIDC_CLIENT_SECRET` and `OIDC_NAME`.
+#[derive(Debug, Clone)]
+pub struct OidcSettings {
+    /// Exactly as the provider names itself in its discovery document.
+    pub issuer: String,
+    pub client_id: String,
+    pub client_secret: Secret<String>,
+    /// Shown on the sign-in button; `None`: the app's generic label.
+    pub name: Option<String>,
+}
+
+/// Longest `OIDC_NAME`, in characters.
+pub const OIDC_NAME_MAX: usize = 40;
 
 /// One invalid or missing setting.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,6 +281,8 @@ impl Config {
             },
         };
 
+        let oidc = read_oidc(&get, public_url.as_deref(), &mut fail).ok();
+
         match (
             public_url,
             database_url,
@@ -274,6 +293,7 @@ impl Config {
             log_format,
             static_dir,
             initial_admin_password,
+            oidc,
         ) {
             (
                 Some(public_url),
@@ -285,6 +305,7 @@ impl Config {
                 Some(log_format),
                 Some(static_dir),
                 Some(initial_admin_password),
+                Some(oidc),
             ) => Ok(Self {
                 public_url,
                 database_url,
@@ -295,9 +316,140 @@ impl Config {
                 log_format,
                 static_dir,
                 initial_admin_password,
+                oidc,
             }),
             _ => Err(ConfigError(problems)),
         }
+    }
+}
+
+/// The single sign-on settings: all of `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
+/// `OIDC_CLIENT_SECRET`, or none of them (off: `Ok(None)`). `Err`: a problem
+/// was reported.
+fn read_oidc(
+    get: &impl Fn(&str) -> Option<String>,
+    public_url: Option<&str>,
+    fail: &mut impl FnMut(&'static str, &str),
+) -> Result<Option<OidcSettings>, ()> {
+    let issuer = get("OIDC_ISSUER");
+    let client_id = get("OIDC_CLIENT_ID");
+    // Never echoed.
+    let client_secret = get("OIDC_CLIENT_SECRET");
+    let name = get("OIDC_NAME");
+    if issuer.is_none() && client_id.is_none() && client_secret.is_none() {
+        if name.is_some() {
+            fail(
+                "OIDC_NAME",
+                "is set, but single sign-on is off: set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET too",
+            );
+            return Err(());
+        }
+        return Ok(None);
+    }
+    let mut ok = true;
+    let issuer = match issuer {
+        None => {
+            fail(
+                "OIDC_ISSUER",
+                "required for single sign-on, e.g. https://id.example.org",
+            );
+            ok = false;
+            None
+        }
+        Some(value) => match parse_issuer(value.trim(), public_url) {
+            Ok(issuer) => Some(issuer),
+            Err(message) => {
+                fail("OIDC_ISSUER", message);
+                ok = false;
+                None
+            }
+        },
+    };
+    let client_id = match client_id.map(|id| id.trim().to_owned()) {
+        Some(id) if id.len() <= 255 && !id.chars().any(char::is_control) => Some(id),
+        Some(_) => {
+            fail(
+                "OIDC_CLIENT_ID",
+                "must be at most 255 characters without control characters",
+            );
+            ok = false;
+            None
+        }
+        None => {
+            fail(
+                "OIDC_CLIENT_ID",
+                "required for single sign-on: the client ID the provider gave Gefuel",
+            );
+            ok = false;
+            None
+        }
+    };
+    let client_secret = if let Some(secret) = client_secret {
+        Some(Secret::new(secret.trim().to_owned()))
+    } else {
+        fail(
+            "OIDC_CLIENT_SECRET",
+            "required for single sign-on: the client secret the provider gave Gefuel",
+        );
+        ok = false;
+        None
+    };
+    let name = match name.map(|name| name.trim().to_owned()) {
+        None => None,
+        Some(name)
+            if name.chars().count() <= OIDC_NAME_MAX && !name.chars().any(char::is_control) =>
+        {
+            Some(name)
+        }
+        Some(_) => {
+            fail(
+                "OIDC_NAME",
+                "must be at most 40 characters without control characters",
+            );
+            ok = false;
+            None
+        }
+    };
+    match (ok, issuer, client_id, client_secret) {
+        (true, Some(issuer), Some(client_id), Some(client_secret)) => Ok(Some(OidcSettings {
+            issuer,
+            client_id,
+            client_secret,
+            name,
+        })),
+        _ => Err(()),
+    }
+}
+
+/// An issuer URL: `https://`, without query or fragment. Plain `http://` only
+/// for a provider on this machine (`localhost`, `127.0.0.1`, `[::1]`) or while
+/// `PUBLIC_URL` is `http://localhost` (development and tests). Kept as typed
+/// (a trailing slash matters: the provider's own `issuer` must be the same).
+fn parse_issuer(value: &str, public_url: Option<&str>) -> Result<String, &'static str> {
+    const FORM: &str = "must be the provider's https:// address, e.g. https://id.example.org";
+    let url = openidconnect::url::Url::parse(value).map_err(|_| FORM)?;
+    if url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.host_str().is_none_or(str::is_empty)
+    {
+        return Err(FORM);
+    }
+    match url.scheme() {
+        "https" => Ok(value.to_owned()),
+        "http" => {
+            let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+            let development = public_url.is_some_and(|url| url.starts_with("http://"));
+            if loopback || development {
+                Ok(value.to_owned())
+            } else {
+                Err(
+                    "must be https:// (http:// only for a provider on localhost, or while PUBLIC_URL is http://localhost)",
+                )
+            }
+        }
+        _ => Err(FORM),
     }
 }
 
@@ -582,6 +734,62 @@ mod tests {
                 .initial_admin_password
                 .is_none()
         );
+    }
+
+    #[test]
+    fn single_sign_on_is_off_unless_configured() {
+        assert!(Config::from_lookup(lookup(&VALID)).unwrap().oidc.is_none());
+        let mut pairs = VALID.to_vec();
+        pairs.extend([
+            ("OIDC_ISSUER", "https://id.example.org"),
+            ("OIDC_CLIENT_ID", "gefuel"),
+            ("OIDC_CLIENT_SECRET", "not-a-real-secret"),
+            ("OIDC_NAME", "Example ID"),
+        ]);
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        let oidc = config.oidc.as_ref().unwrap();
+        assert_eq!(oidc.issuer, "https://id.example.org");
+        assert_eq!(oidc.name.as_deref(), Some("Example ID"));
+        assert!(!format!("{config:?}").contains("not-a-real-secret"));
+    }
+
+    #[test]
+    fn single_sign_on_needs_all_three_settings() {
+        let mut pairs = VALID.to_vec();
+        pairs.push(("OIDC_CLIENT_SECRET", "not-a-real-secret"));
+        let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+        let variables: Vec<_> = error.0.iter().map(|p| p.variable).collect();
+        assert_eq!(variables, ["OIDC_ISSUER", "OIDC_CLIENT_ID"]);
+        assert!(!error.to_string().contains("not-a-real-secret"));
+
+        let mut pairs = VALID.to_vec();
+        pairs.push(("OIDC_NAME", "Example ID"));
+        let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+        assert_eq!(error.0[0].variable, "OIDC_NAME");
+    }
+
+    #[test]
+    fn issuer_rules() {
+        let https = Some("https://gefuel.example.org");
+        let dev = Some("http://localhost:8080");
+        assert!(parse_issuer("https://id.example.org", https).is_ok());
+        assert_eq!(
+            parse_issuer("https://id.example.org/realms/home/", https),
+            Ok("https://id.example.org/realms/home/".to_owned())
+        );
+        assert!(parse_issuer("http://127.0.0.1:9000", https).is_ok());
+        assert!(parse_issuer("http://localhost:9000", https).is_ok());
+        assert!(parse_issuer("http://id.example.org", https).is_err());
+        assert!(parse_issuer("http://oidc:9090", dev).is_ok());
+        for bad in [
+            "id.example.org",
+            "https://id.example.org?x=1",
+            "https://id.example.org#x",
+            "https://user@id.example.org",
+            "ftp://id.example.org",
+        ] {
+            assert!(parse_issuer(bad, https).is_err(), "{bad}");
+        }
     }
 
     #[test]

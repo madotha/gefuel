@@ -92,6 +92,25 @@ impl SessionCookie {
         }
     }
 
+    /// The cookie of a login on its way through the identity provider
+    /// (`__Host-gefuel_flow`, 10 minutes). It binds the callback to the browser
+    /// that started the login. Same flags as the session cookie: `SameSite=Lax`
+    /// is sent along on the provider's top-level redirect back to the app.
+    #[must_use]
+    pub fn flow_for_public_url(public_url: &str) -> Self {
+        if public_url.starts_with("https://") {
+            Self {
+                name: "__Host-gefuel_flow",
+                secure: true,
+            }
+        } else {
+            Self {
+                name: "gefuel_flow",
+                secure: false,
+            }
+        }
+    }
+
     /// `Set-Cookie` for a new session that the browser may keep for `max_age`.
     #[must_use]
     pub fn set(&self, token: &Token, max_age: Duration) -> HeaderValue {
@@ -197,6 +216,14 @@ mod tests {
         assert_eq!(
             https.clear().to_str().unwrap(),
             "__Host-gefuel_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure"
+        );
+        let flow = SessionCookie::flow_for_public_url("https://gefuel.example.org");
+        assert_eq!(
+            flow.set(&token, Duration::minutes(10)).to_str().unwrap(),
+            format!(
+                "__Host-gefuel_flow={}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax; Secure",
+                token.expose()
+            )
         );
         let dev = SessionCookie::for_public_url("http://localhost:8080");
         assert_eq!(

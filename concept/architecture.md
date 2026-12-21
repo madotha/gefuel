@@ -190,7 +190,8 @@ workspace (the Gefuel version).
 
 - Known carry-over: `openidconnect` 4.1.0 still depends on `rsa` 0.9 (advisory RUSTSEC-2023-0071, a private-key
   timing leak). Gefuel only verifies signatures with public keys, so the advisory is ignored in `deny.toml` with
-  that reason, and removed when upstream moves.
+  that reason, and removed when upstream moves. Likewise `chrono` (RUSTSEC-2026-0543, unmaintained), which
+  `openidconnect` needs for its token types. Both are reviewed again by the date in `deny.toml`.
 - No validation, config or secret-wrapper crates: request types are parsed into domain types by hand
   (`TryFrom`), config is read by hand. *Why: fewer dependencies, and the rules are readable in one place.*
 
@@ -216,7 +217,7 @@ workspace (the Gefuel version).
 `.env.example`, recognised by its bytes, is refused unless `PUBLIC_URL` is on `localhost`, `127.0.0.1` or
 `[::1]`), `BIND_ADDR`, `TRUSTED_PROXIES`,
 `INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
-`OIDC_SIGNUP` (`invited` default, `open`), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
+`OIDC_SIGNUP` (`invited` default, `open`; comes with the invitations in step 16), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
 `STATIC_DIR`. The example compose file adds `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
 `GEFUEL_SUBNET`, `BACKUP_PATH` and `BACKUP_HOUR` (in `deploy/.env.example`).
 
@@ -257,11 +258,11 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 |---|---|---|
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`) | Typed columns, not key/value |
 | `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_car_id`, `password_changed_at`, `disabled_at` | No email needed for the MVP |
-| `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `last_login_at` | OIDC links; several per user possible |
+| `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
 | `login_known_networks` | `user_id` FK cascade, `network_hash` (SHA-256 of the network), `last_success_at` | Networks with a successful login; kept 90 days; no plain IP stored |
-| `login_flows` | `state_hash`, `nonce`, `pkce_verifier`, `return_to`, `link_user_id`, `invitation_id`, `expires_at` (10 min) | One row per running OIDC login |
+| `login_flows` | `state_hash`, `browser_hash` (hash of the flow cookie), `nonce`, `pkce_verifier`, `return_to` (`/`, `/settings`, `/setup`), `purpose` (`login`, `link`, `reauth`), `user_id` (the signed-in user of `link` and `reauth`), `expires_at` (10 min); `invitation_id` follows with the invitations | One row per running OIDC login; taken (deleted) at the callback, so a state works once |
 | `totp_credentials` | `user_id` PK, `secret_enc` (format version byte, nonce, ciphertext), `confirmed_at` (null: set-up not confirmed yet), `last_used_step`, `failed_codes` (wrong codes since the last accepted one) | Secret encrypted with `SECRET_KEY` |
 | `totp_recovery_codes` | `id`, `user_id` FK, `code_hash` (HMAC-SHA-256 under a key derived from `SECRET_KEY`), `used_at` | 10 single-use codes |
 | `invitations` | `id`, `token_hash`, `kind` (`instance`, `car`), `car_id`, `role`, `created_by`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at` | Token only as hash |
@@ -482,8 +483,8 @@ Consumption (F = full, P = partial, odometer / litres):
 | Storage | Server-side; the cookie holds 32 random bytes, the database only their SHA-256 | A database dump cannot be used to log in |
 | Cookie | `__Host-gefuel_session`; `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` | Not readable by scripts, HTTPS only, bound to the host |
 | Lifetime | 30 days without use (extended on use), 180 days at most | A phone at the pump must not ask for a login; stolen cookies still end |
-| Rotation | New ID at login, after the TOTP step, on password change, on linking single sign-on. A password change ends all other sessions; so do switching TOTP on (confirm) and off (the current session stays). A TOTP reset by an admin or `gefuel admin reset-totp` ends all sessions of that user | No session fixation; a lost phone or a borrowed session does not outlive a change of the second factor |
-| Step-up | Password, TOTP, single sign-on links and tokens can be changed only within 10 minutes of typing the password (or a fresh OIDC login): `sessions.authenticated_at` is set at login and password change, and `POST /me/reauthenticate` (the password again, counted and paused like a wrong current password) sets it anew; otherwise `403 reauthentication_required` | A borrowed unlocked phone cannot take over the account |
+| Rotation | New ID at login, after the TOTP step, on password change, on linking a new single sign-on identity (the new session keeps the old step-up time). A password change ends all other sessions; so do switching TOTP on (confirm) and off (the current session stays). A TOTP reset by an admin or `gefuel admin reset-totp` ends all sessions of that user | No session fixation; a lost phone or a borrowed session does not outlive a change of the second factor |
+| Step-up | Password, TOTP, single sign-on links and tokens can be changed only within 10 minutes of typing the password or signing in anew at the identity provider: `sessions.authenticated_at` is set at password login and password change, from the ID token's `auth_time` at an OIDC login (none: no step-up, so a silent sign-in with an old provider session gives none), and anew by `POST /me/reauthenticate` (the password again, counted and paused like a wrong current password) or a `reauth` flow through the provider (`POST /me/oidc/reauthenticate`); otherwise `403 reauthentication_required` | A borrowed unlocked phone cannot take over the account |
 | Overview | Settings list the user's sessions (device, last use) with "sign out" | Lost phone |
 | Other cookies | Only one more, during an OIDC redirect: `__Host-gefuel_flow`, 10 minutes, deleted at the callback | Strictly necessary; binds the login to the browser that started it |
 
@@ -539,7 +540,38 @@ Consumption (F = full, P = partial, odometer / litres):
   (S256), `state` and `nonce`; scopes `openid profile email`; ID token signature, issuer, audience, expiry and nonce
   are checked.
 - Discovery happens on first use, not at startup. *Why: the app must start while the identity provider is down.*
+  The provider metadata and keys are cached for an hour, then used further while one refresh runs in the
+  background; a token signed with an unknown key fetches them again (at most every 10 seconds). A failed
+  discovery is remembered for 15 seconds (requests do not queue up behind one slow attempt after another), and
+  one fetch runs at a time. Only asymmetric signatures are accepted; multiple audiences are refused, and `azp`,
+  if present, must be the client ID. Outbound requests follow no redirects, time out after 10 seconds
+  (discovery: 15 seconds in all) and read at most 1 MiB. The issuer must be `https://`; `http://` only for a
+  provider on the loopback address or while `PUBLIC_URL` itself is `http://` (development, browser tests).
+  With an `https://` issuer, every endpoint (authorization, token, keys) and every request must be `https://`
+  too. The web app opens only an `http(s)://` authorization URL.
+- RFC 9207: an `iss` in the provider's answer must be the issuer; if the discovery document says
+  `authorization_response_iss_parameter_supported`, it must be there.
+- Linking and the step-up through the provider (`purpose` `link`, `reauth`) ask for `prompt=login` and
+  `max_age=0` and accept only an ID token whose `auth_time` is at most 60 seconds old. *Why: a borrowed,
+  unlocked phone with a session at the provider must not link the borrower's own identity (a permanent way in
+  without TOTP) or pass the step-up silently.*
 - Redirect URI: `PUBLIC_URL` + `/api/v1/auth/oidc/callback`.
+- Routes: `POST /auth/oidc/start` (public, same-origin, rate limited like the login; returns the provider's URL
+  and sets the flow cookie), `GET /auth/oidc/callback` (public; a top-level GET from the provider, so no origin
+  check: the single-use `state` bound to the flow cookie protects it; it answers with a redirect to the page the
+  flow came from, with `?oidc=linked`, `?oidc=reauthenticated` or `?oidc_error=<code>`), `GET /me/oidc`,
+  `POST /me/oidc/link` (step-up), `POST /me/oidc/reauthenticate` (`409 no_linked_identity` without a linked
+  identity; the identity the provider vouches for must be one of the user's, else `other_identity`),
+  `DELETE /me/oidc/{id}` (step-up; refused with `409 last_sign_in_method` when the user could no longer sign in).
+- A login through the provider creates a new session (the old cookie's session ends); its step-up time is the
+  token's `auth_time`. Linking a new identity replaces the session and keeps its step-up time; linking one that
+  is the user's already changes nothing. The web app's step-up asks for the password, offers "confirm with
+  {provider}" when an identity is linked, and only that when the user has no password.
+- A disabled user, or an identity linked to nobody, gets the same answer (`not_linked`).
+- Every refusal of a callback that used up a flow is audited (`oidc_login_failed`); one without a flow (forged,
+  replayed, stale) is logged and audited at most once a minute per network.
+- The settings show the `display_label` next to each link, so a link to someone else's account stands out. It
+  is never used to find an account.
 - Linking: an identity is the pair (issuer, subject). It is linked to a user in exactly three ways: a logged-in
   user connects it in the settings; a person accepts an invitation with it; or `OIDC_SIGNUP=open` creates a new user
   at first login. **Never by matching email addresses.** *Why: an email claim must not take over an account.*
@@ -550,7 +582,17 @@ Consumption (F = full, P = partial, odometer / litres):
 
 - Instance setting `password_login`: `all` (default) or `break_glass` (only admins with a local password may use
   the password form; everyone else uses single sign-on).
-- The app refuses any change that would leave no enabled admin with a local password.
+- The app refuses any change that would leave no enabled admin with a local password. `break_glass` is in force
+  only while OIDC is configured (without it everyone uses the password form) and can only be chosen then
+  (`PUT /admin/instance/password-login`, step-up, audit log). The password form answers
+  `403 password_login_disabled` to a non-admin only after the password was found correct, and audits it
+  (`password_login_refused`, at most once a minute per user). *Why: a wrong password is counted and paused as
+  always, and a correct one leads to a clear message instead of a dead end.*
+- Switching to `break_glass` while enabled users without admin rights have no linked identity answers
+  `409 users_without_single_sign_on` with their number (`affected_users`) unless the request says
+  `confirm: true`; the settings show the number and ask. Sessions that are open stay open (also those of
+  users signed in with a password); only new password sign-ins of non-admins are refused.
+- `gefuel admin enable-password-login` sets `password_login` back to `all` from the host (audit log).
 - `gefuel admin reset-password <user>` and `gefuel admin reset-totp <user>` run inside the container
   (`docker compose exec`). *Why: whoever controls the host can always get back in; nobody else can.*
 - `reset-password` sets a generated password (shown in the terminal only) or the first line of standard input
@@ -879,7 +921,7 @@ Each step is one local branch, squash-merged after `./dev ci` passes.
 | 12 | Browser test base: three projects, axe, 44 px helper, CSP and third-party request guards | Login and wizard pass on all projects, from a fresh database (generated password read from the log) to a finished setup |
 | 13 | CI: `checks.yml`, pinned actions, `./dev outdated`, Dependabot alerts on | Green on `main`, on amd64 and arm64 |
 | 14 | TOTP with recovery codes | API and browser tests incl. replay and wrong codes |
-| 15 | OIDC: login, linking in the settings, break-glass setting, test provider in the dev stack | API tests for the flow, for refused email matching and for login while the provider is down |
+| 15 | OIDC: login, linking in the settings and the wizard, break-glass setting, test providers (in-process for the API tests, a small Node server in the Playwright container for `./dev e2e`) | API tests for the flow, for refused email matching and for login while the provider is down; browser test of linking and signing in |
 | 16 | Invitations to the instance, admin user list | Access tests; token never in logs |
 | 17 | PWA: manifest, icons, service worker with update prompt | Installable; opens offline to the shell; no `/api` in any cache |
 | 18 | `release.yml`, `rebuild.yml`, changelog, first tag `v0.1.0` | Multi-arch image on GHCR; the empty app runs behind its public address with OIDC |

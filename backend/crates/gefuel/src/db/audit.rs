@@ -54,6 +54,19 @@ pub enum Action {
     TotpLocked,
     /// A user replaced their recovery codes with new ones.
     TotpRecoveryCodesRenewed,
+    /// A sign-in through the identity provider that did not end in a session
+    /// (detail: the reason, never tokens or codes).
+    OidcLoginFailed,
+    /// A user linked an identity of the provider to their account.
+    OidcLinked,
+    /// A user removed a linked identity.
+    OidcUnlinked,
+    /// The password-login mode changed (detail: the new mode, `via` admin or cli).
+    PasswordLoginChanged,
+    /// A user who is no admin typed the right password while password login
+    /// is limited to admins (break-glass); written at most once a minute per
+    /// user.
+    PasswordLoginRefused,
 }
 
 impl Action {
@@ -85,6 +98,11 @@ impl Action {
             Self::TotpReset => "totp_reset",
             Self::TotpLocked => "totp_locked",
             Self::TotpRecoveryCodesRenewed => "totp_recovery_codes_renewed",
+            Self::OidcLoginFailed => "oidc_login_failed",
+            Self::OidcLinked => "oidc_linked",
+            Self::OidcUnlinked => "oidc_unlinked",
+            Self::PasswordLoginChanged => "password_login_changed",
+            Self::PasswordLoginRefused => "password_login_refused",
         }
     }
 }

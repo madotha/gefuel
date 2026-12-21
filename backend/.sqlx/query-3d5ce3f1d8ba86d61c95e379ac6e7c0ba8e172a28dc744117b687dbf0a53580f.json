@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM users u\n           WHERE u.disabled_at IS NULL AND NOT u.is_admin\n             AND NOT EXISTS (SELECT 1 FROM auth_identities i WHERE i.user_id = u.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3d5ce3f1d8ba86d61c95e379ac6e7c0ba8e172a28dc744117b687dbf0a53580f"
+}

@@ -42,6 +42,10 @@ pub enum ApiError {
     InvalidCredentials,
     #[error("forbidden")]
     Forbidden,
+    /// Password login is limited to instance admins (break-glass): sign in
+    /// with single sign-on.
+    #[error("password login disabled")]
+    PasswordLoginDisabled,
     /// Step-up: the action needs the password typed within the last 10
     /// minutes (`POST /me/reauthenticate`).
     #[error("reauthentication required")]
@@ -49,6 +53,10 @@ pub enum ApiError {
     /// The request conflicts with the current state; the code says how.
     #[error("conflict: {0}")]
     Conflict(&'static str),
+    /// Break-glass would leave this many users (enabled, no admin, no linked
+    /// identity) without a way to sign in; the request must confirm it.
+    #[error("users without single sign-on")]
+    UsersWithoutSingleSignOn { count: i64 },
     /// The session may only change its password (or log out) until it has.
     #[error("password change required")]
     PasswordChangeRequired,
@@ -69,6 +77,9 @@ pub enum ApiError {
     TooManyRequests { retry_after_secs: u64 },
     #[error("service unavailable")]
     Unavailable,
+    /// The identity provider cannot be reached (or answers nonsense).
+    #[error("identity provider unavailable")]
+    OidcUnavailable,
     /// Too many password checks are waiting; the client may retry after this
     /// many seconds.
     #[error("busy")]
@@ -110,16 +121,19 @@ impl ApiError {
                 StatusCode::UNAUTHORIZED
             }
             Self::Forbidden
+            | Self::PasswordLoginDisabled
             | Self::CrossSite
             | Self::PasswordChangeRequired
             | Self::ReauthenticationRequired => StatusCode::FORBIDDEN,
-            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Conflict(_) | Self::UsersWithoutSingleSignOn { .. } => StatusCode::CONFLICT,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
-            Self::Unavailable | Self::Busy { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Unavailable | Self::OidcUnavailable | Self::Busy { .. } => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -133,8 +147,10 @@ impl ApiError {
             Self::Unauthorized => "unauthorized",
             Self::InvalidCredentials => "invalid_credentials",
             Self::Forbidden => "forbidden",
+            Self::PasswordLoginDisabled => "password_login_disabled",
             Self::ReauthenticationRequired => "reauthentication_required",
             Self::Conflict(code) | Self::SignInAgain(code) => code,
+            Self::UsersWithoutSingleSignOn { .. } => "users_without_single_sign_on",
             Self::PasswordChangeRequired => "password_change_required",
             Self::CrossSite => "cross_site",
             Self::NotFound => "not_found",
@@ -143,6 +159,7 @@ impl ApiError {
             Self::UnsupportedMediaType => "unsupported_media_type",
             Self::TooManyRequests { .. } => "too_many_requests",
             Self::Unavailable => "unavailable",
+            Self::OidcUnavailable => "oidc_unavailable",
             Self::Busy { .. } => "busy",
             Self::Internal(_) => "internal",
         }
@@ -171,6 +188,8 @@ pub struct ProblemDoc {
     code: String,
     /// Only for `validation`.
     errors: Option<Vec<FieldError>>,
+    /// Only for `users_without_single_sign_on`: how many users it concerns.
+    affected_users: Option<i64>,
     /// Only for `internal`: quote it when reporting the problem.
     request_id: Option<String>,
 }
@@ -184,6 +203,8 @@ struct Problem<'a> {
     code: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     errors: Option<&'a [FieldError]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    affected_users: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<String>,
 }
@@ -202,6 +223,10 @@ impl IntoResponse for ApiError {
             code: self.code(),
             errors: match &self {
                 Self::Validation(errors) => Some(errors),
+                _ => None,
+            },
+            affected_users: match &self {
+                Self::UsersWithoutSingleSignOn { count } => Some(*count),
                 _ => None,
             },
             request_id: matches!(self, Self::Internal(_))
@@ -235,8 +260,10 @@ mod tests {
             ApiError::SignInAgain("totp_reset"),
             ApiError::InvalidCredentials,
             ApiError::Forbidden,
+            ApiError::PasswordLoginDisabled,
             ApiError::ReauthenticationRequired,
             ApiError::Conflict("totp_already_enabled"),
+            ApiError::UsersWithoutSingleSignOn { count: 1 },
             ApiError::PasswordChangeRequired,
             ApiError::CrossSite,
             ApiError::NotFound,
@@ -247,6 +274,7 @@ mod tests {
                 retry_after_secs: 1,
             },
             ApiError::Unavailable,
+            ApiError::OidcUnavailable,
             ApiError::Busy {
                 retry_after_secs: 1,
             },
@@ -262,8 +290,10 @@ mod tests {
                 "totp_reset",
                 "invalid_credentials",
                 "forbidden",
+                "password_login_disabled",
                 "reauthentication_required",
                 "totp_already_enabled",
+                "users_without_single_sign_on",
                 "password_change_required",
                 "cross_site",
                 "not_found",
@@ -272,6 +302,7 @@ mod tests {
                 "unsupported_media_type",
                 "too_many_requests",
                 "unavailable",
+                "oidc_unavailable",
                 "busy",
                 "internal"
             ]

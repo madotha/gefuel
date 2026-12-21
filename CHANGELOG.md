@@ -51,6 +51,16 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   the password and a code; both sign out the user's other devices. Admins can reset another user's TOTP (with
   their own password typed within the last 10 minutes; ends that user's sessions); `gefuel admin reset-totp`
   now removes it.
+- Single sign-on with OpenID Connect (e.g. Pocket ID), configured with `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+  `OIDC_CLIENT_SECRET` and `OIDC_NAME`; off without them. Authorization code flow with PKCE, state and nonce kept
+  on the server and bound to the browser; the ID token is checked (signature with the provider's keys, fetched
+  again when they rotate, issuer, audience, expiry, nonce). Users connect their provider account in the settings
+  or the setup wizard (needs the password typed within the last 10 minutes) and can disconnect it, unless it is
+  their only way to sign in; accounts are never matched by email. Linking asks the provider for a new sign-in.
+  A sign-in through the provider asks for no Gefuel TOTP code; it counts as the step-up only when the person
+  signed in at the provider just now. Users can also confirm a step-up through the provider instead of the
+  password. Admins can limit the password form to admins (break-glass setting; asks first when users without
+  single sign-on would be locked out); `gefuel admin enable-password-login` opens it to everyone again.
 - New required setting `SECRET_KEY` (32 random bytes in base64, e.g. `openssl rand -base64 32`): it encrypts the
   TOTP secrets and keys the recovery code hashes. Add it to an existing `.env` (the development `.env.example`
   has a public development key, accepted only for a `PUBLIC_URL` on localhost).

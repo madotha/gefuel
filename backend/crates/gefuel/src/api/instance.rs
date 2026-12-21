@@ -5,6 +5,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
+    auth::PasswordLogin,
     db,
     error::{ApiError, ProblemDoc},
     web::AppState,
@@ -26,7 +27,8 @@ pub struct InstanceInfo {
     pub oidc_enabled: bool,
     /// The name shown on the single sign-on button.
     pub oidc_name: Option<String>,
-    /// `all`, or `break_glass` (only admins may use the password form).
+    /// `all`, or `break_glass` (only admins may use the password form). The
+    /// mode in force: `all` while single sign-on is not configured.
     pub password_login: String,
 }
 
@@ -45,9 +47,13 @@ pub async fn instance(State(state): State<AppState>) -> Result<Json<InstanceInfo
         instance_name: settings.instance_name,
         languages: LANGUAGES.iter().map(|l| (*l).to_owned()).collect(),
         default_language: settings.default_language,
-        // Single sign-on arrives in a later step.
-        oidc_enabled: false,
-        oidc_name: None,
-        password_login: settings.password_login,
+        oidc_enabled: state.oidc.is_some(),
+        oidc_name: state
+            .oidc
+            .as_ref()
+            .and_then(|oidc| oidc.name().map(str::to_owned)),
+        password_login: PasswordLogin::effective(&settings.password_login, state.oidc.is_some())
+            .as_str()
+            .to_owned(),
     }))
 }

@@ -22,6 +22,7 @@ axum.workspace = true
 base64.workspace = true
 chacha20poly1305.workspace = true
 ipnet.workspace = true
+openidconnect.workspace = true
 qrcodegen.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -38,3 +39,8 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 uuid.workspace = true
 
+
+[dev-dependencies]
+# The test identity provider (tests/oidc.rs) signs its ID tokens with a fresh RSA key.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+rsa = { version = "0.9.10", features = ["getrandom"] }

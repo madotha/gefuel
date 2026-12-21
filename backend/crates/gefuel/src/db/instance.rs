@@ -72,3 +72,47 @@ pub async fn complete_setup(executor: impl PgExecutor<'_>) -> Result<bool, sqlx:
     .await?;
     Ok(done.rows_affected() == 1)
 }
+
+/// The stored `password_login` mode (`all` or `break_glass`), locking the
+/// settings row until the transaction ends.
+pub async fn password_login_for_update(
+    executor: impl PgExecutor<'_>,
+) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar!("SELECT password_login FROM instance_settings FOR UPDATE")
+        .fetch_one(executor)
+        .await
+}
+
+/// The stored `password_login` mode.
+pub async fn password_login(executor: impl PgExecutor<'_>) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar!("SELECT password_login FROM instance_settings")
+        .fetch_one(executor)
+        .await
+}
+
+/// Sets `password_login` (`all` or `break_glass`; the database checks it).
+pub async fn set_password_login(
+    executor: impl PgExecutor<'_>,
+    mode: &str,
+) -> Result<Settings, sqlx::Error> {
+    sqlx::query_as!(
+        Settings,
+        r#"UPDATE instance_settings SET password_login = $1
+           RETURNING instance_name, default_language, default_currency AS "default_currency!",
+                     password_login, invite_new_users, setup_completed_at"#,
+        mode,
+    )
+    .fetch_one(executor)
+    .await
+}
+
+/// Enabled instance admins with a local password: who can still sign in with
+/// the password form while it is limited to admins (break-glass).
+pub async fn break_glass_admins(executor: impl PgExecutor<'_>) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM users
+           WHERE is_admin AND disabled_at IS NULL AND password_hash IS NOT NULL"#
+    )
+    .fetch_one(executor)
+    .await
+}
