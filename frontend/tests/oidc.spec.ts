@@ -16,7 +16,7 @@ import type { Locator, Page } from '@playwright/test';
  * makes 7.
  */
 const providerOrigin = 'http://oidc:9090';
-const provider = 'Test-ID';
+const provider = 'Test-\u2060ID'; // shown with a word joiner after the hyphen
 const subject = 'e2e-user';
 
 /** On the provider's page: sign in as `who`; the provider sends the browser back. */

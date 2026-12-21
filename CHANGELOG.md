@@ -12,6 +12,7 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 
 ### Added
 
+- UI polish: list rows and dividers share one left edge, text fields are visible (filled, bordered, focus ring), the provider name no longer wraps at its hyphen, and the German texts use "du" throughout.
 - `./dev`: heavy commands wait for each other (one lock per machine, also across worktrees), and the development
   containers have CPU and memory limits, set in `.env`. Heavy commands refuse to start when Docker's disk is
   nearly full, `./dev clean` removes the Rust build cache, and the build output is kept smaller.

@@ -65,18 +65,16 @@
 		width: 100%;
 		max-width: 10rem;
 		min-height: var(--tap);
-		padding: 0;
-		border: 0;
-		background: transparent;
+		padding: 0 var(--space-3);
+		border: 1px solid var(--field-border);
+		border-radius: var(--space-2);
+		background: var(--field-bg);
 		text-align: end;
 		font-size: var(--input-size);
 		font-variant-numeric: tabular-nums;
 	}
 	input:focus-visible {
-		box-shadow: none;
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-		border-radius: var(--space-1);
+		border-color: var(--accent);
 	}
 	.unit {
 		color: var(--text-secondary);

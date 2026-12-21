@@ -36,7 +36,7 @@
 	p {
 		margin-top: var(--space-2);
 	}
-	/* Grouped inset list: rounded surface, hairline separators between cells. */
+	/* Grouped inset list: rounded surface; the hairline separators are drawn by Cell. */
 	ul {
 		margin: 0;
 		padding: 0;
@@ -44,9 +44,5 @@
 		background: var(--surface);
 		border-radius: var(--radius);
 		overflow: hidden;
-	}
-	ul :global(> li + li) {
-		border-top: 0.5px solid var(--separator);
-		margin-inline-start: var(--space-4);
 	}
 </style>

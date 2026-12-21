@@ -105,6 +105,14 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await signIn(page, newUsername, newPassword);
 	await expectHome(page);
 	await page.getByRole('link', { name: 'Verwaltung', exact: true }).click();
+	// Every row of the user list starts at the same left edge, and so do the dividers.
+	const rows = page.getByRole('button', { name: /^\S+ (Admin|Mitglied)/ });
+	await expect(rows.nth(1)).toBeVisible();
+	const lefts = await rows.evaluateAll((buttons) =>
+		buttons.map((button) => Math.round(button.getBoundingClientRect().left))
+	);
+	expect(lefts.length).toBeGreaterThan(1);
+	expect(new Set(lefts).size).toBe(1);
 	await page.getByRole('button', { name: /^mia Mitglied/ }).click();
 	await expect(page.getByText('Passwort, Zwei-Faktor', { exact: true })).toBeVisible();
 	await checkPage(page);

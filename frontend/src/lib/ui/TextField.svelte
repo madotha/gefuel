@@ -50,18 +50,18 @@
 	input {
 		width: 100%;
 		min-height: var(--tap);
-		padding: 0;
-		border: 0;
-		background: transparent;
+		padding: 0 var(--space-3);
+		border: 1px solid var(--field-border);
+		border-radius: var(--space-2);
+		background: var(--field-bg);
 		color: var(--text);
 		font-size: var(--input-size);
 	}
 	input:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-		border-radius: var(--space-1);
+		border-color: var(--accent);
 	}
 	input[aria-invalid='true'] {
+		border-color: var(--danger);
 		color: var(--danger);
 	}
 	p {

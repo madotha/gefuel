@@ -18,6 +18,9 @@
 	--separator: #c6c6c8;
 	--danger: #c4161c;
 	--bar-bg: rgb(249 249 249 / 0.88);
+	/* Text fields: filled, with a border of at least 3:1 against both the field and the card. */
+	--field-bg: #f2f2f7;
+	--field-border: #7c7c80;
 
 	--font:
 		system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif,
@@ -68,6 +71,8 @@
 		--separator: #38383a;
 		--danger: #ff6961;
 		--bar-bg: rgb(28 28 30 / 0.88);
+		--field-bg: #000000;
+		--field-border: #8e8e93;
 	}
 }
 

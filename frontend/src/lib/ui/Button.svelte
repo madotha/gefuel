@@ -32,6 +32,8 @@
 		color: var(--on-accent);
 	}
 	.plain {
+		/* Text on the content edge of a list group (same inset as a cell). */
+		padding-inline: var(--space-4);
 		background: transparent;
 		color: var(--accent);
 	}
