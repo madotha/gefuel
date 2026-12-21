@@ -56,7 +56,9 @@ function idToken(grant: Grant): string {
 			exp: now + 300,
 			nonce: grant.nonce,
 			auth_time: grant.authTime,
-			preferred_username: grant.subject
+			preferred_username: grant.subject,
+			// A full name, as real providers send it.
+			name: `${grant.subject} Example`
 		})
 	);
 	const signature = sign('sha256', Buffer.from(`${header}.${claims}`), privateKey);

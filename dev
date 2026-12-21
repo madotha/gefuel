@@ -534,7 +534,8 @@ heavy_lock() {
   echo "$1 ($ROOT)" >"$HEAVY_LOCK/label"
   (( waited == 0 )) || echo "==> lock: got it after ${waited}s" >&2
   export GEFUEL_HEAVY_LOCK_HELD=1
-  check_disk
+  # `clean` frees space, so it must run when the disk is short.
+  [[ "$1" == "./dev clean"* ]] || check_disk
 }
 
 # Docker's disk is shared with every other container on this machine; a full disk

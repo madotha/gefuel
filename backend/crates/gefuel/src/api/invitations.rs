@@ -318,15 +318,34 @@ pub async fn check(
     }))
 }
 
+/// A typed display name, checked: trimmed, at most [`DISPLAY_NAME_MAX`]
+/// characters, no control or invisible format characters. Empty means none
+/// (`Ok(None)`); the error is the field error code. Shared by sign-up, the
+/// provider's `name` claim and `PATCH /me`.
+pub(crate) fn check_display_name(typed: Option<&str>) -> Result<Option<String>, &'static str> {
+    let Some(name) = typed.map(str::trim).filter(|name| !name.is_empty()) else {
+        return Ok(None);
+    };
+    if name.chars().count() > DISPLAY_NAME_MAX {
+        return Err("too_long");
+    }
+    if crate::text::has_hidden(name) {
+        return Err("invalid");
+    }
+    Ok(Some(name.to_owned()))
+}
+
 /// Username and display name of a new account, checked.
 pub(crate) struct NewAccount {
     pub username: String,
-    pub display_name: String,
+    /// What was typed, if anything. Sign-up with a password uses the
+    /// username when it is `None`; with the provider, its `name` claim comes
+    /// first.
+    pub typed_display_name: Option<String>,
 }
 
 impl NewAccount {
-    /// Every rejected field at once. The display name defaults to the
-    /// username.
+    /// Every rejected field at once.
     fn parse(typed_username: &str, display_name: Option<&str>) -> Result<Self, ApiError> {
         let mut errors = Vec::new();
         let username = username::canonical(typed_username);
@@ -347,21 +366,25 @@ impl NewAccount {
             }
             true
         });
-        let display_name = display_name.map(str::trim).filter(|name| !name.is_empty());
-        if let Some(name) = display_name {
-            if name.chars().count() > DISPLAY_NAME_MAX {
-                errors.push(FieldError::new("display_name", "too_long"));
-            } else if crate::text::has_hidden(name) {
-                errors.push(FieldError::new("display_name", "invalid"));
+        let typed_display_name = match check_display_name(display_name) {
+            Ok(name) => name,
+            Err(code) => {
+                errors.push(FieldError::new("display_name", code));
+                None
             }
-        }
+        };
         match username {
             Some(username) if errors.is_empty() => Ok(Self {
-                display_name: display_name.unwrap_or(&username).to_owned(),
                 username,
+                typed_display_name,
             }),
             _ => Err(ApiError::Validation(errors)),
         }
+    }
+
+    /// The display name for a password sign-up: the typed one or the username.
+    fn display_name(&self) -> &str {
+        self.typed_display_name.as_deref().unwrap_or(&self.username)
     }
 
     /// Refuses a username that is taken (checked again when the account is
@@ -447,7 +470,7 @@ pub async fn accept(
     let Some(user_id) = db::users::create(
         &mut *tx,
         &account.username,
-        &account.display_name,
+        account.display_name(),
         Some(&hash),
     )
     .await?
@@ -488,6 +511,8 @@ pub struct AcceptWithProvider {
     pub token: String,
     /// The same rules as for `POST /invitations/accept`.
     pub username: String,
+    /// Default: the `name` the provider sends (if it passes the same
+    /// checks), else the username.
     #[serde(default)]
     pub display_name: Option<String>,
 }
@@ -528,7 +553,7 @@ pub async fn accept_with_provider(
         &state,
         invitation.id,
         &account.username,
-        &account.display_name,
+        account.typed_display_name.as_deref(),
     )
     .await
 }
@@ -551,9 +576,10 @@ mod tests {
     fn new_accounts_follow_the_rules() {
         let account = NewAccount::parse(" Sam ", None).unwrap();
         assert_eq!(account.username, "sam");
-        assert_eq!(account.display_name, "sam");
+        assert_eq!(account.typed_display_name, None);
+        assert_eq!(account.display_name(), "sam");
         let account = NewAccount::parse("sam", Some("  Sam K.  ")).unwrap();
-        assert_eq!(account.display_name, "Sam K.");
+        assert_eq!(account.display_name(), "Sam K.");
         assert_eq!(
             codes(NewAccount::parse("", Some(&"x".repeat(101)))),
             [

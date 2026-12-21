@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -50,8 +50,74 @@
 	// Break-glass would lock out this many users without single sign-on: ask first.
 	let lockedOut = $state(0);
 	// An action that waits for the password typed again (step-up).
-	let pending = $state<{ section: 'sso' | 'admin'; retry: () => Promise<void> } | null>(null);
+	let pending = $state<{
+		section: 'sso' | 'admin' | 'password';
+		retry: () => Promise<void>;
+	} | null>(null);
 	const dateFormat = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' });
+
+	// Profile: the display name (the username cannot be changed here).
+	let displayName = $state('');
+	let profileMessage = $state('');
+	let profileNotice = $state('');
+	let profileErrors = $state<Record<string, string>>({});
+
+	// Password: a change needs the current one; an account without one (single sign-on only)
+	// sets a first password after the step-up.
+	let currentPassword = $state('');
+	let newPassword = $state('');
+	let repeatPassword = $state('');
+	let passwordMessage = $state('');
+	let passwordNotice = $state('');
+	let passwordErrors = $state<Record<string, string>>({});
+	const hasPassword = $derived(sso?.has_password ?? true);
+
+	async function saveProfile(event: SubmitEvent) {
+		event.preventDefault();
+		profileMessage = profileNotice = '';
+		profileErrors = {};
+		busy = true;
+		try {
+			const me = await api.updateProfile(displayName);
+			displayName = me.display_name;
+			profileNotice = m.profile_saved();
+			await invalidateAll();
+		} catch (caught) {
+			const failure = failureOf(caught);
+			const target = redirectFor(failure);
+			if (target) {
+				await goto(resolve(target), { invalidateAll: true });
+				return;
+			}
+			profileErrors = fieldErrors(failure);
+			profileMessage = failureMessage(failure);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function savePassword(event: SubmitEvent) {
+		event.preventDefault();
+		passwordMessage = '';
+		passwordNotice = '';
+		passwordErrors = {};
+		if (newPassword !== repeatPassword) {
+			passwordErrors = { repeat: 'mismatch' };
+			return;
+		}
+		const first = !hasPassword;
+		await withStepUp('password', async () => {
+			await api.changePassword({
+				current_password: first ? null : currentPassword,
+				new_password: newPassword
+			});
+			currentPassword = '';
+			newPassword = '';
+			repeatPassword = '';
+			passwordNotice = first ? m.password_set_notice() : m.password_changed_notice();
+			sso = await api.oidcStatus();
+		});
+	}
 
 	async function loadSso() {
 		try {
@@ -69,7 +135,7 @@
 
 	/** Runs `action`; a step-up refusal asks for the password and runs it again. */
 	async function withStepUp(
-		section: 'sso' | 'admin',
+		section: 'sso' | 'admin' | 'password',
 		action: () => Promise<void>
 	): Promise<boolean> {
 		try {
@@ -93,7 +159,10 @@
 				return false;
 			}
 			if (section === 'sso') ssoMessage = failureMessage(failure);
-			else adminMessage = failureMessage(failure);
+			else if (section === 'password') {
+				passwordErrors = fieldErrors(failure);
+				passwordMessage = failureMessage(failure);
+			} else adminMessage = failureMessage(failure);
 			return false;
 		}
 	}
@@ -147,6 +216,7 @@
 	}
 
 	onMount(() => {
+		displayName = data.me?.display_name ?? '';
 		void load();
 		void loadSso();
 	});
@@ -193,6 +263,105 @@
 
 <main class="page">
 	<h1 class="page-title">{m.settings_title()}</h1>
+
+	{#if data.me}
+		<form onsubmit={saveProfile}>
+			<ListGroup header={m.profile_section()}>
+				<Cell label={m.profile_username()} value={data.me.username} />
+				<Cell>
+					<TextField
+						label={m.profile_display_name()}
+						bind:value={displayName}
+						autocomplete="name"
+						hint={m.profile_display_name_hint()}
+						error={profileErrors.display_name
+							? fieldMessage('display_name', profileErrors.display_name)
+							: undefined}
+					/>
+				</Cell>
+			</ListGroup>
+			{#if profileNotice}<Notice tone="info">{profileNotice}</Notice>{/if}
+			{#if profileMessage}<Notice>{profileMessage}</Notice>{/if}
+			<div class="actions">
+				<Button type="submit" disabled={busy}>{m.profile_save()}</Button>
+			</div>
+		</form>
+	{/if}
+
+	{#if sso}
+		<form onsubmit={savePassword}>
+			<!-- Lets password managers store the new password under the right name. -->
+			<input
+				class="visually-hidden"
+				type="text"
+				name="username"
+				autocomplete="username"
+				value={data.me?.username ?? ''}
+				readonly
+				tabindex="-1"
+				aria-hidden="true"
+			/>
+			<ListGroup
+				header={m.password_section()}
+				footer={hasPassword ? m.password_change_hint() : m.password_set_hint({ provider })}
+			>
+				{#if hasPassword}
+					<Cell>
+						<TextField
+							label={m.password_current()}
+							type="password"
+							bind:value={currentPassword}
+							autocomplete="current-password"
+							error={passwordErrors.current_password
+								? fieldMessage('current_password', passwordErrors.current_password)
+								: undefined}
+							required
+						/>
+					</Cell>
+				{/if}
+				<Cell>
+					<TextField
+						label={m.password_new()}
+						type="password"
+						bind:value={newPassword}
+						autocomplete="new-password"
+						minlength={12}
+						maxlength={128}
+						error={passwordErrors.new_password
+							? fieldMessage('new_password', passwordErrors.new_password)
+							: undefined}
+						required
+					/>
+				</Cell>
+				<Cell>
+					<TextField
+						label={m.password_repeat()}
+						type="password"
+						bind:value={repeatPassword}
+						autocomplete="new-password"
+						error={passwordErrors.repeat ? m.field_password_mismatch() : undefined}
+						required
+					/>
+				</Cell>
+			</ListGroup>
+			{#if passwordNotice}<Notice tone="info">{passwordNotice}</Notice>{/if}
+			{#if passwordMessage}<Notice>{passwordMessage}</Notice>{/if}
+			{#if pending?.section !== 'password'}
+				<div class="actions">
+					<Button type="submit">
+						{hasPassword ? m.password_change_submit() : m.password_set_submit()}
+					</Button>
+				</div>
+			{/if}
+		</form>
+		{#if pending?.section === 'password'}
+			<Reauthenticate
+				returnTo="settings"
+				ondone={pending.retry}
+				oncancel={() => (pending = null)}
+			/>
+		{/if}
+	{/if}
 
 	{#if status}
 		<ListGroup header={m.totp_section()} footer={m.totp_intro()}>

@@ -44,6 +44,7 @@ use crate::{
     api::{
         auth_routes::open_session,
         extract::{ApiJson, ApiPath},
+        invitations::check_display_name,
     },
     auth::username,
     auth::{
@@ -185,7 +186,7 @@ pub(crate) async fn begin_signup(
     state: &AppState,
     invitation_id: Uuid,
     username: &str,
-    display_name: &str,
+    display_name: Option<&str>,
 ) -> Result<Response, ApiError> {
     begin(
         state,
@@ -486,15 +487,11 @@ async fn handle_callback(
             return sign_in(state, client, headers, &verified, return_to).await;
         }
         (Purpose::Signup, _) => {
-            let signup = match (
-                flow.invitation_id,
-                flow.signup_username.as_deref(),
-                flow.signup_display_name.as_deref(),
-            ) {
-                (Some(invitation_id), Some(username), Some(display_name)) => db::oidc::Signup {
+            let signup = match (flow.invitation_id, flow.signup_username.as_deref()) {
+                (Some(invitation_id), Some(username)) => db::oidc::Signup {
                     invitation_id,
                     username,
-                    display_name,
+                    display_name: flow.signup_display_name.as_deref(),
                 },
                 _ => return refused(state, None, fail(Refused::Failed)).await,
             };
@@ -596,8 +593,14 @@ async fn sign_up(
         drop(tx);
         return refused(state, None, fail(Refused::InvitationInvalid)).await;
     };
-    let Some(user_id) =
-        db::users::create(&mut *tx, signup.username, signup.display_name, None).await?
+    // Typed on the invitation page; else the provider's `name` if it passes
+    // the same checks; else the username.
+    let display_name = signup
+        .display_name
+        .map(str::to_owned)
+        .or_else(|| check_display_name(verified.name.as_deref()).ok().flatten())
+        .unwrap_or_else(|| signup.username.to_owned());
+    let Some(user_id) = db::users::create(&mut *tx, signup.username, &display_name, None).await?
     else {
         drop(tx);
         return refused(state, None, fail(Refused::UsernameTaken)).await;

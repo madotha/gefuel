@@ -20,6 +20,18 @@
 - All texts in translation files from day one, never hard-coded; a test checks both languages have the same keys.
 - Code, comments, docs, changelog and commit messages in English.
 
+## Settings and invitations
+
+- Settings start with a "Profile" section: the username (read-only) and the display name, which the person can
+  change at any time (`PATCH /me`; the same rules as at sign-up; empty means the username; no step-up, audit
+  `display_name_changed`). Then the password: a change asks for the current one; an account that signs in through
+  single sign-on only gets "Set a password" instead (confirmed with the provider, with a hint why: signing in
+  also when the provider is down). Two-factor sign-in, the provider link and invitations follow.
+- The invitation page, when single sign-on is on: first the account (username, optional display name; the hint says
+  the provider's name is used when it is left empty), then the provider button as the main action, then "Or
+  with a password:" and the password fields with their own "Create account" button. Under `break_glass` only
+  the provider button is shown.
+
 ## Help
 
 - Not in the app: help lives in the GitHub wiki, linked from the app (together with a link to the repo).

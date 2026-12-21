@@ -181,6 +181,14 @@ impl Principal {
         }
     }
 
+    /// How the session was started.
+    #[must_use]
+    pub fn auth_method(&self) -> AuthMethod {
+        match self {
+            Self::Session(session) => session.auth_method,
+        }
+    }
+
     #[must_use]
     pub fn session_id(&self) -> Option<Uuid> {
         match self {

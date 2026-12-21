@@ -81,7 +81,7 @@ fn public() -> OpenApiRouter<AppState> {
 fn authenticated() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(auth_routes::logout))
-        .routes(routes!(me::me))
+        .routes(routes!(me::me, me::update))
         .routes(routes!(me::change_password))
         .routes(routes!(me::sessions))
         .routes(routes!(me::revoke_session))

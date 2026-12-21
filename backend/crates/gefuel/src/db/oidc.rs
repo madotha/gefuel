@@ -28,7 +28,8 @@ pub struct NewFlow<'a> {
 pub struct Signup<'a> {
     pub invitation_id: Uuid,
     pub username: &'a str,
-    pub display_name: &'a str,
+    /// `None`: the person left it empty.
+    pub display_name: Option<&'a str>,
 }
 
 /// Stores a new flow; removes flows whose 10 minutes are over on the way.
@@ -52,7 +53,7 @@ pub async fn create_flow(pool: &PgPool, flow: &NewFlow<'_>) -> Result<(), sqlx::
         FLOW_LIFETIME_MINUTES,
         flow.signup.as_ref().map(|signup| signup.invitation_id),
         flow.signup.as_ref().map(|signup| signup.username),
-        flow.signup.as_ref().map(|signup| signup.display_name),
+        flow.signup.as_ref().and_then(|signup| signup.display_name),
     )
     .execute(&mut *tx)
     .await?;

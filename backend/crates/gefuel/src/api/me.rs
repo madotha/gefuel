@@ -14,9 +14,12 @@ use uuid::Uuid;
 
 use crate::{
     access::CurrentUser,
-    api::extract::{ApiJson, ApiPath},
+    api::{
+        extract::{ApiJson, ApiPath},
+        invitations::check_display_name,
+    },
     auth::{
-        AuthMethod, SessionState,
+        SessionState,
         attempt::{self, Attempt, Kind},
         password::{self, Verified},
         session::{ABSOLUTE_LIFETIME, Token, short_user_agent},
@@ -90,8 +93,63 @@ pub async fn me(
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+pub struct UpdateProfile {
+    /// Shown to others. 1 to 100 characters, no control or invisible format
+    /// characters; empty means the username. The same rules as at sign-up.
+    pub display_name: String,
+}
+
+/// Changes the display name of the signed-in user (the username stays).
+/// Needs no step-up: it only changes how the name is shown.
+#[utoipa::path(
+    patch,
+    path = "/me",
+    tag = "me",
+    request_body = UpdateProfile,
+    responses(
+        (status = 200, description = "The account with the new display name", body = MeResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn update(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiJson(body): ApiJson<UpdateProfile>,
+) -> Result<Json<MeResponse>, ApiError> {
+    let typed = check_display_name(Some(&body.display_name))
+        .map_err(|code| ApiError::field("display_name", code))?;
+    let mut tx = state.pool.begin().await?;
+    let profile = db::users::profile(&mut *tx, user.id())
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    let display_name = typed.unwrap_or_else(|| profile.username.clone());
+    if display_name != profile.display_name {
+        db::users::set_display_name(&mut *tx, user.id(), &display_name).await?;
+        db::audit::record(
+            &mut *tx,
+            Some(user.id()),
+            Action::DisplayNameChanged,
+            Some(("user", user.id())),
+            json!({ "from": profile.display_name, "to": display_name }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(MeResponse {
+        display_name,
+        ..profile.into()
+    }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChangePassword {
-    pub current_password: String,
+    /// Required, unless the account has no password yet (sign-in through the
+    /// provider only): then it is not needed (and ignored), but the step-up is.
+    #[serde(default)]
+    pub current_password: Option<String>,
     pub new_password: String,
     /// Instance admins only: a new username at the same time (first-run setup:
     /// another name than `admin`). Same rules as at login: ASCII letters,
@@ -100,7 +158,11 @@ pub struct ChangePassword {
     pub new_username: Option<String>,
 }
 
-/// Needs the current password. Ends every session of the user, including other
+/// Needs the current password, or, for an account without one (it signs in
+/// through the identity provider only), the step-up (a sign-in at the provider
+/// within the last 10 minutes; else `403 reauthentication_required`) instead:
+/// that sets a first password, so the account can also sign in with it (and
+/// the second factor, if on) while the provider is down. Ends every session of the user, including other
 /// devices, and starts a new one for this browser (new ID). The new password:
 /// 12 to 128 characters, not a common password, not the (new) username. Wrong
 /// current passwords are paused like logins; after 10 in one session the
@@ -114,7 +176,8 @@ pub struct ChangePassword {
     responses(
         (status = 204, description = "Changed; sets the cookie of a new session"),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`current_password`: `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`; `new_username`: `invalid`, `taken`, `not_allowed`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`reauthentication_required`: an account without a password needs a recent sign-in at the provider first", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`current_password`: `required`, `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`; `new_username`: `invalid`, `taken`, `not_allowed`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "`too_many_requests`: rate limit or pause; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 503, description = "`busy`: too many password checks at once; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
     )
@@ -152,32 +215,17 @@ pub async fn change_password(
     {
         return Err(ApiError::field("new_username", "taken"));
     }
-    if body.new_password == body.current_password {
+    if body.current_password.as_deref() == Some(body.new_password.as_str()) {
         return Err(ApiError::field("new_password", "unchanged"));
     }
-    // Guessing the current password here is limited and paused like logins,
-    // counted per user; too many wrong guesses end the session.
-    let attempt = attempt::limit(&state, client, Kind::PasswordChange)
-        .await?
-        .begin(&state, user_hash(user.id()), Some(user.id()))
-        .await?;
+    // The strict rate limit comes before any password work.
+    let limited = attempt::limit(&state, client, Kind::PasswordChange).await?;
     let stored = db::users::password_hash(&state.pool, user.id()).await?;
-    let verified = attempt
-        .unless_error(
-            &state,
-            state
-                .auth
-                .hasher
-                .verify(&body.current_password, stored.as_deref())
-                .await,
-        )
-        .await?;
-    if verified == Verified::No {
-        return Ok(wrong_password(&state, &user, attempt, "current_password").await);
-    }
-    let hash = attempt
-        .unless_error(&state, state.auth.hasher.hash(&body.new_password).await)
-        .await?;
+    let (hash, attempt) =
+        match authorize_new_password(&state, &user, limited, &body, stored.as_deref()).await? {
+            Authorized::Go(hash, attempt) => (hash, attempt),
+            Authorized::Refused(response) => return Ok(response),
+        };
 
     let token = Token::generate();
     let mut tx = state.pool.begin().await?;
@@ -187,7 +235,9 @@ pub async fn change_password(
     if current != stored {
         return Err(ApiError::field("current_password", "incorrect"));
     }
-    db::login_failures::release(&mut tx, &attempt.key, attempt.network).await?;
+    if let Some(attempt) = &attempt {
+        db::login_failures::release(&mut tx, &attempt.key, attempt.network).await?;
+    }
     if let Some(name) = &new_username {
         if !db::users::rename(&mut *tx, user.id(), name).await? {
             return Err(ApiError::field("new_username", "taken"));
@@ -208,7 +258,7 @@ pub async fn change_password(
         &token.hash(),
         user.id(),
         SessionState::Active.as_str(),
-        AuthMethod::Password.as_str(),
+        user.0.auth_method().as_str(),
         short_user_agent(&headers).as_deref(),
     )
     .await?;
@@ -217,7 +267,11 @@ pub async fn change_password(
         Some(user.id()),
         Action::PasswordChanged,
         Some(("session", session_id)),
-        json!({}),
+        if stored.is_none() {
+            json!({ "first_password": true })
+        } else {
+            json!({})
+        },
     )
     .await?;
     tx.commit().await?;
@@ -230,6 +284,56 @@ pub async fn change_password(
         )],
     )
         .into_response())
+}
+
+/// Whether a new password may be set: the current one was typed (counted and
+/// paused like logins), or the account has none yet and the step-up is fresh.
+enum Authorized {
+    /// The new password's hash, and the counted attempt (none without a
+    /// password to guess).
+    Go(String, Option<Attempt>),
+    Refused(Response),
+}
+
+async fn authorize_new_password(
+    state: &AppState,
+    user: &CurrentUser,
+    limited: attempt::Limited,
+    body: &ChangePassword,
+    stored: Option<&str>,
+) -> Result<Authorized, ApiError> {
+    // No password yet (sign-in through the provider only): the step-up stands
+    // in for the current password. Nothing is guessed, so nothing is counted.
+    if stored.is_none() {
+        if !user.0.recently_authenticated() {
+            return Err(ApiError::ReauthenticationRequired);
+        }
+        let hash = state.auth.hasher.hash(&body.new_password).await?;
+        return Ok(Authorized::Go(hash, None));
+    }
+    let Some(current_password) = body.current_password.as_deref() else {
+        return Err(ApiError::field("current_password", "required"));
+    };
+    // Guessing the current password here is paused like logins, counted per
+    // user; too many wrong guesses end the session.
+    let attempt = limited
+        .begin(state, user_hash(user.id()), Some(user.id()))
+        .await?;
+    let verified = attempt
+        .unless_error(
+            state,
+            state.auth.hasher.verify(current_password, stored).await,
+        )
+        .await?;
+    if verified == Verified::No {
+        return Ok(Authorized::Refused(
+            wrong_password(state, user, attempt, "current_password").await,
+        ));
+    }
+    let hash = attempt
+        .unless_error(state, state.auth.hasher.hash(&body.new_password).await)
+        .await?;
+    Ok(Authorized::Go(hash, Some(attempt)))
 }
 
 /// Wrong password typed by a signed-in user (at a password change, a step-up,

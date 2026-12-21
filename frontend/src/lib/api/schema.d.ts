@@ -502,7 +502,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Changes the display name of the signed-in user (the username stays).
+         *     Needs no step-up: it only changes how the name is shown.
+         */
+        patch: operations["update"];
         trace?: never;
     };
     "/api/v1/me/oidc": {
@@ -597,7 +601,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Needs the current password. Ends every session of the user, including other
+         * Needs the current password, or, for an account without one (it signs in
+         *     through the identity provider only), the step-up (a sign-in at the provider
+         *     within the last 10 minutes; else `403 reauthentication_required`) instead:
+         *     that sets a first password, so the account can also sign in with it (and
+         *     the second factor, if on) while the provider is down. Ends every session of the user, including other
          *     devices, and starts a new one for this browser (new ID). The new password:
          *     12 to 128 characters, not a common password, not the (new) username. Wrong
          *     current passwords are paused like logins; after 10 in one session the
@@ -808,6 +816,10 @@ export interface components {
             username: string;
         };
         AcceptWithProvider: {
+            /**
+             * @description Default: the `name` the provider sends (if it passes the same
+             *     checks), else the username.
+             */
             display_name?: string | null;
             token: string;
             /** @description The same rules as for `POST /invitations/accept`. */
@@ -868,7 +880,11 @@ export interface components {
             authorization_url: string;
         };
         ChangePassword: {
-            current_password: string;
+            /**
+             * @description Required, unless the account has no password yet (sign-in through the
+             *     provider only): then it is not needed (and ignored), but the step-up is.
+             */
+            current_password?: string | null;
             new_password: string;
             /**
              * @description Instance admins only: a new username at the same time (first-run setup:
@@ -1172,6 +1188,13 @@ export interface components {
              */
             confirm?: boolean;
             password_login: components["schemas"]["PasswordLoginMode"];
+        };
+        UpdateProfile: {
+            /**
+             * @description Shown to others. 1 to 100 characters, no control or invisible format
+             *     characters; empty means the username. The same rules as at sign-up.
+             */
+            display_name: string;
         };
         UserPage: {
             /** @description Pass as `after` for the next page; `null` on the last page. */
@@ -2398,6 +2421,57 @@ export interface operations {
             };
         };
     };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfile"];
+            };
+        };
+        responses: {
+            /** @description The account with the new display name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `password_change_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `display_name`: `too_long`, `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     status: {
         parameters: {
             query?: never;
@@ -2651,7 +2725,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `current_password`: `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`; `new_username`: `invalid`, `taken`, `not_allowed` */
+            /** @description `reauthentication_required`: an account without a password needs a recent sign-in at the provider first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `current_password`: `required`, `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`; `new_username`: `invalid`, `taken`, `not_allowed` */
             422: {
                 headers: {
                     [name: string]: unknown;

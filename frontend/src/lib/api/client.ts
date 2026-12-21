@@ -154,7 +154,7 @@ export function fieldErrors(failure: Failure): Record<string, string> {
 }
 
 export type Fetch = typeof fetch;
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** One API call. Throws ApiError for anything but a 2xx answer. */
 export async function request<T>(
@@ -206,6 +206,7 @@ export const api = {
 	loginTotp: (code: string) => request<TotpLoginResponse>('POST', '/api/v1/auth/totp', { code }),
 	/** Also ends a login that waits for its TOTP code. */
 	logout: () => request<void>('POST', '/api/v1/auth/logout'),
+	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
 	reauthenticate: (password: string) =>
 		request<void>('POST', '/api/v1/me/reauthenticate', { password }),

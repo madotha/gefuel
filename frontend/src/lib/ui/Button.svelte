@@ -3,7 +3,7 @@
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 
 	interface Props extends HTMLButtonAttributes {
-		variant?: 'filled' | 'plain';
+		variant?: 'filled' | 'outline' | 'plain';
 		children: Snippet;
 	}
 
@@ -30,6 +30,12 @@
 	.filled {
 		background: var(--accent);
 		color: var(--on-accent);
+	}
+	.outline {
+		/* The second choice next to a filled button: same size, no fill. */
+		background: transparent;
+		color: var(--accent);
+		box-shadow: inset 0 0 0 1.5px var(--accent);
 	}
 	.plain {
 		/* Text on the content edge of a list group (same inset as a cell). */

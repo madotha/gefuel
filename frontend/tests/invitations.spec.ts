@@ -88,8 +88,16 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expect(page.getByText('Diese Einladung gilt nicht (mehr)', { exact: false })).toBeVisible();
 	await checkPage(page);
 
-	// Mia turns on TOTP (1 request).
+	// Mia sees her profile and changes the display name.
 	await page.goto('/settings');
+	await expect(page.getByText('Profil', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Anzeigename', { exact: true })).toHaveValue('Mia');
+	await page.getByLabel('Anzeigename', { exact: true }).fill('Mia Example');
+	await page.getByRole('button', { name: 'Anzeigename speichern', exact: true }).click();
+	await expect(page.getByText('Anzeigename gespeichert.', { exact: true })).toBeVisible();
+	await checkPage(page);
+
+	// Mia turns on TOTP (1 request).
 	await page.getByRole('button', { name: 'Zwei-Faktor-Anmeldung einrichten', exact: true }).click();
 	const appLink = page.getByRole('link', { name: 'In Authenticator-App öffnen', exact: true });
 	await expect(appLink).toBeVisible();

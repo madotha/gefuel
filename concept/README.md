@@ -39,6 +39,7 @@ Newest first.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-21 | Display name editable in the settings (`PATCH /me`); a provider sign-up with an empty display name takes the provider's `name`, else the username; the invitation page offers the provider and the password as two clearly separate ways; a provider-only account can set a first password after the step-up | A first install showed the optional display name was easy to miss and could not be fixed later; a second way in must not depend on the provider |
 | 2026-12-21 | Quick start without settings: `SECRET_KEY` generated into `secrets/` (env always wins), database password written by a one-shot `init` container, `PUBLIC_URL` defaults to `http://localhost:8080` | Trying Gefuel is one file and `docker compose up -d`; a generated key is never replaced, so it cannot be lost by a restart |
 | 2026-12-21 | Install data in bind-mounted folders next to `compose.yaml` (`postgres/`, `secrets/`, `backup/`); `POSTGRES_PATH` can switch the database to a named volume | Visible, easy to back up and move; Docker Desktop's shared folders do not keep owners reliably for PostgreSQL |
 | 2026-12-21 | The backup script lives inside `compose.yaml`; releases attach `compose.yaml` and `env.example` | The install needs no other file; the quick start downloads the files of the newest release |

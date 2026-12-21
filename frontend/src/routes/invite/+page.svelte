@@ -154,11 +154,24 @@
 						label={m.invite_display_name()}
 						bind:value={displayName}
 						autocomplete="name"
-						hint={m.invite_display_name_hint()}
+						hint={sso ? m.invite_display_name_hint_sso({ provider }) : m.invite_display_name_hint()}
 						error={error('display_name')}
 					/>
 				</Cell>
 			</ListGroup>
+
+			{#if sso}
+				<!-- The provider comes right after the account details; the password is the other way. -->
+				{#if message}<Notice>{message}</Notice>{/if}
+				<div class="actions">
+					<Button onclick={signUpWithProvider} disabled={busy}>
+						{m.invite_with_provider({ provider })}
+					</Button>
+				</div>
+				{#if withPassword}
+					<p class="page-intro">{m.invite_or_password()}</p>
+				{/if}
+			{/if}
 
 			{#if withPassword}
 				<ListGroup header={m.invite_password_section()} footer={m.invite_password_hint()}>
@@ -183,24 +196,15 @@
 						/>
 					</Cell>
 				</ListGroup>
-			{/if}
 
-			{#if message}<Notice>{message}</Notice>{/if}
+				{#if message && !sso}<Notice>{message}</Notice>{/if}
 
-			<div class="actions">
-				{#if withPassword}
-					<Button type="submit" disabled={busy}>{m.invite_submit()}</Button>
-				{/if}
-				{#if sso}
-					<Button
-						variant={withPassword ? 'plain' : 'filled'}
-						onclick={signUpWithProvider}
-						disabled={busy}
-					>
-						{m.invite_with_provider({ provider })}
+				<div class="actions">
+					<Button type="submit" variant={sso ? 'outline' : 'filled'} disabled={busy}>
+						{m.invite_submit()}
 					</Button>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</form>
 	{:else}
 		{#if message}<Notice>{message}</Notice>{/if}

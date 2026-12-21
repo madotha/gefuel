@@ -591,6 +591,16 @@ Consumption (F = full, P = partial, odometer / litres):
   `POST /me/oidc/link` (step-up), `POST /me/oidc/reauthenticate` (`409 no_linked_identity` without a linked
   identity; the identity the provider vouches for must be one of the user's, else `other_identity`),
   `DELETE /me/oidc/{id}` (step-up; refused with `409 last_sign_in_method` when the user could no longer sign in).
+- First password for a provider-only account: `POST /me/password` without `current_password` works only while the
+  account has no password and needs the step-up (`403 reauthentication_required`: the provider's `auth_time` or
+  `POST /me/oidc/reauthenticate`). The new password follows the usual rules, every session of the user ends and
+  a new one starts for this browser (it keeps its `auth_method`), audit `password_changed` with
+  `first_password: true`; same rate limit as a password change, but nothing is guessed, so nothing is paused. A
+  user who has a password must still send `current_password` (`422 required`). Admins cannot set a password for
+  such an account (`409 single_sign_on_only`). From then on the password form works for it, with TOTP if it is
+  on (TOTP set-up already works for provider-only accounts through the step-up). Under `break_glass` the
+  password form stays closed for a non-admin, so the password only helps again after the setting is `all`.
+  *Why: the provider may be down or gone, and a second way in should not depend on an admin.*
 - A login through the provider creates a new session (the old cookie's session ends); its step-up time is the
   token's `auth_time`. Linking a new identity replaces the session and keeps its step-up time; linking one that
   is the user's already changes nothing. The web app's step-up asks for the password, offers "confirm with
@@ -767,7 +777,10 @@ Consumption (F = full, P = partial, odometer / litres):
   `POST /invitations/check` shows who invited; `POST /invitations/accept` creates the account with username,
   optional display name and password and signs it in (a session the browser had before ends);
   `POST /invitations/accept/oidc` starts a sign-up at the provider (`prompt=login`), and the callback checks the
-  invitation and the username again, creates the account without a password and links the identity. While
+  invitation and the username again, creates the account without a password and links the identity. The display
+  name is the typed one; left empty, the provider's `name` claim (cleaned like any label, then checked with the same
+  rules as a typed name; one that fails is ignored), else the username (the flow keeps the display name as
+  typed, possibly none). While
   `password_login` is `break_glass`, only the provider way is offered (the password way answers
   `403 password_login_disabled`).
 - The public invitation endpoints are rate limited like the login (10 per minute and network). A wrong, used,

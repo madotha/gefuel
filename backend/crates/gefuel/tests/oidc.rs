@@ -30,8 +30,8 @@ use gefuel::{
     web::router,
 };
 use openidconnect::{
-    Audience, ClientId, EmptyAdditionalClaims, EndUserEmail, EndUserUsername, IssuerUrl,
-    JsonWebKeyId, Nonce, PrivateSigningKey, StandardClaims, SubjectIdentifier,
+    Audience, ClientId, EmptyAdditionalClaims, EndUserEmail, EndUserName, EndUserUsername,
+    IssuerUrl, JsonWebKeyId, Nonce, PrivateSigningKey, StandardClaims, SubjectIdentifier,
     core::{
         CoreHmacKey, CoreIdToken, CoreIdTokenClaims, CoreJsonWebKeySet, CoreJwsSigningAlgorithm,
         CoreRsaPrivateSigningKey,
@@ -95,6 +95,8 @@ struct Tweak {
     issuer: Option<String>,
     email: Option<String>,
     username: Option<String>,
+    /// The `name` claim.
+    name: Option<String>,
     auth_time: AuthTime,
     alg: Alg,
 }
@@ -322,6 +324,11 @@ fn id_token(provider_issuer: &str, signing: usize, grant: &Grant) -> String {
     }
     if let Some(username) = &tweak.username {
         standard = standard.set_preferred_username(Some(EndUserUsername::new(username.clone())));
+    }
+    if let Some(name) = &tweak.name {
+        let mut localized = openidconnect::LocalizedClaim::new();
+        localized.insert(None, EndUserName::new(name.clone()));
+        standard = standard.set_name(Some(localized));
     }
     let audiences = tweak
         .audiences
@@ -1688,14 +1695,28 @@ async fn sign_up_as(
     username: &str,
     subject: &str,
 ) -> Reply {
-    let auth = authorization(
-        &accept_with_provider(token, username).send(app).await,
+    sign_up_with(
+        app,
         provider,
-    );
+        accept_with_provider(token, username),
+        subject,
+        Tweak::default(),
+    )
+    .await
+}
+
+async fn sign_up_with(
+    app: &Router,
+    provider: &Provider,
+    start: common::Call,
+    subject: &str,
+    tweak: Tweak,
+) -> Reply {
+    let auth = authorization(&start.send(app).await, provider);
     // A new sign-in at the provider, not an old session there.
     assert_eq!(auth.param("prompt"), "login");
     assert_eq!(auth.param("max_age"), "0");
-    let code = provider.authorize(&auth, subject, Tweak::default());
+    let code = provider.authorize(&auth, subject, tweak);
     callback(
         app,
         &query(&code, &auth.param("state")),
@@ -1948,4 +1969,191 @@ async fn under_break_glass_an_invitation_is_accepted_through_the_provider_only(p
         .await;
     reply.assert(StatusCode::NOT_FOUND);
     assert_eq!(reply.code(), "not_found");
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_empty_display_name_takes_the_providers_name_else_the_username(pool: PgPool) {
+    let (app, provider) = setup(&pool).await;
+    let first = invitation(&app, &pool).await;
+    let admin = login(&app, "inviter", PASSWORD).await;
+    let start = |token: &str, username: &str| {
+        call(Method::POST, "/api/v1/invitations/accept/oidc")
+            .ip("198.51.100.20")
+            .json(&json!({ "token": token, "username": username }))
+    };
+    let named = |name: &str| Tweak {
+        name: Some(name.to_owned()),
+        ..Tweak::default()
+    };
+    let display_name = |reply: Reply| {
+        let app = app.clone();
+        async move {
+            assert_redirect(&reply, "/");
+            let me = get_as("/api/v1/me", &reply.token().unwrap())
+                .send(&app)
+                .await;
+            me.json["display_name"].as_str().unwrap().to_owned()
+        }
+    };
+
+    // Typed name wins over the provider's.
+    let typed = call(Method::POST, "/api/v1/invitations/accept/oidc")
+        .ip("198.51.100.20")
+        .json(&json!({ "token": first, "username": "kim", "display_name": "Kim Typed" }));
+    let reply = sign_up_with(&app, &provider, typed, "subject-kim", named("Kim Provider")).await;
+    assert_eq!(display_name(reply).await, "Kim Typed");
+
+    // Left empty: the provider's name.
+    let token = new_invitation(&app, &admin).await;
+    let reply = sign_up_with(
+        &app,
+        &provider,
+        start(&token, "alex"),
+        "subject-alex",
+        named("  Alex Example "),
+    )
+    .await;
+    assert_eq!(display_name(reply).await, "Alex Example");
+
+    // No name claim: the username.
+    let token = new_invitation(&app, &admin).await;
+    let reply = sign_up_with(
+        &app,
+        &provider,
+        start(&token, "bo"),
+        "subject-bo",
+        Tweak::default(),
+    )
+    .await;
+    assert_eq!(display_name(reply).await, "bo");
+
+    // Control and invisible characters never get that far (they are removed
+    // from the claim) and a long name is cut to 100 characters: the sign-up works.
+    let token = new_invitation(&app, &admin).await;
+    let reply = sign_up_with(
+        &app,
+        &provider,
+        start(&token, "cy"),
+        "subject-cy",
+        named(&"x".repeat(101)),
+    )
+    .await;
+    assert_eq!(display_name(reply).await, "x".repeat(100));
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_account_without_a_password_can_set_one_with_the_step_up(pool: PgPool) {
+    let (app, provider) = setup(&pool).await;
+    let invite = invitation(&app, &pool).await;
+    let reply = sign_up_as(&app, &provider, &invite, "sam", "subject-sam").await;
+    let session = reply.token().unwrap();
+    let sam: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE username = 'sam'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    // A second browser, signed in at the provider too.
+    let other = sign_in_as(&app, &provider, "subject-sam", Tweak::default(), None)
+        .await
+        .token()
+        .unwrap();
+    let set = |token: &str, password: &str| {
+        call(Method::POST, "/api/v1/me/password")
+            .token(token)
+            .json(&json!({ "new_password": password }))
+    };
+    let login_as_sam = |password: &str| {
+        call(Method::POST, "/api/v1/auth/login").json(&common::credentials("sam", password))
+    };
+
+    // No password yet: the password form does not work.
+    login_as_sam("a fresh long passphrase")
+        .send(&app)
+        .await
+        .assert(StatusCode::UNAUTHORIZED);
+
+    // Without a recent sign-in at the provider: the step-up is asked.
+    age_step_up(&pool).await;
+    let reply = set(&session, "a fresh long passphrase").send(&app).await;
+    reply.assert(StatusCode::FORBIDDEN);
+    assert_eq!(reply.code(), "reauthentication_required");
+
+    // The rules of every password.
+    let fresh = sign_in_as(&app, &provider, "subject-sam", Tweak::default(), None)
+        .await
+        .token()
+        .unwrap();
+    for (password, code) in [
+        ("short", "too_short"),
+        ("password1234", "too_common"),
+        ("sam", "too_short"),
+    ] {
+        let reply = set(&fresh, password).send(&app).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reply.json["errors"],
+            json!([{ "field": "new_password", "code": code }])
+        );
+    }
+    assert!(!has_password(&pool, sam).await);
+
+    // With the step-up (the fresh sign-in): set; the other sessions end, this
+    // one continues with a new ID, still an `oidc` session.
+    let reply = set(&fresh, "a fresh long passphrase").send(&app).await;
+    reply.assert(StatusCode::NO_CONTENT);
+    let renewed = reply.token().unwrap();
+    assert!(has_password(&pool, sam).await);
+    get_as("/api/v1/me", &other)
+        .send(&app)
+        .await
+        .assert(StatusCode::UNAUTHORIZED);
+    get_as("/api/v1/me", &session)
+        .send(&app)
+        .await
+        .assert(StatusCode::UNAUTHORIZED);
+    get_as("/api/v1/me", &renewed)
+        .send(&app)
+        .await
+        .assert(StatusCode::OK);
+    assert_eq!(
+        sessions_of(&pool, sam).await,
+        [("active".to_owned(), "oidc".to_owned())]
+    );
+    let detail: Value = sqlx::query_scalar(
+        "SELECT detail FROM audit_log WHERE action = 'password_changed' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(detail, json!({ "first_password": true }));
+
+    // Now the account has a password: changing it needs the current one.
+    let reply = set(&renewed, "another long passphrase").send(&app).await;
+    reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        reply.json["errors"],
+        json!([{ "field": "current_password", "code": "required" }])
+    );
+
+    // Password login works, and asks for the second factor once it is on
+    // (set up with the step-up of the provider's sign-in).
+    login_as_sam("a fresh long passphrase")
+        .ip("198.51.100.30")
+        .send(&app)
+        .await
+        .assert(StatusCode::OK);
+    enrol_totp(&app, &renewed).await;
+    let reply = login_as_sam("a fresh long passphrase")
+        .ip("198.51.100.30")
+        .send(&app)
+        .await;
+    reply.assert(StatusCode::ACCEPTED);
+    assert_eq!(reply.json, json!({ "second_factor": "totp" }));
+}
+
+async fn has_password(pool: &PgPool, user: Uuid) -> bool {
+    sqlx::query_scalar("SELECT password_hash IS NOT NULL FROM users WHERE id = $1")
+        .bind(user)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }

@@ -268,6 +268,22 @@ pub async fn rename(
     }
 }
 
+/// Sets the display name (already checked).
+pub async fn set_display_name(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    display_name: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET display_name = $2 WHERE id = $1",
+        id,
+        display_name,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
 /// Creates an account for someone who accepted an invitation (or signed up
 /// through the identity provider): no admin, no forced password change.
 /// `password_hash` `None`: single sign-on only. `None` when the username is

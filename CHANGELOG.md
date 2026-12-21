@@ -8,6 +8,26 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [Unreleased]
+
+### Added
+
+- Settings: a "Profile" section shows the username and lets you change your display name (`PATCH /me`; the
+  same rules as at sign-up; audited as `display_name_changed`).
+- An account that signs in through single sign-on only can set a password (settings: "Set a password", needs
+  the sign-in at the provider within the last 10 minutes), so it can also sign in with username, password and
+  the second factor while the provider is down.
+
+### Fixed
+
+- Sign-up through single sign-on with an invitation: when the display name was left empty, the name the provider
+  sends is used (else the username); it was the username before.
+- The invitation page makes the two ways clear: account details first, then "Register with {provider}", then
+  "Or with a password:" with its own button; the display name hint says which name the provider option uses.
+- `deploy/.env.example` says that `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` go together: with only
+  some of them set, the app refuses to start.
+- `./dev clean` runs when Docker's disk is short (the disk guard refused it, although it frees space).
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

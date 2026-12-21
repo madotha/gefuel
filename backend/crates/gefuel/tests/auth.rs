@@ -1296,3 +1296,63 @@ async fn a_rehash_never_overwrites_a_changed_password(pool: PgPool) {
             .unwrap()
     );
 }
+
+// ------------------------------------------------------------- display name
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_user_changes_their_own_display_name(pool: PgPool) {
+    create_user(&pool, "alex", PASSWORD, NewUser::default()).await;
+    let app = app(pool.clone());
+    let token = login(&app, "alex", PASSWORD).await;
+    let patch =
+        |body: serde_json::Value| call(Method::PATCH, "/api/v1/me").token(&token).json(&body);
+
+    let reply = patch(json!({ "display_name": "  Alex Example " }))
+        .send(&app)
+        .await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["display_name"], "Alex Example");
+    assert_eq!(reply.json["username"], "alex");
+    assert_eq!(me(&app, &token).await.json["display_name"], "Alex Example");
+
+    // The same rules as at sign-up.
+    for (name, code) in [
+        ("x".repeat(101), "too_long"),
+        ("Alex\u{202e}".to_owned(), "invalid"),
+        ("Al\u{200b}ex".to_owned(), "invalid"),
+        ("Al\nex".to_owned(), "invalid"),
+    ] {
+        let reply = patch(json!({ "display_name": name })).send(&app).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reply.json["errors"],
+            json!([{ "field": "display_name", "code": code }])
+        );
+    }
+    assert_eq!(me(&app, &token).await.json["display_name"], "Alex Example");
+
+    // Empty: the username.
+    let reply = patch(json!({ "display_name": "   " })).send(&app).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["display_name"], "alex");
+
+    // Only that field, and only signed in.
+    patch(json!({ "display_name": "A", "username": "x" }))
+        .send(&app)
+        .await
+        .assert(StatusCode::UNPROCESSABLE_ENTITY);
+    call(Method::PATCH, "/api/v1/me")
+        .json(&json!({ "display_name": "A" }))
+        .send(&app)
+        .await
+        .assert(StatusCode::UNAUTHORIZED);
+
+    let audit: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT detail FROM audit_log WHERE action = 'display_name_changed' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit.len(), 2);
+    assert_eq!(audit[0], json!({ "from": "alex", "to": "Alex Example" }));
+}

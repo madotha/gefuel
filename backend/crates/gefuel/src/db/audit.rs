@@ -32,6 +32,8 @@ pub enum Action {
     SetupCompleted,
     /// A user picked another username (detail: old and new name).
     UsernameChanged,
+    /// A user changed their display name (detail: old and new name).
+    DisplayNameChanged,
     /// A password was reset to a one-time password that must be changed at
     /// the next sign-in: by an admin (detail `via: admin`) or an operator with
     /// `gefuel admin reset-password` (`via: cli`).
@@ -111,6 +113,7 @@ impl Action {
             Self::InstanceSettingsChanged => "instance_settings_changed",
             Self::SetupCompleted => "setup_completed",
             Self::UsernameChanged => "username_changed",
+            Self::DisplayNameChanged => "display_name_changed",
             Self::PasswordReset => "password_reset",
             Self::PasswordCheckFailed => "password_check_failed",
             Self::Reauthenticated => "reauthenticated",

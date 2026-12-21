@@ -1437,6 +1437,65 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Changes the display name of the signed-in user (the username stays).\nNeeds no step-up: it only changes how the name is shown.",
+        "operationId": "update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account with the new display name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`password_change_required`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`display_name`: `too_long`, `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/me/oidc": {
@@ -1702,7 +1761,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Needs the current password. Ends every session of the user, including other\ndevices, and starts a new one for this browser (new ID). The new password:\n12 to 128 characters, not a common password, not the (new) username. Wrong\ncurrent passwords are paused like logins; after 10 in one session the\nsession ends (401). Instance admins may change their username in the same\nstep (`new_username`); for other users that field is refused.",
+        "summary": "Needs the current password, or, for an account without one (it signs in\nthrough the identity provider only), the step-up (a sign-in at the provider\nwithin the last 10 minutes; else `403 reauthentication_required`) instead:\nthat sets a first password, so the account can also sign in with it (and\nthe second factor, if on) while the provider is down. Ends every session of the user, including other\ndevices, and starts a new one for this browser (new ID). The new password:\n12 to 128 characters, not a common password, not the (new) username. Wrong\ncurrent passwords are paused like logins; after 10 in one session the\nsession ends (401). Instance admins may change their username in the same\nstep (`new_username`); for other users that field is refused.",
         "operationId": "change_password",
         "requestBody": {
           "content": {
@@ -1728,8 +1787,18 @@
               }
             }
           },
+          "403": {
+            "description": "`reauthentication_required`: an account without a password needs a recent sign-in at the provider first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "`current_password`: `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`; `new_username`: `invalid`, `taken`, `not_allowed`",
+            "description": "`current_password`: `required`, `incorrect`; `new_password`: `too_short`, `too_long`, `too_common`, `same_as_username`, `unchanged`; `new_username`: `invalid`, `taken`, `not_allowed`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2281,7 +2350,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Default: the `name` the provider sends (if it passes the same\nchecks), else the username."
           },
           "token": {
             "type": "string"
@@ -2440,12 +2510,15 @@
       "ChangePassword": {
         "type": "object",
         "required": [
-          "current_password",
           "new_password"
         ],
         "properties": {
           "current_password": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required, unless the account has no password yet (sign-in through the\nprovider only): then it is not needed (and ignored), but the step-up is."
           },
           "new_password": {
             "type": "string"
@@ -3166,6 +3239,19 @@
           },
           "password_login": {
             "$ref": "#/components/schemas/PasswordLoginMode"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateProfile": {
+        "type": "object",
+        "required": [
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Shown to others. 1 to 100 characters, no control or invisible format\ncharacters; empty means the username. The same rules as at sign-up."
           }
         },
         "additionalProperties": false
