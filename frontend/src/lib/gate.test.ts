@@ -12,6 +12,8 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	language: null,
 	color_mode: 'system',
 	can_invite: true,
+	default_car_id: null,
+	default_currency: null,
 	...overrides
 });
 

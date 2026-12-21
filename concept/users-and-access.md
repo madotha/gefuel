@@ -3,7 +3,9 @@
 ## Users and cars
 
 - A household to start (a few users); later anyone can install it.
-- A user can have several cars; one is the default car.
+- A user can have several cars, or none (an invited user may wait for a shared car); the default car is any car
+  the user can see, owned or shared. A user who sees exactly one car has it as default; when the default car is
+  deleted, left or no longer shared, the only remaining car takes its place, else none is chosen.
 - Cars can be shared between users. Each car has one owner.
 - Per-car roles: **owner** (everything, incl. sharing and deleting), **member** (log and edit stops), **read-only** (view).
 - **Instance admin** is a separate role: manages users and invitations, not automatically a member of every car.

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(u.default_currency, s.default_currency) AS \"currency!\"\n           FROM instance_settings s LEFT JOIN users u ON u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "currency!",
+        "type_info": "Bpchar",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3fd82731ac606e9311bfaae24b23b2e3e7b04c8e431eb4d79a7969c82d86aa8d"
+}

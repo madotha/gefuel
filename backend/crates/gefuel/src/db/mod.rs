@@ -41,6 +41,7 @@ pub async fn ping(pool: &PgPool) -> Result<(), sqlx::Error> {
 }
 
 pub mod audit;
+pub mod cars;
 pub mod instance;
 pub mod invitations;
 pub mod login_failures;

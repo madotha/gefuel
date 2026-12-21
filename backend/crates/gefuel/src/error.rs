@@ -53,6 +53,10 @@ pub enum ApiError {
     /// The request conflicts with the current state; the code says how.
     #[error("conflict: {0}")]
     Conflict(&'static str),
+    /// The row changed since the client read it (`version` differs). The
+    /// answer carries the current row, so the client can show both.
+    #[error("version conflict")]
+    VersionConflict(Box<serde_json::Value>),
     /// Break-glass would leave this many users (enabled, no admin, no linked
     /// identity) without a way to sign in; the request must confirm it.
     #[error("users without single sign-on")]
@@ -129,7 +133,9 @@ impl ApiError {
             | Self::CrossSite
             | Self::PasswordChangeRequired
             | Self::ReauthenticationRequired => StatusCode::FORBIDDEN,
-            Self::Conflict(_) | Self::UsersWithoutSingleSignOn { .. } => StatusCode::CONFLICT,
+            Self::Conflict(_)
+            | Self::VersionConflict(_)
+            | Self::UsersWithoutSingleSignOn { .. } => StatusCode::CONFLICT,
             Self::NotFound | Self::InvitationInvalid => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -154,6 +160,7 @@ impl ApiError {
             Self::PasswordLoginDisabled => "password_login_disabled",
             Self::ReauthenticationRequired => "reauthentication_required",
             Self::Conflict(code) | Self::SignInAgain(code) => code,
+            Self::VersionConflict(_) => "version_conflict",
             Self::UsersWithoutSingleSignOn { .. } => "users_without_single_sign_on",
             Self::PasswordChangeRequired => "password_change_required",
             Self::CrossSite => "cross_site",
@@ -195,6 +202,10 @@ pub struct ProblemDoc {
     errors: Option<Vec<FieldError>>,
     /// Only for `users_without_single_sign_on`: how many users it concerns.
     affected_users: Option<i64>,
+    /// Only for `version_conflict`: the row as it is now (the same shape as
+    /// the resource's normal answer).
+    #[schema(value_type = Option<Object>)]
+    current: Option<serde_json::Value>,
     /// Only for `internal`: quote it when reporting the problem.
     request_id: Option<String>,
 }
@@ -210,6 +221,8 @@ struct Problem<'a> {
     errors: Option<&'a [FieldError]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     affected_users: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current: Option<&'a serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<String>,
 }
@@ -232,6 +245,10 @@ impl IntoResponse for ApiError {
             },
             affected_users: match &self {
                 Self::UsersWithoutSingleSignOn { count } => Some(*count),
+                _ => None,
+            },
+            current: match &self {
+                Self::VersionConflict(current) => Some(current.as_ref()),
                 _ => None,
             },
             request_id: matches!(self, Self::Internal(_))
@@ -268,6 +285,7 @@ mod tests {
             ApiError::PasswordLoginDisabled,
             ApiError::ReauthenticationRequired,
             ApiError::Conflict("totp_already_enabled"),
+            ApiError::VersionConflict(Box::default()),
             ApiError::UsersWithoutSingleSignOn { count: 1 },
             ApiError::PasswordChangeRequired,
             ApiError::CrossSite,
@@ -299,6 +317,7 @@ mod tests {
                 "password_login_disabled",
                 "reauthentication_required",
                 "totp_already_enabled",
+                "version_conflict",
                 "users_without_single_sign_on",
                 "password_change_required",
                 "cross_site",

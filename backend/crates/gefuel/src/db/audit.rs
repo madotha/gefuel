@@ -92,6 +92,16 @@ pub enum Action {
     AdminGranted,
     /// An admin took the instance admin role away.
     AdminRevoked,
+    /// A user created a car (target: the car). Car entries never hold the
+    /// car's contents (name, plates, …): admins read the audit log and must
+    /// not see them.
+    CarCreated,
+    /// The owner changed a car or its plates (detail: the names of the
+    /// changed fields, never their values).
+    CarUpdated,
+    /// The owner deleted a car (soft; detail: how many open invitations to it
+    /// ended).
+    CarDeleted,
 }
 
 impl Action {
@@ -138,6 +148,9 @@ impl Action {
             Self::UserEnabled => "user_enabled",
             Self::AdminGranted => "admin_granted",
             Self::AdminRevoked => "admin_revoked",
+            Self::CarCreated => "car_created",
+            Self::CarUpdated => "car_updated",
+            Self::CarDeleted => "car_deleted",
         }
     }
 }

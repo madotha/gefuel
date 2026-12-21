@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT settle_default_car($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "settle_default_car",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fd5f5dac7627c0ae52e5e9060f3da1a8cb51b549a6d04bc04438b10cc85f7007"
+}

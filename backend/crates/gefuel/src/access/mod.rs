@@ -13,8 +13,8 @@
 //!   (logout, to end it); the guard hands it to the handlers as
 //!   `auth::PendingSession`, and only `POST /auth/totp` and logout use it.
 //! - Handlers get access through extractor types, so the check is also in the
-//!   function signature: [`CurrentUser`], [`AdminUser`], and (M1)
-//!   [`car::CarAccess`].
+//!   function signature: [`CurrentUser`], [`AdminUser`], and
+//!   [`car::CarAccess`] for everything below `/cars/{car_id}`.
 //! - The test `tests/access.rs` walks every route of the `OpenAPI` document and
 //!   compares the public list against a fixed list.
 

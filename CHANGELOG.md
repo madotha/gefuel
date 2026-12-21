@@ -16,6 +16,18 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   `testdata/calc/`): segments between full fills with a known odometer, partial fills, missed stops and stops
   without odometer, consumption per stop and per period, cost per 100 km; exchange rates (same currency, ECB cross
   rate, typed rate) and the conversion of the amount paid into the car's currency.
+- Cars (API only, no pages yet): `GET`/`POST /cars`, `GET`/`PUT`/`DELETE /cars/{car_id}` and the plates
+  (`/cars/{car_id}/plates`, up to 10 per car, stored in capitals). Each car has exactly one owner; members and
+  read-only members (shared cars) come with the sharing in 0.3.0 and are already part of the schema and of every
+  access check: no role gives 404, a role that is too low 403, and an instance admin sees no car contents.
+  Edits send the `version` they read (`409 version_conflict` with the current car otherwise); deleting is soft
+  (purged later) and ends open invitations to the car. A new car's currency is the user's default, else the
+  instance's; it can change only while the car has no fuel stops. Audited as `car_created`, `car_updated`
+  (field names only) and `car_deleted`.
+- Default car and default currency: `PATCH /me` takes `default_car_id` (any car the user can see, owned or
+  shared) and `default_currency`; `GET /me` returns both. A user needs no car; one who sees exactly one car and
+  has no default gets that one, and when the default car is deleted, left or no longer shared, the only remaining
+  car takes its place, else none.
 
 ## [0.1.3] - 2026-12-21
 

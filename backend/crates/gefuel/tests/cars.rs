@@ -1,0 +1,1096 @@
+//! Cars, plates and the default car (architecture, sections 4 and 7).
+//!
+//! Members are seeded directly in the database; the sharing API comes later.
+//! The access matrix walks every route below `/cars/{car_id}` of the `OpenAPI`
+//! document, so a new car route must be added to [`CAR_ROUTES`].
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use axum::{
+    Router,
+    http::{Method, StatusCode},
+};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use common::{NewUser, Reply, app, audit_actions, call, create_user, get_as, login};
+
+const PASSWORD: &str = "correct horse battery";
+
+/// What a route needs, as in the role table of section 7.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Need {
+    Read,
+    // Add, edit and delete stops (step 5).
+    #[allow(dead_code)]
+    Write,
+    Own,
+}
+
+/// A user's role for the car in the matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Role {
+    ReadOnly,
+    Member,
+    Owner,
+}
+
+impl Role {
+    fn allows(self, need: Need) -> bool {
+        match need {
+            Need::Read => true,
+            Need::Write => self >= Role::Member,
+            Need::Own => self == Role::Owner,
+        }
+    }
+}
+
+/// Every route below `/cars/{car_id}` and what it needs.
+const CAR_ROUTES: &[(&str, &str, Need)] = &[
+    ("GET", "/api/v1/cars/{car_id}", Need::Read),
+    ("PUT", "/api/v1/cars/{car_id}", Need::Own),
+    ("DELETE", "/api/v1/cars/{car_id}", Need::Own),
+    ("GET", "/api/v1/cars/{car_id}/plates", Need::Read),
+    ("POST", "/api/v1/cars/{car_id}/plates", Need::Own),
+    ("PUT", "/api/v1/cars/{car_id}/plates/{plate_id}", Need::Own),
+    (
+        "DELETE",
+        "/api/v1/cars/{car_id}/plates/{plate_id}",
+        Need::Own,
+    ),
+];
+
+/// A valid body for each route, so an allowed call succeeds.
+fn body_for(method: &str, path: &str) -> Option<Value> {
+    match (method, path) {
+        ("PUT", "/api/v1/cars/{car_id}") => Some(json!({
+            "version": 1, "name": "Renamed", "fuel_type": "diesel", "currency": "CHF"
+        })),
+        ("POST", "/api/v1/cars/{car_id}/plates") => Some(json!({ "plate": "NEW 1" })),
+        ("PUT", "/api/v1/cars/{car_id}/plates/{plate_id}") => Some(json!({ "plate": "EDIT 1" })),
+        _ => None,
+    }
+}
+
+/// (method, route template) of every car route in the generated document.
+fn car_routes_in_document() -> BTreeSet<(String, String)> {
+    let doc = serde_json::to_value(gefuel::api::openapi()).unwrap();
+    let mut found = BTreeSet::new();
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        if !path.starts_with("/api/v1/cars/{car_id}") {
+            continue;
+        }
+        for method in item.as_object().unwrap().keys() {
+            found.insert((method.to_ascii_uppercase(), path.clone()));
+        }
+    }
+    found
+}
+
+fn fill(template: &str, car: Uuid, plate: Uuid) -> String {
+    template
+        .replace("{car_id}", &car.to_string())
+        .replace("{plate_id}", &plate.to_string())
+}
+
+async fn send(app: &Router, method: &str, path: &str, token: &str, body: Option<Value>) -> Reply {
+    let mut request = call(Method::from_bytes(method.as_bytes()).unwrap(), path).token(token);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    request.send(app).await
+}
+
+async fn user(pool: &PgPool, name: &str) -> Uuid {
+    create_user(pool, name, PASSWORD, NewUser::default()).await
+}
+
+/// A car owned by `owner`, inserted directly (currency CHF, petrol).
+async fn seed_car(pool: &PgPool, owner: Uuid, name: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO cars (owner_id, name, fuel_type, currency)
+         VALUES ($1, $2, 'petrol', 'CHF') RETURNING id",
+    )
+    .bind(owner)
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn seed_member(pool: &PgPool, car: Uuid, user: Uuid, role: &str) {
+    sqlx::query("INSERT INTO car_members (car_id, user_id, role) VALUES ($1, $2, $3)")
+        .bind(car)
+        .bind(user)
+        .bind(role)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn remove_member(pool: &PgPool, car: Uuid, user: Uuid) {
+    sqlx::query("DELETE FROM car_members WHERE car_id = $1 AND user_id = $2")
+        .bind(car)
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn seed_plate(pool: &PgPool, car: Uuid, plate: &str, position: i16) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO car_plates (car_id, plate, position) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(car)
+    .bind(plate)
+    .bind(position)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn default_car(pool: &PgPool, user: Uuid) -> Option<Uuid> {
+    sqlx::query_scalar("SELECT default_car_id FROM users WHERE id = $1")
+        .bind(user)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn set_default_car(pool: &PgPool, user: Uuid, car: Option<Uuid>) {
+    sqlx::query("UPDATE users SET default_car_id = $2 WHERE id = $1")
+        .bind(user)
+        .bind(car)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn create_car(app: &Router, token: &str, body: Value) -> Reply {
+    call(Method::POST, "/api/v1/cars")
+        .token(token)
+        .json(&body)
+        .send(app)
+        .await
+}
+
+fn field_codes(reply: &Reply) -> BTreeSet<(String, String)> {
+    reply.json["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["field"].as_str().unwrap().to_owned(),
+                e["code"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn id_of(reply: &Reply) -> Uuid {
+    reply.json["id"].as_str().unwrap().parse().unwrap()
+}
+
+#[test]
+fn every_car_route_is_in_the_matrix() {
+    let listed: BTreeSet<(String, String)> = CAR_ROUTES
+        .iter()
+        .map(|(m, p, _)| ((*m).to_owned(), (*p).to_owned()))
+        .collect();
+    assert_eq!(
+        car_routes_in_document(),
+        listed,
+        "a car route changed: add it to CAR_ROUTES with what it needs"
+    );
+}
+
+/// Section 7: no role 404, a role that is too low 403, else what the table
+/// says; an instance admin who is not a member gets 404 like anyone else.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_access_matrix(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let member = user(&pool, "member").await;
+    let reader = user(&pool, "reader").await;
+    user(&pool, "stranger").await;
+    create_user(
+        &pool,
+        "admin",
+        PASSWORD,
+        NewUser {
+            admin: true,
+            ..NewUser::default()
+        },
+    )
+    .await;
+    let app = app(pool.clone());
+    let actors = [
+        ("stranger", None),
+        ("admin", None),
+        ("reader", Some(Role::ReadOnly)),
+        ("member", Some(Role::Member)),
+        ("owner", Some(Role::Owner)),
+    ];
+    let mut tokens = Vec::new();
+    for (name, role) in actors {
+        tokens.push((name, role, login(&app, name, PASSWORD).await));
+    }
+
+    for (method, template, need) in CAR_ROUTES {
+        for (name, role, token) in &tokens {
+            // A fresh car for every call: a delete must not change the next one.
+            let car = seed_car(&pool, owner, "Matrix").await;
+            seed_member(&pool, car, member, "member").await;
+            seed_member(&pool, car, reader, "read_only").await;
+            let plate = seed_plate(&pool, car, "ZH 1", 0).await;
+            let path = fill(template, car, plate);
+            let reply = send(&app, method, &path, token, body_for(method, template)).await;
+            let what = format!("{method} {template} as {name}");
+            match role {
+                None => {
+                    assert_eq!(
+                        reply.status,
+                        StatusCode::NOT_FOUND,
+                        "{what}: {}",
+                        reply.json
+                    );
+                    assert_eq!(reply.code(), "not_found", "{what}");
+                }
+                Some(role) if !role.allows(*need) => {
+                    assert_eq!(
+                        reply.status,
+                        StatusCode::FORBIDDEN,
+                        "{what}: {}",
+                        reply.json
+                    );
+                    assert_eq!(reply.code(), "forbidden", "{what}");
+                }
+                Some(_) => assert!(
+                    reply.status.is_success(),
+                    "{what}: {} {}",
+                    reply.status,
+                    reply.json
+                ),
+            }
+
+            // A deleted car is not found for anyone, the owner included.
+            let gone = seed_car(&pool, owner, "Gone").await;
+            seed_member(&pool, gone, member, "member").await;
+            seed_member(&pool, gone, reader, "read_only").await;
+            let gone_plate = seed_plate(&pool, gone, "ZH 2", 0).await;
+            sqlx::query("UPDATE cars SET deleted_at = now() WHERE id = $1")
+                .bind(gone)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let reply = send(
+                &app,
+                method,
+                &fill(template, gone, gone_plate),
+                token,
+                body_for(method, template),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::NOT_FOUND, "deleted car: {what}");
+        }
+    }
+
+    // A car ID that is no UUID, or an unknown one, is simply not found.
+    let (_, _, owner_token) = &tokens[4];
+    let unknown = format!("/api/v1/cars/{}", Uuid::now_v7());
+    for path in ["/api/v1/cars/nope", unknown.as_str()] {
+        let reply = get_as(path, owner_token).send(&app).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn child_ids_of_another_car_are_not_found(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let a = seed_car(&pool, owner, "A").await;
+    let b = seed_car(&pool, owner, "B").await;
+    let plate_of_b = seed_plate(&pool, b, "B 1", 0).await;
+    let app = app(pool.clone());
+    let token = login(&app, "owner", PASSWORD).await;
+    let path = format!("/api/v1/cars/{a}/plates/{plate_of_b}");
+    let reply = send(&app, "PUT", &path, &token, Some(json!({ "plate": "X" }))).await;
+    reply.assert(StatusCode::NOT_FOUND);
+    let reply = send(&app, "DELETE", &path, &token, None).await;
+    reply.assert(StatusCode::NOT_FOUND);
+    let plate: String = sqlx::query_scalar("SELECT plate FROM car_plates WHERE id = $1")
+        .bind(plate_of_b)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(plate, "B 1", "the plate of car B is untouched");
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_list_has_owned_and_shared_cars_with_the_role(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let member = user(&pool, "member").await;
+    user(&pool, "stranger").await;
+    create_user(
+        &pool,
+        "admin",
+        PASSWORD,
+        NewUser {
+            admin: true,
+            ..NewUser::default()
+        },
+    )
+    .await;
+    let golf = seed_car(&pool, owner, "Golf").await;
+    let alto = seed_car(&pool, owner, "alto").await;
+    let deleted = seed_car(&pool, owner, "Deleted").await;
+    sqlx::query("UPDATE cars SET deleted_at = now() WHERE id = $1")
+        .bind(deleted)
+        .execute(&pool)
+        .await
+        .unwrap();
+    seed_member(&pool, golf, member, "read_only").await;
+    seed_plate(&pool, golf, "ZH 2", 1).await;
+    seed_plate(&pool, golf, "ZH 1", 0).await;
+    let mine = seed_car(&pool, member, "Mine").await;
+    let app = app(pool.clone());
+
+    let token = login(&app, "owner", PASSWORD).await;
+    let reply = get_as("/api/v1/cars", &token).send(&app).await;
+    reply.assert(StatusCode::OK);
+    let names: Vec<&str> = reply
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["alto", "Golf"], "by name, deleted cars left out");
+    assert_eq!(reply.json[0]["id"], alto.to_string());
+    assert_eq!(reply.json[1]["role"], "owner");
+    assert_eq!(reply.json[1]["plates"][0]["plate"], "ZH 1");
+    assert_eq!(reply.json[1]["plates"][1]["plate"], "ZH 2");
+
+    let token = login(&app, "member", PASSWORD).await;
+    let reply = get_as("/api/v1/cars", &token).send(&app).await;
+    let cars = reply.json.as_array().unwrap();
+    assert_eq!(cars.len(), 2);
+    assert_eq!(cars[0]["id"], golf.to_string());
+    assert_eq!(cars[0]["role"], "read_only");
+    assert_eq!(cars[0]["owner_display_name"], "owner");
+    assert_eq!(cars[0]["plates"].as_array().unwrap().len(), 2);
+    assert_eq!(cars[1]["id"], mine.to_string());
+    assert_eq!(cars[1]["role"], "owner");
+
+    // A user without a car, and an admin who is no member, see an empty list.
+    for name in ["stranger", "admin"] {
+        let token = login(&app, name, PASSWORD).await;
+        let reply = get_as("/api/v1/cars", &token).send(&app).await;
+        reply.assert(StatusCode::OK);
+        assert_eq!(reply.json, json!([]), "{name}");
+    }
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_new_car_takes_the_currency_of_the_user_else_the_instance(pool: PgPool) {
+    let me = user(&pool, "driver").await;
+    let app = app(pool.clone());
+    let token = login(&app, "driver", PASSWORD).await;
+
+    let reply = create_car(
+        &app,
+        &token,
+        json!({ "name": "  First  ", "fuel_type": "petrol" }),
+    )
+    .await;
+    reply.assert(StatusCode::CREATED);
+    assert_eq!(reply.json["name"], "First");
+    assert_eq!(reply.json["currency"], "EUR", "the instance default");
+    assert_eq!(reply.json["role"], "owner");
+    assert_eq!(reply.json["version"], 1);
+    assert_eq!(reply.json["plates"], json!([]));
+    assert_eq!(reply.json["tank_capacity_l"], Value::Null);
+
+    sqlx::query("UPDATE instance_settings SET default_currency = 'CHF'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reply = create_car(
+        &app,
+        &token,
+        json!({ "name": "Second", "fuel_type": "diesel" }),
+    )
+    .await;
+    assert_eq!(reply.json["currency"], "CHF");
+
+    call(Method::PATCH, "/api/v1/me")
+        .token(&token)
+        .json(&json!({ "default_currency": "JPY" }))
+        .send(&app)
+        .await
+        .assert(StatusCode::OK);
+    let reply = create_car(&app, &token, json!({ "name": "Third", "fuel_type": "lpg" })).await;
+    assert_eq!(reply.json["currency"], "JPY");
+
+    let reply = create_car(
+        &app,
+        &token,
+        json!({
+            "name": "Full", "fuel_type": "cng", "currency": "GBP", "tank_capacity_l": "45.50",
+            "purchase_date": "2019-05-01", "purchase_odometer_km": "12000.5"
+        }),
+    )
+    .await;
+    reply.assert(StatusCode::CREATED);
+    assert_eq!(reply.json["currency"], "GBP");
+    assert_eq!(reply.json["fuel_type"], "cng");
+    assert_eq!(reply.json["tank_capacity_l"], "45.5");
+    assert_eq!(reply.json["purchase_date"], "2019-05-01");
+    assert_eq!(reply.json["purchase_odometer_km"], "12000.5");
+    let id = id_of(&reply);
+    let read = get_as(&format!("/api/v1/cars/{id}"), &token)
+        .send(&app)
+        .await;
+    read.assert(StatusCode::OK);
+    assert_eq!(read.json, reply.json);
+
+    let owner: Uuid = sqlx::query_scalar("SELECT owner_id FROM cars WHERE id = $1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(owner, me);
+    // The audit log names the car by ID only: admins must not see its contents.
+    let detail: Value = sqlx::query_scalar(
+        "SELECT detail FROM audit_log WHERE action = 'car_created' AND target_id = $1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(detail, json!({}));
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn car_fields_are_checked(pool: PgPool) {
+    user(&pool, "driver").await;
+    let app = app(pool.clone());
+    let token = login(&app, "driver", PASSWORD).await;
+    let reply = create_car(
+        &app,
+        &token,
+        json!({
+            "name": "   ", "fuel_type": "petrol", "currency": "XXX", "tank_capacity_l": "0",
+            "purchase_date": "2019-02-30", "purchase_odometer_km": "1.25"
+        }),
+    )
+    .await;
+    reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        field_codes(&reply),
+        BTreeSet::from([
+            ("name".into(), "required".into()),
+            ("currency".into(), "unknown_currency".into()),
+            ("tank_capacity_l".into(), "out_of_range".into()),
+            ("purchase_date".into(), "invalid".into()),
+            ("purchase_odometer_km".into(), "too_many_decimals".into()),
+        ])
+    );
+    let reply = create_car(
+        &app,
+        &token,
+        json!({
+            "name": "x".repeat(101), "fuel_type": "petrol", "tank_capacity_l": "1000.01",
+            "purchase_date": "1885-12-31", "purchase_odometer_km": "-1"
+        }),
+    )
+    .await;
+    assert_eq!(
+        field_codes(&reply),
+        BTreeSet::from([
+            ("name".into(), "too_long".into()),
+            ("tank_capacity_l".into(), "out_of_range".into()),
+            ("purchase_date".into(), "out_of_range".into()),
+            ("purchase_odometer_km".into(), "invalid".into()),
+        ])
+    );
+    let reply = create_car(
+        &app,
+        &token,
+        json!({ "name": "A\u{202e}B", "fuel_type": "petrol" }),
+    )
+    .await;
+    assert_eq!(
+        field_codes(&reply),
+        BTreeSet::from([("name".into(), "invalid".into())])
+    );
+    // An unknown fuel type or field is refused as a whole.
+    for body in [
+        json!({ "name": "A", "fuel_type": "electric" }),
+        json!({ "name": "A", "fuel_type": "petrol", "owner_id": Uuid::now_v7() }),
+    ] {
+        let reply = create_car(&app, &token, body).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM cars")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_edit_needs_the_current_version(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let car = seed_car(&pool, owner, "Golf").await;
+    seed_plate(&pool, car, "ZH 1", 0).await;
+    let app = app(pool.clone());
+    let token = login(&app, "owner", PASSWORD).await;
+    let path = format!("/api/v1/cars/{car}");
+    let edit = |version: i64, name: &str| {
+        json!({
+            "version": version, "name": name, "fuel_type": "diesel", "currency": "CHF",
+            "tank_capacity_l": "50", "purchase_date": null
+        })
+    };
+
+    let reply = send(&app, "PUT", &path, &token, Some(edit(1, "Golf GTD"))).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["version"], 2);
+    assert_eq!(reply.json["name"], "Golf GTD");
+    assert_eq!(reply.json["fuel_type"], "diesel");
+    assert_eq!(reply.json["tank_capacity_l"], "50");
+    assert_eq!(reply.json["plates"][0]["plate"], "ZH 1");
+
+    // Someone who read version 1 gets the car as it is now.
+    let reply = send(&app, "PUT", &path, &token, Some(edit(1, "Stale"))).await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "version_conflict");
+    assert_eq!(reply.json["current"]["version"], 2);
+    assert_eq!(reply.json["current"]["name"], "Golf GTD");
+    assert_eq!(reply.json["current"]["plates"][0]["plate"], "ZH 1");
+
+    // Nothing changed: no new version, no audit entry.
+    let reply = send(&app, "PUT", &path, &token, Some(edit(2, "Golf GTD"))).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["version"], 2);
+
+    let details: Vec<Value> =
+        sqlx::query_scalar("SELECT detail FROM audit_log WHERE action = 'car_updated' ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        details,
+        [json!({ "fields": ["name", "fuel_type", "tank_capacity_l"] })]
+    );
+}
+
+/// The currency lock's hook for fuel stops: until step 5 a car has no stops,
+/// so the currency always changes here.
+// TODO(step 5): add a stop to the car and expect `409 currency_locked` for a
+// different currency (the same currency still passes).
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_currency_changes_while_the_car_has_no_stops(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let car = seed_car(&pool, owner, "Golf").await;
+    let app = app(pool.clone());
+    let token = login(&app, "owner", PASSWORD).await;
+    let path = format!("/api/v1/cars/{car}");
+    let reply = send(
+        &app,
+        "PUT",
+        &path,
+        &token,
+        Some(json!({ "version": 1, "name": "Golf", "fuel_type": "petrol", "currency": "EUR" })),
+    )
+    .await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["currency"], "EUR");
+    let reply = send(
+        &app,
+        "PUT",
+        &path,
+        &token,
+        Some(json!({ "version": 2, "name": "Golf", "fuel_type": "petrol", "currency": "eur" })),
+    )
+    .await;
+    reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        field_codes(&reply),
+        BTreeSet::from([("currency".into(), "unknown_currency".into())])
+    );
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_deleted_car_disappears_for_everyone(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let member = user(&pool, "member").await;
+    let car = seed_car(&pool, owner, "Golf").await;
+    seed_member(&pool, car, member, "member").await;
+    // An open car invitation (the sharing API comes later) ends with the car.
+    sqlx::query(
+        "INSERT INTO invitations (token_hash, kind, car_id, role, created_by, expires_at)
+         VALUES ($1, 'car', $2, 'member', $3, now() + interval '7 days')",
+    )
+    .bind(vec![7_u8; 32])
+    .bind(car)
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = app(pool.clone());
+    let owner_token = login(&app, "owner", PASSWORD).await;
+    let member_token = login(&app, "member", PASSWORD).await;
+    let path = format!("/api/v1/cars/{car}");
+
+    send(&app, "DELETE", &path, &owner_token, None)
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    for token in [&owner_token, &member_token] {
+        get_as(&path, token)
+            .send(&app)
+            .await
+            .assert(StatusCode::NOT_FOUND);
+        let list = get_as("/api/v1/cars", token).send(&app).await;
+        assert_eq!(list.json, json!([]));
+    }
+    send(&app, "DELETE", &path, &owner_token, None)
+        .await
+        .assert(StatusCode::NOT_FOUND);
+
+    let (deleted, version): (bool, i32) =
+        sqlx::query_as("SELECT deleted_at IS NOT NULL, version FROM cars WHERE id = $1")
+            .bind(car)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(deleted, "soft delete: the row stays until it is purged");
+    assert_eq!(version, 2);
+    let open: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM invitations WHERE car_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(car)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(open, 0);
+    let detail: Value =
+        sqlx::query_scalar("SELECT detail FROM audit_log WHERE action = 'car_deleted'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(detail, json!({ "invitations_revoked": 1 }));
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn plates_are_added_changed_ordered_and_removed(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let car = seed_car(&pool, owner, "Golf").await;
+    let app = app(pool.clone());
+    let token = login(&app, "owner", PASSWORD).await;
+    let plates = format!("/api/v1/cars/{car}/plates");
+
+    let first = send(
+        &app,
+        "POST",
+        &plates,
+        &token,
+        Some(json!({ "plate": " zh  123 ", "note": "Summer" })),
+    )
+    .await;
+    first.assert(StatusCode::CREATED);
+    assert_eq!(first.json["plate"], "ZH 123");
+    assert_eq!(first.json["note"], "Summer");
+    assert_eq!(first.json["position"], 0);
+    let second = send(
+        &app,
+        "POST",
+        &plates,
+        &token,
+        Some(json!({ "plate": "ZH 456", "note": "" })),
+    )
+    .await;
+    assert_eq!(second.json["position"], 1);
+    assert_eq!(second.json["note"], Value::Null);
+    let third = send(
+        &app,
+        "POST",
+        &plates,
+        &token,
+        Some(json!({ "plate": "ZH 789" })),
+    )
+    .await;
+    assert_eq!(third.json["position"], 2);
+
+    // The same plate twice is one plate.
+    let reply = send(
+        &app,
+        "POST",
+        &plates,
+        &token,
+        Some(json!({ "plate": "Zh 123" })),
+    )
+    .await;
+    reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        field_codes(&reply),
+        BTreeSet::from([("plate".into(), "taken".into())])
+    );
+    for (body, field, code) in [
+        (json!({ "plate": "  " }), "plate", "required"),
+        (json!({ "plate": "A".repeat(21) }), "plate", "too_long"),
+        (json!({ "plate": "A\u{200b}B" }), "plate", "invalid"),
+        (
+            json!({ "plate": "AB", "note": "n".repeat(101) }),
+            "note",
+            "too_long",
+        ),
+    ] {
+        let reply = send(&app, "POST", &plates, &token, Some(body)).await;
+        assert_eq!(
+            field_codes(&reply),
+            BTreeSet::from([(field.into(), code.into())])
+        );
+    }
+
+    // Move the last plate to the top and rename it.
+    let third_id = id_of(&third);
+    let reply = send(
+        &app,
+        "PUT",
+        &format!("{plates}/{third_id}"),
+        &token,
+        Some(json!({ "plate": "ZH 790", "position": 0 })),
+    )
+    .await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["plate"], "ZH 790");
+    assert_eq!(reply.json["position"], 0);
+    // A rename to another plate of the car is refused.
+    let reply = send(
+        &app,
+        "PUT",
+        &format!("{plates}/{third_id}"),
+        &token,
+        Some(json!({ "plate": "ZH 456" })),
+    )
+    .await;
+    assert_eq!(
+        field_codes(&reply),
+        BTreeSet::from([("plate".into(), "taken".into())])
+    );
+
+    let list = get_as(&plates, &token).send(&app).await;
+    let order: Vec<(&str, i64)> = list
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["plate"].as_str().unwrap(),
+                p["position"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(order, [("ZH 790", 0), ("ZH 123", 1), ("ZH 456", 2)]);
+
+    // Removing one closes the gap.
+    send(
+        &app,
+        "DELETE",
+        &format!("{plates}/{}", id_of(&first)),
+        &token,
+        None,
+    )
+    .await
+    .assert(StatusCode::NO_CONTENT);
+    let list = get_as(&plates, &token).send(&app).await;
+    let order: Vec<(&str, i64)> = list
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["plate"].as_str().unwrap(),
+                p["position"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(order, [("ZH 790", 0), ("ZH 456", 1)]);
+
+    // At most 10 plates.
+    for n in 0..8 {
+        send(
+            &app,
+            "POST",
+            &plates,
+            &token,
+            Some(json!({ "plate": format!("P {n}") })),
+        )
+        .await
+        .assert(StatusCode::CREATED);
+    }
+    let reply = send(
+        &app,
+        "POST",
+        &plates,
+        &token,
+        Some(json!({ "plate": "ONE MORE" })),
+    )
+    .await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "too_many_plates");
+    assert!(
+        audit_actions(&pool)
+            .await
+            .contains(&"car_updated".to_owned())
+    );
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_owner_is_never_a_member_and_cannot_be_deleted(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let other = user(&pool, "other").await;
+    let car = seed_car(&pool, owner, "Golf").await;
+    let error =
+        sqlx::query("INSERT INTO car_members (car_id, user_id, role) VALUES ($1, $2, 'member')")
+            .bind(car)
+            .bind(owner)
+            .execute(&pool)
+            .await
+            .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    // A transfer to a member must end the membership first.
+    seed_member(&pool, car, other, "member").await;
+    let error = sqlx::query("UPDATE cars SET owner_id = $2 WHERE id = $1")
+        .bind(car)
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    // A user who owns cars cannot be deleted (section 7); a member can.
+    let error = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    // `ON DELETE RESTRICT` answers with restrict_violation.
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23001"),
+        "{error:?}"
+    );
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+async fn me(app: &Router, token: &str) -> Value {
+    let reply = get_as("/api/v1/me", token).send(app).await;
+    reply.assert(StatusCode::OK);
+    reply.json
+}
+
+async fn patch_me(app: &Router, token: &str, body: Value) -> Reply {
+    call(Method::PATCH, "/api/v1/me")
+        .token(token)
+        .json(&body)
+        .send(app)
+        .await
+}
+
+/// A user needs no car; the first car becomes the default by itself, a second
+/// one does not take its place.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_first_car_becomes_the_default(pool: PgPool) {
+    user(&pool, "driver").await;
+    let app = app(pool.clone());
+    let token = login(&app, "driver", PASSWORD).await;
+    let reply = me(&app, &token).await;
+    assert_eq!(reply["default_car_id"], Value::Null);
+    assert_eq!(reply["default_currency"], Value::Null);
+
+    let first = id_of(
+        &create_car(
+            &app,
+            &token,
+            json!({ "name": "First", "fuel_type": "petrol" }),
+        )
+        .await,
+    );
+    assert_eq!(me(&app, &token).await["default_car_id"], first.to_string());
+    create_car(
+        &app,
+        &token,
+        json!({ "name": "Second", "fuel_type": "petrol" }),
+    )
+    .await;
+    assert_eq!(me(&app, &token).await["default_car_id"], first.to_string());
+}
+
+/// Deleting the default car: the only remaining car takes its place, with
+/// several none is chosen.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_deleted_default_falls_back_to_the_only_car_left(pool: PgPool) {
+    let driver = user(&pool, "driver").await;
+    let a = seed_car(&pool, driver, "A").await;
+    let b = seed_car(&pool, driver, "B").await;
+    let c = seed_car(&pool, driver, "C").await;
+    assert_eq!(default_car(&pool, driver).await, Some(a));
+    let app = app(pool.clone());
+    let token = login(&app, "driver", PASSWORD).await;
+
+    send(&app, "DELETE", &format!("/api/v1/cars/{a}"), &token, None)
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    assert_eq!(
+        default_car(&pool, driver).await,
+        None,
+        "two left: none chosen"
+    );
+    send(&app, "DELETE", &format!("/api/v1/cars/{b}"), &token, None)
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    assert_eq!(
+        default_car(&pool, driver).await,
+        Some(c),
+        "one left: that one"
+    );
+    send(&app, "DELETE", &format!("/api/v1/cars/{c}"), &token, None)
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    assert_eq!(
+        default_car(&pool, driver).await,
+        None,
+        "no car at all is fine"
+    );
+    assert_eq!(me(&app, &token).await["default_car_id"], Value::Null);
+}
+
+/// Shared cars count like owned ones: an invited user without a car of their
+/// own gets the shared one, and loses it with the membership or the car.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn shared_cars_take_part_in_the_default(pool: PgPool) {
+    let owner = user(&pool, "owner").await;
+    let guest = user(&pool, "guest").await;
+    let shared = seed_car(&pool, owner, "Shared").await;
+    let other = seed_car(&pool, owner, "Other").await;
+
+    seed_member(&pool, shared, guest, "read_only").await;
+    assert_eq!(default_car(&pool, guest).await, Some(shared));
+    remove_member(&pool, shared, guest).await;
+    assert_eq!(default_car(&pool, guest).await, None, "left or removed");
+
+    // Two shared cars, the default is one of them; the owner deletes it.
+    seed_member(&pool, shared, guest, "member").await;
+    seed_member(&pool, other, guest, "member").await;
+    assert_eq!(default_car(&pool, guest).await, Some(shared));
+    let app = app(pool.clone());
+    let token = login(&app, "owner", PASSWORD).await;
+    send(
+        &app,
+        "DELETE",
+        &format!("/api/v1/cars/{shared}"),
+        &token,
+        None,
+    )
+    .await
+    .assert(StatusCode::NO_CONTENT);
+    assert_eq!(default_car(&pool, guest).await, Some(other));
+
+    // A default that is still visible stays when another car comes or goes.
+    let own = seed_car(&pool, guest, "Own").await;
+    assert_eq!(default_car(&pool, guest).await, Some(other));
+    set_default_car(&pool, guest, Some(own)).await;
+    remove_member(&pool, other, guest).await;
+    assert_eq!(default_car(&pool, guest).await, Some(own));
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_default_car_and_currency_are_chosen_with_patch_me(pool: PgPool) {
+    let driver = user(&pool, "driver").await;
+    let stranger = user(&pool, "stranger").await;
+    let mine = seed_car(&pool, driver, "Mine").await;
+    let owner = user(&pool, "owner").await;
+    let shared = seed_car(&pool, owner, "Shared").await;
+    seed_member(&pool, shared, driver, "read_only").await;
+    let foreign = seed_car(&pool, stranger, "Foreign").await;
+    let gone = seed_car(&pool, driver, "Gone").await;
+    sqlx::query("UPDATE cars SET deleted_at = now() WHERE id = $1")
+        .bind(gone)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = app(pool.clone());
+    let token = login(&app, "driver", PASSWORD).await;
+    assert_eq!(default_car(&pool, driver).await, Some(mine));
+
+    let reply = patch_me(&app, &token, json!({ "default_car_id": shared })).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["default_car_id"], shared.to_string());
+    assert_eq!(reply.json["display_name"], "driver", "left out: unchanged");
+
+    for car in [foreign, gone, Uuid::now_v7()] {
+        let reply = patch_me(&app, &token, json!({ "default_car_id": car })).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            field_codes(&reply),
+            BTreeSet::from([("default_car_id".into(), "unknown".into())])
+        );
+    }
+    assert_eq!(default_car(&pool, driver).await, Some(shared));
+
+    // None chosen while two cars are visible.
+    let reply = patch_me(&app, &token, json!({ "default_car_id": null })).await;
+    assert_eq!(reply.json["default_car_id"], Value::Null);
+    // With exactly one visible car, "none" is that car.
+    remove_member(&pool, shared, driver).await;
+    assert_eq!(default_car(&pool, driver).await, Some(mine));
+    let reply = patch_me(&app, &token, json!({ "default_car_id": null })).await;
+    assert_eq!(reply.json["default_car_id"], mine.to_string());
+
+    // Currency: a known code, else refused; null is the instance default again.
+    let reply = patch_me(&app, &token, json!({ "default_currency": "CHF" })).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["default_currency"], "CHF");
+    let reply = patch_me(
+        &app,
+        &token,
+        json!({ "default_currency": "chf", "display_name": "\u{202e}" }),
+    )
+    .await;
+    assert_eq!(
+        field_codes(&reply),
+        BTreeSet::from([
+            ("default_currency".into(), "unknown_currency".into()),
+            ("display_name".into(), "invalid".into()),
+        ])
+    );
+    let reply = patch_me(&app, &token, json!({})).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["default_currency"], "CHF", "left out: unchanged");
+    let reply = patch_me(
+        &app,
+        &token,
+        json!({ "default_currency": null, "display_name": "Driver" }),
+    )
+    .await;
+    assert_eq!(reply.json["default_currency"], Value::Null);
+    assert_eq!(reply.json["display_name"], "Driver");
+    let reply = patch_me(&app, &token, json!({ "default_car": mine })).await;
+    reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+}

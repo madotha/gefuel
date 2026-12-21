@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM car_plates p WHERE p.car_id = c.id) AS \"count!\"\n           FROM cars c WHERE c.id = $1 AND c.owner_id = $2 AND c.deleted_at IS NULL\n           FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "65817dfe2824eb6492fe4bf33fcbee2210f36c3f799afa29cf6f2d136292f77a"
+}

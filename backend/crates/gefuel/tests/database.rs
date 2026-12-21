@@ -1,9 +1,9 @@
-//! The M0 schema as the migrations create it.
+//! The schema as the migrations create it.
 
 use sqlx::PgPool;
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
-async fn migrations_create_exactly_the_m0_tables(pool: PgPool) {
+async fn migrations_create_exactly_these_tables(pool: PgPool) {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT table_name::text FROM information_schema.tables
          WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
@@ -18,6 +18,9 @@ async fn migrations_create_exactly_the_m0_tables(pool: PgPool) {
         [
             "audit_log",
             "auth_identities",
+            "car_members",
+            "car_plates",
+            "cars",
             "instance_settings",
             "invitations",
             "login_failures",

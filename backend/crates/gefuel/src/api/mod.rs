@@ -24,6 +24,7 @@ use crate::{
 
 mod admin;
 mod auth_routes;
+mod cars;
 pub mod extract;
 mod health;
 mod instance;
@@ -50,6 +51,7 @@ mod users;
         (name = "auth", description = "Login (password, then TOTP if it is on; or single sign-on) and logout"),
         (name = "me", description = "The signed-in user's account, sessions, second factor and single sign-on links"),
         (name = "invitations", description = "Invitation links that let a new person create an account"),
+        (name = "cars", description = "The user's cars (owned or shared) and their plates; access per car role"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
 )]
@@ -97,6 +99,11 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(oidc::unlink))
         .routes(routes!(invitations::create, invitations::list))
         .routes(routes!(invitations::revoke))
+        // Car routes: `CarAccess` decides per car (no role 404, too low 403).
+        .routes(routes!(cars::list, cars::create))
+        .routes(routes!(cars::show, cars::update, cars::remove))
+        .routes(routes!(cars::plates, cars::add_plate))
+        .routes(routes!(cars::update_plate, cars::delete_plate))
 }
 
 /// Routes for instance admins, all under `/admin`.

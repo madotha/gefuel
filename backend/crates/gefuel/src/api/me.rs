@@ -27,8 +27,9 @@ use crate::{
         username,
     },
     client_ip::ClientIp,
+    currency,
     db::{self, audit::Action, users::Profile},
-    error::{ApiError, ProblemDoc},
+    error::{ApiError, FieldError, ProblemDoc},
     web::AppState,
 };
 
@@ -53,6 +54,15 @@ pub struct MeResponse {
     /// May create invitations (`POST /invitations`): an instance admin, or
     /// anyone while the instance lets everyone invite.
     pub can_invite: bool,
+    /// The car the app opens with: any car the user can see (owned or
+    /// shared). `None`: no car, or several and none chosen. Kept by the
+    /// server: when the default car is deleted, left or no longer shared with
+    /// the user, the only remaining car takes its place if there is exactly
+    /// one, else none; a user who sees exactly one car and has no default gets
+    /// that one.
+    pub default_car_id: Option<Uuid>,
+    /// The currency new cars get (ISO 4217). `None`: the instance's default.
+    pub default_currency: Option<String>,
 }
 
 impl From<Profile> for MeResponse {
@@ -67,6 +77,8 @@ impl From<Profile> for MeResponse {
             color_mode: profile.color_mode,
             setup_pending: profile.setup_pending,
             can_invite: profile.can_invite,
+            default_car_id: profile.default_car_id,
+            default_currency: profile.default_currency,
         }
     }
 }
@@ -91,26 +103,47 @@ pub async fn me(
     Ok(Json(profile.into()))
 }
 
+/// Present (even as `null`) or left out: `None` when left out.
+fn present<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+/// The fields to change; a field left out stays as it is.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateProfile {
     /// Shown to others. 1 to 100 characters, no control or invisible format
     /// characters; empty means the username. The same rules as at sign-up.
-    pub display_name: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// A car the user can see (owned or shared). `null`: none chosen (a user
+    /// who sees exactly one car gets that one anyway).
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    pub default_car_id: Option<Option<Uuid>>,
+    /// ISO 4217 code in capitals, for new cars. `null`: the instance's default.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub default_currency: Option<Option<String>>,
 }
 
-/// Changes the display name of the signed-in user (the username stays).
-/// Needs no step-up: it only changes how the name is shown.
+/// Changes the signed-in user's display name (the username stays), default
+/// car and default currency; fields left out stay. Needs no step-up: it only
+/// changes how the name is shown and what the app opens with.
 #[utoipa::path(
     patch,
     path = "/me",
     tag = "me",
     request_body = UpdateProfile,
     responses(
-        (status = 200, description = "The account with the new display name", body = MeResponse),
+        (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_car_id`: `unknown` (no car the user can see); `default_currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -118,29 +151,63 @@ pub async fn update(
     user: CurrentUser,
     ApiJson(body): ApiJson<UpdateProfile>,
 ) -> Result<Json<MeResponse>, ApiError> {
-    let typed = check_display_name(Some(&body.display_name))
-        .map_err(|code| ApiError::field("display_name", code))?;
+    let mut errors = Vec::new();
+    let typed_name = match body
+        .display_name
+        .as_deref()
+        .map(|name| check_display_name(Some(name)))
+    {
+        None => None,
+        Some(Ok(typed)) => Some(typed),
+        Some(Err(code)) => {
+            errors.push(FieldError::new("display_name", code));
+            None
+        }
+    };
+    if let Some(Some(code)) = &body.default_currency
+        && !currency::is_known(code)
+    {
+        errors.push(FieldError::new("default_currency", "unknown_currency"));
+    }
+    if !errors.is_empty() {
+        return Err(ApiError::Validation(errors));
+    }
+
     let mut tx = state.pool.begin().await?;
     let profile = db::users::profile(&mut *tx, user.id())
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    let display_name = typed.unwrap_or_else(|| profile.username.clone());
-    if display_name != profile.display_name {
-        db::users::set_display_name(&mut *tx, user.id(), &display_name).await?;
-        db::audit::record(
-            &mut *tx,
-            Some(user.id()),
-            Action::DisplayNameChanged,
-            Some(("user", user.id())),
-            json!({ "from": profile.display_name, "to": display_name }),
-        )
-        .await?;
+    if let Some(Some(car_id)) = body.default_car_id
+        && !db::cars::visible_for_share(&mut *tx, car_id, user.id()).await?
+    {
+        return Err(ApiError::field("default_car_id", "unknown"));
     }
+    if let Some(typed) = typed_name {
+        let display_name = typed.unwrap_or_else(|| profile.username.clone());
+        if display_name != profile.display_name {
+            db::users::set_display_name(&mut *tx, user.id(), &display_name).await?;
+            db::audit::record(
+                &mut *tx,
+                Some(user.id()),
+                Action::DisplayNameChanged,
+                Some(("user", user.id())),
+                json!({ "from": profile.display_name, "to": display_name }),
+            )
+            .await?;
+        }
+    }
+    if let Some(currency) = &body.default_currency {
+        db::users::set_default_currency(&mut *tx, user.id(), currency.as_deref()).await?;
+    }
+    if let Some(car_id) = body.default_car_id {
+        db::users::set_default_car(&mut *tx, user.id(), car_id).await?;
+        db::cars::settle_default_car(&mut *tx, user.id()).await?;
+    }
+    let profile = db::users::profile(&mut *tx, user.id())
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
     tx.commit().await?;
-    Ok(Json(MeResponse {
-        display_name,
-        ..profile.into()
-    }))
+    Ok(Json(profile.into()))
 }
 
 #[derive(Deserialize, ToSchema)]

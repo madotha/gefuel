@@ -6,11 +6,11 @@
 |---|---|---|
 | Name / nickname | Yes | |
 | Fuel type (petrol, diesel, electric, ...) | Yes | |
-| Plate(s) | No | Several allowed (swapped or seasonal plates) |
+| Plate(s) | No | Several allowed (swapped or seasonal plates), up to 10, each with an optional note |
 | Tank size (litres) | No | Plausibility check for typos |
 | Photo | No | Good-looking placeholder if none or removed |
 | Purchase date and odometer | No | |
-| Units and currency | Inherited | From the user's defaults at creation, editable |
+| Units and currency | Inherited | Currency from the user's default at creation, else the instance's; editable only while the car has no stops. Units are km and litres until other units come |
 
 ## Fuel stop
 

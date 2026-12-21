@@ -986,6 +986,589 @@
         }
       }
     },
+    "/api/v1/cars": {
+      "get": {
+        "tags": [
+          "cars"
+        ],
+        "summary": "The cars the user owns or is a member of, by name, each with the user's\nrole. Deleted cars are not listed. An empty list is normal: a user needs no\ncar (an invited user may wait for a shared one).",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "The cars, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CarResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "cars"
+        ],
+        "summary": "Creates a car owned by the signed-in user. A user who had no car (or whose\ndefault car is gone) and now sees exactly this one gets it as default car.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CarResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`name`: `required`, `too_long`, `invalid`; `tank_capacity_l`, `purchase_odometer_km`: `invalid`, `too_many_decimals`, `out_of_range`; `purchase_date`: `invalid`, `out_of_range`; `currency`: `unknown_currency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cars/{car_id}": {
+      "get": {
+        "tags": [
+          "cars"
+        ],
+        "operationId": "show",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The car with its plates and the user's role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CarResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such car, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "cars"
+        ],
+        "summary": "Replaces the car's fields (owner only). The `version` must be the current\none, else `409 version_conflict` with the current car in `current`. The\ncurrency can change only while the car has no fuel stops.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The car as it is now (new `version`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CarResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner edits the car",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict`: changed in the meantime (`current` holds the car as it is now); `currency_locked`: the car has fuel stops",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As at creation; `currency`: `unknown_currency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "cars"
+        ],
+        "summary": "Deletes the car (owner only). It disappears for everyone at once and is\npurged after 30 days. Open invitations to it end. Everyone whose default\ncar it was gets their only remaining car as default if they see exactly\none, else none.",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner deletes the car",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cars/{car_id}/plates": {
+      "get": {
+        "tags": [
+          "cars"
+        ],
+        "operationId": "plates",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plates, in order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlateResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "cars"
+        ],
+        "summary": "Adds a plate at the end of the list (owner only). At most 10 per car.",
+        "operationId": "add_plate",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner changes plates",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_plates`: remove one first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`plate`: `required`, `too_long`, `invalid`, `taken` (the car has it already); `note`: `too_long`, `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cars/{car_id}/plates/{plate_id}": {
+      "put": {
+        "tags": [
+          "cars"
+        ],
+        "summary": "Changes a plate (owner only). A plate ID of another car is not found.",
+        "operationId": "update_plate",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plate_id",
+            "in": "path",
+            "description": "The plate",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The plate as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner changes plates",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As when adding one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "cars"
+        ],
+        "summary": "Removes a plate (owner only). A plate ID of another car is not found.",
+        "operationId": "delete_plate",
+        "parameters": [
+          {
+            "name": "car_id",
+            "in": "path",
+            "description": "The car",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plate_id",
+            "in": "path",
+            "description": "The plate",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner changes plates",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -1442,7 +2025,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Changes the display name of the signed-in user (the username stays).\nNeeds no step-up: it only changes how the name is shown.",
+        "summary": "Changes the signed-in user's display name (the username stays), default\ncar and default currency; fields left out stay. Needs no step-up: it only\nchanges how the name is shown and what the app opens with.",
         "operationId": "update",
         "requestBody": {
           "content": {
@@ -1456,7 +2039,7 @@
         },
         "responses": {
           "200": {
-            "description": "The account with the new display name",
+            "description": "The account as it is now",
             "content": {
               "application/json": {
                 "schema": {
@@ -1486,7 +2069,7 @@
             }
           },
           "422": {
-            "description": "`display_name`: `too_long`, `invalid`",
+            "description": "`display_name`: `too_long`, `invalid`; `default_car_id`: `unknown` (no car the user can see); `default_currency`: `unknown_currency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2507,6 +3090,96 @@
           }
         }
       },
+      "CarResponse": {
+        "type": "object",
+        "description": "A car as the signed-in user sees it.",
+        "required": [
+          "id",
+          "name",
+          "fuel_type",
+          "currency",
+          "version",
+          "role",
+          "owner_display_name",
+          "plates",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code; statistics are shown in it. Changeable only while the\ncar has no fuel stops."
+          },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner_display_name": {
+            "type": "string"
+          },
+          "plates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlateResponse"
+            },
+            "description": "In `position` order."
+          },
+          "purchase_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`YYYY-MM-DD`."
+          },
+          "purchase_odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kilometres, decimal string (up to 1 decimal)."
+          },
+          "role": {
+            "$ref": "#/components/schemas/CarRole",
+            "description": "The signed-in user's role for this car."
+          },
+          "tank_capacity_l": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Litres, decimal string (up to 2 decimals)."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send it back with an edit."
+          }
+        }
+      },
+      "CarRole": {
+        "type": "string",
+        "description": "A user's role for a car. The order matters: each role can do everything\nthe ones before it can.",
+        "enum": [
+          "read_only",
+          "member",
+          "owner"
+        ]
+      },
       "ChangePassword": {
         "type": "object",
         "required": [
@@ -2533,6 +3206,53 @@
         },
         "additionalProperties": false
       },
+      "CreateCar": {
+        "type": "object",
+        "description": "The fields of a new car.",
+        "required": [
+          "name",
+          "fuel_type"
+        ],
+        "properties": {
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 4217 code in capitals. Left out: the user's default currency, else\nthe instance's."
+          },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType"
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 100 characters (surrounding spaces are removed), no control or\ninvisible format characters."
+          },
+          "purchase_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`YYYY-MM-DD`, from 1886-01-01 to tomorrow."
+          },
+          "purchase_odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kilometres as a decimal string, 0 or more, below 10 000 000, up to 1\ndecimal."
+          },
+          "tank_capacity_l": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Litres as a decimal string, more than 0 and at most 1000, up to 2\ndecimals."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateInvitation": {
         "type": "object",
         "properties": {
@@ -2542,6 +3262,27 @@
               "null"
             ],
             "description": "Who it is for (1 to 100 characters, no control characters), so the\nlist can be told apart. Only the creator and admins see it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatePlate": {
+        "type": "object",
+        "description": "A new plate.",
+        "required": [
+          "plate"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is for (e.g. \"summer\"), 1 to 100 characters; empty means none."
+          },
+          "plate": {
+            "type": "string",
+            "description": "1 to 20 characters; stored trimmed, runs of spaces as one, in\ncapitals. Unique per car."
           }
         },
         "additionalProperties": false
@@ -2607,6 +3348,17 @@
             "type": "string"
           }
         }
+      },
+      "FuelType": {
+        "type": "string",
+        "description": "What the car runs on. `electric` joins with kWh support.",
+        "enum": [
+          "petrol",
+          "diesel",
+          "lpg",
+          "cng",
+          "other"
+        ]
       },
       "Health": {
         "type": "object",
@@ -2863,6 +3615,21 @@
           "color_mode": {
             "type": "string"
           },
+          "default_car_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The car the app opens with: any car the user can see (owned or\nshared). `None`: no car, or several and none chosen. Kept by the\nserver: when the default car is deleted, left or no longer shared with\nthe user, the only remaining car takes its place if there is exactly\none, else none; a user who sees exactly one car and has no default gets\nthat one."
+          },
+          "default_currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The currency new cars get (ISO 4217). `None`: the instance's default."
+          },
           "display_name": {
             "type": "string"
           },
@@ -2913,6 +3680,36 @@
           "break_glass"
         ]
       },
+      "PlateResponse": {
+        "type": "object",
+        "description": "One plate of a car.",
+        "required": [
+          "id",
+          "plate",
+          "position"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plate": {
+            "type": "string",
+            "description": "In capitals, spaces as typed (runs of spaces collapsed)."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 is shown first."
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "The error body as documented in the `OpenAPI` document\n(`application/problem+json`, RFC 9457). Only for the documentation; the\nresponse itself is built from [`Problem`].",
@@ -2934,6 +3731,13 @@
           "code": {
             "type": "string",
             "description": "Stable, `snake_case`; clients translate it."
+          },
+          "current": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Only for `version_conflict`: the row as it is now (the same shape as\nthe resource's normal answer)."
           },
           "errors": {
             "type": [
@@ -3191,6 +3995,54 @@
           }
         }
       },
+      "UpdateCar": {
+        "type": "object",
+        "description": "All editable fields of a car, and the version they replace.",
+        "required": [
+          "version",
+          "name",
+          "fuel_type",
+          "currency"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "A different currency only while the car has no fuel stops (else `409\ncurrency_locked`)."
+          },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType"
+          },
+          "name": {
+            "type": "string",
+            "description": "Same rules as at creation."
+          },
+          "purchase_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "purchase_odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tank_capacity_l": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` of the car as read."
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateInstanceSettings": {
         "type": "object",
         "description": "The basic settings (setup wizard step 2, later the admin settings).",
@@ -3243,14 +4095,58 @@
         },
         "additionalProperties": false
       },
-      "UpdateProfile": {
+      "UpdatePlate": {
         "type": "object",
+        "description": "A plate's new text, note and (optionally) place in the list.",
         "required": [
-          "display_name"
+          "plate"
         ],
         "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plate": {
+            "type": "string"
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The new place, 0 first; past the end means last. Left out: stays.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateProfile": {
+        "type": "object",
+        "description": "The fields to change; a field left out stays as it is.",
+        "properties": {
+          "default_car_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A car the user can see (owned or shared). `null`: none chosen (a user\nwho sees exactly one car gets that one anyway)."
+          },
+          "default_currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 4217 code in capitals, for new cars. `null`: the instance's default."
+          },
           "display_name": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Shown to others. 1 to 100 characters, no control or invisible format\ncharacters; empty means the username. The same rules as at sign-up."
           }
         },
@@ -3296,6 +4192,10 @@
     {
       "name": "invitations",
       "description": "Invitation links that let a new person create an account"
+    },
+    {
+      "name": "cars",
+      "description": "The user's cars (owned or shared) and their plates; access per car role"
     },
     {
       "name": "admin",

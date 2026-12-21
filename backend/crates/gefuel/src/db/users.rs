@@ -46,6 +46,10 @@ pub struct Profile {
     /// May create invitations: an admin, or anyone while `invite_new_users`
     /// is `everyone`.
     pub can_invite: bool,
+    /// The default car, only while the user can see it.
+    pub default_car_id: Option<Uuid>,
+    /// The user's own default currency; `None`: the instance's.
+    pub default_currency: Option<String>,
 }
 
 pub async fn profile(
@@ -57,7 +61,10 @@ pub async fn profile(
         r#"SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,
                   u.color_mode, u.password_changed_at,
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
-                  (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!"
+                  (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
+                  (SELECT a.car_id FROM car_access a
+                   WHERE a.user_id = u.id AND a.car_id = u.default_car_id) AS default_car_id,
+                  u.default_currency
            FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
         id,
     )
@@ -278,6 +285,40 @@ pub async fn set_display_name(
         "UPDATE users SET display_name = $2 WHERE id = $1",
         id,
         display_name,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Sets the default car (already checked: one the user can see). Follow it
+/// with `db::cars::settle_default_car`, which also fills in `None` when the
+/// user sees exactly one car.
+pub async fn set_default_car(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    car_id: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET default_car_id = $2 WHERE id = $1",
+        id,
+        car_id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Sets the user's default currency (already checked); `None`: the instance's.
+pub async fn set_default_currency(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    currency: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET default_currency = $2 WHERE id = $1",
+        id,
+        currency,
     )
     .execute(executor)
     .await?;

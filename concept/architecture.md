@@ -300,9 +300,10 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `cars` | `id`, `owner_id` FK users, `name`, `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `tank_capacity_l`, `currency`, `distance_unit`, `volume_unit`, `purchase_date`, `purchase_odometer_km`, `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support |
-| `car_plates` | `id`, `car_id` FK, `plate`, `note`, `position`, unique (`car_id`, `plate`) | Several plates per car |
-| `car_members` | `car_id`, `user_id`, `role` (`member`, `read_only`), `invited_by`; PK (`car_id`, `user_id`) | The owner is not in this table |
+| `cars` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
+| `car_plates` | `id`, `car_id` FK cascade, `plate` (1 to 20; trimmed, runs of spaces as one, capitals), `note` (1 to 100), `position` (0 to 99), unique (`car_id`, `plate`) | Several plates per car, at most 10 (checked by the app); positions are kept gap-free |
+| `car_members` | `car_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`car_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
+| `car_access` (view) | `car_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `cars` plus `car_members`, deleted cars left out. The one definition of who sees which car; `CarAccess`, the car list and the default car read it |
 | `fuel_stops` | see below | |
 | `exchange_rates` | `rate_date`, `currency`, `eur_rate` NUMERIC(18,8), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published |
 
@@ -330,6 +331,20 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `station_name`, `station_lat`, `station_lon`, `station_osm_id` | text, NUMERIC(9,6) x2, text; all nullable | Latitude and longitude both or neither; `station_osm_id` is filled from M3 |
 | `tags`, `note` | text[] (max 10), text | |
 | `created_by`, `updated_by`, `version`, `deleted_at` | | Index (`car_id`, `occurred_at`) where not deleted |
+
+**The default car** (`users.default_car_id`, FK to `cars`, set null when a car is purged) is any car the user can
+see, owned or shared; a user may have no car at all (an invited user waits for a shared car or adds their own).
+The database keeps the rule in one function, `settle_default_car`, which triggers run whenever a car is created,
+deleted, restored or changes owner and whenever a membership starts or ends (so leaving a car and being removed
+from it are covered without the sharing code doing anything):
+
+- a default the user can still see stays;
+- otherwise the user's only visible car becomes the default if there is exactly one, else there is none.
+
+`PATCH /me` accepts only a car the user can see (locked `FOR SHARE` while the request runs, so a concurrent
+delete waits); `null` means "none chosen", which for a user with exactly one car is that car. `GET /me` reports
+the default only while the user can see it. *Why in the database: deleting, leaving, removing, transferring and the
+purge job all change visibility; a rule kept in one place cannot be forgotten in one of them.*
 
 **Later, shape fixed now**
 
@@ -765,7 +780,10 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Users, invitations to the instance, instance settings, audit log | no | no | no | yes |
 
 - An instance admin sees how many cars a user has, never their contents.
-- A user who owns cars cannot be deleted until the cars are transferred or deleted.
+- A user who owns cars cannot be deleted until the cars are transferred or deleted (`cars.owner_id` is
+  `ON DELETE RESTRICT`; a deleted car counts until it is purged).
+- Deleting a car (owner only) is soft: it disappears for every member at once, open invitations to it end, and
+  the default car of everyone who had it follows the rule in section 4.
 
 ### One place that decides
 
@@ -773,8 +791,12 @@ edge cases; `testdata/calc/*.json` is the full list.
   A layer on the whole API rejects anything not in the public list without a valid principal.
 - Handlers get access through extractor types, so the check is in the function signature:
   `CurrentUser`, `AdminUser`, and `CarAccess<Read>`, `CarAccess<Write>`, `CarAccess<Own>`.
-- All car data lives under `/api/v1/cars/{car_id}/...`. `CarAccess` loads the role of the principal for that car:
-  no role gives **404** (the car's existence is not revealed), a role that is too low gives 403.
+- All car data lives under `/api/v1/cars/{car_id}/...`. `CarAccess` loads the role of the principal for that car
+  from the view `car_access` (owner and members; deleted cars have no roles): no role gives **404** (the car's
+  existence is not revealed), a role that is too low gives 403. Writes that need the owner also filter on
+  `owner_id`, so a transfer between the check and the write finds nothing.
+- Audit entries about cars name the car by ID and list changed field names only, never values: admins read the
+  audit log and must not see car contents.
 - Database functions for car data take a `CarAccess` value, not a bare car ID, and that value can only be created
   by the extractor. Child rows are always fetched with `WHERE id = $1 AND car_id = $2`. *Why: a handler that forgot
   the check does not compile, and an ID from another car finds nothing.*
