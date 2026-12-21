@@ -25,6 +25,7 @@ deploy
 scripts
 testdata
 data
+**/*.dump
 logs
 *.log
 frontend/test-results

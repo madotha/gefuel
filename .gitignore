@@ -25,6 +25,7 @@ data/
 *.db-*
 *.sqlite
 *.sqlite3
+*.dump
 logs/
 *.log
 

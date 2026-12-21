@@ -15,6 +15,26 @@
 ## Updates
 
 - Instances follow a major-version image tag, so a breaking release never arrives with a plain pull.
+- An update is safe to try and to take back: the previous release must start on the updated database.
+  `./dev upgrade-check` (part of `./dev ci`) proves both ways with made-up data.
+  Exception: releases 0.1.0 to 0.1.3 refuse a database with newer migrations; going back to them means restoring the
+  dump from before the update.
+
+### Try an update on a copy of the real data
+
+Before a release (or before updating an instance to a version built from source), on a machine with a checkout of
+the new version:
+
+1. Take a fresh dump on the instance: `docker compose --profile backup run --rm --no-deps -e BACKUP_ONCE=1 backup`
+   writes `backup/daily/gefuel-<date>.dump` (mode 600, owned by root).
+2. If your user cannot reach that file, copy it to a private folder outside the checkout.
+3. `./dev migrate-check <path to the dump>`. It restores the dump into a throwaway database, starts the new version
+   on it and checks: healthy, all migrations applied, no rows lost or added in the existing tables, all constraints
+   and indexes valid, smoke checks. The last line is `migrate-check: passed` or `migrate-check: FAILED` (exit code 1).
+4. Delete the copy of the dump.
+
+The instance is not touched. The dump is mounted read-only into a container without network; the restored data is
+deleted at the end, and nothing prints row contents (error messages leave values out).
 
 ## Releases
 

@@ -69,8 +69,23 @@ Checks
                   smoke checks, generated secrets (modes, not in the log),
                   restart keeps the key, one backup. Builds gefuel:dev first
                   unless an image is given. QUICKSTART_PORT (default 18080)
-  ci              The single gate: check + test + audit + e2e. Run it before
-                  every merge. On success with a clean working tree it records
+  upgrade-check [version] [image]
+                  Is the update from the previous release safe? Starts the published
+                  image of that release (default: the newest vX.Y.Z tag in this history
+                  that is not the version in preparation; pulled if missing) on an empty
+                  database, fills it through its API with made-up data (two users, an
+                  open and a used invitation), starts this checkout's image on the same
+                  database and checks data, sessions and sign-in; then the previous
+                  image again, which must still start and work (the way back)
+  migrate-check <dump> [image]
+                  Tries this checkout's migrations on a backup: restores the dump into a
+                  throwaway database, starts this checkout's image on it and checks
+                  health, row counts, constraints and the smoke checks. The dump is only
+                  read, and no row contents are printed.
+                  Both build gefuel:dev first unless an image is given, have no network
+                  and remove their containers and data at the end, also on Ctrl-C
+  ci              The single gate: check + test + audit + e2e + upgrade-check. Run it
+                  before every merge. On success with a clean working tree it records
                   the checked tree hash, which the pre-push hook looks for
   hooks           Install the pre-push hook (scripts/hooks/pre-push) into this
                   repository; an existing different hook is saved as pre-push.bak
@@ -443,6 +458,295 @@ e2e_browser_tests() {
   return "$failed"
 }
 
+# --- Update checks (migrate-check, upgrade-check) ---------------------------------
+# Both run a throwaway database and app: the database container has no network at all,
+# the app and the curl container join its network namespace, so they reach each other on
+# localhost and nothing else, and no port, network or subnet is needed. The data lives in
+# the container's anonymous volume, which goes with it; nothing is written on the host.
+# The names carry this process's id, so throwaway_remove only meets what this run created.
+
+# throwaway_start <label> [docker run flags for the database...]
+throwaway_start() {
+  THROWAWAY="$(env_value COMPOSE_PROJECT_NAME gefuel)-$1-$$"
+  shift
+  trap throwaway_remove EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # New for every run; exported for `docker run -e NAME`, so they are on no command line.
+  export POSTGRES_PASSWORD SECRET_KEY INITIAL_ADMIN_PASSWORD DATABASE_PASSWORD
+  POSTGRES_PASSWORD="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+  DATABASE_PASSWORD="$POSTGRES_PASSWORD"
+  INITIAL_ADMIN_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+  SECRET_KEY="$(head -c 32 /dev/urandom | base64)"
+  # The install's PostgreSQL. No log: its error details can quote rows.
+  local image i
+  image="$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' deploy/compose.yaml | sed -n 1p)"
+  docker run -d --name "$THROWAWAY-db" --network none --log-driver none \
+    --memory 512m --cpus 2 --pids-limit 200 --shm-size 128m \
+    -e POSTGRES_USER=gefuel -e POSTGRES_DB=gefuel -e POSTGRES_PASSWORD "$@" "$image" >/dev/null || return 1
+  # The checks run in here; /state (in memory) keeps their passwords and cookies.
+  docker run -d --name "$THROWAWAY-curl" --init --network "container:$THROWAWAY-db" --memory 64m --pids-limit 32 \
+    --cap-drop ALL --read-only --tmpfs /tmp:size=8m,mode=1777 --tmpfs /state:size=8m,mode=1777 \
+    -e INITIAL_ADMIN_PASSWORD -v "$ROOT/scripts:/scripts:ro" \
+    --entrypoint sleep "$CURL_IMAGE" infinity >/dev/null || return 1
+  # Over TCP: during its first start the image listens on the socket only.
+  for (( i = 0; i < 60; i++ )); do
+    docker exec "$THROWAWAY-db" pg_isready -q -h 127.0.0.1 -U gefuel -d gefuel 2>/dev/null && return 0
+    sleep 1
+  done
+  echo "  FAIL the throwaway database did not start within 60 s" >&2
+  return 1
+}
+
+throwaway_remove() {
+  trap - EXIT INT TERM
+  [[ -n "${THROWAWAY:-}" ]] || return 0
+  docker rm -fv "$THROWAWAY-app" "$THROWAWAY-curl" "$THROWAWAY-db" >/dev/null 2>&1 || true
+  THROWAWAY=
+}
+
+throwaway_sql() { # <query>
+  docker exec "$THROWAWAY-db" psql -X -q -A -t -v ON_ERROR_STOP=1 -U gefuel -d gefuel -c "$1"
+}
+
+# Cuts what could quote a value of a row out of error messages.
+hide_values() {
+  sed -E -e '/DETAIL:|CONTEXT:|Command was:|GEFUEL FIRST RUN/d' \
+    -e 's/(invalid input|out of range|too long|malformed)([^:]*): .*/\1\2: (value hidden)/' -e 's/^/       /'
+}
+
+# throwaway_app <image>: (re)starts the app with this image on the database and waits
+# until it is healthy (at most 120 s). On failure its errors are in APP_ERROR.
+throwaway_app() {
+  local state="" i log
+  APP_ERROR=
+  if docker container inspect "$THROWAWAY-app" >/dev/null 2>&1; then
+    docker stop --time 10 "$THROWAWAY-app" >/dev/null
+    docker rm -v "$THROWAWAY-app" >/dev/null
+  fi
+  # Hardened and limited like the app in deploy/compose.yaml.
+  docker run -d --name "$THROWAWAY-app" --network "container:$THROWAWAY-db" \
+    --memory 256m --cpus 2 --pids-limit 128 --read-only --tmpfs /tmp:size=16m --cap-drop ALL \
+    --security-opt no-new-privileges:true --health-interval 2s \
+    -e DATABASE_URL=postgres://gefuel@127.0.0.1:5432/gefuel -e DATABASE_PASSWORD -e SECRET_KEY \
+    -e INITIAL_ADMIN_PASSWORD -e PUBLIC_URL=http://localhost:8080 -e LOG_FORMAT=json \
+    "$1" >/dev/null || { APP_ERROR="       docker could not start $1"; return 1; }
+  for (( i = 0; i < 120; i++ )); do
+    state="$(docker inspect "$THROWAWAY-app" --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}')"
+    case "$state" in
+      "running healthy") return 0 ;;
+      running*|created*) sleep 1 ;;
+      *) break ;;
+    esac
+  done
+  log="$(docker logs "$THROWAWAY-app" 2>&1 || true)"
+  APP_ERROR="$( { grep '"level":"ERROR"' <<<"$log" || tail -n 5 <<<"$log"; } | hide_values)"
+  return 1
+}
+
+# throwaway_check <script in scripts/> <arguments...>: runs it against the app.
+throwaway_check() {
+  local script="$1"; shift
+  docker exec "$THROWAWAY-curl" sh "/scripts/$script" "$@"
+}
+
+# One line "<table> <number of rows>" per table, without sqlx's own.
+row_counts() {
+  throwaway_sql "SELECT c.relname || ' ' || (xpath('/row/n/text()', query_to_xml(
+      format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND n.nspname = 'public' AND c.relname <> '_sqlx_migrations'
+    ORDER BY c.relname"
+}
+
+applied_migrations() {
+  throwaway_sql "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version"
+}
+
+count_lines() { grep -c . <<<"$1" || true; }
+
+# compare_counts <counts before> <counts after> <migrations before>: every table is still
+# there with as many rows. Two exceptions: audit_log may grow (the app writes to it), and
+# a migration that changes rows on purpose names each table in a comment line:
+#   -- migrate-check: rows may change: <table>
+compare_counts() {
+  local file version table before after announced="" bad=0
+  [[ -n "$1" ]] || { echo "  FAIL there was no table before the update" >&2; return 1; }
+  for file in backend/migrations/*.sql; do
+    version="$(basename "$file")"; version="${version%%_*}"
+    grep -qx "$version" <<<"$3" \
+      || announced+="$(sed -n 's/^-- migrate-check: rows may change: *\([a-z0-9_]*\) *$/\1/p' "$file")"$'\n'
+  done
+  while read -r table before; do
+    after="$(awk -v t="$table" '$1 == t {print $2}' <<<"$2")"
+    [[ "$after" != "$before" ]] || continue
+    if grep -qx "$table" <<<"$announced"; then
+      echo "  ok   $table: $before rows before, ${after:-table gone} after (announced by a migration)"
+    elif [[ "$table" == audit_log && -n "$after" ]] && (( after > before )); then
+      echo "  ok   $table: $before rows before, $after after (the app adds entries)"
+    else
+      echo "  FAIL $table: $before rows before, ${after:-table gone} after, and no migration announces it" >&2
+      bad=1
+    fi
+  done <<<"$1"
+  (( bad == 1 )) || echo "  ok   no rows lost or added in the $(count_lines "$1") tables from before"
+  return "$bad"
+}
+
+# Every constraint is validated and every index usable.
+check_constraints() {
+  local invalid
+  invalid="$(throwaway_sql "SELECT 'constraint ' || conname || ' on ' || conrelid::regclass FROM pg_constraint WHERE NOT convalidated
+    UNION ALL SELECT 'index ' || indexrelid::regclass FROM pg_index WHERE NOT indisvalid")" || return 1
+  if [[ -n "$invalid" ]]; then
+    echo "  FAIL not valid: ${invalid//$'\n'/, }" >&2
+    return 1
+  fi
+  echo "  ok   all constraints and indexes are valid"
+}
+
+# ./dev migrate-check <dump> [image]: see the help. Never prints row contents.
+migrate_check() {
+  local dump="${1:-}" image="${2:-}" failed=0
+  [[ -n "$dump" ]] || { echo "Usage: ./dev migrate-check <dump> [image]" >&2; return 2; }
+  [[ -f "$dump" ]] || { echo "migrate-check: no such file (or its folder is closed to you): $dump" >&2; return 2; }
+  dump="$(cd "$(dirname "$dump")" && pwd)/$(basename "$dump")"
+  if [[ -z "$image" ]]; then
+    image_build || return 1
+    image=gefuel:dev
+  fi
+  migrate_check_run "$dump" "$image" || failed=1
+  throwaway_remove
+  [[ $failed -eq 0 ]] || { echo "migrate-check: FAILED" >&2; return 1; }
+  echo "migrate-check: passed"
+}
+
+migrate_check_run() { # <absolute path of the dump> <image>
+  local failed=0 from to out file version missing="" rows_before rows_after done_before done_after
+  echo "==> migrate-check: restore into a throwaway database"
+  # --mount, not -v: a missing file is an error there, not a new directory.
+  throwaway_start migrate-check --mount "type=bind,source=$1,target=/check.dump,readonly" || return 1
+  if ! out="$(docker exec -u 0 "$THROWAWAY-db" pg_restore --list /check.dump 2>/dev/null)"; then
+    echo "  FAIL not a dump in PostgreSQL's custom format, damaged, or from a newer PostgreSQL" >&2
+    return 1
+  fi
+  from="$(sed -n 's/^; *Dumped from database version: \([0-9]*\).*/\1/p' <<<"$out")"
+  to="$(throwaway_sql 'SHOW server_version')"; to="${to%%.*}"
+  [[ "$from" == "$to" ]] || { echo "  FAIL the dump is from PostgreSQL ${from:-?}, the install uses $to" >&2; return 1; }
+  if ! out="$(docker exec -u 0 "$THROWAWAY-db" pg_restore --exit-on-error --no-owner --no-privileges \
+    -U gefuel -d gefuel /check.dump 2>&1)"; then
+    echo "  FAIL the dump does not restore:" >&2
+    { grep '^pg_restore: ' <<<"$out" || true; } | hide_values >&2
+    return 1
+  fi
+  if ! { rows_before="$(row_counts)" && done_before="$(applied_migrations 2>/dev/null)"; }; then
+    echo "  FAIL not a Gefuel database (no record of migrations)" >&2
+    return 1
+  fi
+  echo "  ok   restored (PostgreSQL $from, $(count_lines "$rows_before") tables, $(count_lines "$done_before") migrations)"
+
+  echo "==> migrate-check: start this checkout's app on it ($2)"
+  if ! throwaway_app "$2"; then
+    printf '%s\n' "  FAIL the app does not start on the restored data:" "$APP_ERROR" >&2
+    return 1
+  fi
+  { rows_after="$(row_counts)" && done_after="$(applied_migrations)"; } || return 1
+  echo "  ok   healthy; $(( $(count_lines "$done_after") - $(count_lines "$done_before") )) migrations applied"
+  for file in backend/migrations/*.sql; do
+    version="$(basename "$file")"; version="${version%%_*}"
+    grep -qx "$version" <<<"$done_after" || missing+=" $version"
+  done
+  [[ -z "$missing" ]] || { echo "  FAIL not applied:$missing" >&2; failed=1; }
+  compare_counts "$rows_before" "$rows_after" "$done_before" || failed=1
+  check_constraints || failed=1
+  throwaway_check smoke.sh http://localhost:8080 || failed=1
+  return "$failed"
+}
+
+# Where releases are published (the image of deploy/compose.yaml).
+RELEASE_IMAGE=ghcr.io/madotha/gefuel
+
+# The newest release (tag vX.Y.Z) in the history of HEAD that is not the version in
+# preparation, without its "v".
+previous_release() {
+  local own
+  own="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p;}' backend/Cargo.toml)"
+  git tag --list 'v*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+    | grep -vxF "v${own%-dev}" | sed -n '1s/^v//p'
+}
+
+# ./dev upgrade-check [version] [image]: see the help.
+upgrade_check() {
+  local version="${1:-}" image="${2:-}" failed=0 started=$SECONDS previous
+  version="${version#v}"
+  if [[ -z "$version" ]]; then
+    version="$(previous_release || true)"
+    if [[ -z "$version" ]]; then
+      echo "upgrade-check: no release tag (vX.Y.Z) in the history of this checkout. Fetch it" >&2
+      echo "    (git fetch --tags; in a shallow clone git fetch --unshallow --tags) or name a version." >&2
+      return 1
+    fi
+  fi
+  previous="$RELEASE_IMAGE:$version"
+  # The image of a full version never changes, so one that is already here will do.
+  if ! docker image inspect "$previous" >/dev/null 2>&1 && ! docker pull --quiet "$previous" >/dev/null; then
+    echo "upgrade-check: cannot pull $previous (no network, or no such release)" >&2
+    return 1
+  fi
+  if [[ -z "$image" ]]; then
+    image_build || return 1
+    image=gefuel:dev
+  fi
+  upgrade_check_run "$version" "$previous" "$image" || failed=1
+  throwaway_remove
+  [[ $failed -eq 0 ]] || { echo "upgrade-check: FAILED (from $version, $((SECONDS - started)) s)" >&2; return 1; }
+  echo "upgrade-check: passed (from $version, $((SECONDS - started)) s)"
+}
+
+upgrade_check_run() { # <version> <previous image> <new image>
+  local failed=0 url=http://localhost:8080 rows_before rows_after done_before done_after
+  echo "==> upgrade-check: release $1 on an empty database, filled through its API"
+  throwaway_start upgrade-check || return 1
+  if ! throwaway_app "$2"; then
+    printf '%s\n' "  FAIL release $1 does not start:" "$APP_ERROR" >&2
+    return 1
+  fi
+  throwaway_check upgrade-api.sh setup "$url" /state || return 1
+  { rows_before="$(row_counts)" && done_before="$(applied_migrations)"; } || return 1
+
+  echo "==> upgrade-check: update to this checkout ($3)"
+  if ! throwaway_app "$3"; then
+    printf '%s\n' "  FAIL this checkout does not start on the data of $1:" "$APP_ERROR" >&2
+    return 1
+  fi
+  { rows_after="$(row_counts)" && done_after="$(applied_migrations)"; } || return 1
+  echo "  ok   healthy; $(( $(count_lines "$done_after") - $(count_lines "$done_before") )) migrations applied"
+  compare_counts "$rows_before" "$rows_after" "$done_before" || failed=1
+  check_constraints || failed=1
+  throwaway_check upgrade-api.sh verify "$url" /state || failed=1
+
+  echo "==> upgrade-check: back to release $1 on the updated database"
+  if throwaway_app "$2"; then
+    echo "  ok   healthy"
+    throwaway_check smoke.sh "$url" || failed=1
+    throwaway_check upgrade-api.sh verify "$url" /state || failed=1
+    return "$failed"
+  fi
+  printf '%s\n' "  FAIL release $1 does not start on the updated database:" "$APP_ERROR" >&2
+  # Still a failure, but worth knowing why: does it only refuse the record of migrations
+  # it does not know, or can it not work with the new schema either?
+  echo "==> upgrade-check: why? release $1 again, with the new migrations struck from the record"
+  throwaway_sql "DELETE FROM _sqlx_migrations WHERE version NOT IN (${done_before//$'\n'/,})" || return 1
+  if ! throwaway_app "$2"; then
+    printf '%s\n' "  It fails then too: the new schema itself does not suit release $1." "$APP_ERROR" >&2
+  elif throwaway_check smoke.sh "$url" && throwaway_check upgrade-api.sh verify "$url" /state; then
+    echo "  It works then: the new schema suits release $1, only its migrator refuses to start." >&2
+  else
+    echo "  It starts then, but does not work: the new schema itself does not suit release $1." >&2
+  fi
+  return 1
+}
+
 # Newer versions of everything that is pinned. Read-only: it prints, it never edits a file.
 # Crates and npm packages show their newest versions; images and actions are looked up by
 # scripts/outdated.mjs (Docker Hub and the GitHub API; best effort, unauthenticated).
@@ -468,6 +772,7 @@ ci_all() {
   test_all
   audit_all
   e2e_all
+  upgrade_check "" gefuel:dev # just built by e2e
   echo
   local record dirty
   record="$(git rev-parse --git-common-dir)/gefuel-ci-ok"
@@ -563,7 +868,7 @@ cmd="${1:-help}"
 # Heavy commands run in a child process while this one holds the lock, so the
 # commands' own traps (e2e clean-up) cannot remove the lock's release.
 case "$cmd" in
-  check|test|e2e|quickstart|ci|image|build|cargo|npm|prepare|openapi|fmt|clean)
+  check|test|e2e|quickstart|migrate-check|upgrade-check|ci|image|build|cargo|npm|prepare|openapi|fmt|clean)
     if [[ -z "${GEFUEL_NO_LOCK:-}" && -z "${GEFUEL_HEAVY_LOCK_HELD:-}" ]]; then
       heavy_lock "./dev $cmd${*:+ $*}"
       trap heavy_unlock EXIT
@@ -597,6 +902,8 @@ case "$cmd" in
   image)  image_build ;;
   e2e)    e2e_all ;;
   quickstart) quickstart_all "$@" ;;
+  migrate-check) migrate_check "$@" ;;
+  upgrade-check) upgrade_check "$@" ;;
   ci)     ci_all ;;
   hooks)  install_hooks ;;
   build)  build_tools ;;

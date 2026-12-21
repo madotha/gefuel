@@ -134,7 +134,7 @@ deploy/
 .github/            workflows/
 concept/            this concept
 dev                 the one helper script
-scripts/            repo-check.sh (repo checks), smoke.sh (checks against a running server), hooks/pre-push (source of the installed git hook)
+scripts/            repo-check.sh (repo checks), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), hooks/pre-push (source of the installed git hook)
 .env.example        every setting, with comments
 CHANGELOG.md
 ```
@@ -152,9 +152,10 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev image` | Builds the production image for this machine's architecture (tag `gefuel:dev`) |
 | `./dev outdated` | Newer versions of crates, npm packages, base images and pinned actions (read-only, needs network) |
 | `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh`, checks the container hardening (read-only, non-root, no capabilities) and runs the browser tests (below); `E2E_ONLY='<regex>'` limits them to `<file>:<project>` pairs |
-| **`./dev ci`** | **The single gate: `check` + `test` + dependency audit + `e2e`. Must pass before a squash merge.** |
+| **`./dev ci`** | **The single gate: `check` + `test` + dependency audit + `e2e` + `upgrade-check`. Must pass before a squash merge.** |
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
-| `./dev migrate-check <dump>` | Restores a dump into a throwaway database and runs the migrations (real data stays local) |
+| `./dev upgrade-check [version] [image]` | The update from the previous release and the way back, with made-up data (section 4, "Migrations") |
+| `./dev migrate-check <dump> [image]` | Restores a dump into a throwaway database, starts this checkout's image on it (which runs the migrations) and checks health, row counts and constraints (section 4, "Migrations"; real data stays local) |
 | `./dev hooks` | Installs the pre-push hook (copy of `scripts/hooks/pre-push`; a different existing hook is kept as `pre-push.bak`) |
 | `./dev build` | Rebuilds the tool images (done on demand by `ci`) |
 
@@ -271,13 +272,24 @@ identity gets a new account at its first sign-in, username suggested from `prefe
 - A released migration file is never edited (a repo check compares against the last release tag).
 - **The previous release must stay startable.** A release may only add (tables, nullable or defaulted columns,
   indexes) or relax. Dropping, renaming or tightening something the previous release uses waits one release.
-  The migrator ignores applied migrations it does not know, so the older binary starts on the newer schema.
+  The older binary must also tolerate applied migrations it does not know (sqlx refuses them unless the migrator has
+  `set_ignore_missing(true)`). Releases 0.1.0 to 0.1.3 do not: they stop with "previously applied but is missing in
+  the resolved migrations", so from a newer schema the way back to them is restoring the dump from before the update.
 - Leftovers of 0.1.x, from before "car" became "vehicle": `users.default_car_id`, `invitations.car_id` and the
   invitation kind `car`. No release ever wrote them; nothing reads them. They are dropped in 0.3.0 at the earliest, once
   the release before (0.2.0) no longer knows them.
-- CI proves it from the second release on: migrate with the new binary, then start the previous release's image on
-  that database and run its health check and a smoke request.
-- Before a release, migrations run on a copy of real data (`./dev migrate-check`).
+- CI proves it from the second release on (`./dev upgrade-check`, the last part of `./dev ci`; the previous release
+  is the newest `vX.Y.Z` tag in the history of `HEAD` that is not the version in preparation): the published image of
+  the previous release starts on an empty database and gets made-up data through its API (admin, second user, an open
+  and a used invitation); the new image starts on the same database, then the previous image again. After each start:
+  health, sessions from before, new sign-ins and the data; after the update also row counts and constraints. A
+  missing tag or image is a failure, never a skipped check.
+- Before a release, migrations run on a copy of real data (`./dev migrate-check`, see [operations.md](operations.md)).
+- Both checks compare the number of rows of every table from before the update. A migration that adds or removes rows
+  in an existing table on purpose, or drops a table, says so in a comment line of its own, one per table:
+  `-- migrate-check: rows may change: <table>`. Only `audit_log` may grow without it (the app writes to it).
+- Both run in containers without any network (app and checks share the database container's `localhost`), with memory
+  limits and no published port; containers and data are removed at the end, also after a failure or Ctrl-C.
 
 ### Schema (M0 + M1)
 
@@ -1085,7 +1097,7 @@ Decided in M3 by bundle size and how it looks on a phone. All are bundled from n
 | Unit | `gefuel-calc`, `frontend/src/lib/calc` | The tables of section 5 from `testdata/calc/`; a property test that insertion order never changes consumption results |
 | Unit | Backend modules | Parsing and limits of every input type, CSRF check, proxy header handling, lockout timing, CSP string |
 | API | `backend/crates/gefuel/tests`, against a real PostgreSQL (one fresh database per test) | Every endpoint, the access matrix of section 7, idempotent create, version conflicts, first-run setup, OIDC against a small test provider |
-| Migration | CI | Fresh database migrates; previous release starts on the new schema |
+| Migration | CI (`./dev upgrade-check`) | Fresh database migrates; an instance of the previous release updates without losing data; the previous release starts on the new schema |
 | Frontend unit | Vitest | Number parsing, i18n key parity, outbox state machine (with `fake-indexeddb`) |
 | Browser | Playwright (`frontend/tests`) in the official Playwright container (pinned by digest), against the production image | Projects: `phone-small` (iPhone SE, WebKit), `phone-large` (iPhone 15 Pro Max, WebKit), `desktop` (Chromium), and `phone-landscape` (iPhone SE turned sideways, the main flow only) |
 

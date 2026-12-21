@@ -191,7 +191,9 @@ The only prerequisite is Docker with Compose; Rust and Node.js run in containers
 ./dev test    # backend tests (real PostgreSQL), frontend tests, frontend build
 ./dev outdated # newer versions of crates, npm packages, base images and pinned actions (read-only)
 ./dev image   # build the production image (gefuel:dev)
-./dev ci      # the whole gate: check + test + dependency audit + image smoke test
+./dev ci      # the whole gate: check + test + dependency audit + e2e + upgrade-check
+./dev upgrade-check # the update from the previous release, and the way back to it
+./dev migrate-check <dump> # try this checkout's migrations on a copy of a backup (see concept/operations.md)
 ./dev quickstart # the README's quick start, checked: compose.yaml alone, no settings, generated secrets
 ./dev openapi # regenerate backend/openapi.json and the frontend's API types after API changes
 ./dev hooks   # install the pre-push hook (only main and tags; main only after a passing ./dev ci)
@@ -217,7 +219,7 @@ forbidden strings (host names, personal names), one regular expression per line.
 the checks run after the push). It uses GitHub-hosted runners, which are free for public repositories, and needs no
 secrets:
 
-- `gate` (amd64, `ubuntu-26.04`): `./dev ci`, the same gate as locally (check, test, audit, e2e). The tool images'
+- `gate` (amd64, `ubuntu-26.04`): `./dev ci`, the same gate as locally (check, test, audit, e2e, upgrade-check). The tool images'
   build cache and the cargo and npm caches are kept with `actions/cache`, keyed by the Dockerfiles and lock files.
 - `arm64` (`ubuntu-26.04-arm`): builds the production image natively and runs the e2e checks (smoke and browser tests), which proves
   the image on arm64.

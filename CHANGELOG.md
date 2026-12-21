@@ -50,6 +50,11 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   stop closes. A create with a client-made ID can be repeated safely; an odometer that does not lie between its
   neighbours is refused with both of them (`odometer_out_of_order`); edits send their `version`. With a stop, also a
   deleted one until it is purged, the vehicle's currency is locked. Audited with IDs and field names only.
+- `./dev upgrade-check`: starts the published image of the previous release, fills it with made-up data, updates it to
+  this version and goes back to the previous release, checking data and sign-in each time. Part of `./dev ci` and of
+  the checks on GitHub.
+- `./dev migrate-check <dump>`: tries an update on a copy of a real backup in a throwaway database without network
+  (health, row counts, constraints), without printing any contents.
 - New look and app shell: tab bar with the add button in the middle (side navigation from 1100 px), a top bar with the
   vehicle switcher, glass bars, gradients and shadows in light and dark, all teal derived from one accent token. Solid
   surfaces with "reduce transparency" or without browser support. The settings, administration, login, setup,
