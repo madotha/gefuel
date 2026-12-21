@@ -6,7 +6,10 @@
 
 use argon2::{Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version};
 use std::{
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -50,6 +53,8 @@ pub struct Hasher {
     waiting: AtomicUsize,
     max_waiting: usize,
     max_wait: Duration,
+    /// How many Argon2id hashes and verifications ran (see [`Self::argon2_runs`]).
+    runs: Arc<AtomicU64>,
     /// A hash of a random password, verified against when the user is unknown
     /// (or has no password), so that case takes as long as a wrong password.
     dummy: OnceCell<String>,
@@ -79,6 +84,7 @@ impl Hasher {
             waiting: AtomicUsize::new(0),
             max_waiting,
             max_wait,
+            runs: Arc::new(AtomicU64::new(0)),
             dummy: OnceCell::new(),
         }
     }
@@ -86,7 +92,9 @@ impl Hasher {
     /// A new PHC string (`$argon2id$v=19$m=65536,t=3,p=1$...`).
     pub async fn hash(&self, password: &str) -> Result<String, ApiError> {
         let owned = password.to_owned();
+        let runs = Arc::clone(&self.runs);
         self.blocking(move || {
+            runs.fetch_add(1, Ordering::SeqCst);
             argon2()
                 .hash_password(owned.as_bytes())
                 .map(|hash| hash.to_string())
@@ -117,12 +125,14 @@ impl Hasher {
         let real = stored.is_some();
         let stored = stored.map_or(dummy, str::to_owned);
         let typed = password.to_owned();
+        let runs = Arc::clone(&self.runs);
         self.blocking(move || {
             // A stored value that does not parse cannot match; it is not an error
             // for the client.
             let Ok(hash) = PasswordHash::new(&stored) else {
                 return Ok(Verified::No);
             };
+            runs.fetch_add(1, Ordering::SeqCst);
             let matches = argon2().verify_password(typed.as_bytes(), &hash).is_ok();
             Ok(match (real && matches, needs_rehash(&hash)) {
                 (false, _) => Verified::No,
@@ -131,6 +141,13 @@ impl Hasher {
             })
         })
         .await
+    }
+
+    /// How many Argon2id hashes and verifications this hasher has run. Lets tests
+    /// check that every password check costs the same work, whatever the user.
+    #[must_use]
+    pub fn argon2_runs(&self) -> u64 {
+        self.runs.load(Ordering::SeqCst)
     }
 
     async fn blocking<T: Send + 'static>(

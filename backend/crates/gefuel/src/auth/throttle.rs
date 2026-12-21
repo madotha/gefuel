@@ -15,10 +15,20 @@
 //! not make it easy to lock the owner out. A stranger's network stays
 //! deny-by-default. Lost all known networks: `gefuel admin reset-password`.
 
-use std::{hash::Hash, net::IpAddr, num::NonZeroU32};
+use std::{
+    hash::Hash,
+    net::IpAddr,
+    num::NonZeroU32,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use governor::{
-    DefaultDirectRateLimiter, DefaultKeyedRateLimiter, Quota, RateLimiter, clock::Clock,
+    Quota, RateLimiter,
+    clock::{Clock, MonotonicClock},
+    state::{InMemoryState, NotKeyed, keyed::DefaultKeyedStateStore},
 };
 use ipnet::{IpNet, Ipv6Net};
 use sha2::{Digest, Sha256};
@@ -52,29 +62,88 @@ pub enum Requester {
     Network(IpNet),
 }
 
+/// The time source of the rate limiters: the monotonic clock, or a manual
+/// one that stands still until [`LimiterClock::advance`] moves it. Tests use
+/// the manual one, so what a limit allows does not depend on how fast the
+/// machine runs (the budgets refill over time: one request per 200 ms at 300
+/// per minute).
+#[derive(Debug, Clone, Default)]
+pub struct LimiterClock {
+    manual: Option<Arc<ManualTime>>,
+}
+
+#[derive(Debug)]
+struct ManualTime {
+    start: Instant,
+    elapsed_nanos: AtomicU64,
+}
+
+type Instant = <MonotonicClock as Clock>::Instant;
+
+impl LimiterClock {
+    /// A clock that stands still until [`Self::advance`] moves it.
+    #[must_use]
+    pub fn manual() -> Self {
+        Self {
+            manual: Some(Arc::new(ManualTime {
+                start: MonotonicClock.now(),
+                elapsed_nanos: AtomicU64::new(0),
+            })),
+        }
+    }
+
+    /// Moves a manual clock forward.
+    ///
+    /// # Panics
+    ///
+    /// On the real clock: it cannot be moved.
+    pub fn advance(&self, by: std::time::Duration) {
+        let manual = self
+            .manual
+            .as_ref()
+            .expect("only a manual clock can be moved");
+        let nanos = u64::try_from(by.as_nanos()).expect("a reasonable duration");
+        manual.elapsed_nanos.fetch_add(nanos, Ordering::SeqCst);
+    }
+}
+
+impl Clock for LimiterClock {
+    type Instant = Instant;
+
+    fn now(&self) -> Instant {
+        match &self.manual {
+            None => MonotonicClock.now(),
+            Some(manual) => {
+                manual.start
+                    + std::time::Duration::from_nanos(manual.elapsed_nanos.load(Ordering::SeqCst))
+            }
+        }
+    }
+}
+
+type KeyedLimiter<K> = RateLimiter<K, DefaultKeyedStateStore<K>, LimiterClock>;
+type DirectLimiter = RateLimiter<NotKeyed, InMemoryState, LimiterClock>;
+
 /// The in-memory limiters of one app.
 pub struct Limiters {
-    strict: DefaultKeyedRateLimiter<IpNet>,
-    strict_v6_48: DefaultKeyedRateLimiter<IpNet>,
-    strict_global: DefaultDirectRateLimiter,
-    network: DefaultKeyedRateLimiter<IpNet>,
-    general: DefaultKeyedRateLimiter<Requester>,
+    strict: KeyedLimiter<IpNet>,
+    strict_v6_48: KeyedLimiter<IpNet>,
+    strict_global: DirectLimiter,
+    network: KeyedLimiter<IpNet>,
+    general: KeyedLimiter<Requester>,
     /// At most one audit entry per (action, key) and minute, so refused
     /// requests cannot flood the audit log.
-    audit: DefaultKeyedRateLimiter<(&'static str, Vec<u8>)>,
+    audit: KeyedLimiter<(&'static str, Vec<u8>)>,
 }
 
 impl Default for Limiters {
     fn default() -> Self {
-        Self {
-            strict: RateLimiter::keyed(per_minute(STRICT_PER_MINUTE)),
-            strict_v6_48: RateLimiter::keyed(per_minute(STRICT_PER_V6_48_PER_MINUTE)),
-            strict_global: RateLimiter::direct(per_minute(STRICT_GLOBAL_PER_MINUTE)),
-            network: RateLimiter::keyed(per_minute(NETWORK_PER_MINUTE)),
-            general: RateLimiter::keyed(per_minute(GENERAL_PER_MINUTE)),
-            audit: RateLimiter::keyed(Quota::per_minute(NonZeroU32::MIN)),
-        }
+        Self::with_clock(&LimiterClock::default())
     }
+}
+
+fn keyed<K: Clone + Hash + Eq>(quota: Quota, clock: &LimiterClock) -> KeyedLimiter<K> {
+    RateLimiter::dashmap_with_clock(quota, clock.clone())
 }
 
 fn per_minute(count: u32) -> Quota {
@@ -82,6 +151,22 @@ fn per_minute(count: u32) -> Quota {
 }
 
 impl Limiters {
+    /// Limiters that take the time from `clock`.
+    #[must_use]
+    pub fn with_clock(clock: &LimiterClock) -> Self {
+        Self {
+            strict: keyed(per_minute(STRICT_PER_MINUTE), clock),
+            strict_v6_48: keyed(per_minute(STRICT_PER_V6_48_PER_MINUTE), clock),
+            strict_global: RateLimiter::direct_with_clock(
+                per_minute(STRICT_GLOBAL_PER_MINUTE),
+                clock.clone(),
+            ),
+            network: keyed(per_minute(NETWORK_PER_MINUTE), clock),
+            general: keyed(per_minute(GENERAL_PER_MINUTE), clock),
+            audit: keyed(Quota::per_minute(NonZeroU32::MIN), clock),
+        }
+    }
+
     /// Login and password change: per client network, per IPv6 /48, and for
     /// the whole instance.
     pub fn check_strict(&self, network: IpNet) -> Result<(), ApiError> {
@@ -144,9 +229,10 @@ pub fn lock_key(key: &[u8]) -> i64 {
     i64::from_be_bytes(bytes)
 }
 
+/// Whole seconds, rounded up, at least 1 (like [`retry_after`]).
 fn too_many(wait: std::time::Duration) -> ApiError {
     ApiError::TooManyRequests {
-        retry_after_secs: wait.as_secs().max(1) + u64::from(wait.subsec_nanos() > 0),
+        retry_after_secs: (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1),
     }
 }
 
@@ -164,10 +250,7 @@ pub fn is_internal(ip: IpAddr) -> bool {
     }
 }
 
-fn check<K: Clone + Hash + Eq>(
-    limiter: &DefaultKeyedRateLimiter<K>,
-    key: &K,
-) -> Result<(), ApiError> {
+fn check<K: Clone + Hash + Eq>(limiter: &KeyedLimiter<K>, key: &K) -> Result<(), ApiError> {
     if limiter.len() > RETAIN_ABOVE {
         limiter.retain_recent();
     }
@@ -301,30 +384,54 @@ mod tests {
     }
 
     #[test]
+    fn rate_limit_retry_after_rounds_up() {
+        let secs = |wait| match too_many(wait) {
+            ApiError::TooManyRequests { retry_after_secs } => retry_after_secs,
+            _ => unreachable!(),
+        };
+        assert_eq!(secs(std::time::Duration::ZERO), 1);
+        assert_eq!(secs(std::time::Duration::from_millis(1)), 1);
+        assert_eq!(secs(std::time::Duration::from_secs(1)), 1);
+        assert_eq!(secs(std::time::Duration::from_millis(1001)), 2);
+        assert_eq!(secs(std::time::Duration::from_secs(6)), 6);
+    }
+
+    #[test]
     fn retry_after_rounds_up() {
         assert_eq!(retry_after(at(1), at(0)), 60);
         assert_eq!(retry_after(at(0) + Duration::milliseconds(1500), at(0)), 2);
         assert_eq!(retry_after(at(0), at(1)), 1);
     }
 
+    fn refused_for(result: Result<(), ApiError>) -> u64 {
+        match result {
+            Err(ApiError::TooManyRequests { retry_after_secs }) => retry_after_secs,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
     #[test]
     fn strict_limit_is_ten_per_minute_per_network() {
-        let limiters = Limiters::default();
+        let clock = LimiterClock::manual();
+        let limiters = Limiters::with_clock(&clock);
         let a = ClientIp("192.0.2.1".parse().unwrap()).network();
         let b = ClientIp("192.0.2.2".parse().unwrap()).network();
         for _ in 0..10 {
             limiters.check_strict(a).unwrap();
         }
-        let Err(ApiError::TooManyRequests { retry_after_secs }) = limiters.check_strict(a) else {
-            panic!("the 11th request must be refused");
-        };
-        assert!((1..=6).contains(&retry_after_secs), "{retry_after_secs}");
+        // One request refills every 6 seconds.
+        assert_eq!(refused_for(limiters.check_strict(a)), 6);
         limiters.check_strict(b).unwrap();
+        clock.advance(std::time::Duration::from_millis(5_999));
+        assert_eq!(refused_for(limiters.check_strict(a)), 1);
+        clock.advance(std::time::Duration::from_millis(1));
+        limiters.check_strict(a).unwrap();
+        assert_eq!(refused_for(limiters.check_strict(a)), 6);
     }
 
     #[test]
     fn v6_48_and_global_limits() {
-        let limiters = Limiters::default();
+        let limiters = Limiters::with_clock(&LimiterClock::manual());
         // 30 per /48, whatever the /64.
         for n in 0..30_u16 {
             let net = ClientIp(std::net::IpAddr::V6(std::net::Ipv6Addr::new(
@@ -334,9 +441,10 @@ mod tests {
             limiters.check_strict(net).unwrap();
         }
         let next = ClientIp("2001:db8:1:ffff::1".parse().unwrap()).network();
-        assert!(limiters.check_strict(next).is_err());
+        // One request per 2 seconds.
+        assert_eq!(refused_for(limiters.check_strict(next)), 2);
         // 60 for everyone together.
-        let limiters = Limiters::default();
+        let limiters = Limiters::with_clock(&LimiterClock::manual());
         for n in 0..60_u8 {
             limiters
                 .check_strict(
@@ -347,20 +455,51 @@ mod tests {
                 )
                 .unwrap();
         }
-        assert!(
-            limiters
-                .check_strict(ClientIp("203.0.113.1".parse().unwrap()).network())
-                .is_err()
-        );
+        let other = ClientIp("203.0.113.1".parse().unwrap()).network();
+        assert_eq!(refused_for(limiters.check_strict(other)), 1);
+    }
+
+    #[test]
+    fn network_and_general_limits() {
+        let clock = LimiterClock::manual();
+        let limiters = Limiters::with_clock(&clock);
+        let net = ClientIp("192.0.2.1".parse().unwrap()).network();
+        for _ in 0..600 {
+            limiters.check_network(net).unwrap();
+        }
+        assert_eq!(refused_for(limiters.check_network(net)), 1);
+        let session = Requester::Session(Uuid::nil());
+        for _ in 0..300 {
+            limiters.check_general(session).unwrap();
+        }
+        assert_eq!(refused_for(limiters.check_general(session)), 1);
+        limiters.check_general(Requester::Network(net)).unwrap();
+        // One more every 200 ms.
+        clock.advance(std::time::Duration::from_millis(199));
+        assert!(limiters.check_general(session).is_err());
+        clock.advance(std::time::Duration::from_millis(1));
+        limiters.check_general(session).unwrap();
+        assert!(limiters.check_general(session).is_err());
+    }
+
+    #[test]
+    fn the_real_clock_moves() {
+        let clock = LimiterClock::default();
+        let before = clock.now();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(clock.now() > before);
     }
 
     #[test]
     fn audit_entries_are_limited_per_key() {
-        let limiters = Limiters::default();
+        let clock = LimiterClock::manual();
+        let limiters = Limiters::with_clock(&clock);
         assert!(limiters.audit_allowed("a", b"k"));
         assert!(!limiters.audit_allowed("a", b"k"));
         assert!(limiters.audit_allowed("a", b"other"));
         assert!(limiters.audit_allowed("b", b"k"));
+        clock.advance(std::time::Duration::from_secs(60));
+        assert!(limiters.audit_allowed("a", b"k"));
     }
 
     #[test]

@@ -7,6 +7,7 @@
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
+    time::Duration,
 };
 
 use axum::{
@@ -16,7 +17,11 @@ use axum::{
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
 use gefuel::{
-    auth::password::Hasher,
+    auth::{
+        Auth,
+        password::{Hasher, MAX_CONCURRENT_HASHES, MAX_WAITING},
+        throttle::{LimiterClock, Limiters},
+    },
     config::Config,
     web::{AppState, router},
 };
@@ -45,7 +50,38 @@ pub fn config_with(extra: &[(&str, &str)]) -> Config {
 }
 
 pub fn app(pool: PgPool) -> Router {
-    router(AppState::new(config(), pool))
+    app_with(config(), pool)
+}
+
+/// The app with this configuration; see [`state`].
+pub fn app_with(config: Config, pool: PgPool) -> Router {
+    router(state(config, pool, &LimiterClock::manual()))
+}
+
+/// The app and its state (to look at the hasher, for example).
+pub fn app_and_state(pool: PgPool) -> (Router, AppState) {
+    let state = state(config(), pool, &LimiterClock::manual());
+    (router(state.clone()), state)
+}
+
+/// The app and the clock of its rate limiters, for tests that let time pass.
+pub fn app_and_clock(pool: PgPool) -> (Router, LimiterClock) {
+    let clock = LimiterClock::manual();
+    (router(state(config(), pool, &clock)), clock)
+}
+
+/// The app's state for tests. Two differences from production, both so that
+/// a result never depends on how fast (or how busy) the machine is:
+///
+/// - The rate limiters run on a manual clock that stands still unless the test
+///   moves it: the budgets do not refill while a slow test runs.
+/// - A password check waits for a hashing slot as long as it takes instead of
+///   answering `busy` after a few seconds (that limit has its own unit test).
+pub fn state(config: Config, pool: PgPool, clock: &LimiterClock) -> AppState {
+    let mut auth = Auth::new(&config.public_url);
+    auth.limiters = Limiters::with_clock(clock);
+    auth.hasher = Hasher::with_limits(MAX_CONCURRENT_HASHES, MAX_WAITING, Duration::from_secs(600));
+    AppState::with_auth(config, pool, auth)
 }
 
 pub struct Reply {
@@ -227,9 +263,8 @@ pub async fn audit_actions(pool: &PgPool) -> Vec<String> {
         .unwrap()
 }
 
-/// Sends all calls at once and returns the replies in order. Rate limit tests
-/// use it so the result does not depend on how fast the machine is (the
-/// budgets refill over time).
+/// Sends all calls at once and returns the replies in order (concurrent
+/// requests, as an attacker would send them).
 pub async fn burst(app: &Router, calls: Vec<Call>) -> Vec<Reply> {
     let mut set = tokio::task::JoinSet::new();
     for (index, call) in calls.into_iter().enumerate() {

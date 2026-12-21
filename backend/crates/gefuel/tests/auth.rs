@@ -6,14 +6,15 @@ mod common;
 use std::time::{Duration, Instant};
 
 use axum::http::{Method, StatusCode, header};
-use gefuel::web::{AppState, router};
+use gefuel::auth::throttle;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
 use common::{
-    CLIENT, COOKIE, NewUser, Reply, app, audit_actions, burst, call, config_with, count,
-    create_user, get, get_as, login, login_call, try_login,
+    CLIENT, COOKIE, NewUser, Reply, app, app_and_clock, app_and_state, app_with, audit_actions,
+    burst, call, config_with, count, create_user, get, get_as, login, login_call, try_login,
 };
 
 const PASSWORD: &str = "correct horse battery";
@@ -64,10 +65,10 @@ async fn the_database_holds_only_the_hash_of_the_token(pool: PgPool) {
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn a_plain_http_localhost_instance_uses_a_cookie_without_secure(pool: PgPool) {
     create_user(&pool, "alice", PASSWORD, NewUser::default()).await;
-    let app = router(AppState::new(
+    let app = app_with(
         config_with(&[("PUBLIC_URL", "http://localhost:8080")]),
         pool,
-    ));
+    );
     let reply = call(Method::POST, "/api/v1/auth/login")
         .json(&common::credentials("alice", PASSWORD))
         .send(&app)
@@ -162,7 +163,7 @@ async fn unknown_disabled_and_sso_users_take_as_long_as_wrong_passwords(pool: Pg
         .execute(&pool)
         .await
         .unwrap();
-    let app = app(pool.clone());
+    let (app, state) = app_and_state(pool.clone());
     // The dummy hash is made on first use (at startup in the real server).
     try_login(&app, "warm-up", "x", "198.51.100.1").await;
 
@@ -173,25 +174,33 @@ async fn unknown_disabled_and_sso_users_take_as_long_as_wrong_passwords(pool: Pg
         ("dora", PASSWORD),
         ("sso", PASSWORD),
     ];
-    let mut took = [Duration::ZERO; 4];
-    for round in 0..3 {
+    let mut took = [Duration::MAX; 4];
+    for round in 0..5 {
         for (index, (username, password)) in cases.iter().enumerate() {
             let ip = format!("198.51.100.{}", 10 + round * 10 + index);
+            let runs = state.auth.hasher.argon2_runs();
             let started = Instant::now();
             try_login(&app, username, password, &ip)
                 .await
                 .assert(StatusCode::UNAUTHORIZED);
-            took[index] += started.elapsed();
+            took[index] = took[index].min(started.elapsed());
+            // The exact check: every case runs one full Argon2id verification
+            // (an unknown or SSO-only user against the dummy hash), no more, no less.
+            assert_eq!(
+                state.auth.hasher.argon2_runs() - runs,
+                1,
+                "{username}: Argon2id verifications"
+            );
         }
     }
-    // All run one Argon2id hash; without the dummy hash an unknown or SSO-only
-    // user would answer in a few milliseconds. Generous bounds, so the test
-    // never flakes.
+    // And the clock agrees: without the dummy hash an unknown or SSO-only user
+    // would answer in a few milliseconds instead of a hash's hundreds. The
+    // fastest of five rounds per case (load only ever slows a request down) and
+    // a wide margin, so a busy machine cannot make this fail.
     let wrong = took[0];
     for (index, other) in took.iter().enumerate().skip(1) {
         let case = cases[index].0;
-        assert!(*other * 2 > wrong, "{case}: {other:?} vs wrong {wrong:?}");
-        assert!(wrong * 2 > *other, "{case}: {other:?} vs wrong {wrong:?}");
+        assert!(*other * 10 > wrong, "{case}: {other:?} vs wrong {wrong:?}");
     }
 }
 
@@ -735,7 +744,8 @@ async fn login_is_limited_to_ten_per_minute_per_ip(pool: PgPool) {
         .find(|r| r.status == StatusCode::TOO_MANY_REQUESTS)
         .unwrap();
     assert_eq!(limited.code(), "too_many_requests");
-    assert!((1..=6).contains(&retry_after(limited)));
+    // The limiters' clock stands still: the next request is due in 6 seconds.
+    assert_eq!(retry_after(limited), 6);
     // Another client is not affected.
     try_login(&app, "user12", "x", "203.0.113.6")
         .await
@@ -775,10 +785,7 @@ async fn a_spoofed_forwarded_for_header_does_not_escape_the_limit(pool: PgPool) 
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn behind_a_trusted_proxy_the_forwarded_client_counts(pool: PgPool) {
-    let app = router(AppState::new(
-        config_with(&[("TRUSTED_PROXIES", "203.0.113.0/24")]),
-        pool,
-    ));
+    let app = app_with(config_with(&[("TRUSTED_PROXIES", "203.0.113.0/24")]), pool);
     // Ten clients behind the proxy, one request each, plus eleven from one client
     // (whose fake left-most entry is ignored: the proxy appended the real one).
     let mut calls: Vec<_> = (0..10)
@@ -792,8 +799,8 @@ async fn behind_a_trusted_proxy_the_forwarded_client_counts(pool: PgPool) {
             .header("x-forwarded-for", &format!("192.0.2.{n}, 198.51.100.1"))
     }));
     let replies = burst(&app, calls).await;
-    // (Under load some may answer 503 `busy`; only the limit matters here.)
-    assert_eq!(count(&replies[..10], StatusCode::TOO_MANY_REQUESTS), 0);
+    assert_eq!(count(&replies[..10], StatusCode::UNAUTHORIZED), 10);
+    assert_eq!(count(&replies[10..], StatusCode::UNAUTHORIZED), 10);
     assert_eq!(count(&replies[10..], StatusCode::TOO_MANY_REQUESTS), 1);
 }
 
@@ -814,6 +821,38 @@ fn retry_after(reply: &Reply) -> u64 {
         .unwrap()
 }
 
+/// When the newest failure was recorded, by the database's clock (the one the
+/// pauses are computed with).
+async fn last_failure(pool: &PgPool) -> OffsetDateTime {
+    sqlx::query_scalar("SELECT max(at) FROM login_failures")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Checks the `Retry-After` of a pause of `minutes` that began with the failure
+/// at `started` (read with [`last_failure`] before the refused request).
+///
+/// The server computed the header at some moment between `started` and now, so
+/// it lies between the whole pause and what is left of it now. Both ends come
+/// from the database's clock, so this holds however slow the machine is, and
+/// still fails for a pause that is longer or clearly shorter.
+async fn assert_pause_left(pool: &PgPool, reply: &Reply, started: OffsetDateTime, minutes: i64) {
+    reply.assert(StatusCode::TOO_MANY_REQUESTS);
+    let now: OffsetDateTime = sqlx::query_scalar("SELECT now()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let pause = time::Duration::minutes(minutes);
+    let whole = u64::try_from(pause.whole_seconds()).unwrap();
+    let least = throttle::retry_after(started + pause, now);
+    let got = retry_after(reply);
+    assert!(
+        (least..=whole).contains(&got),
+        "Retry-After {got}, expected {least}..={whole} for a pause of {minutes} min"
+    );
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn five_failures_pause_the_account_for_that_ip_only(pool: PgPool) {
     create_user(&pool, "alice", PASSWORD, NewUser::default()).await;
@@ -824,9 +863,9 @@ async fn five_failures_pause_the_account_for_that_ip_only(pool: PgPool) {
             .assert(StatusCode::UNAUTHORIZED);
     }
     // Paused even with the right password.
+    let started = last_failure(&pool).await;
     let reply = try_login(&app, "alice", PASSWORD, "203.0.113.20").await;
-    reply.assert(StatusCode::TOO_MANY_REQUESTS);
-    assert!((59..=60).contains(&retry_after(&reply)));
+    assert_pause_left(&pool, &reply, started, 1).await;
     // The owner, elsewhere, can still log in.
     try_login(&app, "alice", PASSWORD, "203.0.113.21")
         .await
@@ -854,13 +893,9 @@ async fn the_pause_doubles_up_to_fifteen_minutes(pool: PgPool) {
             .assert(StatusCode::UNAUTHORIZED);
     }
     for expected_minutes in [1, 2, 4, 8, 15, 15] {
+        let started = last_failure(&pool).await;
         let reply = attempt("wrong password!").await;
-        reply.assert(StatusCode::TOO_MANY_REQUESTS);
-        let secs = retry_after(&reply);
-        assert!(
-            (expected_minutes * 60 - 2..=expected_minutes * 60).contains(&secs),
-            "{secs}s, expected {expected_minutes} min"
-        );
+        assert_pause_left(&pool, &reply, started, expected_minutes).await;
         // Wait the pause out (in the database), then fail once more.
         age_failures(&pool, &format!("{expected_minutes} minutes")).await;
         attempt("wrong password!")
@@ -888,9 +923,9 @@ async fn twenty_failures_in_an_hour_pause_the_account_everywhere(pool: PgPool) {
                 .assert(StatusCode::UNAUTHORIZED);
         }
     }
+    let started = last_failure(&pool).await;
     let reply = try_login(&app, "alice", PASSWORD, "203.0.113.50").await;
-    reply.assert(StatusCode::TOO_MANY_REQUESTS);
-    assert!((899..=900).contains(&retry_after(&reply)));
+    assert_pause_left(&pool, &reply, started, 15).await;
     let paused: Vec<serde_json::Value> = sqlx::query_scalar(
         "SELECT detail FROM audit_log WHERE action = 'login_paused' ORDER BY at DESC LIMIT 1",
     )
@@ -982,22 +1017,35 @@ async fn the_audit_log_never_holds_secrets_or_typed_names(pool: PgPool) {
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn everything_else_is_limited_to_300_per_minute(pool: PgPool) {
-    let app = app(pool);
-    let calls = (0..301)
-        .map(|_| call(Method::GET, "/api/v1/health").ip("203.0.113.40"))
-        .collect();
-    let replies = burst(&app, calls).await;
+    let (app, clock) = app_and_clock(pool);
+    let health = || call(Method::GET, "/api/v1/health").ip("203.0.113.40");
+    let replies = burst(&app, (0..301).map(|_| health()).collect()).await;
     assert_eq!(count(&replies, StatusCode::OK), 300);
     let limited = replies
         .iter()
         .find(|r| r.status == StatusCode::TOO_MANY_REQUESTS)
         .unwrap();
-    assert!(limited.headers.contains_key(header::RETRY_AFTER));
+    assert_eq!(limited.code(), "too_many_requests");
+    // One more every 200 ms, rounded up to whole seconds.
+    assert_eq!(retry_after(limited), 1);
+    // Another client is not affected.
     call(Method::GET, "/api/v1/health")
         .ip("203.0.113.41")
         .send(&app)
         .await
         .assert(StatusCode::OK);
+    // The budget refills at 300 per minute: one request after 200 ms, not before.
+    clock.advance(Duration::from_millis(199));
+    health()
+        .send(&app)
+        .await
+        .assert(StatusCode::TOO_MANY_REQUESTS);
+    clock.advance(Duration::from_millis(1));
+    health().send(&app).await.assert(StatusCode::OK);
+    health()
+        .send(&app)
+        .await
+        .assert(StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
@@ -1008,9 +1056,8 @@ async fn random_cookies_do_not_buy_a_fresh_request_budget(pool: PgPool) {
         .map(|n| get_as("/api/v1/health", &format!("{n:0>43}")).ip("203.0.113.42"))
         .collect();
     let replies = burst(&app, calls).await;
-    let passed = count(&replies, StatusCode::OK);
-    // The budget refills at 5 per second while the database lookups run.
-    assert!((300..310).contains(&passed), "{passed}");
+    assert_eq!(count(&replies, StatusCode::OK), 300);
+    assert_eq!(count(&replies, StatusCode::TOO_MANY_REQUESTS), 20);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
@@ -1064,9 +1111,9 @@ async fn a_network_known_for_another_account_does_not_count(pool: PgPool) {
                 .assert(StatusCode::UNAUTHORIZED);
         }
     }
+    let started = last_failure(&pool).await;
     let reply = try_login(&app, "alice", PASSWORD, "203.0.113.50").await;
-    reply.assert(StatusCode::TOO_MANY_REQUESTS);
-    assert!((899..=900).contains(&retry_after(&reply)));
+    assert_pause_left(&pool, &reply, started, 15).await;
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
@@ -1113,8 +1160,7 @@ async fn logins_are_limited_per_ipv6_48_and_overall(pool: PgPool) {
     let replies = burst(&app, calls).await;
     assert_eq!(count(&replies, StatusCode::TOO_MANY_REQUESTS), 1);
 
-    // 60 per minute overall, from 61 networks. The budget refills at one per
-    // second, so only one is certain to be refused even on a slow machine.
+    // 60 per minute overall, from 61 networks.
     let app = common::app(pool);
     let calls = (0..61)
         .map(|n| {
@@ -1130,16 +1176,16 @@ async fn logins_are_limited_per_ipv6_48_and_overall(pool: PgPool) {
         .iter()
         .filter(|r| r.status == StatusCode::TOO_MANY_REQUESTS)
         .collect();
-    assert!(!limited.is_empty());
-    assert!(limited.iter().all(|r| r.code() == "too_many_requests"));
+    assert_eq!(limited.len(), 1);
+    assert_eq!(limited[0].code(), "too_many_requests");
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn a_public_url_is_compared_in_normal_form(pool: PgPool) {
-    let app = router(AppState::new(
+    let app = app_with(
         config_with(&[("PUBLIC_URL", "HTTPS://Gefuel.Example.ORG:443/")]),
         pool,
-    ));
+    );
     // A browser without Fetch Metadata sends the normal form as Origin.
     login_call("nobody", "x", CLIENT)
         .no_fetch_metadata()
@@ -1177,9 +1223,9 @@ async fn wrong_current_passwords_are_paused_like_logins(pool: PgPool) {
         );
     }
     // Paused, even with the right password.
+    let started = last_failure(&pool).await;
     let reply = change(&token, PASSWORD).send(&app).await;
-    reply.assert(StatusCode::TOO_MANY_REQUESTS);
-    assert!((59..=60).contains(&retry_after(&reply)));
+    assert_pause_left(&pool, &reply, started, 1).await;
 
     let actions = audit_actions(&pool).await;
     assert_eq!(

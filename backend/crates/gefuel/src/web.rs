@@ -38,11 +38,17 @@ pub struct AppState {
 impl AppState {
     #[must_use]
     pub fn new(config: Config, pool: PgPool) -> Self {
-        let auth = Arc::new(Auth::new(&config.public_url));
+        let auth = Auth::new(&config.public_url);
+        Self::with_auth(config, pool, auth)
+    }
+
+    /// With the given authentication state (tests use a manual limiter clock).
+    #[must_use]
+    pub fn with_auth(config: Config, pool: PgPool, auth: Auth) -> Self {
         Self {
             config: Arc::new(config),
             pool,
-            auth,
+            auth: Arc::new(auth),
         }
     }
 }
