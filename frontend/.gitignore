@@ -7,3 +7,5 @@ src/lib/paraglide/
 .env.*
 vite.config.ts.timestamp-*
 project.inlang/cache/
+test-results/
+playwright-report/

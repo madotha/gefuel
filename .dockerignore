@@ -27,4 +27,5 @@ testdata
 data
 logs
 *.log
+frontend/test-results
 TODO.md

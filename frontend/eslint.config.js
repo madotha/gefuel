@@ -10,7 +10,8 @@ export default ts.config(
 			'.svelte-kit/',
 			'src/lib/paraglide/',
 			'node_modules/',
-			'src/lib/api/schema.d.ts'
+			'src/lib/api/schema.d.ts',
+			'test-results/'
 		]
 	},
 	js.configs.recommended,

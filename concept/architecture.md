@@ -126,7 +126,7 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev audit` | Dependency audit: `cargo deny check` (licences compatible with AGPL-3.0-or-later, advisories, sources; `backend/deny.toml`) and `npm audit --omit=dev` |
 | `./dev image` | Builds the production image for this machine's architecture (tag `gefuel:dev`) |
 | `./dev outdated` | Newer versions of crates, npm packages, base images and pinned actions (read-only, needs network) |
-| `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh` and checks the container hardening (read-only, non-root, no capabilities); the browser tests join in step 12 |
+| `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh`, checks the container hardening (read-only, non-root, no capabilities) and runs the browser tests (below); `E2E_ONLY='<regex>'` limits them to `<file>:<project>` pairs |
 | **`./dev ci`** | **The single gate: `check` + `test` + dependency audit + `e2e`. Must pass before a squash merge.** |
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
 | `./dev migrate-check <dump>` | Restores a dump into a throwaway database and runs the migrations (real data stays local) |
@@ -763,11 +763,24 @@ Decided in M3 by bundle size and how it looks on a phone. All are bundled from n
 | API | `backend/crates/gefuel/tests`, against a real PostgreSQL (one fresh database per test) | Every endpoint, the access matrix of section 7, idempotent create, version conflicts, first-run setup, OIDC against a small test provider |
 | Migration | CI | Fresh database migrates; previous release starts on the new schema |
 | Frontend unit | Vitest | Number parsing, i18n key parity, outbox state machine (with `fake-indexeddb`) |
-| Browser | Playwright against the production image | Projects: phone WebKit (iPhone size), phone Chromium (360 px wide), desktop Chromium |
+| Browser | Playwright (`frontend/tests`) in the official Playwright container (pinned by digest), against the production image | Projects: `phone-small` (iPhone SE, WebKit), `phone-large` (iPhone 15 Pro Max, WebKit), `desktop` (Chromium), and `phone-landscape` (iPhone SE turned sideways, the main flow only) |
 
 Browser tests cover: login, wizard, the fuel-stop flow with a tap count, offline create and later sync, both
 languages, light and dark. Every page is checked with axe; a helper asserts every interactive element is at least
 44 x 44 px; a test fails on any CSP violation and on any request to another origin.
+
+`./dev e2e` keeps one Playwright container on the install's `web` network (browsers come with the image;
+`@playwright/test` is installed from the lock file). A small forwarder inside it makes the app reachable as
+`http://localhost:8080`, the `PUBLIC_URL` of the install, so the browser sees a secure context (service worker, step 17)
+and the CSRF origin check passes. Every test file runs once per project that has tests in it, each time on a database
+created just before (volume removed, app restarted), because the first-run flow works only once; there are no
+test-only endpoints in the image. The generated admin password is read from the app's log (`GEFUEL FIRST RUN`), as an
+installer would. Helpers in `tests/fixtures.ts`: a guard that fails a test on any request to another origin, any CSP
+violation, any console error or uncaught exception; axe on every visited page (serious and critical fail); the 44 x 44 px
+check for all visible interactive elements. Known exception: SvelteKit's `#svelte-announcer` sets an inline style
+attribute that the CSP blocks (app.css repeats its rules); the guard tolerates exactly that violation until the CSP allows
+the style by hash. Traces and screenshots of failures go to `frontend/test-results/` (git-ignored). The wizard and login
+tests run in German and, once, in English.
 
 A test that fails only sometimes is a bug: no automatic retries in CI.
 
@@ -775,7 +788,7 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `checks.yml` | Push to `main`, weekly, manual | `gate`: `./dev ci` as one job on `ubuntu-26.04` (not split: the gate shares one database, the tool images and the build caches); `arm64`: `./dev e2e` (native production image build and smoke checks) on `ubuntu-26.04-arm` |
+| `checks.yml` | Push to `main`, weekly, manual | `gate`: `./dev ci` as one job on `ubuntu-26.04` (not split: the gate shares one database, the tool images and the build caches); `arm64`: `./dev e2e` (native production image build, smoke checks and browser tests) on `ubuntu-26.04-arm` |
 | `release.yml` | Tag `vX.Y.Z` | Check that the tag is on `main` and matches the version and the changelog; build the image natively on `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm` (arm64); start each with a database and run the health check; push by digest to GHCR; join into one manifest tagged `X.Y.Z`, `X.Y`, `X`, `latest`; provenance and SBOM attestations; GitHub release from the changelog section |
 | `rebuild.yml` | Weekly | Rebuild the newest release with fresh base images; move `X`, `X.Y`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
 
@@ -831,7 +844,7 @@ Each step is one local branch, squash-merged after `./dev ci` passes.
 | 9 | Central access layer: routers, `CurrentUser`, `AdminUser`, the deny-by-default route test, OpenAPI document and generated types | A route added without a guard makes the test fail |
 | 10 | First run: `admin` creation, generated password, forced change, wizard pages, `gefuel admin` subcommands | API tests cover the whole first-run flow; the pages exist (the browser test moved to step 12) |
 | 11 | Production image and `deploy/compose.yaml` with hardening, `backup` profile | `./dev e2e` runs against the image; the container runs read-only as non-root |
-| 12 | Browser test base: three projects, axe, 44 px helper, CSP and third-party request guards | Login and wizard pass on all projects; TODO from step 10: the browser test from a fresh database (generated password read from the log) to a finished setup |
+| 12 | Browser test base: three projects, axe, 44 px helper, CSP and third-party request guards | Login and wizard pass on all projects, from a fresh database (generated password read from the log) to a finished setup |
 | 13 | CI: `checks.yml`, pinned actions, `./dev outdated`, Dependabot alerts on | Green on `main`, on amd64 and arm64 |
 | 14 | TOTP with recovery codes | API and browser tests incl. replay and wrong codes |
 | 15 | OIDC: login, linking in the settings, break-glass setting, test provider in the dev stack | API tests for the flow, for refused email matching and for login while the provider is down |

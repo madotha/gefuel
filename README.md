@@ -73,7 +73,7 @@ The first `./dev` run creates `.env` from `.env.example`.
 
 Run `./dev ci` before every merge into `main`; it records the checked tree, and the pre-push hook refuses to push
 a `main` that was not checked. `./dev e2e` builds the production image, starts it with a database and runs smoke
-checks against it; browser tests follow.
+checks and the browser tests (Playwright, in its official container) against it.
 The repo checks (`scripts/repo-check.sh`) also read an optional, git-ignored `.repo-check.local` with your own
 forbidden strings (host names, personal names), one regular expression per line.
 
@@ -85,7 +85,7 @@ secrets:
 
 - `gate` (amd64, `ubuntu-26.04`): `./dev ci`, the same gate as locally (check, test, audit, e2e). The tool images'
   build cache and the cargo and npm caches are kept with `actions/cache`, keyed by the Dockerfiles and lock files.
-- `arm64` (`ubuntu-26.04-arm`): builds the production image natively and runs the e2e smoke checks, which proves
+- `arm64` (`ubuntu-26.04-arm`): builds the production image natively and runs the e2e checks (smoke and browser tests), which proves
   the image on arm64.
 
 Every action is pinned by commit SHA; the workflow is checked by `./dev check` (`scripts/repo-check.sh` and

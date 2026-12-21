@@ -154,8 +154,11 @@ input {
 	margin-top: var(--space-5);
 }
 
-/* Present for assistive technology and password managers, invisible on screen. */
-.visually-hidden {
+/* Present for assistive technology and password managers, invisible on screen.
+   #svelte-announcer is SvelteKit's live region for page changes: it styles itself with an
+   inline style attribute, which the CSP (style-src 'self') blocks, so the same rules are here. */
+.visually-hidden,
+#svelte-announcer {
 	position: absolute;
 	width: 1px;
 	height: 1px;

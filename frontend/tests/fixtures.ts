@@ -1,0 +1,159 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test as base, type Page } from '@playwright/test';
+
+/**
+ * Collects what must never happen in a test: a request to another origin, a CSP
+ * violation, an error in the console, an uncaught exception. The test fails at
+ * the end if anything was collected.
+ */
+// SvelteKit's route announcer (#svelte-announcer) sets an inline style attribute that the
+// CSP (style-src 'self') blocks; the page looks right because app.css repeats the rules.
+// Nothing else may violate the CSP. Remove this when the CSP allows the announcer's style
+// by hash (style-src-attr with 'unsafe-hashes') or SvelteKit stops using the attribute.
+const KNOWN_STYLE_VIOLATION =
+	/^(Applying inline style violates the following Content Security Policy|CSP violation: style-src-attr blocked inline)/;
+
+export class Guard {
+	readonly problems: string[] = [];
+	private readonly allowedLoads: RegExp[] = [];
+
+	constructor(page: Page, origin: string, browserName: string) {
+		page.on('request', (request) => {
+			const url = new URL(request.url());
+			// data: and blob: stay inside the page; everything else must be the app itself.
+			if (url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'about:') return;
+			if (url.origin !== origin) this.problems.push(`request to another origin: ${request.url()}`);
+		});
+		page.on('console', (message) => {
+			if (message.type() !== 'error') return;
+			const text = message.text();
+			// Known, see KNOWN_STYLE_VIOLATION below.
+			if (KNOWN_STYLE_VIOLATION.test(text)) return;
+			// WebKit under Playwright: the inspector injects its own inline style sheet, which
+			// the CSP refuses.
+			// The same violation arrives as event; WebKit reports no source for it. An inline <style>
+			// in the app would still be caught by the desktop (Chromium) project.
+			if (
+				browserName === 'webkit' &&
+				/^(Refused to apply a stylesheet|CSP violation: style-src-elem blocked inline)/.test(text)
+			)
+				return;
+			// The browser logs every failed HTTP request as an error, e.g. the 401 of /me while
+			// signed out. Only the requests a test names are expected.
+			if (/^Failed to load resource/.test(text)) {
+				const path = new URL(message.location().url || 'about:blank').pathname;
+				if (this.allowedLoads.some((pattern) => pattern.test(path))) return;
+			}
+			this.problems.push(`console error: ${text} (${message.location().url})`);
+		});
+		page.on('pageerror', (error) => this.problems.push(`uncaught exception: ${error.message}`));
+		// A CSP violation is also reported as a console error by the browser; the event
+		// makes it explicit and gives the directive.
+		void page.addInitScript(() => {
+			document.addEventListener('securitypolicyviolation', (event) => {
+				if (event.sourceFile.startsWith('web-inspector://')) return;
+				console.error(
+					`CSP violation: ${event.violatedDirective} blocked ${event.blockedURI || 'inline'}`
+				);
+			});
+		});
+	}
+
+	/** Failed loads (HTTP error statuses) of these paths are expected in this test. */
+	allowFailedLoad(...paths: RegExp[]): void {
+		this.allowedLoads.push(...paths);
+	}
+}
+
+export const test = base.extend<{ guard: Guard }>({
+	guard: [
+		async ({ page, baseURL, browserName }, use) => {
+			const guard = new Guard(page, new URL(baseURL ?? 'http://localhost').origin, browserName);
+			// The signed-out start of every page asks /me and gets a 401 (or 403 while the
+			// password must change): that is the protocol, not an error.
+			guard.allowFailedLoad(/^\/api\/v1\/me$/);
+			await use(guard);
+			expect(guard.problems, 'requests, CSP violations and console errors').toEqual([]);
+		},
+		{ auto: true }
+	]
+});
+
+export { expect };
+
+const TAP_MINIMUM = 44;
+
+/** Every visible interactive element must be at least 44 x 44 px (rounding tolerance 0.5). */
+export async function expectTapTargets(page: Page): Promise<void> {
+	const small = await page.evaluate((minimum) => {
+		const selector = [
+			'a[href]',
+			'button',
+			'input:not([type=hidden])',
+			'select',
+			'textarea',
+			'summary',
+			'[role=button]',
+			'[role=link]',
+			'[role=tab]',
+			'[role=switch]',
+			'[tabindex]:not([tabindex="-1"])'
+		].join(',');
+		const found: string[] = [];
+		for (const element of new Set(document.querySelectorAll(selector))) {
+			if (element.closest('[aria-hidden="true"], [hidden], [inert]')) continue;
+			// A radio button or checkbox is operated through its label.
+			const target =
+				element instanceof HTMLInputElement && ['radio', 'checkbox'].includes(element.type)
+					? (element.closest('label') ?? element)
+					: element;
+			const style = getComputedStyle(target);
+			if (style.display === 'none' || style.visibility === 'hidden') continue;
+			const box = target.getBoundingClientRect();
+			if (box.width === 0 && box.height === 0) continue;
+			if (box.width < minimum - 0.5 || box.height < minimum - 0.5) {
+				const label =
+					(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30) ||
+					element.getAttribute('name') ||
+					element.tagName;
+				found.push(
+					`${element.tagName.toLowerCase()} "${label}": ${box.width.toFixed(1)} x ${box.height.toFixed(1)}`
+				);
+			}
+		}
+		return found;
+	}, TAP_MINIMUM);
+	expect(small, `interactive elements smaller than ${TAP_MINIMUM} x ${TAP_MINIMUM} px`).toEqual([]);
+}
+
+/** axe on the current page: no serious or critical findings. */
+export async function expectAccessible(page: Page): Promise<void> {
+	const results = await new AxeBuilder({ page })
+		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+		.analyze();
+	const serious = results.violations.filter(
+		(violation) => violation.impact === 'serious' || violation.impact === 'critical'
+	);
+	expect(
+		serious.map((violation) => ({
+			rule: violation.id,
+			impact: violation.impact,
+			help: violation.help,
+			targets: violation.nodes.map((node) => node.target.join(' '))
+		})),
+		`axe findings on ${page.url()}`
+	).toEqual([]);
+}
+
+/** The checks every visited page goes through. */
+export async function checkPage(page: Page): Promise<void> {
+	await expectAccessible(page);
+	await expectTapTargets(page);
+}
+
+/** The initial admin password: read from the log by ./dev e2e and handed over. */
+export function initialPassword(): string {
+	const password = process.env.E2E_ADMIN_PASSWORD;
+	if (!password) throw new Error('E2E_ADMIN_PASSWORD is not set (./dev e2e sets it)');
+	return password;
+}

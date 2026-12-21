@@ -16,7 +16,12 @@
 <header>
 	<div class="bar">
 		<!-- Placeholder for the car switcher: a button that will open a sheet with the cars. -->
-		<button type="button" class="switcher" aria-label={m.car_switcher_label()}>
+		<!-- The name starts with the visible text (WCAG 2.5.3: label in name). -->
+		<button
+			type="button"
+			class="switcher"
+			aria-label="{carName ?? m.car_switcher_placeholder()}: {m.car_switcher_label()}"
+		>
 			<span>{carName ?? m.car_switcher_placeholder()}</span>
 			<svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true" focusable="false">
 				<path

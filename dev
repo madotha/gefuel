@@ -57,8 +57,12 @@ Checks
   e2e             Builds the production image, starts the example install
                   (deploy/compose.yaml) with a database in a separate compose
                   project, waits until it is healthy and runs the smoke checks
-                  (scripts/smoke.sh) and the container hardening checks.
-                  Browser tests come in step 12
+                  (scripts/smoke.sh) and the container hardening checks. Then
+                  the browser tests (Playwright, frontend/tests) run in the
+                  official Playwright container against that install, every
+                  test file and project on a freshly created database.
+                  Traces and screenshots of failures: frontend/test-results.
+                  E2E_ONLY='<regex>' limits the browser tests to <file>:<project>
   ci              The single gate: check + test + audit + e2e. Run it before
                   every merge. On success with a clean working tree it records
                   the checked tree hash, which the pre-push hook looks for
@@ -194,9 +198,17 @@ ACTIONLINT_IMAGE=rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d
 # curl image for the smoke checks (tag and digest, multi-arch).
 CURL_IMAGE=curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
 
+# Playwright container (browsers included), pinned by tag and digest (multi-arch index).
+# The tag must match @playwright/test in frontend/package.json.
+PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+
+# The Playwright projects of frontend/playwright.config.ts (keep in sync).
+PLAYWRIGHT_PROJECTS=(phone-small phone-large desktop phone-landscape)
+
 e2e_cleanup() {
   trap - EXIT INT TERM
   [[ -n "${E2E_ENVFILE:-}" ]] || return 0
+  [[ -z "${E2E_PLAYWRIGHT:-}" ]] || docker rm -f "$E2E_PLAYWRIGHT" >/dev/null 2>&1 || true
   "${E2E_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   rm -f "$E2E_ENVFILE"
   E2E_ENVFILE=
@@ -248,9 +260,66 @@ e2e_all() {
   local uid
   uid="$(docker run --rm --pid "container:$id" --entrypoint sh "$CURL_IMAGE" -c 'cat /proc/1/status' | awk '/^Uid:/ {print $2}')"
   if [[ "$uid" == 65532 ]]; then echo "  ok   process 1 runs as uid $uid"; else echo "  FAIL process 1 runs as uid $uid" >&2; failed=1; fi
+  e2e_browser_tests "$project" || failed=1
   e2e_cleanup
   [[ $failed -eq 0 ]] || { echo "e2e: FAILED" >&2; return 1; }
-  echo "e2e: passed (browser tests come in step 12)"
+  echo "e2e: passed"
+}
+
+# Browser tests: one long-lived Playwright container on the install's web network. The
+# browser reaches the app as http://localhost:8080 (a small forwarder inside the
+# container), which is the PUBLIC_URL the install was started with. Every test file runs
+# once per project that has tests in it, each time on a database created just before,
+# because the first-run flow only works once. The initial admin password is the generated
+# one, read from the app's log, as an installer would.
+e2e_browser_tests() {
+  local project="$1" failed=0 web="$1_web" results="$ROOT/frontend/test-results"
+  E2E_PLAYWRIGHT="$project-playwright"
+  rm -rf "$results"
+  mkdir -p "$results"
+  echo "==> e2e: browser tests (Playwright container)"
+  docker run -d --name "$E2E_PLAYWRIGHT" --init --ipc=host --network "$web" \
+    --user "$HOST_UID:$HOST_GID" -e HOME=/tmp/home -e CI=1 -e E2E_BASE_URL=http://localhost:8080 \
+    --tmpfs /tmp:mode=1777,exec --tmpfs /work/node_modules:mode=1777,size=2g,exec \
+    -v "$ROOT/frontend/package.json:/work/package.json:ro" \
+    -v "$ROOT/frontend/package-lock.json:/work/package-lock.json:ro" \
+    -v "$ROOT/frontend/playwright.config.ts:/work/playwright.config.ts:ro" \
+    -v "$ROOT/frontend/tests:/work/tests:ro" \
+    -v "$results:/work/test-results" \
+    -w /work "$PLAYWRIGHT_IMAGE" sleep infinity >/dev/null
+  # Same versions as the dev stack: installed from the lock file (the browsers come with the image).
+  docker exec "$E2E_PLAYWRIGHT" npm ci --ignore-scripts --no-audit --no-fund --loglevel=error || return 1
+  docker exec -d "$E2E_PLAYWRIGHT" node -e "
+    const net = require('net');
+    net.createServer((c) => { const u = net.connect(8080, 'app'); c.pipe(u); u.pipe(c); u.on('error', () => c.destroy()); c.on('error', () => u.destroy()); })
+      .listen(8080, '127.0.0.1');"
+  local file name p listed password attempt
+  for file in "$ROOT"/frontend/tests/*.spec.ts; do
+    name="$(basename "$file" .spec.ts)"
+    for p in "${PLAYWRIGHT_PROJECTS[@]}"; do
+      # E2E_ONLY=<regex> limits the run to "<file>:<project>" pairs, e.g. E2E_ONLY='^login:' ./dev e2e
+      [[ -z "${E2E_ONLY:-}" || "$name:$p" =~ $E2E_ONLY ]] || continue
+      listed="$(docker exec "$E2E_PLAYWRIGHT" npx playwright test --list --project="$p" "tests/$name.spec.ts" 2>&1 || true)"
+      grep -q '^Total: [1-9]' <<<"$listed" || continue
+      echo "==> e2e: $name on $p (fresh database)"
+      "${E2E_COMPOSE[@]}" rm -sf app db >/dev/null
+      docker volume rm "${project}_db-data" >/dev/null
+      if ! "${E2E_COMPOSE[@]}" up -d --wait --wait-timeout 120 app; then
+        "${E2E_COMPOSE[@]}" logs --tail 50 >&2 || true
+        return 1
+      fi
+      password=
+      for attempt in 1 2 3 4 5; do
+        password="$("${E2E_COMPOSE[@]}" logs app 2>&1 | grep -o 'with the password [A-Za-z0-9]*' | tail -n 1 | awk '{print $4}')"
+        [[ -n "$password" ]] && break
+        sleep 1
+      done
+      [[ -n "$password" ]] || { echo "e2e: no generated admin password in the app log" >&2; return 1; }
+      docker exec -e "E2E_ADMIN_PASSWORD=$password" "$E2E_PLAYWRIGHT" \
+        npx playwright test --project="$p" --output "test-results/$name-$p" "tests/$name.spec.ts" || failed=1
+    done
+  done
+  return "$failed"
 }
 
 # Newer versions of everything that is pinned. Read-only: it prints, it never edits a file.
