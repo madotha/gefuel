@@ -8,7 +8,9 @@
 #     domains and personal names there, never in a committed file.
 #  3. Workflows: actions pinned by commit SHA, top-level `permissions:`, no `pull_request_target`.
 #  4. Released migrations unchanged (compared with the newest `v*` tag, if any).
-#  5. Versions in backend/Cargo.toml, frontend/package.json and CHANGELOG.md agree.
+#  5. Every Docker network has an explicit subnet: an automatic one can take the range of the
+#     machine's own network and cut all its containers off (it happened).
+#  6. Versions in backend/Cargo.toml, frontend/package.json and CHANGELOG.md agree.
 #
 # A line that must stay despite matching a pattern can carry the marker `repo-check: allow`.
 set -eu
@@ -87,7 +89,20 @@ else
   echo "repo-check: no release tag yet, migrations are not frozen." >&2
 fi
 
-# 5. Versions agree
+# 5. Explicit subnets. An overlay (compose.e2e.yaml) only changes services of compose.yaml.
+for f in deploy/compose*.yaml; do
+  [ "$f" != deploy/compose.e2e.yaml ] || continue
+  counts="$(awk '
+    /^[^ #]/ { top = $1 }
+    top == "networks:" && /^  [A-Za-z0-9_-]+:/ { nets++ }
+    top == "networks:" && /^ +- subnet: / { subnets++ }
+    END { print nets + 0, subnets + 0 }' "$f")"
+  [ "${counts%% *}" -gt 0 ] || fail "$f: name the default network under networks: and give it a subnet"
+  [ "${counts%% *}" = "${counts##* }" ] || fail "$f: every network needs an explicit subnet (networks, subnets: $counts)"
+done
+scan "docker network create without --subnet" 'docker network create' '--subnet'
+
+# 6. Versions agree
 cargo_v="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p;}' backend/Cargo.toml | head -n 1)"
 npm_v="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\(.*\)".*/\1/p' frontend/package.json | head -n 1)"
 log_v="$(sed -n 's/^## \[\(.*\)\].*/\1/p' CHANGELOG.md | head -n 1)"

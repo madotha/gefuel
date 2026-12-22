@@ -883,6 +883,7 @@ heavy_lock() {
   export GEFUEL_HEAVY_LOCK_HELD=1
   # `clean` frees space, so it must run when the disk is short.
   [[ "$1" == "./dev clean"* ]] || check_disk
+  check_network || { heavy_unlock; exit 1; }
 }
 
 # Docker's disk is shared with every other container on this machine; a full disk
@@ -923,6 +924,22 @@ heavy_status() {
   return "$late"
 }
 
+# A dev network from before the explicit ranges (or with another DEV_SUBNET) sits on a
+# range Docker chose, possibly the machine's own network: take the stack down, volumes
+# stay, and it comes back on the right range.
+check_network() {
+  local name have
+  name="$(env_value COMPOSE_PROJECT_NAME gefuel-dev)_default"
+  have="$(docker network inspect "$name" --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null || true)"
+  [[ -n "$have" && "$have" != "$DEV_SUBNET" ]] || return 0
+  echo "==> network: $name is on $have, moving it to $DEV_SUBNET" >&2
+  "${COMPOSE[@]}" down >/dev/null 2>&1 || true
+  if docker network inspect "$name" >/dev/null 2>&1; then
+    echo "==> network: $name is still in use on $have; stop what uses it, then try again." >&2
+    return 1
+  fi
+}
+
 heavy_unlock() {
   [[ "$(cat "$HEAVY_LOCK/pid" 2>/dev/null)" == "$$" ]] && rm -rf "$HEAVY_LOCK"
   return 0
@@ -930,6 +947,17 @@ heavy_unlock() {
 
 cmd="${1:-help}"
 [[ $# -gt 0 ]] && shift
+
+# The dev network's range, the same for a project every time: DEV_SUBNET, else 10.213.96
+# to 10.213.223 by the project's name, so parallel checkouts don't overlap.
+if [[ -z "${DEV_SUBNET:-}" ]]; then
+  DEV_SUBNET="$(env_value DEV_SUBNET "")"
+  if [[ -z "$DEV_SUBNET" ]]; then
+    project_sum="$(env_value COMPOSE_PROJECT_NAME gefuel-dev | cksum)"
+    DEV_SUBNET="10.213.$((96 + ${project_sum%% *} % 128)).0/24" # repo-check: allow
+  fi
+fi
+export DEV_SUBNET
 
 # Heavy commands run in a child process while this one holds the lock, so the
 # commands' own traps (e2e clean-up) cannot remove the lock's release.
@@ -947,12 +975,13 @@ case "$cmd" in
 esac
 
 case "$cmd" in
-  up)     "${COMPOSE[@]}" up -d --wait db ;;
+  up)     check_network; "${COMPOSE[@]}" up -d --wait db ;;
   down)   "${COMPOSE[@]}" down ;;
   logs)   "${COMPOSE[@]}" logs -f "$@" ;;
   cargo)  run_tool rust cargo "$@" ;;
   npm)    run_tool node npm "$@" ;;
   serve)
+    check_network
     "${COMPOSE[@]}" up -d --wait db
     port="$(sed -n 's/^DEV_PORT=//p' .env | tail -n 1)"
     run_tool -p "127.0.0.1:${port:-8080}:8080" rust cargo run -- serve

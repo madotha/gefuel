@@ -86,3 +86,12 @@ volumes:
   cargo-advisory-db:
   cargo-target:
   node-modules:
+
+# An explicit range: with an automatic one Docker takes the next free private range, and
+# once its usual ones are used up that can be the local network of the machine, which cuts
+# every container off from it. ./dev picks one per COMPOSE_PROJECT_NAME.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DEV_SUBNET:-10.213.90.0/24} # repo-check: allow
