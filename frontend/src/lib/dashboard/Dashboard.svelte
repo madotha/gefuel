@@ -137,7 +137,7 @@
 		{#if shown.prices}
 			<SparklineTile
 				icon="tag"
-				label={m.home_price_per_l()}
+				label={m.home_pump_price()}
 				note={shown.prices.note}
 				values={shown.prices.values}
 				description={shown.prices.description}

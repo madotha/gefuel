@@ -129,7 +129,7 @@ test('the dashboard from no stop to many', async ({ page, guard }) => {
 	expect(await seen(page, 'Seit dem Tanken')).toBe('Seit dem Tanken 9 Tage');
 	expect(await seen(page, month)).toContain('136.35 CHF');
 	await expect(line(page)).toHaveAccessibleName(
-		'Preis pro Liter in CHF: 1.800 am 28. Feb., 1.810 am 3. März, 1.850 am 11. März'
+		'Preis pro Liter an der Säule in CHF: 1.800 am 28. Feb., 1.810 am 3. März, 1.850 am 11. März'
 	);
 
 	// More than 12 months of data: the averages cover the last 12, 1500 km here.

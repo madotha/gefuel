@@ -100,7 +100,8 @@ export function dashboardView(
 				},
 				{
 					label: m.home_price_per_l(),
-					value: number(last.pump_price_per_l),
+					// The price paid, like in the history: it belongs to the amount above (coupon, typed amount).
+					value: number(last.paid_price_per_l),
 					unit: `${last.currency}/L`
 				},
 				consumption == null
