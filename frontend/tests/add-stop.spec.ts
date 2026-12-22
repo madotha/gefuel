@@ -71,6 +71,8 @@ async function start(page: Page, path = '/'): Promise<void> {
 	}
 	await page.context().addCookies(session);
 	await page.goto(path);
+	// Leaving while the page still loads its files would be reported as an error.
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
 
 async function openForm(page: Page): Promise<void> {
