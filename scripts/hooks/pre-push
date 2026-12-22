@@ -3,7 +3,8 @@
 #
 # Rule 1: only `main` and tags may be pushed; development branches stay local.
 # Rule 2: pushing `main` requires that the pushed commit's tree was checked by
-#         `./dev ci` (it records the tree hash in <git-common-dir>/gefuel-ci-ok).
+#         `./dev ci`, short or --full (both record the tree hash in
+#         <git-common-dir>/gefuel-ci-ok; GitHub runs the full check after the push).
 #
 # Git feeds one line per ref on stdin: <local ref> <local sha> <remote ref> <remote sha>
 zero=0000000000000000000000000000000000000000

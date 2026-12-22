@@ -1,6 +1,9 @@
-# The same gate as locally (./dev ci), on GitHub-hosted runners (free for public
-# repositories). There are no pull requests: this runs on pushes to main, weekly (new
-# advisories, base image drift) and on demand. Needs no secrets.
+# The full check, split into jobs that run side by side, on GitHub-hosted runners (free for
+# public repositories). Together the jobs run what `./dev ci --full` runs on one machine;
+# `./dev ci --job <name>` runs one of them anywhere. Locally `./dev ci` is a short check, so
+# this is where the other sizes and untouched areas are tested. There are no pull requests:
+# it runs on pushes to main, weekly (new advisories, base image drift; drawn as on a real phone,
+# which is slow) and on demand. Needs no secrets.
 name: checks
 
 on:
@@ -12,21 +15,21 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+# No concurrency group on purpose: a newer push must not cancel the run of an older commit,
+# because a release needs the finished run of exactly the commit it tags.
 
 env:
+  E2E_REAL_LOOK: ${{ github.event_name == 'schedule' && 'on' || '' }}
   # Containers run as the runner's user, like ./dev does on a developer machine.
   COMPOSE_DEV: docker compose --progress quiet --env-file .env -f deploy/compose.dev.yaml
 
 jobs:
-  # ./dev ci: check + test + audit + e2e + upgrade-check (pulls the previous release's
-  # public image), amd64.
-  gate:
-    name: ./dev ci (amd64)
+  # Everything but the browser tests: check + test + audit + production image with smoke and
+  # hardening checks + upgrade-check (pulls the previous release's public image), amd64.
+  checks:
+    name: checks (amd64)
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -83,8 +86,8 @@ jobs:
               -v "$RUNNER_TEMP/volume-cache:/cache:ro" --entrypoint tar "$service" -xf "/cache/$name.tar" -C "$dir"
           done
 
-      - name: ./dev ci
-        run: ./dev ci
+      - name: ./dev ci --job checks
+        run: ./dev ci --job checks --keep-going
 
       - name: Save the cargo and npm caches
         if: success() && steps.tools-cache.outputs.cache-hit != 'true'
@@ -99,10 +102,31 @@ jobs:
               -v "$RUNNER_TEMP/volume-cache:/cache" --entrypoint tar "$service" -cf "/cache/$name.tar" -C "$dir" .
           done
 
-  # The production image on arm64, built natively (no emulation) and started with a
-  # database: proves the image runs on arm64 hardware.
+  # The browser tests on all sizes. frontend/tests/areas.txt says which job runs which file;
+  # ./dev check fails when the jobs there and here differ. Each job builds the image itself:
+  # that takes a few minutes and saves waiting for another job.
+  browser:
+    name: browser tests (${{ matrix.job }})
+    strategy:
+      fail-fast: false # one push shows everything that is red
+      matrix:
+        job: [browser-1, browser-2, browser-3]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ./dev ci --job ${{ matrix.job }}
+        run: ./dev ci --job ${{ matrix.job }} --keep-going
+
+  # The production image on arm64, built natively (no emulation): smoke and hardening checks
+  # and the browser tests on the small phone prove that it runs on arm64 hardware. The other
+  # sizes differ in the browser only, not in the image.
   arm64:
-    name: image and e2e (arm64)
+    name: image and phone-small (arm64)
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 90
     permissions:
@@ -111,5 +135,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: ./dev e2e
-        run: ./dev e2e
+      - name: ./dev ci --job arm64
+        run: ./dev ci --job arm64 --keep-going
+
+  # The one result a release looks at (scripts/release-gate.sh knows its name): green only
+  # if every job above is. A skipped or cancelled job counts as red.
+  full:
+    name: full check
+    needs: [checks, browser, arm64]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job is green
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -eu
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null \
+            || { echo "::error::not every job is green"; exit 1; }

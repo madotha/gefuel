@@ -78,6 +78,7 @@ Newest first.
 | 2026-12-20 | Licence AGPL-3.0-or-later; name "Gefuel" and logo excluded (all rights reserved) | Changes to hosted copies must be shared; the brand stays protected |
 | 2026-12-20 | No branches on GitHub; only `main` | Share results, keep work in progress private |
 | 2026-12-20 | Backups: nightly dumps kept 30 days plus 12 monthly; dashboard widget shows days since last stop and the last stop's litres and price; custom colours and editable dashboard after the MVP | Small irreplaceable data; keep the MVP focused |
+| 2026-12-22 | Short gate before a push (about 15 minutes), full check on GitHub after it; `main` may be red there until a fix is pushed, a release needs the green full check of its commit | The full check took about 90 minutes on one machine and grows with every feature |
 | 2026-12-20 | CI on GitHub-hosted runners | Free for public repos, no own runners to maintain |
 | 2026-12-20 | Stack "full": Rust/Axum, SvelteKit PWA, PostgreSQL, API-first | Fast, typed, secure; native iOS/Android apps can follow on the same API |
 | 2026-12-20 | Milestones M0 to M4 (see [scope.md](scope.md)) | Each ends in something usable |

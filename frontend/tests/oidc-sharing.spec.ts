@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures.ts';
+import { expect, newDevice, test } from './fixtures.ts';
 import { countStrict, roomFor } from './limits.ts';
 import { checkPage, expectHome, firstRunToTotpStep, signOut, skipVehicle } from './totp-flow.ts';
 
@@ -90,7 +90,7 @@ test('the choice survives the step-up at the provider, and a link the sign-in th
 
 	// Alex signs up through the provider, on a device of their own.
 	const invitation = await call(page, 'POST', '/invitations', { note: null });
-	const context = await browser.newContext(test.info().project.use);
+	const context = await newDevice(browser);
 	countStrict(context);
 	const alex = await context.newPage();
 	await alex.goto(`/invite${new URL(invitation.json.link).hash}`);

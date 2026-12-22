@@ -190,7 +190,8 @@ The only prerequisite is Docker with Compose; Rust and Node.js run in containers
 ./dev test    # backend tests (real PostgreSQL), frontend tests, frontend build
 ./dev outdated # newer versions of crates, npm packages, base images and pinned actions (read-only)
 ./dev image   # build the production image (gefuel:dev)
-./dev ci      # the whole gate: check + test + dependency audit + e2e + upgrade-check
+./dev ci      # the gate: all checks, of the browser tests the core and what the change touches (about 15 minutes)
+./dev ci --full # everything, every browser test on every size (GitHub runs it after every push)
 ./dev upgrade-check # the update from the previous release, and the way back to it
 ./dev migrate-check <dump> # try this checkout's migrations on a copy of a backup (see concept/operations.md)
 ./dev quickstart # the README's quick start, checked: compose.yaml alone, no settings, generated secrets
@@ -207,7 +208,8 @@ machine; raise the limits in `.env` on a machine of its own Heavy commands also 
 (`DEV_MIN_FREE_GB`); `./dev clean` removes the checkout's Rust build cache.
 
 Run `./dev ci` before every merge into `main`; it records the checked tree, and the pre-push hook refuses to push
-a `main` that was not checked. `./dev e2e` builds the production image, starts it with a database and runs smoke
+a `main` that was not checked. It stops at the first failure (`--keep-going` runs the rest) and says which browser tests
+it left out; `frontend/tests/areas.txt` maps folders to test files, and a new test file needs its lines there. `./dev e2e` builds the production image, starts it with a database and runs smoke
 checks and the browser tests (Playwright, in its official container) against it.
 The repo checks (`scripts/repo-check.sh`) also read an optional, git-ignored `.repo-check.local` with your own
 forbidden strings (host names, personal names), one regular expression per line.
@@ -218,12 +220,16 @@ forbidden strings (host names, personal names), one regular expression per line.
 the checks run after the push). It uses GitHub-hosted runners, which are free for public repositories, and needs no
 secrets:
 
-- `gate` (amd64, `ubuntu-26.04`): `./dev ci`, the same gate as locally (check, test, audit, e2e, upgrade-check). The tool images'
-  build cache and the cargo and npm caches are kept with `actions/cache`, keyed by the Dockerfiles and lock files.
-- `arm64` (`ubuntu-26.04-arm`): builds the production image natively and runs the e2e checks (smoke and browser tests), which proves
-  the image on arm64.
+- `checks` (amd64, `ubuntu-26.04`): everything but the browser tests (check, test, audit, image with smoke and hardening
+  checks, upgrade-check). The tool images' build cache and the cargo and npm caches are kept with `actions/cache`, keyed
+  by the Dockerfiles and lock files.
+- `browser` (amd64, three jobs side by side): the browser tests on every size.
+- `arm64` (`ubuntu-26.04-arm`): builds the production image natively, with the smoke and hardening checks and the browser
+  tests on the small phone, which proves the image on arm64.
+- `full check`: green only if all the others are. Together they are `./dev ci --full`; `./dev ci --job <name>` runs one.
 
-Releases: pushing a tag `vX.Y.Z` on `main` runs `release.yml`. It checks that the versions in `Cargo.toml`,
+Releases: pushing a tag `vX.Y.Z` on `main` runs `release.yml`. It waits for the green full check of exactly that
+commit and refuses a red one. It also checks that the versions in `Cargo.toml`,
 `package.json` and `CHANGELOG.md` (a section `## [X.Y.Z] - date`) match the tag, builds the image natively on
 amd64 and arm64 (`image.yml`), tests each with `./dev quickstart`, publishes `ghcr.io/madotha/gefuel` with the tags
 `X.Y.Z`, `X.Y`, `X` and `latest` (with provenance and SBOM attestations) and creates the GitHub release with the

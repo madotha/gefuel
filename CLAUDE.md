@@ -33,5 +33,7 @@ addresses or other personal data.
 - Finished work goes into `main` with a squash merge (`git merge --squash <branch>`), so only the result becomes
   public, not the local history and its commit messages.
 - The `pre-push` hook (`scripts/hooks/pre-push`, installed into `.git/hooks/` by `./dev hooks`) refuses to push any
-  branch other than `main`, and a `main` whose tree has not passed `./dev ci`; tags are allowed.
+  branch other than `main`, and a `main` whose tree has not passed `./dev ci` (short or `--full`); tags are allowed.
+- `./dev ci` is a short gate. The full check runs on GitHub after the push, and a release needs it green for exactly
+  the tagged commit: look at its result. A new browser test file needs its lines in `frontend/tests/areas.txt`.
 - Never push without the user's OK: show what would be pushed first (`git log origin/main..main`, `git diff --stat`).

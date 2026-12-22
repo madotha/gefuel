@@ -1,7 +1,8 @@
 # A release: pushing a tag vX.Y.Z publishes ghcr.io/<owner>/gefuel with the tags X.Y.Z,
 # X.Y, X and latest (X and latest only when it is the newest release of its line), and a
 # GitHub release with the changelog section and the install files (compose.yaml and
-# env.example, which the README's quick start downloads). The tag must be on main, and
+# env.example, which the README's quick start downloads). The full check (checks.yml) must
+# be green for exactly the tagged commit. The tag must be on main, and
 # the versions in Cargo.toml, package.json, CHANGELOG.md and the image tag compose.yaml
 # follows by default must match it. Started by hand, it only builds and tests the image
 # of the chosen branch (a dry run) and publishes nothing.
@@ -66,8 +67,35 @@ jobs:
           echo "Release $version, image tags: $tags"
           { echo "version=$version"; echo "tags=$tags"; } >> "$GITHUB_OUTPUT"
 
-  image:
+  # Nothing is built or published before the full check of exactly this commit is green. A tag
+  # pushed together with main waits here for the checks; a red or missing check ends the
+  # release, and "Re-run failed jobs" asks again.
+  checked:
+    name: full check is green
     needs: verify
+    runs-on: ubuntu-26.04
+    timeout-minutes: 100
+    permissions:
+      contents: read # the script
+      actions: read # the result of the checks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ask for the full check of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "Dry run: nothing is published, so nothing to ask."
+            exit 0
+          fi
+          scripts/release-gate.sh "$GITHUB_SHA"
+
+  image:
+    needs: [verify, checked]
     uses: ./.github/workflows/image.yml
     permissions:
       contents: read

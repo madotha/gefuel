@@ -460,7 +460,7 @@ test('small windows and very large text: the list is not covered and nothing ove
 	}
 });
 
-test.describe('in English', () => {
+test.describe('in English', { tag: '@one-size' }, () => {
 	test.use({ locale: 'en-GB' });
 
 	test('the texts', async ({ page }) => {

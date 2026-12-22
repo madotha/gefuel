@@ -1,0 +1,77 @@
+# Which browser test files run when. Read by scripts/browser-tests.sh; `./dev check` fails when a
+# test file is missing here, so a new one cannot be forgotten.
+#
+# test <file> <job> <always on>
+#   job        the job of the full check on GitHub that runs it, on all sizes (browser-1, -2, -3).
+#              Keep the jobs about as long as each other: every run prints the time per file.
+#   always on  sizes on which the short check (./dev ci) runs it whatever changed: the core.
+#              A dash: only when a line below selects it, or in the full check.
+test add-stop       browser-2  phone-small
+test dashboard      browser-1  -
+test flow           browser-2  phone-small desktop
+test flow-en        browser-3  -
+test history        browser-3  -
+test invitations    browser-3  phone-small
+test login          browser-1  phone-small
+test oidc           browser-1  phone-small
+test oidc-invite    browser-3  -
+test oidc-sharing   browser-2  -
+test prices         browser-2  -
+test pwa            browser-3  phone-small desktop
+test sharing        browser-2  phone-small
+test shell          browser-1  -
+test stations       browser-3  -
+test theme          browser-3  -
+test totp           browser-1  phone-small
+test totp-recovery  browser-2  -
+test totp-settings  browser-1  -
+test vehicles       browser-1  -
+
+# when <changed files, * also matches /> : <test files to run on phone-small, or all, or none>
+#   The first line that matches a changed file counts. A file that no line matches selects ALL
+#   tests, so shared parts (styles, lib/ui, the API client, the layout, migrations, deploy/, dev,
+#   the test helpers) need no line. A changed test file selects itself. Changed texts in messages/
+#   count as changes of the files that use them.
+
+# Not visible to a browser test, or checked by something else that always runs.
+when frontend/src/*.test.ts : none
+when concept/* docs/* testdata/* *.md LICENSE NOTICE .github/* .gitignore .env.example : none
+when backend/crates/gefuel/tests/* backend/crates/calc/tests/* backend/.sqlx/* backend/deny.toml : none
+when backend/openapi.json frontend/src/lib/api/schema.d.ts : none
+when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-check.sh scripts/upgrade-api.sh : none
+when frontend/tests/areas.txt : none
+
+# Fuel stops
+when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop stations history dashboard
+when frontend/src/routes/add/* : add-stop stations vehicles shell
+when frontend/src/lib/history/* frontend/src/routes/history/* : history stations shell
+when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard shell prices vehicles
+when frontend/src/routes/stats/* : shell theme
+when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop stations history dashboard sharing
+when backend/crates/gefuel/src/api/summary.rs : dashboard
+when backend/crates/gefuel/src/stations.rs backend/crates/gefuel/src/api/stations.rs : stations
+
+# Vehicles
+when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : vehicles shell sharing dashboard add-stop
+when backend/crates/gefuel/src/api/vehicles.rs backend/crates/gefuel/src/db/vehicles.rs : vehicles shell sharing dashboard add-stop
+
+# Sharing and invitations: also with single sign-on, and what guards the sign-in
+when frontend/src/lib/sharing/* : sharing oidc-sharing vehicles prices oidc-invite totp-recovery totp-settings
+when frontend/src/lib/invitations/* frontend/src/routes/invite/* : invitations oidc-invite sharing oidc-sharing totp-recovery totp-settings
+when backend/crates/gefuel/src/access/* backend/crates/gefuel/src/api/sharing.rs backend/crates/gefuel/src/db/members.rs : sharing oidc-sharing history vehicles oidc-invite totp-recovery totp-settings
+when backend/crates/gefuel/src/api/invitations.rs backend/crates/gefuel/src/db/invitations.rs : invitations oidc-invite sharing oidc-sharing history vehicles totp-recovery totp-settings
+
+# Sign-in: every test of it, in every combination
+when frontend/src/lib/sso/* frontend/src/lib/totp/* frontend/src/routes/login/* frontend/src/routes/password/* frontend/src/routes/setup/* : login flow flow-en totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing vehicles
+when backend/crates/gefuel/src/auth/* backend/crates/gefuel/src/csrf.rs backend/crates/gefuel/src/api/auth_routes.rs backend/crates/gefuel/src/api/totp.rs backend/crates/gefuel/src/api/oidc.rs : login flow totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing
+when backend/crates/gefuel/src/db/sessions.rs backend/crates/gefuel/src/db/totp.rs backend/crates/gefuel/src/db/oidc.rs backend/crates/gefuel/src/db/login_failures.rs : login flow totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing
+when frontend/tests/oidc-provider.ts : oidc oidc-invite oidc-sharing
+
+# The rest
+when frontend/src/routes/settings/* : totp-settings totp-recovery oidc vehicles shell
+when frontend/src/routes/admin/* : invitations oidc-invite sharing oidc-sharing prices shell
+when frontend/src/routes/more/* : shell theme prices history sharing
+when frontend/src/lib/appearance/* : theme pwa
+when frontend/src/lib/prices/* frontend/src/routes/prices/* : prices dashboard
+when frontend/src/lib/pwa/* : pwa
+when frontend/tests/limits.ts : sharing oidc-sharing

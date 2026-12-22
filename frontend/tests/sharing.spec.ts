@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
+import { checkPage, expect, expectNoOverflow, newDevice, test } from './fixtures.ts';
 import { countStrict, roomFor } from './limits.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
 import {
@@ -112,7 +112,7 @@ async function become(page: Page, who: Account, path = '/'): Promise<void> {
 
 /** Another device, on which `who` is signed in. */
 async function device(browser: Browser, who: Account, path = '/'): Promise<Page> {
-	const context = await browser.newContext(test.info().project.use);
+	const context = await newDevice(browser);
 	countStrict(context);
 	const page = await context.newPage();
 	await become(page, who, path);
@@ -174,7 +174,7 @@ test('the two switches in the administration, in every combination', async ({
 	// The other accounts, each on a device of its own.
 	for (const who of [mia, jonas, lea, otherLea]) {
 		const { json } = await call(page, 'POST', '/invitations', { note: null });
-		const context = await browser.newContext(test.info().project.use);
+		const context = await newDevice(browser);
 		countStrict(context);
 		const elsewhere = await context.newPage();
 		await elsewhere.goto('/login');
@@ -732,7 +732,7 @@ test('200 people, small windows, very large text and the on-screen keyboard', as
 	await expect.poll(() => inView(button(page, 'Person wählen'))).toBe(true);
 });
 
-test.describe('in English', () => {
+test.describe('in English', { tag: '@one-size' }, () => {
 	test.use({ locale: 'en-GB' });
 
 	test('the same pages', async ({ page }) => {

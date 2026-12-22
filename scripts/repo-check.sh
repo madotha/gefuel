@@ -10,7 +10,8 @@
 #  4. Released migrations unchanged (compared with the newest `v*` tag, if any).
 #  5. Every Docker network has an explicit subnet: an automatic one can take the range of the
 #     machine's own network and cut all its containers off (it happened).
-#  6. Versions in backend/Cargo.toml, frontend/package.json and CHANGELOG.md agree.
+#  6. Every browser test file has its place in frontend/tests/areas.txt (scripts/browser-tests.sh).
+#  7. Versions in backend/Cargo.toml, frontend/package.json and CHANGELOG.md agree.
 #
 # A line that must stay despite matching a pattern can carry the marker `repo-check: allow`.
 set -eu
@@ -102,7 +103,10 @@ for f in deploy/compose*.yaml; do
 done
 scan "docker network create without --subnet" 'docker network create' '--subnet'
 
-# 6. Versions agree
+# 6. No browser test file is forgotten
+scripts/browser-tests.sh check || failed=1
+
+# 7. Versions agree
 cargo_v="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p;}' backend/Cargo.toml | head -n 1)"
 npm_v="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\(.*\)".*/\1/p' frontend/package.json | head -n 1)"
 log_v="$(sed -n 's/^## \[\(.*\)\].*/\1/p' CHANGELOG.md | head -n 1)"

@@ -127,14 +127,14 @@ frontend/           SvelteKit app
 testdata/calc/      shared test vectors (JSON) for the Rust and TypeScript calculations
 deploy/
   compose.yaml      the install: init + app + db (+ backup profile); also a release asset
-  compose.e2e.yaml  overlay for `./dev e2e` (no published port)
+  compose.e2e.yaml  overlay for `./dev e2e` (no published port, quick health probes while starting)
   .env.example      settings of the install, grouped from "try it" to a full setup (release asset `env.example`)
   compose.dev.yaml  dev stack and tool containers
   docker/           Dockerfile (production), rust.dev.Dockerfile, node.dev.Dockerfile
 .github/            workflows/
 concept/            this concept
 dev                 the one helper script
-scripts/            repo-check.sh (repo checks), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), hooks/pre-push (source of the installed git hook)
+scripts/            repo-check.sh (repo checks), browser-tests.sh (which browser tests run when), release-gate.sh (is the full check of this commit green?), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), hooks/pre-push (source of the installed git hook)
 .env.example        every setting, with comments
 CHANGELOG.md
 ```
@@ -151,8 +151,9 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev audit` | Dependency audit: `cargo deny check` (licences compatible with AGPL-3.0-or-later, advisories, sources; `backend/deny.toml`) and `npm audit --omit=dev` |
 | `./dev image` | Builds the production image for this machine's architecture (tag `gefuel:dev`) |
 | `./dev outdated` | Newer versions of crates, npm packages, base images and pinned actions (read-only, needs network) |
-| `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh`, checks the container hardening (read-only, non-root, no capabilities) and runs the browser tests (below); `E2E_ONLY='<regex>'` limits them to `<file>:<project>` pairs |
-| **`./dev ci`** | **The single gate: `check` + `test` + dependency audit + `e2e` + `upgrade-check`. Must pass before a squash merge.** |
+| `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh`, checks the container hardening (read-only, non-root, no capabilities) and runs the browser tests (below); `E2E_ONLY='<regex>'` limits them to `<file>:<project>` pairs, `E2E_REAL_LOOK=on` draws with the glass blur and all pixels of a phone |
+| **`./dev ci`** | **The gate, must pass before a squash merge: `check` + `test` + dependency audit + image with smoke and hardening checks + `upgrade-check` + the browser tests that matter for the change (section 9). Stops at the first failure, `--keep-going` runs the rest** |
+| `./dev ci --full` | The complete check: the same with every browser test on every size. GitHub runs it after every push, split into jobs (`./dev ci --job <name>`) |
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
 | `./dev upgrade-check [version] [image]` | The update from the previous release and the way back, with made-up data (section 4, "Migrations") |
 | `./dev migrate-check <dump> [image]` | Restores a dump into a throwaway database, starts this checkout's image on it (which runs the migrations) and checks health, row counts and constraints (section 4, "Migrations"; real data stays local) |
@@ -160,8 +161,9 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev hooks` | Installs the pre-push hook (copy of `scripts/hooks/pre-push`; a different existing hook is kept as `pre-push.bak`) |
 | `./dev build` | Rebuilds the tool images (done on demand by `ci`) |
 
-- CI runs the same `./dev ci`. *Why: there are no pull requests, so "passes locally" must mean "passes in CI".*
-- On success with a clean working tree, `./dev ci` appends the checked tree hash (`git rev-parse HEAD^{tree}`) to
+- The short gate is what one waits for before a push; the full check runs on GitHub after it. `main` may be red there
+  until a fix is pushed, but no release can come from a commit without a green full check (section 9).
+- On success with a clean working tree, `./dev ci` (short or `--full`) appends the checked tree hash (`git rev-parse HEAD^{tree}`) to
   `gefuel-ci-ok` in the git common directory (one line per tree, the newest 20, so worktrees can share it). With
   uncommitted changes it passes but records nothing. The `pre-push` hook (source versioned in `scripts/hooks/`,
   installed by `./dev hooks`) has two rules: only `main` and tags may be pushed, and pushing `main` requires that the
@@ -170,7 +172,8 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
   passwords with real-looking values); no machine-specific strings (generic patterns for home paths and private
   IPv4 addresses, plus the git-ignored `.repo-check.local`, one regular expression per line, for real names and
   hosts); workflows: actions pinned by SHA, top-level `permissions:`, no `pull_request_target` (plus `actionlint`,
-  run in `./dev check`); released migrations unchanged against the newest `v*` tag;
+  run in `./dev check`); released migrations unchanged against the newest `v*` tag; every browser test file has its
+  place in `frontend/tests/areas.txt`;
   versions in `Cargo.toml`, `package.json` and `CHANGELOG.md` agree (`X.Y.Z-dev` with `[Unreleased]` in between
   releases). A line may carry `repo-check: allow`.
 
@@ -290,7 +293,7 @@ identity gets a new account at its first sign-in, username suggested from `prefe
   shown is `COALESCE(vehicle_kind, vehicle_type)`. When 0.2.0 edits such a vehicle and leaves its type alone, the finer
   one stays; when it chooses another type, a trigger drops the finer one, so the last choice counts.
   The two columns can become one in 0.4.0 at the earliest.
-- CI proves it from the second release on (`./dev upgrade-check`, the last part of `./dev ci`; the previous release
+- CI proves it from the second release on (`./dev upgrade-check`, part of `./dev ci`; the previous release
   is the newest `vX.Y.Z` tag in the history of `HEAD` that is not the version in preparation): the published image of
   the previous release starts on an empty database and gets made-up data through its API (admin, second user, an open
   and a used invitation, a vehicle, which each release then edits); the new image starts on the same database, then the previous image again. After each start:
@@ -1354,34 +1357,84 @@ languages, light and dark. Every page is checked with axe; a helper asserts ever
 `@playwright/test` is installed from the lock file). A small forwarder inside it makes the app reachable as
 `http://localhost:8080`, the `PUBLIC_URL` of the install, so the browser sees a secure context (service worker, step 17)
 and the CSRF origin check passes. Every test file runs once per project that has tests in it, each time on a database
-created just before (volume removed, app restarted), because the first-run flow works only once; there are no
-test-only endpoints in the image. The generated admin password is read from the app's log (`GEFUEL FIRST RUN`), as an
+created just before (volume removed, app restarted), because the first-run flow works only once; the test overlay probes
+the starting containers every second, so this stays quick. There are no test-only endpoints in the image. The generated
+admin password is read from the app's log (`GEFUEL FIRST RUN`), as an
 installer would. Helpers in `tests/fixtures.ts`: a guard that fails a test on any request to another origin, any CSP
 violation, any console error or uncaught exception; axe on every visited page (serious and critical fail); the 44 x 44 px
 check for all visible interactive elements. Known exception: SvelteKit's `#svelte-announcer` sets an inline style
 attribute that the CSP blocks (app.css repeats its rules); the guard tolerates exactly that violation until the CSP allows
 the style by hash. Traces and screenshots of failures go to `frontend/test-results/` (git-ignored). The wizard and login
-tests run in German and, once, in English.
+tests run in German and, once, in English. Tests that only read the English texts carry the tag `@one-size` and run on
+`phone-small` only.
+
+The glass blur (`backdrop-filter`) is switched off in the browser tests by a style sheet that a script makes, which the
+CSP allows; the app does not change. *Why: drawing it without a graphics chip is slow, and hardly any test looks at it.* For
+the same reason the phone sizes are drawn with one pixel per point instead of two or three; the layout is the same. The
+files `shell` (checks the glass) and `stations` keep the blur; the weekly run draws everything as a real phone does (`E2E_REAL_LOOK=on`). A second device in
+a test is made with `newDevice()`, so the same holds for it.
 
 A test that fails only sometimes is a bug: no automatic retries in CI.
+
+### Which run does what
+
+| Run | Contents |
+|---|---|
+| While working | `./dev check`, the tests of the touched part, its browser file on one size (`E2E_ONLY='^history:phone-small$' ./dev e2e`) |
+| `./dev ci`, before every push | All linters, **all** backend and unit tests, audit, image, smoke and hardening checks, the update from the last release and back; the browser core (`flow`, `login`, `totp`, `oidc`, `invitations`, `sharing`, `add-stop`, `pwa`) and the files of changed areas on `phone-small`; first run and PWA on `desktop` |
+| GitHub, every push | The full check: every browser test on every size (amd64); on arm64 the image, smoke and hardening checks and `phone-small` |
+| Release | Nothing new: it needs the green full check of exactly the tagged commit |
+| GitHub, weekly | The full check drawn as on a real phone (glass blur, all pixels) |
+
+- `frontend/tests/areas.txt` holds the core, the map from folders to test files, and the GitHub job of each file.
+  Changes are compared with `origin/main`, uncommitted ones included. Shared parts (styles, `lib/ui`, API client, test
+  helpers, migrations, `deploy/`, `dev`) and every path the map does not know select all files on `phone-small`: if it
+  is unclear what a change touches, more runs, not less. Changed texts count as changes of the files that use them.
+- Sign-in, sharing and invitation code also selects `oidc-invite`, `oidc-sharing`, `totp-recovery` and `totp-settings`.
+- Each run prints its times and the five slowest tests, and the short one what it left out and where that runs. It
+  warns above 15 minutes of test time and fails above 20 (`DEV_CI_WARN_MIN`, `DEV_CI_FAIL_MIN`); builds and the wait
+  for the build lock do not count. A run whose changes select all files only warns: it is long by design, and failing
+  it would punish careful testing of shared parts.
+
+### Rules for new tests
+
+1. Test a rule on the cheapest level that can catch the fault: unit, then API, then browser. In the browser: main flows,
+   layout, and what only a browser can show.
+2. A new feature adds at most one flow to the core, at most 20 s on `phone-small`. Its other browser tests are selected
+   by its folders. Every new test file gets its lines in `areas.txt` (`./dev check` insists).
+3. One test, one flow, at most 30 s. All sizes only where the layout can differ; texts in a second language on one size.
+4. Tests for security, data loss and updates are never dropped to save time; they may move to another run that a release
+   needs.
+5. A fault that only GitHub found gets a test in the short gate, if it can be caught there cheaply.
+6. When the short gate warns, make tests cheaper or move them; do not raise the limit without a decision.
 
 ### Workflows (GitHub-hosted runners only)
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `checks.yml` | Push to `main`, weekly, manual | `gate`: `./dev ci` as one job on `ubuntu-26.04` (not split: the gate shares one database, the tool images and the build caches); `arm64`: `./dev e2e` (native production image build, smoke checks and browser tests) on `ubuntu-26.04-arm` |
-| `release.yml` | Tag `vX.Y.Z`; manual (dry run: build and test only) | Check that the tag is on `main` and matches `Cargo.toml`, the changelog section `## [X.Y.Z] - date` and the major tag `compose.yaml` follows; repo checks; then `image.yml`; then the GitHub release with the changelog section and the assets `compose.yaml` and `env.example` (the quick start downloads them from `releases/latest`, so releases are never marked as pre-releases). `X` and `latest` move only for the newest release of their line |
+| `checks.yml` | Push to `main`, weekly, manual | The full check in parallel: `checks` (everything but the browser tests, amd64), `browser` (three jobs, every size, amd64), `arm64` (native image build, smoke and hardening checks, `phone-small`) and `full check`, which is green only if all the others are. Each browser job builds the image itself: a few minutes of a free runner instead of waiting for another job |
+| `release.yml` | Tag `vX.Y.Z`; manual (dry run: build and test only) | Check that the tag is on `main` and matches `Cargo.toml`, the changelog section `## [X.Y.Z] - date` and the major tag `compose.yaml` follows; repo checks; wait for the green full check of this commit (below); then `image.yml`; then the GitHub release with the changelog section and the assets `compose.yaml` and `env.example` (the quick start downloads them from `releases/latest`, so releases are never marked as pre-releases). `X` and `latest` move only for the newest release of their line |
 | `image.yml` | Called by the two above | Build natively on `ubuntu-26.04` (amd64) and `ubuntu-26.04-arm` (arm64); `./dev quickstart` on each (compose.yaml alone, no settings: smoke checks, generated secrets, restart, backup); push by digest to GHCR with provenance and SBOM attestations; join into one manifest with the given tags |
 | `rebuild.yml` | Weekly, manual | Rebuild the newest release on the newest digest of its distroless base (`ARG RUNTIME_BASE` in the Dockerfile; the label `org.opencontainers.image.base.name` records it; a scheduled run skips when it did not change); move `X.Y`, `X`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
 
 - Every action is pinned by commit SHA with the version as a comment; workflows start with `permissions: {}` and
   each job gets only what it needs (`packages: write` only in the publishing jobs). `actionlint` (official image, pinned by digest) runs in `./dev check`;
   `.github/actionlint.yaml` declares the 26.04 labels until actionlint knows them.
+- **No release without a green full check of exactly the tagged commit** (`scripts/release-gate.sh`, before anything is
+  built). It takes the newest run of `checks.yml` for the commit that a push or a person started, and needs the run and
+  its job `full check` to be green. A tag pushed together with `main` comes before the checks are done, so it waits, at
+  most 90 minutes; *why: refusing would mean starting every release by hand a second time.* A red, cancelled or missing
+  run is refused at once and says what to do. After a re-run of the failed checks, "Re-run failed jobs" of the release
+  asks again. If the code was at fault, delete the tag (nothing was published), fix, and tag the new commit. Only the
+  last commit of a push is checked; for another one start `checks` by hand on the tag. The job may read the code and
+  the workflow runs, nothing else.
+- `checks.yml` has no concurrency group. *Why: a newer push would cancel the run of the commit a release needs, and
+  nobody knows yet at the push which commit gets the tag.*
 - No emulation: each architecture builds on its own runner. *Why: Rust under QEMU is very slow.*
 - Caches (`actions/cache`): BuildKit layer cache of the two tool images (local cache directory, keyed by their
   Dockerfiles; replaced, not appended) and tar files of the cargo registry, cargo target and node_modules volumes
   (keyed by `Cargo.lock`, `package-lock.json` and the Dockerfiles, with the newest older entry as fallback). The
-  production image build in `e2e` is not cached (its sources change every commit). Job timeouts: 90 and 60 minutes.
+  production image build in `e2e` is not cached (its sources change every commit). Job timeouts: 60 minutes for `checks`, 90 for the browser and arm64 jobs (the weekly run is slower).
 - Runner labels (checked 2026-12-20 against the GitHub docs): `ubuntu-26.04` and `ubuntu-26.04-arm` both exist, and
   `ubuntu-latest` already points to 26.04, so it is GA. Both arches use it, so amd64 and arm64 run the same OS.
 

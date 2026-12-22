@@ -182,7 +182,7 @@ test('the update notice appears, is accessible, and asks the worker to take over
 	]);
 });
 
-test('the update notice is in English when the page is', async ({ page }) => {
+test('the update notice in English', { tag: '@one-size' }, async ({ page }) => {
 	await page.addInitScript(() => {
 		localStorage.setItem('PARAGLIDE_LOCALE', 'en');
 		const registration = {

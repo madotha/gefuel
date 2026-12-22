@@ -5,6 +5,14 @@ import { defineConfig, devices } from '@playwright/test';
 // features of the browser behave as for a real install.
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
 
+// The texts in English are read on phone-small only (the narrowest, and the size of the short local gate): the tests
+// with this tag do not run on the other sizes.
+const notHere = /@one-size/;
+
+// Without a graphics chip, drawing the two or three pixels per point of a phone takes longer than most tests: one is
+// enough for texts, positions and behaviour, and the layout is the same. E2E_REAL_LOOK=on draws as the phones do.
+const density = process.env.E2E_REAL_LOOK === 'on' ? {} : { deviceScaleFactor: 1 };
+
 export default defineConfig({
 	testDir: './tests',
 	testMatch: '*.spec.ts',
@@ -28,13 +36,17 @@ export default defineConfig({
 		screenshot: 'only-on-failure'
 	},
 	projects: [
-		{ name: 'phone-small', use: { ...devices['iPhone SE'] } },
-		{ name: 'phone-large', use: { ...devices['iPhone 15 Pro Max'] } },
-		{ name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+		{ name: 'phone-small', use: { ...devices['iPhone SE'], ...density } },
+		{
+			name: 'phone-large',
+			use: { ...devices['iPhone 15 Pro Max'], ...density },
+			grepInvert: notHere
+		},
+		{ name: 'desktop', use: { ...devices['Desktop Chrome'] }, grepInvert: notHere },
 		// The main flow turned sideways.
 		{
 			name: 'phone-landscape',
-			use: { ...devices['iPhone SE landscape'] },
+			use: { ...devices['iPhone SE landscape'], ...density },
 			testMatch: 'flow.spec.ts'
 		}
 	]

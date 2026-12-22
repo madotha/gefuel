@@ -39,6 +39,8 @@ deleted at the end, and nothing prints row contents (error messages leave values
 ## Releases
 
 - SemVer; changelog in Keep a Changelog format, written per change.
+- A release needs the green full check of exactly the tagged commit. Pushed together with `main`, the tag waits for it;
+  if the check is red, nothing is published.
 - Tag `vX.Y.Z` builds and publishes the image to GHCR via GitHub Actions on GitHub-hosted runners; the release
   carries `compose.yaml` and `env.example`. A weekly rebuild brings base-image security updates to the newest release.
 - The links to fuel price services (`frontend/src/lib/prices/services.ts`) are checked by hand before each release: each
@@ -53,7 +55,9 @@ deleted at the end, and nothing prints row contents (error messages leave values
 - Only `main` is public; no branches on GitHub.
 - Development on local branches, squash-merged into `main`.
 - The squash commit body carries the detailed description a pull request would have (what was done and why).
-- All checks run locally in containers before a merge, and again in CI on `main`.
+- `./dev ci` runs locally in containers before a merge: all checks, but of the browser tests only the core and what the
+  change touches (about 15 minutes). The full check runs on GitHub after every push to `main`, which may be red there
+  until a fix is pushed; look at the result before starting the next thing.
 
 ## Testing
 
@@ -63,6 +67,7 @@ deleted at the end, and nothing prints row contents (error messages leave values
 - Automated accessibility checks.
 - Migrations keep the previous release startable and are tried on a copy of real data first.
 - A test that fails only sometimes is a bug and is fixed before the next release.
+- Which run does what, and the rules for new tests: [architecture.md](architecture.md), section 9.
 - Each release is tried on a phone with real data before it is published.
 
 ## Licence

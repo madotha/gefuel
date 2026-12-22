@@ -540,7 +540,7 @@ test('the keyboard, small windows and very large text', async ({ page }) => {
 	}
 });
 
-test.describe('in English', () => {
+test.describe('in English', { tag: '@one-size' }, () => {
 	test.use({ locale: 'en-GB' });
 
 	test('at the pump: at most four taps besides typing', async ({ page }) => {

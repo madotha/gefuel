@@ -1,5 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test as base, type Page } from '@playwright/test';
+import {
+	expect,
+	test as base,
+	type Browser,
+	type BrowserContext,
+	type Page
+} from '@playwright/test';
 
 /**
  * Collects what must never happen in a test: a request to another origin, a CSP
@@ -83,7 +89,37 @@ export class Guard {
 	}
 }
 
+/**
+ * The glass blur is slow to draw without a graphics chip, and hardly any test looks at it: it is off in the tests,
+ * except in these files (`shell` checks the glass itself, `stations` keeps the slow drawing, which can bring out races)
+ * and when E2E_REAL_LOOK=on, as in the weekly run.
+ */
+const KEEPS_BLUR = /[\\/](shell|stations)\.spec\.ts$/;
+
+async function withoutBlur(context: BrowserContext): Promise<void> {
+	if (process.env.E2E_REAL_LOOK === 'on' || KEEPS_BLUR.test(test.info().file)) return;
+	// A style sheet made by a script: the CSP (style-src 'self') stays as it is and allows it.
+	await context.addInitScript(() => {
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(
+			'*, ::backdrop { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }'
+		);
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+	});
+}
+
+/** Another device: a context like the test's own. Use this instead of browser.newContext(). */
+export async function newDevice(browser: Browser): Promise<BrowserContext> {
+	const context = await browser.newContext(test.info().project.use);
+	await withoutBlur(context);
+	return context;
+}
+
 export const test = base.extend<{ guard: Guard }>({
+	context: async ({ context }, use) => {
+		await withoutBlur(context);
+		await use(context);
+	},
 	guard: [
 		async ({ page, baseURL, browserName }, use) => {
 			const guard = new Guard(page, new URL(baseURL ?? 'http://localhost').origin, browserName);

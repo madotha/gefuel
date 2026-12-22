@@ -1,5 +1,13 @@
 # Overlay for ./dev e2e: runs the example install (compose.yaml) without publishing
 # the app port to the host; the checks reach it over the compose network instead.
+# The install starts once per test file and size, so while it starts it is probed every
+# second (Docker 25 or newer). compose.yaml keeps its slower probes; what they run stays the same.
 services:
   app:
     ports: !reset []
+    healthcheck: &quick-start
+      # Failed probes do not count for as long as ./dev e2e waits for the install.
+      start_period: 120s
+      start_interval: 1s
+  db:
+    healthcheck: *quick-start

@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Which browser tests run in which check, from the table frontend/tests/areas.txt. Used by ./dev;
+# plain bash and git, no containers. A line of output is <test file>:<size>.
+#
+#   check                every test file is in the table and every name in it exists; every job in
+#                        the table is one of .github/workflows/checks.yml, and the other way round
+#   short [<git ref>]    the short check: the core, and what the changes since the ref (default
+#                        origin/main, uncommitted ones included) touch. Says why on stderr
+#   full                 everything
+#   job <name>           what one job of the full check on GitHub runs
+#   left-out <list>      what is not in this list (the output of `short`), and where it runs
+#   times <log> [files]  the five slowest tests (and the time per file) from Playwright's output
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+TABLE=frontend/tests/areas.txt
+SIZES="phone-small phone-large desktop phone-landscape" # the projects of playwright.config.ts
+WORKFLOW=.github/workflows/checks.yml
+
+die() { echo "browser-tests: $*" >&2; exit 1; }
+
+names() { awk '$1 == "test" {print $2}' "$TABLE"; }
+core() { awk '$1 == "test" {for (i = 4; i <= NF; i++) if ($i != "-") print $2 ":" $i}' "$TABLE"; }
+jobs_used() { awk '$1 == "test" {print $3}' "$TABLE" | sort -u; }
+# The files that a job runs; the sizes a file has no tests for are skipped by ./dev e2e.
+on_all_sizes() { local n s; while read -r n; do for s in $SIZES; do echo "$n:$s"; done; done; }
+
+cmd_check() {
+  local bad=0 files listed n pattern line
+  files="$(cd frontend/tests && ls ./*.spec.ts | sed -e 's|^\./||' -e 's|\.spec\.ts$||' | sort)"
+  listed="$(names | sort)"
+  while read -r n; do
+    [[ -z "$n" ]] || { echo "browser-tests: $n.spec.ts is not in $TABLE: give it a job, and say when the short check runs it" >&2; bad=1; }
+  done <<<"$(comm -23 <(echo "$files") <(echo "$listed" | uniq))"
+  while read -r n; do
+    [[ -z "$n" ]] || { echo "browser-tests: $TABLE names $n, but there is no $n.spec.ts (or it is there twice)" >&2; bad=1; }
+  done <<<"$(comm -13 <(echo "$files") <(echo "$listed"))"
+  # Lines that nothing would read, sizes and names that do not exist.
+  awk -v sizes=" $SIZES " '
+    /^[[:space:]]*(#|$)/ { next }
+    $1 == "test" {
+      if (NF < 4) { print "a test line needs a file, a job and sizes (or -): " $0; bad = 1 }
+      for (i = 4; i <= NF; i++) if ($i != "-" && !index(sizes, " " $i " ")) { print "unknown size " $i ": " $0; bad = 1 }
+      known[$2] = 1; next
+    }
+    $1 == "when" {
+      colon = 0
+      for (i = 2; i <= NF; i++) if ($i == ":") colon = i
+      if (colon < 3 || colon == NF) { print "a when line needs <files> : <tests>: " $0; bad = 1; next }
+      for (i = colon + 1; i <= NF; i++) { used[$i] = 1; if ($i == "all" || $i == "none") alone[$i] = 1 }
+      next
+    }
+    { print "a line starts with test, when or #: " $0; bad = 1 }
+    END {
+      for (n in used) if (!(n in known) && !(n in alone)) { print "a when line names " n ", which is no test"; bad = 1 }
+      exit bad
+    }' "$TABLE" | sed 's/^/browser-tests: /' >&2 || bad=1
+  # A test in the table that neither the core nor any line selects would never run before a push.
+  while read -r n; do
+    awk -v n="$n" '
+      $1 == "test" && $2 == n && $4 != "-" { ok = 1 }
+      $1 == "when" { after = 0; for (i = 2; i <= NF; i++) { if (after && $i == n) ok = 1; if ($i == ":") after = 1 } }
+      END { exit !ok }' "$TABLE" || { echo "browser-tests: no change selects $n and it is not in the core ($TABLE)" >&2; bad=1; }
+  done <<<"$listed"
+  # A path that is gone would let its tests go unselected without a word.
+  set -f
+  while read -r line; do
+    for pattern in $line; do
+      [[ -n "$(git ls-files --cached --others --exclude-standard -- "$pattern" | sed -n 1p)" ]] \
+        || { echo "browser-tests: no file matches $pattern ($TABLE)" >&2; bad=1; }
+    done
+  done <<<"$(sed -n 's/^when \(.*\) : .*/\1/p' "$TABLE")"
+  set +f
+  local in_workflow
+  in_workflow="$(grep -oE 'browser-[0-9]+' "$WORKFLOW" | sort -u || true)"
+  [[ "$in_workflow" == "$(jobs_used)" ]] || {
+    echo "browser-tests: the browser jobs in $WORKFLOW ($(echo $in_workflow)) and in $TABLE ($(echo $(jobs_used))) differ" >&2
+    bad=1
+  }
+  ((bad == 0)) || exit 1
+  echo "browser-tests: ok ($(echo "$files" | grep -c .) files)"
+}
+
+# The tests that a changed file selects: names, all or none.
+tests_for() { # <path>
+  local line pattern
+  if [[ "$1" == frontend/tests/*.spec.ts ]]; then
+    line="$(basename "$1" .spec.ts)"
+    if [[ -f "$1" ]]; then echo "$line"; else echo none; fi
+    return
+  fi
+  while read -r line; do
+    for pattern in ${line%% : *}; do
+      # shellcheck disable=SC2254 # it is a pattern
+      case "$1" in $pattern) echo "${line#* : }"; return ;; esac
+    done
+  done <<<"$WHEN"
+  echo all
+}
+
+# The source files that use the texts changed since <ref>; "?" when that cannot be told.
+text_users() { # <ref>
+  local changed key users
+  changed="$(git diff -U0 "$1" -- frontend/messages | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)"
+  # Only lines <tab>"key": "text" can be told apart.
+  if grep -qvE $'^[+-]\t"[A-Za-z0-9_]+": ".*",?$' <<<"$changed"; then echo '?'; return; fi
+  while read -r key; do
+    users="$(grep -rlw --include='*.svelte' --include='*.ts' --exclude='*.test.ts' --exclude-dir=paraglide -e "$key" frontend/src || true)"
+    if [[ -n "$users" ]]; then echo "$users"
+    # Not used by name: put together at run time, unless the text is gone from the files.
+    elif grep -rq "\"$key\":" frontend/messages; then echo '?'; fi
+  done <<<"$(sed -E 's/^.."([A-Za-z0-9_]+)".*/\1/' <<<"$changed" | sort -u)" | sort -u
+}
+
+cmd_short() {
+  local ref="${1:-origin/main}" files="" file tests n picked=" " all=""
+  WHEN="$(sed -n 's/^when //p' "$TABLE")"
+  set -f # the patterns are not for the files here
+  if ! git rev-parse -q --verify "$ref^{commit}" >/dev/null; then
+    all="there is no $ref to compare with"
+  else
+    # Both names of a moved file; tracked files as they are now, and new ones.
+    files="$({ git diff --name-only --no-renames "$ref"; git ls-files --others --exclude-standard; } | sort -u)"
+    if grep -q '^frontend/messages/' <<<"$files"; then
+      files="$({ grep -v '^frontend/messages/' <<<"$files" || true; text_users "$ref"; } | sort -u)"
+    fi
+  fi
+  while read -r file; do
+    [[ -n "$file" && -z "$all" ]] || continue
+    if [[ "$file" == '?' ]]; then all="changed texts whose use is not clear"; continue; fi
+    tests="$(tests_for "$file")"
+    case "$tests" in
+      none) ;;
+      all) all="$file is shared or not in the table" ;;
+      *) for n in $tests; do
+          [[ "$picked" == *" $n "* ]] || { picked+="$n "; echo "  $n: $file" >&2; }
+        done ;;
+    esac
+  done <<<"$files"
+  if [[ -n "$all" ]]; then
+    echo "  all files on phone-small: $all" >&2
+    picked=" $(names | tr '\n' ' ')"
+  fi
+  # What changed comes first: it is the most likely to fail.
+  { for n in $picked; do echo "$n:phone-small"; done; core; } | awk '!seen[$0]++'
+}
+
+cmd_left_out() { # <list>
+  local some sizes
+  some="$(comm -23 <(names | sort) <(sed -n 's/:phone-small$//p' <<<"$1" | sort -u) | tr '\n' ' ')"
+  [[ -z "$some" ]] || echo "  not at all: $some"
+  sizes="$(grep -v ':phone-small$' <<<"$1" | tr '\n' ' ' || true)"
+  echo "  on phone-large, desktop and phone-landscape: every file${sizes:+, except $sizes}"
+  echo "  They run on GitHub after the push (checks: $(echo $(jobs_used))), or here with ./dev ci --full."
+}
+
+cmd_times() { # <log> [files]
+  # "  ✓  1 [phone-small] › tests/flow.spec.ts:5:1 › title (14.1s)"; the time is ms, s or m.
+  sed -nE 's/^ +[^ ]+ +[0-9]+ \[([a-z-]+)\] [^ ]{1,3} (tests\/)?([a-z0-9-]+)\.spec\.ts:[0-9:]+ [^ ]{1,3} (.*) \(([0-9.]+)(ms|s|m)\)$/\5|\6|\3|\1|\4/p' "$1" \
+    | awk -F'|' '{ t = $1; if ($2 == "ms") t /= 1000; if ($2 == "m") t *= 60
+        printf "%.1f|%s|%s|%s\n", t, $3, $4, $5 }' | sort -t'|' -k1,1 -rn | awk -F'|' -v files="${2:-}" '
+      NR == 1 { print "  slowest tests:" }
+      NR <= 5 { printf "  %6.1f s  %s on %s: %s\n", $1, $2, $3, $4 }
+      { sum[$2] += $1 }
+      END {
+        if (NR == 0 || files == "") exit
+        print "  time per file, without the start of its install:"
+        for (n in sum) printf "  %6.0f s  %s\n", sum[n], n | "sort -rn"
+      }'
+}
+
+cmd="${1:-}"
+[[ $# -eq 0 ]] || shift
+case "$cmd" in
+  check) cmd_check ;;
+  short) cmd_short "$@" ;;
+  full) names | on_all_sizes ;;
+  job)
+    [[ -n "${1:-}" ]] && grep -qx "$1" <<<"$(jobs_used)" || die "no such job: ${1:-} (known: $(echo $(jobs_used)))"
+    awk -v job="$1" '$1 == "test" && $3 == job {print $2}' "$TABLE" | on_all_sizes ;;
+  left-out) cmd_left_out "$1" ;;
+  times) cmd_times "$@" ;;
+  *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//p;}' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+esac

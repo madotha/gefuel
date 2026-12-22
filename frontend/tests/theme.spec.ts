@@ -341,7 +341,7 @@ test('every page follows the choice, light on a dark system and dark on a light 
 	}
 });
 
-test('the texts in English', async ({ page }) => {
+test('the texts in English', { tag: '@one-size' }, async ({ page }) => {
 	await page.emulateMedia({ colorScheme: 'light' });
 	await signIn(page, newUsername, newPassword);
 	await openMore(page);

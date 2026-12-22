@@ -62,7 +62,9 @@ Checks
                   official Playwright container against that install, every
                   test file and project on a freshly created database.
                   Traces and screenshots of failures: frontend/test-results.
-                  E2E_ONLY='<regex>' limits the browser tests to <file>:<project>
+                  E2E_ONLY='<regex>' limits the browser tests to <file>:<project>.
+                  E2E_REAL_LOOK=on draws with the glass blur and all pixels of
+                  a phone, which most tests leave out (slow)
   quickstart [image]
                   The README's quick start: deploy/compose.yaml alone in an
                   empty directory, `docker compose up -d` without settings;
@@ -86,9 +88,20 @@ Checks
                   read, and no row contents are printed.
                   Both build gefuel:dev first unless an image is given, have no network
                   and remove their containers and data at the end, also on Ctrl-C
-  ci              The single gate: check + test + audit + e2e + upgrade-check. Run it
-                  before every merge. On success with a clean working tree it records
-                  the checked tree hash, which the pre-push hook looks for
+  ci [--full] [--keep-going]
+                  The gate, run before every merge: check, test, audit, image, smoke and
+                  hardening checks, upgrade-check, and of the browser tests the core and
+                  what the changes since origin/main touch, on phone-small
+                  (frontend/tests/areas.txt). Stops at the first failure; --keep-going
+                  runs the rest too. Prints its times and which tests it left out; warns
+                  above DEV_CI_WARN_MIN (15) minutes of test time and fails above
+                  DEV_CI_FAIL_MIN (20), but only warns when the changes select every browser
+                  test file. Builds and the wait for the lock do not count.
+                  --full: every browser test on every size, no time limit.
+                  On success with a clean working tree either one records the checked tree
+                  hash, which the pre-push hook looks for.
+  ci --job <name> One job of the full check, as GitHub runs it: checks, browser-1, browser-2
+                  ... or arm64 (phone-small only). Records nothing
   hooks           Install the pre-push hook (scripts/hooks/pre-push) into this
                   repository; an existing different hook is saved as pre-push.bak
   prepare         Refresh the compile-time query metadata in backend/.sqlx/
@@ -230,9 +243,6 @@ CURL_IMAGE=curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d
 # The tag must match @playwright/test in frontend/package.json.
 PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 
-# The Playwright projects of frontend/playwright.config.ts (keep in sync).
-PLAYWRIGHT_PROJECTS=(phone-small phone-large desktop phone-landscape)
-
 # A new, empty directory for a test install (compose.yaml and settings).
 #
 # Its folders (postgres/, secrets/, backup/) are always reached through their own bind
@@ -277,6 +287,8 @@ e2e_cleanup() {
 e2e_all() {
   echo "==> e2e: production image"
   image_build
+  # Set by ./dev ci: E2E_TESTS (which tests, see scripts/browser-tests.sh, or none) and
+  # E2E_STOP (end at the first failure).
   local failed=0
   E2E_DIR="$(install_dir)"
   # Next to the dev stack's project: parallel checkouts with their own
@@ -292,7 +304,9 @@ e2e_all() {
   E2E_COMPOSE=(docker compose --progress quiet -p "$project" --project-directory "$E2E_DIR" --env-file "$envfile" -f "$ROOT/deploy/compose.yaml" -f "$ROOT/deploy/compose.e2e.yaml")
   local e2e=("${E2E_COMPOSE[@]}")
   # Removes the e2e containers, network and volume, and the temporary settings file.
-  trap e2e_cleanup EXIT INT TERM
+  trap e2e_cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   echo "==> e2e: start the install and wait for health"
   if ! "${e2e[@]}" up -d --wait --wait-timeout 120 app; then
     "${e2e[@]}" logs --tail 50 >&2 || true
@@ -319,7 +333,9 @@ e2e_all() {
   local uid
   uid="$(docker run --rm --pid "container:$id" --entrypoint sh "$CURL_IMAGE" -c 'cat /proc/1/status' | awk '/^Uid:/ {print $2}')"
   if [[ "$uid" == 65532 ]]; then echo "  ok   process 1 runs as uid $uid"; else echo "  FAIL process 1 runs as uid $uid" >&2; failed=1; fi
-  e2e_browser_tests "$project" || failed=1
+  if [[ "${E2E_TESTS:-}" != none && ( $failed -eq 0 || -z "${E2E_STOP:-}" ) ]]; then
+    e2e_browser_tests "$project" || failed=1
+  fi
   e2e_cleanup
   [[ $failed -eq 0 ]] || { echo "e2e: FAILED" >&2; return 1; }
   echo "e2e: passed"
@@ -396,6 +412,9 @@ quickstart_all() {
   echo "quickstart: passed"
 }
 
+# Playwright's output of the last run, for the times at the end of ./dev ci.
+E2E_LOG="$ROOT/frontend/test-results/run.log"
+
 # Browser tests: one long-lived Playwright container on the install's web network. The
 # browser reaches the app as http://localhost:8080 (a small forwarder inside the
 # container), which is the PUBLIC_URL the install was started with. Every test file runs
@@ -414,7 +433,7 @@ e2e_browser_tests() {
   client_secret="$(LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 32)"
   docker run -d --name "$E2E_PLAYWRIGHT" --init --ipc=host --network "$web" --network-alias oidc \
     --cpus "$(env_value DEV_PLAYWRIGHT_CPUS 2)" --memory "$(env_value DEV_PLAYWRIGHT_MEMORY 2g)" \
-    --user "$HOST_UID:$HOST_GID" -e HOME=/tmp/home -e CI=1 -e E2E_BASE_URL=http://localhost:8080 \
+    --user "$HOST_UID:$HOST_GID" -e HOME=/tmp/home -e CI=1 -e E2E_BASE_URL=http://localhost:8080 -e E2E_REAL_LOOK \
     --tmpfs /tmp:mode=1777,exec --tmpfs /work/node_modules:mode=1777,size=2g,exec \
     -v "$ROOT/frontend/package.json:/work/package.json:ro" \
     -v "$ROOT/frontend/package-lock.json:/work/package-lock.json:ro" \
@@ -432,36 +451,46 @@ e2e_browser_tests() {
     -e "OIDC_TEST_CLIENT_SECRET=$client_secret" \
     -e "OIDC_TEST_REDIRECT_URI=http://localhost:8080/api/v1/auth/oidc/callback" \
     "$E2E_PLAYWRIGHT" node tests/oidc-provider.ts
-  local file name p listed password attempt sso
-  for file in "$ROOT"/frontend/tests/*.spec.ts; do
-    name="$(basename "$file" .spec.ts)"
-    for p in "${PLAYWRIGHT_PROJECTS[@]}"; do
-      # E2E_ONLY=<regex> limits the run to "<file>:<project>" pairs, e.g. E2E_ONLY='^login:' ./dev e2e
-      [[ -z "${E2E_ONLY:-}" || "$name:$p" =~ $E2E_ONLY ]] || continue
-      listed="$(docker exec "$E2E_PLAYWRIGHT" npx playwright test --list --project="$p" "tests/$name.spec.ts" 2>&1 || true)"
-      grep -q '^Total: [1-9]' <<<"$listed" || continue
-      echo "==> e2e: $name on $p (fresh database)"
-      "${E2E_COMPOSE[@]}" rm -sf app db >/dev/null
-      install_wipe "$E2E_DIR" postgres
-      # Test files named oidc*: the install uses the test identity provider.
-      sso=()
-      [[ "$name" != oidc* ]] || sso=("OIDC_ISSUER=$issuer" "OIDC_CLIENT_ID=$client_id" \
-        "OIDC_CLIENT_SECRET=$client_secret" "OIDC_NAME=Test-ID")
-      if ! env ${sso[@]+"${sso[@]}"} "${E2E_COMPOSE[@]}" up -d --wait --wait-timeout 120 app; then
-        "${E2E_COMPOSE[@]}" logs --tail 50 >&2 || true
-        return 1
-      fi
-      password=
-      for attempt in 1 2 3 4 5; do
-        password="$("${E2E_COMPOSE[@]}" logs app 2>&1 | grep -o 'with the password [A-Za-z0-9]*' | tail -n 1 | awk '{print $4}')"
-        [[ -n "$password" ]] && break
-        sleep 1
-      done
-      [[ -n "$password" ]] || { echo "e2e: no generated admin password in the app log" >&2; return 1; }
-      docker exec -e "E2E_ADMIN_PASSWORD=$password" "$E2E_PLAYWRIGHT" \
-        npx playwright test --project="$p" --output "test-results/$name-$p" "tests/$name.spec.ts" || failed=1
+  # What there is, asked once. A test file that does not load ends the run here.
+  local listed
+  if ! listed="$(docker exec "$E2E_PLAYWRIGHT" npx playwright test --list 2>&1)"; then
+    printf '%s\n' "$listed" "e2e: Playwright cannot list the tests" >&2
+    return 1
+  fi
+  listed="$(sed -nE 's/^ *\[([a-z-]+)\] .* (tests\/)?([a-z0-9-]+)\.spec\.ts:[0-9]+:[0-9]+ .*/\3:\1/p' <<<"$listed" | sort -u)"
+  local pair name p password attempt sso ran=0 stop=()
+  [[ -z "${E2E_STOP:-}" ]] || stop=(--max-failures=1)
+  for pair in ${E2E_TESTS:-$(scripts/browser-tests.sh full)}; do
+    name="${pair%%:*}" p="${pair##*:}"
+    # E2E_ONLY=<regex> limits the run to "<file>:<project>" pairs, e.g. E2E_ONLY='^login:' ./dev e2e
+    [[ -z "${E2E_ONLY:-}" || "$pair" =~ $E2E_ONLY ]] || continue
+    # Not every file has tests for every size.
+    grep -qxF "$pair" <<<"$listed" || continue
+    ran=$((ran + 1))
+    echo "==> e2e: $name on $p (fresh database)"
+    "${E2E_COMPOSE[@]}" rm -sf app db >/dev/null
+    install_wipe "$E2E_DIR" postgres
+    # Test files named oidc*: the install uses the test identity provider.
+    sso=()
+    [[ "$name" != oidc* ]] || sso=("OIDC_ISSUER=$issuer" "OIDC_CLIENT_ID=$client_id" \
+      "OIDC_CLIENT_SECRET=$client_secret" "OIDC_NAME=Test-ID")
+    if ! env ${sso[@]+"${sso[@]}"} "${E2E_COMPOSE[@]}" up -d --wait --wait-timeout 120 app; then
+      "${E2E_COMPOSE[@]}" logs --tail 50 >&2 || true
+      return 1
+    fi
+    password=
+    for attempt in 1 2 3 4 5; do
+      password="$("${E2E_COMPOSE[@]}" logs app 2>&1 | grep -o 'with the password [A-Za-z0-9]*' | tail -n 1 | awk '{print $4}')"
+      [[ -n "$password" ]] && break
+      sleep 1
     done
+    [[ -n "$password" ]] || { echo "e2e: no generated admin password in the app log" >&2; return 1; }
+    docker exec -e "E2E_ADMIN_PASSWORD=$password" "$E2E_PLAYWRIGHT" \
+      npx playwright test --project="$p" ${stop[@]+"${stop[@]}"} --output "test-results/$name-$p" "tests/$name.spec.ts" 2>&1 \
+      | tee -a "$E2E_LOG" || failed=1
+    [[ $failed -eq 0 || -z "${E2E_STOP:-}" ]] || return 1
   done
+  [[ $ran -gt 0 ]] || { echo "e2e: no browser test was selected" >&2; return 1; }
   return "$failed"
 }
 
@@ -787,19 +816,128 @@ outdated_all() {
   echo "Versions younger than 7 days: wait before taking them (crates and npm packages: check the release date by hand)."
 }
 
-# ./dev ci: the single gate. The tree hash is recorded only for a clean working
-# tree: the hash describes the commit, so uncommitted changes would make it a lie.
+# ./dev ci: the gate, short or full (see the help). Every step is a ./dev command of its
+# own, so its errors end it whatever this function does with the result.
+CI_KIND=short CI_JOB="" CI_KEEP=0 CI_FAILED="" CI_TIMES="" CI_TEST_S=0
+
+ci_options() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --full) CI_KIND=full ;;
+      --job) CI_KIND=job CI_JOB="${2:-}"; [[ $# -lt 2 ]] || shift ;;
+      --keep-going) CI_KEEP=1 ;;
+      *) echo "Usage: ./dev ci [--full | --job <name>] [--keep-going]" >&2; exit 2 ;;
+    esac
+    shift
+  done
+  case "$CI_KIND:$CI_JOB" in
+    short:|full:|job:checks|job:arm64) ;;
+    *) scripts/browser-tests.sh job "$CI_JOB" >/dev/null || exit 2 ;;
+  esac
+  if [[ -n "${E2E_ONLY:-}" ]]; then
+    echo "ci: E2E_ONLY is for ./dev e2e; the gate chooses its tests itself" >&2
+    exit 2
+  fi
+}
+
+clock() { printf '%d:%02d' $(($1 / 60)) $(($1 % 60)); }
+
+ci_step() { # <label> <test|build (not counted as test time)> <./dev arguments...>
+  local label="$1" kind="$2" before=$SECONDS status=0 took
+  shift 2
+  [[ -z "$CI_FAILED" || $CI_KEEP -eq 1 ]] || return 0
+  "$ROOT/dev" "$@" || status=$?
+  case "$status" in 130|143) exit "$status" ;; esac # Ctrl-C ends it, also with --keep-going
+  took=$((SECONDS - before))
+  if [[ "$kind" == test ]]; then CI_TEST_S=$((CI_TEST_S + took)); else label="$label (build)"; fi
+  if [[ $status -ne 0 ]]; then
+    CI_FAILED="${CI_FAILED:+$CI_FAILED, }$label"
+    label="$label FAILED"
+  fi
+  CI_TIMES="$CI_TIMES$(printf '  %6s  %s' "$(clock "$took")" "$label")"$'\n'
+}
+
 ci_all() {
-  build_tools
-  local started
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  local started tests
   started="$(git rev-parse 'HEAD^{tree}')"
-  check_all
-  test_all
-  audit_all
-  e2e_all
-  upgrade_check "" gefuel:dev # just built by e2e
+  rm -f "$E2E_LOG"
+  case "$CI_KIND:$CI_JOB" in
+    short:)
+      echo "==> ci: browser tests for the changes since origin/main, and the core"
+      tests="$(scripts/browser-tests.sh short origin/main)" ;;
+    full:) tests="$(scripts/browser-tests.sh full)" ;;
+    job:checks) tests=none ;;
+    job:arm64) tests="$(scripts/browser-tests.sh full | grep ':phone-small$')" ;;
+    *) tests="$(scripts/browser-tests.sh job "$CI_JOB")" ;;
+  esac
+  export E2E_TESTS="$tests" E2E_STOP=""
+  [[ $CI_KEEP -eq 1 ]] || E2E_STOP=1
+
+  # Quick and likely failures first, the browser tests last.
+  if [[ "$CI_KIND" != job || "$CI_JOB" == checks ]]; then
+    ci_step "tool images" build build
+    ci_step "check" test check
+    ci_step "backend tests, compiling" build cargo test --workspace --no-run
+    ci_step "test" test test
+    ci_step "audit" test audit
+  fi
+  ci_step "production image" build image
+  # Without the image the rest would test an old one.
+  if [[ "$CI_FAILED" != *"production image"* ]]; then
+    [[ "$CI_KIND" == job && "$CI_JOB" != checks ]] || ci_step "upgrade-check" test upgrade-check "" gefuel:dev
+    ci_step "e2e" test e2e
+  fi
+
   echo
-  local record dirty
+  echo "==> ci: times"
+  printf '%s' "$CI_TIMES"
+  if [[ -s "$E2E_LOG" ]]; then
+    if [[ "$CI_KIND" == short ]]; then scripts/browser-tests.sh times "$E2E_LOG"; else scripts/browser-tests.sh times "$E2E_LOG" files; fi
+  fi
+  if [[ "$CI_KIND" == short ]]; then
+    echo "==> ci: browser tests this short check left out"
+    scripts/browser-tests.sh left-out "$tests"
+  fi
+  if [[ -n "$CI_FAILED" ]]; then
+    echo "ci: FAILED: $CI_FAILED" >&2
+    [[ $CI_KEEP -eq 1 ]] || echo "ci: stopped there; --keep-going runs the rest too" >&2
+    return 1
+  fi
+  [[ "$CI_KIND" != short ]] || ci_budget "$tests" || return 1
+  if [[ "$CI_KIND" == job ]]; then
+    echo "ci: job $CI_JOB passed (one part of the full check, so nothing is recorded)"
+    return 0
+  fi
+  ci_record "$started"
+}
+
+# The short check must stay short: tests are moved or shortened when it gets too long. A change of
+# shared parts selects every browser test file; that run is long by design, so it only warns.
+ci_budget() { # <browser tests of this run>
+  local warn fail said every=""
+  [[ "$(scripts/browser-tests.sh left-out "$1")" == *"  not at all: "* ]] || every=1
+  warn="$(env_value DEV_CI_WARN_MIN 15)"
+  fail="$(env_value DEV_CI_FAIL_MIN 20)"
+  said="$(clock "$CI_TEST_S") minutes of test time (warning above $warn, failure above $fail)"
+  if ((CI_TEST_S > fail * 60)) && [[ -n "$every" ]]; then
+    echo "ci: WARNING: $said; no failure, because the change selected every browser test file" >&2
+    return 0
+  fi
+  if ((CI_TEST_S > fail * 60)); then
+    echo "ci: FAILED: all checks passed, but they took $said." >&2
+    echo "ci: move tests to a cheaper level or out of the core (concept/architecture.md, section 9), or raise" >&2
+    echo "    DEV_CI_FAIL_MIN if that is decided. ./dev ci --full has no limit. Nothing recorded." >&2
+    return 1
+  fi
+  if ((CI_TEST_S > warn * 60)); then echo "ci: WARNING: $said" >&2; else echo "ci: $said"; fi
+}
+
+# The tree hash is recorded only for a clean working tree: the hash describes the commit, so
+# uncommitted changes would make it a lie.
+ci_record() { # <tree at the start>
+  local record dirty started="$1"
   record="$(git rev-parse --git-common-dir)/gefuel-ci-ok"
   dirty="$(git status --porcelain)"
   if [[ -n "$dirty" ]]; then
@@ -810,9 +948,9 @@ ci_all() {
     echo "ci: HEAD changed while the checks ran; nothing recorded. Run ./dev ci again." >&2
   else
     # One line per checked tree (newest last, at most 20): several worktrees can share the file.
-    { [[ -f "$record" ]] && tail -n 19 "$record"; echo "$started $(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > "$record.new" || true
+    { [[ -f "$record" ]] && tail -n 19 "$record"; echo "$started $(date -u +%Y-%m-%dT%H:%M:%SZ) $CI_KIND"; } > "$record.new" || true
     mv "$record.new" "$record"
-    echo "ci: all checks passed; recorded tree $started in $record"
+    echo "ci: all checks passed ($CI_KIND); recorded tree $started in $record"
   fi
 }
 
@@ -961,6 +1099,9 @@ if [[ -z "${DEV_SUBNET:-}" ]]; then
   fi
 fi
 export DEV_SUBNET
+
+# Wrong options are said at once, not after the wait for the lock.
+[[ "$cmd" != ci ]] || ci_options "$@"
 
 # Heavy commands run in a child process while this one holds the lock, so the
 # commands' own traps (e2e clean-up) cannot remove the lock's release.
