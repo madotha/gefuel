@@ -256,14 +256,13 @@ export const api = {
 		request<Vehicle>('PUT', vehiclePath(id), body),
 	/** For everyone who sees it. There is no way back in the app. */
 	deleteVehicle: (id: string) => request<void>('DELETE', vehiclePath(id)),
-	/** The dashboard's numbers. `today`: the user's local date, which the server cannot know. */
 	addPlate: (vehicle: string, body: CreatePlate) =>
 		request<Plate>('POST', `${vehiclePath(vehicle)}/plates`, body),
 	updatePlate: (vehicle: string, id: string, body: UpdatePlate) =>
 		request<Plate>('PUT', `${vehiclePath(vehicle)}/plates/${encodeURIComponent(id)}`, body),
 	deletePlate: (vehicle: string, id: string) =>
 		request<void>('DELETE', `${vehiclePath(vehicle)}/plates/${encodeURIComponent(id)}`),
-	/** `today`: the user's local date (`YYYY-MM-DD`). */
+	/** The dashboard's numbers. `today`: the user's local date, which the server cannot know. */
 	vehicleSummary: (id: string, today: string) =>
 		request<VehicleSummary>('GET', `${vehiclePath(id)}/summary?today=${today}`),
 	/** With an ID made by the app, sending it again never creates a second stop. */
