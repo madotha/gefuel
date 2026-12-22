@@ -11,7 +11,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
 	import { currentTab, hasNavigation, type TabPath } from '#lib/shell.ts';
-	import { Button, Notice, TabBar, UpdateNotice, type Tab } from '#lib/ui/index.ts';
+	import { dropDrafts } from '#lib/stops/draft.ts';
+	import { toast } from '#lib/toast.svelte.ts';
+	import { Button, Notice, TabBar, Toast, UpdateNotice, type Tab } from '#lib/ui/index.ts';
+	import { holdKeyboard } from '#lib/ui/keyboard.ts';
 
 	let { data, children } = $props();
 
@@ -40,6 +43,12 @@
 
 	$effect(startUpdateWatch);
 
+	// Someone else signed in on this device: what the last account left unsaved is not theirs to see.
+	const userId = $derived(data.me?.id);
+	$effect(() => {
+		if (userId !== undefined) dropDrafts(userId);
+	});
+
 	$effect(() => {
 		document.documentElement.lang = getLocale();
 		document.title = data.instance?.instance_name ?? m.app_name();
@@ -59,9 +68,23 @@
 			label={m.nav_label()}
 			appName={m.app_name()}
 			{tabs}
-			add={{ label: m.nav_add(), href: loggable ? resolve('/add') : null }}
+			add={{
+				label: m.nav_add(),
+				href: loggable ? resolve('/add') : null,
+				onclick: holdKeyboard
+			}}
 		/>
-		<VehiclePicker vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 	{/if}
-	<UpdateNotice />
+	{#if data.me && (navigation || path === resolve('/add'))}
+		<VehiclePicker vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
+	{/if}
+	<div class="messages">
+		<Toast
+			message={toast.current}
+			closeLabel={m.action_close()}
+			onclose={(message) => toast.dismiss(message)}
+		/>
+		<!-- Not over the save button of a stop: an update can wait until it is saved. -->
+		{#if path !== resolve('/add')}<UpdateNotice />{/if}
+	</div>
 </div>

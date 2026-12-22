@@ -11,9 +11,11 @@
 		backLabel?: string;
 		/** Start of the bar instead of the back button: the vehicle switcher. */
 		leading?: Snippet;
+		/** End of the bar, instead of the small title: what must stay in view, e.g. the vehicle of a stop. */
+		trailing?: Snippet;
 	}
 
-	let { title, onback, backLabel, leading }: Props = $props();
+	let { title, onback, backLabel, leading, trailing }: Props = $props();
 
 	// At the top the bar is only its buttons on the page's wash; glass as soon as content
 	// scrolls under it, and the small title when the large one is gone.
@@ -26,12 +28,14 @@
 		{#if onback}
 			<button type="button" class="back" onclick={onback}>
 				<Icon name="back" size={18} weight={2.8} />
-				{backLabel}
+				<span>{backLabel}</span>
 			</button>
 		{:else}
 			{@render leading?.()}
 		{/if}
-		{#if titleGone}<span class="small-title" aria-hidden="true">{title}</span>{/if}
+		{#if trailing}
+			{@render trailing()}
+		{:else if titleGone}<span class="small-title" aria-hidden="true">{title}</span>{/if}
 	</div>
 </header>
 <h1 class="page-title">{title}</h1>
@@ -51,6 +55,7 @@
 		box-shadow: var(--shadow-topbar);
 	}
 	.bar {
+		container-type: inline-size;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -83,6 +88,17 @@
 		color: var(--accent-text);
 		font-weight: 700;
 		cursor: pointer;
+	}
+	/* Very large text on a narrow phone: the arrow alone, so what stands at the end keeps its room. The name
+	   stays for screen readers. */
+	@container (max-width: 15rem) {
+		.back:not(:last-child) span {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
 	}
 	.back:active {
 		opacity: 0.7;

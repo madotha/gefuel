@@ -44,7 +44,11 @@ export type UpdateVehicle = Schemas['UpdateVehicle'];
 export type CreatePlate = Schemas['CreatePlate'];
 export type UpdatePlate = Schemas['UpdatePlate'];
 export type UpdateProfile = Schemas['UpdateProfile'];
+export type FuelStop = Schemas['FuelStopResponse'];
+export type CreateFuelStop = Schemas['CreateFuelStop'];
+export type UpdateFuelStop = Schemas['UpdateFuelStop'];
 export type VehicleSummary = Schemas['SummaryResponse'];
+export type OdometerNeighbours = Schemas['OdometerNeighbours'];
 
 export type Failure =
 	/**
@@ -68,6 +72,8 @@ export type Failure =
 			affectedUsers?: number;
 			/** Only for version_conflict: the entry as it is now. */
 			current?: unknown;
+			/** Only for odometer_out_of_order: the stops the odometer does not fit between. */
+			neighbours?: OdometerNeighbours;
 	  }
 	/** No answer at all (offline, server down, blocked). */
 	| { kind: 'network' };
@@ -102,6 +108,7 @@ interface ProblemBody {
 	request_id?: unknown;
 	affected_users?: unknown;
 	current?: unknown;
+	neighbours?: unknown;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -140,7 +147,10 @@ export function toFailure(status: number, headers: Headers, body: unknown): Fail
 		...(typeof problem.affected_users === 'number'
 			? { affectedUsers: problem.affected_users }
 			: {}),
-		...(isObject(problem.current) ? { current: problem.current } : {})
+		...(isObject(problem.current) ? { current: problem.current } : {}),
+		...(isObject(problem.neighbours)
+			? { neighbours: problem.neighbours as OdometerNeighbours }
+			: {})
 	};
 }
 
@@ -177,7 +187,9 @@ export async function request<T>(
 	method: Method,
 	path: `/api/v1/${string}`,
 	body?: unknown,
-	fetchFn: Fetch = fetch
+	fetchFn: Fetch = fetch,
+	/** Give up after this time and count it as a network failure. */
+	timeoutMs?: number
 ): Promise<T> {
 	// Relative paths only: the app never talks to another origin.
 	if (!path.startsWith('/api/v1/') || path.includes('//')) {
@@ -193,7 +205,8 @@ export async function request<T>(
 			body: body === undefined ? undefined : JSON.stringify(body),
 			credentials: 'same-origin',
 			cache: 'no-store',
-			redirect: 'error'
+			redirect: 'error',
+			signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs)
 		});
 	} catch {
 		throw new ApiError({ kind: 'network' });
@@ -212,6 +225,11 @@ export async function request<T>(
 }
 
 const vehiclePath = (id: string) => `/api/v1/vehicles/${encodeURIComponent(id)}` as const;
+const stopPath = (vehicle: string, id: string) =>
+	`${vehiclePath(vehicle)}/fuel-stops/${encodeURIComponent(id)}` as const;
+
+/** Bad reception at a pump: nobody waits longer for an answer. Sending a stop again is safe. */
+const PUMP_TIMEOUT_MS = 20_000;
 
 /** The endpoints the app uses. `fetchFn` lets SvelteKit load functions pass their own fetch. */
 export const api = {
@@ -239,14 +257,29 @@ export const api = {
 	/** For everyone who sees it. There is no way back in the app. */
 	deleteVehicle: (id: string) => request<void>('DELETE', vehiclePath(id)),
 	/** The dashboard's numbers. `today`: the user's local date, which the server cannot know. */
-	vehicleSummary: (vehicle: string, today: string) =>
-		request<VehicleSummary>('GET', `${vehiclePath(vehicle)}/summary?today=${today}`),
 	addPlate: (vehicle: string, body: CreatePlate) =>
 		request<Plate>('POST', `${vehiclePath(vehicle)}/plates`, body),
 	updatePlate: (vehicle: string, id: string, body: UpdatePlate) =>
 		request<Plate>('PUT', `${vehiclePath(vehicle)}/plates/${encodeURIComponent(id)}`, body),
 	deletePlate: (vehicle: string, id: string) =>
 		request<void>('DELETE', `${vehiclePath(vehicle)}/plates/${encodeURIComponent(id)}`),
+	/** `today`: the user's local date (`YYYY-MM-DD`). */
+	vehicleSummary: (id: string, today: string) =>
+		request<VehicleSummary>('GET', `${vehiclePath(id)}/summary?today=${today}`),
+	/** With an ID made by the app, sending it again never creates a second stop. */
+	createFuelStop: (vehicle: string, body: CreateFuelStop) =>
+		request<FuelStop>(
+			'POST',
+			`${vehiclePath(vehicle)}/fuel-stops`,
+			body,
+			undefined,
+			PUMP_TIMEOUT_MS
+		),
+	fuelStop: (vehicle: string, id: string) =>
+		request<FuelStop>('GET', stopPath(vehicle, id), undefined, undefined, PUMP_TIMEOUT_MS),
+	/** Refused with version_conflict (and the stop as it is now) unless `version` is the current one. */
+	updateFuelStop: (vehicle: string, id: string, body: UpdateFuelStop) =>
+		request<FuelStop>('PUT', stopPath(vehicle, id), body, undefined, PUMP_TIMEOUT_MS),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
 	reauthenticate: (password: string) =>
 		request<void>('POST', '/api/v1/me/reauthenticate', { password }),

@@ -142,6 +142,21 @@ export function fieldMessage(field: string, code: string): string {
 			return m.field_purchase_date_out_of_range();
 		case 'default_language:unsupported':
 			return m.field_language_unsupported();
+		case 'station_name:invalid':
+		case 'tags:invalid':
+			return m.field_text_invalid();
+		case 'odometer_km:out_of_range':
+			return m.field_odometer_out_of_range();
+		case 'odometer_km:too_many_decimals':
+			return m.field_one_decimal();
+		case 'occurred_at:required':
+			return m.field_occurred_at_required();
+		case 'occurred_at:out_of_range':
+			return m.field_occurred_at_out_of_range();
+		case 'tags:too_long':
+			return m.field_tags_too_long();
+		case 'tags:too_many':
+			return m.field_tags_too_many();
 	}
 	switch (code) {
 		case 'required':
@@ -154,6 +169,18 @@ export function fieldMessage(field: string, code: string): string {
 				: m.field_name_too_long();
 		case 'invalid_number':
 			return m.field_number_invalid();
+		case 'not_positive':
+			return m.field_not_positive();
+		case 'too_many_decimals':
+			return m.field_too_many_decimals();
+		case 'too_large':
+			return m.field_too_large();
+		case 'coupon_too_large':
+			return m.field_coupon_too_large();
+		case 'paid_above_total':
+			return m.field_paid_above_total();
+		case 'fx_rate_required':
+			return m.field_fx_rate_required();
 		case 'too_common':
 			return m.field_password_too_common();
 		case 'same_as_username':

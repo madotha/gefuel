@@ -2,7 +2,7 @@
 	interface Props {
 		/** Visible label; every input has one. */
 		label: string;
-		/** The text as typed. Parsing into a decimal type comes with the fuel-stop form. */
+		/** The text as typed; src/lib/number.ts turns it into a decimal string. */
 		value?: string;
 		/** `decimal` for litres and prices, `numeric` for whole numbers such as the odometer. */
 		mode?: 'decimal' | 'numeric';
@@ -15,6 +15,8 @@
 		error?: string;
 		name?: string;
 		enterkeyhint?: 'next' | 'done' | 'go' | 'send';
+		/** Decimals that can be typed; more are refused at the key. */
+		decimals?: number;
 	}
 
 	let {
@@ -26,13 +28,27 @@
 		note,
 		error,
 		name,
-		enterkeyhint = 'next'
+		enterkeyhint = 'next',
+		decimals
 	}: Props = $props();
 
 	const id = $props.id();
 	const describedBy = $derived(
 		[error && `${id}-error`, (hint || note) && `${id}-below`].filter(Boolean).join(' ') || undefined
 	);
+
+	/** Only digits and separators, and no decimal too many. A pasted text goes through and is checked on saving. */
+	function filter(event: InputEvent & { currentTarget: HTMLInputElement }) {
+		const { data, inputType, currentTarget: input } = event;
+		if (inputType !== 'insertText' || data === null) return;
+		const start = input.selectionStart ?? input.value.length;
+		const end = input.selectionEnd ?? start;
+		const next = input.value.slice(0, start) + data + input.value.slice(end);
+		const fraction = /[.,](\d*)$/.exec(next)?.[1] ?? '';
+		if (/[^\d.,'’\s]/.test(data) || (decimals !== undefined && fraction.length > decimals)) {
+			event.preventDefault();
+		}
+	}
 </script>
 
 <!-- One row of a grouped card (inside Cell): label, a large number, the unit. -->
@@ -53,6 +69,7 @@
 				spellcheck="false"
 				aria-invalid={error ? 'true' : undefined}
 				aria-describedby={describedBy}
+				onbeforeinput={filter}
 				bind:value
 			/>
 			{#if unit}<span class="unit">{unit}</span>{/if}

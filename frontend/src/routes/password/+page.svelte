@@ -3,6 +3,8 @@
 	import { resolve } from '$app/paths';
 	import { api, failureOf, fieldErrors, redirectFor } from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
+	import { dropDrafts } from '#lib/stops/draft.ts';
+	import { toast } from '#lib/toast.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { Button, Cell, ListGroup, Logo, Notice, TextField } from '#lib/ui/index.ts';
@@ -56,6 +58,8 @@
 
 	async function logout() {
 		await api.logout().catch(() => undefined);
+		dropDrafts();
+		toast.dismiss();
 		lastLogin.me = null;
 		await goto(resolve('/login'), { invalidateAll: true });
 	}

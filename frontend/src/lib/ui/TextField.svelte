@@ -59,11 +59,12 @@
 		font-size: var(--input-size);
 	}
 	/* iOS centres a date and gives the empty field no height of its own. */
-	input[type='date'] {
+	input:is([type='date'], [type='datetime-local']) {
 		appearance: none;
+		min-width: 0;
 		text-align: start;
 	}
-	input[type='date']::-webkit-date-and-time-value {
+	input:is([type='date'], [type='datetime-local'])::-webkit-date-and-time-value {
 		margin: 0;
 		text-align: start;
 	}

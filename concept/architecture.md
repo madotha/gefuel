@@ -997,7 +997,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
   `/settings` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
   The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
-  change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. A view inside a page (an
+  change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a stop always leads to the dashboard, in place of the
+  form. A view inside a page (an
   opened list item, such as a user in the administration, the form or the delete question on a vehicle's page, or the
   vehicle sheet) is a history entry of its own, so the phone's back gesture and the button lead to the same place.
 - After a version conflict the vehicle's form merges field by field (`src/lib/vehicles/form.ts`): typed values stay,
@@ -1032,9 +1033,9 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   presentational only: texts, resolved addresses and callbacks come from the caller. Shell: tab bar, top bar, vehicle
   pill, vehicle sheet, sheet, update notice. Content: hero card, stat tile, sparkline tile, list group with cells, month
   header, stop row, status pill (value, partial, pending), empty state, info card, notice (error, warning, info).
-  Forms: button, text field, select field (native picker, for a fixed list), segmented control (two or three options in
-  one line), disclosure (optional fields), number row, switch row, form footer with the calculated value. The toast
-  comes with the first step that needs it (undo, M1 step 7).
+  Forms: button, text field, text area, select field (native picker, for a fixed list), segmented control (two or three
+  options in one line), disclosure (optional fields), number row, switch row, form footer with the calculated value.
+  Message (`Toast.svelte`, shown with `toast.show()` from `src/lib/toast.svelte.ts`; it survives a navigation).
 - System font stack. *Why: looks native on each platform and loads no font.*
 - **Tokens** live in `src/app.css` only, in groups: accent, neutrals, finish, fonts and type scale, spacing, shape,
   phone rules. Everything teal derives from `--accent` (`color-mix()`; the second gradient colour is the accent
@@ -1065,7 +1066,34 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   goes into the BigInt fixed-point type. Too many decimals are refused while typing.
 - The optional numbers of a vehicle use the plain text field with the same rules (`src/lib/number.ts`; with at most two
   decimals, a separator before exactly three digits groups thousands).
-- `enterkeyhint` moves through the form (litres, price, odometer, save). Date and time use the native picker.
+- Litres, prices, coupon and rate use `amountText` instead: a single comma or point is always the decimal separator,
+  whatever follows. *Why: a price of 1.859 and 42.200 litres have three decimals.*
+- `enterkeyhint` moves through the form (litres, price, odometer, save); the Enter key does nothing else, so it never saves
+  a half-filled form. Date and time use the native picker (`datetime-local`), sent with the device's offset on that day.
+
+### Form for a fuel stop
+
+- `src/lib/stops/`: `form.ts` (typed values, check, preview with `src/lib/calc`, the body for the API, a stored stop as
+  form values), `warnings.ts` (plausibility), `answers.ts` (server answers and the message after saving as texts),
+  `draft.ts`, and the component `StopForm` (fields, footer, warnings to confirm, errors), shared by adding and editing.
+  `AddStop` around it holds what only a new stop has: draft, ID, retry.
+- The preview is only a preview: after saving the app shows what the server answered.
+- **Draft**: `localStorage`, one entry per user and vehicle, written at every change: the typed values, the stop's UUIDv7
+  and, once sending was tried, the exact instant that was sent. *Why: the server recognises a repeat by the ID and the
+  same content, so a retry, even after a reload, never creates a second stop.* Without a send attempt the time is only
+  kept if it was changed. Removed on saving, discarding and signing out; another account signing in removes the drafts
+  that are not its own.
+- No answer (network error, 20 s without one, 5xx, 429): the stop may have arrived, so the ID stays. If it did arrive and
+  the form was changed since, the server answers `stop_exists`; the app shows what is stored and asks which values count
+  (keep, or an edit with the typed ones). After `stop_deleted` and `id_taken` it can be saved with a new ID.
+- Changing the vehicle takes the typed values and the ID along, unless that vehicle has a draft of its own; then that one
+  opens and the first one stays where it is.
+- The hints come from `GET /vehicles/{id}/summary`; without them the form works, only the comparisons are missing. The
+  consumption can be judged before saving only when the last stop was a full one with a reading.
+- **Keyboard**: iOS and Android lay the keyboard over the page. The footer follows `visualViewport` and stands on it.
+  iOS opens the keyboard only for a focus inside the tap itself, so the add button focuses an invisible field that hands
+  over to the first field of the form (`src/lib/ui/keyboard.ts`).
+- The update notice waits while the form is open.
 
 ### PWA and service worker
 

@@ -6,6 +6,8 @@ declare global {
 			user?: string;
 			/** The vehicle sheet is open (shallow routing, so the back gesture closes it). */
 			vehicleSheet?: boolean;
+			/** The question whether to discard an unsaved stop is open (shallow routing, as above). */
+			discardStop?: boolean;
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
 			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
 		}

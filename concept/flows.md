@@ -3,13 +3,21 @@
 ## Log a fuel stop (at the pump)
 
 - Open Gefuel from the home screen: dashboard with key stats and an add button in the bottom middle.
-- Tap add: quick-fill form. Date and time are pre-filled.
+- Tap add: quick-fill form. The first field is ready for typing where the browser allows it; date and time are
+  prefilled. The vehicle stands at the top and can be changed; what is typed moves along.
 - Type litres and total price; price per litre is calculated (or type price per litre instead).
-- Type the odometer reading (required).
+- Type the odometer reading (required). The last reading and the distance since then are shown.
 - "Full tank" is on by default; switch off for a partial fill.
 - Coupon off by default; when on, the coupon value per litre is shown and the calculated amount paid is displayed before saving.
-- Save: short confirmation with the consumption since the last full tank.
-- Target: as fast as possible, taps are counted and minimised.
+- Everything else is optional and folded away as "More details".
+- Something unusual (more than the tank holds, a price far from the last one, a large jump of the odometer, an unlikely
+  consumption) is said in the form; saving asks once and never refuses because of it.
+- Save: the dashboard with the new stop, and a short message with the consumption since the last full tank, or why there
+  is none yet.
+- Target: as fast as possible, taps are counted and minimised: at most 4 besides typing (add, two times "next", save).
+- No connection, or no answer: what was typed stays in the form and on the device, also when the app is closed. Trying
+  again never saves the stop twice. A form left with the back gesture is there again next time, with a note and
+  "Discard"; "Cancel" asks before it discards. Signing out removes it.
 
 ## Edit or delete a stop
 

@@ -69,3 +69,37 @@ export function formatDate(value: string, locale: string = regionLocale()): stri
 		new Date(`${value}T00:00:00Z`)
 	);
 }
+
+/**
+ * A typed amount, price or volume as the decimal string the API takes, or null when it is none. Unlike `decimalText` a
+ * single comma or point always is the decimal separator, whatever follows: a price of "1.859" and "42.200" litres have
+ * three decimals. Only a separator that occurs several times, or before the other one, groups digits.
+ */
+export function amountText(typed: string): string | null {
+	const text = typed.replace(GROUPING, '');
+	// "42." is 42, so the calculated values do not flicker while someone types.
+	const single = /^(\d*)(?:[.,](\d*))?$/.exec(text);
+	if (single && /\d/.test(text)) return (single[1] || '0') + (single[2] ? `.${single[2]}` : '');
+	return decimalText(text);
+}
+
+/** A decimal string for the screen with exactly this many decimals ("78.40" stays "78.40"). */
+export function formatDecimals(
+	value: string,
+	decimals: number,
+	locale: string = regionLocale()
+): string {
+	return new Intl.NumberFormat(locale, {
+		minimumFractionDigits: decimals,
+		maximumFractionDigits: decimals
+	}).format(value as `${number}`);
+}
+
+/** An instant of the API with its offset, as the clock on the wall showed it there: "12 Dec 2026, 17:42". */
+export function formatWallTime(value: string, locale: string = regionLocale()): string {
+	return new Intl.DateTimeFormat(locale, {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+		timeZone: 'UTC'
+	}).format(new Date(`${value.slice(0, 16)}:00Z`));
+}

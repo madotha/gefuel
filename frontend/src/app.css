@@ -476,6 +476,38 @@ html:has(dialog[open]) .glass-footer {
 	}
 }
 
+/* What the app says at the bottom of the window (an update, "saved"), above the tab bar and its add button. */
+.messages {
+	position: fixed;
+	left: calc(var(--space-4) + var(--nav-width));
+	right: var(--space-4);
+	bottom: calc(var(--space-4) + max(var(--nav-bottom), var(--safe-bottom)));
+	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	max-width: 32rem;
+	margin: 0 auto;
+	pointer-events: none;
+}
+.messages > * {
+	pointer-events: auto;
+}
+
+/* Holds the on-screen keyboard open while a form is on its way (src/lib/ui/keyboard.ts). */
+.keyboard-holder {
+	position: fixed;
+	top: 0;
+	left: 0;
+	width: 1px;
+	height: 1px;
+	border: 0;
+	padding: 0;
+	opacity: 0;
+	font-size: 16px;
+	pointer-events: none;
+}
+
 /* Present for assistive technology and password managers, invisible on screen.
    #svelte-announcer is SvelteKit's live region for page changes: it styles itself with an
    inline style attribute, which the CSP (style-src 'self') blocks, so the same rules are here. */

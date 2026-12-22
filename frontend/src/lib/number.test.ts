@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+	amountText,
 	decimalText,
 	editableNumber,
 	formatDate,
+	formatDecimals,
 	formatFixed,
 	formatNumber,
 	regionLocale
@@ -65,5 +67,24 @@ describe('for the screen', () => {
 
 	it('shows a date as it is, in every time zone', () => {
 		expect(formatDate('2024-02-29', 'de-DE')).toBe('29.02.2024');
+	});
+});
+
+describe('amountText', () => {
+	it('takes a single separator as the decimal one, whatever follows', () => {
+		expect(amountText('1.859')).toBe('1.859');
+		expect(amountText('42,200')).toBe('42.200');
+		expect(amountText(',5')).toBe('0.5');
+		expect(amountText('42,')).toBe('42');
+		expect(amountText("1'234.50")).toBe('1234.50');
+		expect(amountText('1.234,50')).toBe('1234.50');
+		for (const none of ['', '.', '-5', '4 l', '1,2,3']) expect(amountText(none), none).toBeNull();
+	});
+});
+
+describe('formatDecimals', () => {
+	it('keeps the decimals of money', () => {
+		expect(formatDecimals('78.4', 2, 'de-CH')).toBe('78.40');
+		expect(formatDecimals('1.859', 3, 'de-DE')).toBe('1,859');
 	});
 });

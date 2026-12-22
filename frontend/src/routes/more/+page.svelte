@@ -3,6 +3,8 @@
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.ts';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
+	import { dropDrafts } from '#lib/stops/draft.ts';
+	import { toast } from '#lib/toast.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { Button, Cell, Icon, LanguageSwitch, ListGroup, TopBar } from '#lib/ui/index.ts';
@@ -12,6 +14,8 @@
 	async function logout() {
 		// Even if the server cannot be reached, leave: the login page says what is wrong.
 		await api.logout().catch(() => undefined);
+		dropDrafts();
+		toast.dismiss();
 		lastLogin.failedCodeAttempts = 0;
 		await goto(resolve('/login'), { invalidateAll: true });
 	}

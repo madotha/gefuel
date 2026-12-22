@@ -9,7 +9,8 @@ import {
 	SparklineTile,
 	StatTile,
 	StopRow,
-	SwitchRow
+	SwitchRow,
+	Toast
 } from './index.ts';
 
 // The parts of the later steps (form, history, dashboard) are on no page yet: this keeps their markup honest until
@@ -80,5 +81,23 @@ describe('components for the later steps', () => {
 			}
 		}).body;
 		expect(text(footer)).toBe('A 1 B');
+	});
+});
+
+describe('the message at the bottom', () => {
+	const props = { closeLabel: 'Close', onclose: () => undefined };
+
+	it('is a live region that is there before its text', () => {
+		const { body } = render(Toast, { props: { ...props, message: null } });
+		expect(body).toContain('role="status"');
+		expect(text(body)).toBe('');
+	});
+
+	it('has a close button and at most one action', () => {
+		const message = { text: 'Saved', action: { label: 'Undo', run: () => undefined } };
+		const { body } = render(Toast, { props: { ...props, message } });
+		expect(text(body)).toBe('Saved Undo');
+		expect(body).toContain('aria-label="Close"');
+		expect(body.match(/<button/g)).toHaveLength(2);
 	});
 });

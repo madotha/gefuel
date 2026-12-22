@@ -16,6 +16,12 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   `testdata/calc/`): segments between full fills with a known odometer, partial fills, missed stops and stops
   without odometer, consumption per stop and per period, cost per 100 km; exchange rates (same currency, ECB cross
   rate, typed rate) and the conversion of the amount paid into the vehicle's currency.
+- Form to log a fuel stop (`/add`): litres, total price or price per litre, odometer with the last reading and the
+  distance since then, full tank, coupon, date and time; folded away: currency with a typed rate, amount paid, odometer
+  unknown, missing stop, fuel type, station, tags, note. The calculated price and the amount paid follow the typing.
+  Unusual values are pointed out and have to be confirmed once. What is typed is kept on the device until it is saved,
+  per account and vehicle, and trying again after a lost connection never saves a stop twice. After saving, a short
+  message on the dashboard names the consumption since the last full tank.
 - Vehicle pages: the list (own and shared vehicles with type, role, fuel type, plates and the default vehicle), a form
   to add a vehicle (name, vehicle type, fuel type and prefilled currency; tank size, plate, purchase date and odometer
   optional), and a page per vehicle where the owner edits it, manages up to 10 plates, makes it the default vehicle or

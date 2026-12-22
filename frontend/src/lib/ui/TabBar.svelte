@@ -22,7 +22,7 @@
 		/** Two tabs before and two after the add button. */
 		tabs: [Tab, Tab, Tab, Tab];
 		/** The add button; without `href` it is dimmed and does nothing (no vehicle). */
-		add: { label: string; href: string | null };
+		add: { label: string; href: string | null; onclick?: () => void };
 	}
 
 	let { label, appName, tabs, add }: Props = $props();
@@ -52,7 +52,7 @@
 			</a>
 		{:else}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
-			<a class="add" href={add.href} aria-label={add.label}>
+			<a class="add" href={add.href} aria-label={add.label} onclick={add.onclick}>
 				<Icon name="plus" size={30} weight={2.8} />
 				<span class="add-label" aria-hidden="true">{add.label}</span>
 			</a>

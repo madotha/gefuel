@@ -1,5 +1,6 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
+	import { currentViewport, keyboardInset, keyboardOpen } from './keyboard.ts';
 
 	interface Computed {
 		label: string;
@@ -17,11 +18,52 @@
 	}
 
 	let { main, side, children }: Props = $props();
+
+	let footer: HTMLElement;
+	/** The on-screen keyboard is open: less room, so everything stands on one line. */
+	let compact = $state(false);
+
+	/** The focused field never lies under the footer. */
+	function reveal() {
+		const field = document.activeElement;
+		if (!(field instanceof HTMLElement) || footer.contains(field)) return;
+		// Not for a tap on a switch or button: moving the page under the finger would lose the tap.
+		if (!footer.parentElement?.contains(field) || !field.matches(':focus-visible')) return;
+		const row = (field.closest('li') ?? field).getBoundingClientRect();
+		const hidden = row.bottom + 8 - footer.getBoundingClientRect().top;
+		if (hidden > 0) window.scrollBy(0, hidden);
+	}
+
+	onMount(() => {
+		const visual = window.visualViewport;
+		let frame = 0;
+		const later = () => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(reveal);
+		};
+		const follow = () => {
+			const viewport = currentViewport();
+			const opened = keyboardOpen(viewport) && !compact;
+			compact = keyboardOpen(viewport);
+			footer.style.bottom = `${keyboardInset(viewport)}px`;
+			if (opened) later();
+		};
+		follow();
+		visual?.addEventListener('resize', follow);
+		visual?.addEventListener('scroll', follow);
+		document.addEventListener('focusin', later);
+		return () => {
+			cancelAnimationFrame(frame);
+			visual?.removeEventListener('resize', follow);
+			visual?.removeEventListener('scroll', follow);
+			document.removeEventListener('focusin', later);
+		};
+	});
 </script>
 
-<!-- Stays at the bottom of the window. The footer is sticky and comes last in the form, so it
-     never covers the end of the page. -->
-<div class="glass glass-footer footer">
+<!-- Stays at the bottom of the window, above the on-screen keyboard. The footer is sticky and
+     comes last in the form, so it never covers the end of the page. -->
+<div bind:this={footer} class={['glass glass-footer footer', compact && 'compact']}>
 	<div class="inner">
 		<div class="values" role="status">
 			<div>
@@ -66,6 +108,41 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.875rem;
+	}
+	/* With the keyboard: one line, the values small next to the button. */
+	.compact {
+		padding-block: var(--space-2);
+	}
+	.compact .inner {
+		flex-direction: row;
+		align-items: center;
+		gap: var(--space-3);
+	}
+	.compact .values {
+		flex: 1 1 0;
+		min-width: 0;
+		flex-wrap: nowrap;
+		overflow: hidden;
+	}
+	.compact .side {
+		text-align: start;
+		margin-inline-start: 0;
+	}
+	.compact .label {
+		font-size: var(--text-caption);
+		white-space: nowrap;
+	}
+	.compact .number {
+		font-size: var(--text-body);
+		white-space: nowrap;
+	}
+	.compact .unit {
+		font-size: var(--text-caption);
+	}
+	.compact .inner > :global(button) {
+		flex: 0 1 auto;
+		width: auto;
+		min-height: var(--tap);
 	}
 	.values {
 		display: flex;
