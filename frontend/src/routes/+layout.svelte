@@ -5,8 +5,8 @@
 	import { page } from '$app/state';
 	import { redirectFor } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
-	import CarPicker from '#lib/cars/CarPicker.svelte';
-	import { activeCar, canLog } from '#lib/cars/cars.ts';
+	import VehiclePicker from '#lib/vehicles/VehiclePicker.svelte';
+	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
@@ -36,7 +36,7 @@
 		tab('/stats', m.nav_stats(), 'chart'),
 		tab('/more', m.nav_more(), 'more')
 	]);
-	const loggable = $derived(canLog(activeCar(data.cars, data.me?.default_car_id)));
+	const loggable = $derived(canLog(activeVehicle(data.vehicles, data.me?.default_vehicle_id)));
 
 	$effect(startUpdateWatch);
 
@@ -61,7 +61,7 @@
 			{tabs}
 			add={{ label: m.nav_add(), href: loggable ? resolve('/add') : null }}
 		/>
-		<CarPicker cars={data.cars} defaultId={data.me?.default_car_id} />
+		<VehiclePicker vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 	{/if}
 	<UpdateNotice />
 </div>

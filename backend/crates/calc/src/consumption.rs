@@ -1,4 +1,4 @@
-//! Consumption and cost per 100 km of a car's stops (architecture section 5, "Consumption").
+//! Consumption and cost per 100 km of a vehicle's stops (architecture section 5, "Consumption").
 //!
 //! API, mirrored one to one in `frontend/src/lib/calc/consumption.ts`:
 //!
@@ -10,7 +10,7 @@
 //! | `period_summary`    | `periodSummary`    | Totals and averages for a range of local dates           |
 //! | `per_100_km`        | `per100Km`         | `amount / distance x 100`, 2 decimals                    |
 //!
-//! Every function takes the car's stops (not deleted) in any order and sorts them itself, so
+//! Every function takes the vehicle's stops (not deleted) in any order and sorts them itself, so
 //! the order they come in never changes a result. Sums (litres, km, money) are exact; only
 //! the values per 100 km are rounded, once, to 2 decimals (half away from zero).
 
@@ -37,8 +37,8 @@ pub struct ConsumptionStop<Id> {
     /// A fuel-up before this stop was not logged: voids the segment this stop lies in.
     pub missed_previous: bool,
     pub volume_l: Decimal,
-    /// The amount paid in the car's currency.
-    pub paid_total_car: Decimal,
+    /// The amount paid in the vehicle's currency.
+    pub paid_total_vehicle: Decimal,
 }
 
 impl<Id> ConsumptionStop<Id> {
@@ -59,7 +59,7 @@ pub struct Segment<Id> {
     pub end_local_date: Date,
     pub distance_km: Decimal,
     pub volume_l: Decimal,
-    pub cost_car: Decimal,
+    pub cost_vehicle: Decimal,
     /// A stop in it is flagged `missed_previous`, or the distance is not positive.
     pub void: bool,
 }
@@ -75,13 +75,13 @@ impl<Id> Segment<Id> {
         }
     }
 
-    /// Cost per 100 km in the car's currency, 2 decimals; `None` if void.
+    /// Cost per 100 km in the vehicle's currency, 2 decimals; `None` if void.
     #[must_use]
     pub fn cost_per_100km(&self) -> Option<Decimal> {
         if self.void {
             None
         } else {
-            per_100_km(self.cost_car, self.distance_km)
+            per_100_km(self.cost_vehicle, self.distance_km)
         }
     }
 }
@@ -111,10 +111,10 @@ pub struct StopResult<Id> {
 pub struct PeriodSummary {
     pub stop_count: usize,
     pub volume_l: Decimal,
-    pub cost_car: Decimal,
+    pub cost_vehicle: Decimal,
     pub distance_km: Decimal,
     pub segment_volume_l: Decimal,
-    pub segment_cost_car: Decimal,
+    pub segment_cost_vehicle: Decimal,
     pub l_per_100km: Option<Decimal>,
     pub cost_per_100km: Option<Decimal>,
 }
@@ -169,7 +169,7 @@ pub fn segments<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<Segment<I
     for stop in sort_stops(stops) {
         if start.is_some() {
             volume += stop.volume_l;
-            cost += stop.paid_total_car;
+            cost += stop.paid_total_vehicle;
             broken |= stop.missed_previous;
         }
         let Some(odometer) = stop.odometer_km.filter(|_| stop.is_full) else {
@@ -183,7 +183,7 @@ pub fn segments<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<Segment<I
                 end_local_date: stop.local_date,
                 distance_km: distance,
                 volume_l: volume,
-                cost_car: cost,
+                cost_vehicle: cost,
                 void: broken || distance <= Decimal::ZERO,
             });
         }
@@ -232,17 +232,17 @@ pub fn period_summary<Id: Ord + Clone>(
     let mut summary = PeriodSummary {
         stop_count: 0,
         volume_l: Decimal::ZERO,
-        cost_car: Decimal::ZERO,
+        cost_vehicle: Decimal::ZERO,
         distance_km: Decimal::ZERO,
         segment_volume_l: Decimal::ZERO,
-        segment_cost_car: Decimal::ZERO,
+        segment_cost_vehicle: Decimal::ZERO,
         l_per_100km: None,
         cost_per_100km: None,
     };
     for stop in stops.iter().filter(|s| in_range(s.local_date, from, to)) {
         summary.stop_count += 1;
         summary.volume_l += stop.volume_l;
-        summary.cost_car += stop.paid_total_car;
+        summary.cost_vehicle += stop.paid_total_vehicle;
     }
     for segment in segments(stops)
         .iter()
@@ -250,9 +250,9 @@ pub fn period_summary<Id: Ord + Clone>(
     {
         summary.distance_km += segment.distance_km;
         summary.segment_volume_l += segment.volume_l;
-        summary.segment_cost_car += segment.cost_car;
+        summary.segment_cost_vehicle += segment.cost_vehicle;
     }
     summary.l_per_100km = per_100_km(summary.segment_volume_l, summary.distance_km);
-    summary.cost_per_100km = per_100_km(summary.segment_cost_car, summary.distance_km);
+    summary.cost_per_100km = per_100_km(summary.segment_cost_vehicle, summary.distance_km);
     summary
 }

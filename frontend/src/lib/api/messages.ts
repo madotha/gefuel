@@ -113,6 +113,7 @@ export function fieldMessage(field: string, code: string): string {
 		case 'note:invalid':
 		case 'name:invalid':
 		case 'plate:invalid':
+		case 'fuel_type_other:invalid':
 			return m.field_text_invalid();
 		case 'currency:unknown_currency':
 		case 'default_currency:unknown_currency':
@@ -121,8 +122,10 @@ export function fieldMessage(field: string, code: string): string {
 			return m.error_currency_locked();
 		case 'fuel_type:required':
 			return m.field_choose();
-		case 'default_car_id:unknown':
-			return m.field_car_unknown();
+		case 'default_vehicle_id:unknown':
+			return m.field_vehicle_unknown();
+		case 'fuel_type_other:too_long':
+			return m.field_fuel_too_long();
 		case 'plate:taken':
 			return m.field_plate_taken();
 		case 'plate:too_long':

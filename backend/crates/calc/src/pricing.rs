@@ -49,7 +49,7 @@ pub enum Field {
     CouponPerL,
     PaidTotal,
     CurrencyDecimals,
-    /// The exchange rate of a stop in another currency than its car's (see [`crate::fx`]).
+    /// The exchange rate of a stop in another currency than its vehicle's (see [`crate::fx`]).
     FxRate,
 }
 

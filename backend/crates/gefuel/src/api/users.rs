@@ -47,7 +47,7 @@ pub struct UsersQuery {
     pub after: Option<String>,
 }
 
-/// An account as admins see it. Never the contents of anyone's cars.
+/// An account as admins see it. Never the contents of anyone's vehicles.
 #[derive(Debug, Serialize, ToSchema)]
 #[allow(clippy::struct_excessive_bools)] // independent facts of one account, as the API sends them
 pub struct AdminUserInfo {

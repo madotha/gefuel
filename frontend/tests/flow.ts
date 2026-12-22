@@ -22,9 +22,9 @@ export interface Words {
 	next: string;
 	skip: string;
 	totpTitle: string;
-	carTitle: string;
+	vehicleTitle: string;
 	homeTitle: string;
-	noCar: string;
+	noVehicle: string;
 	navigation: string;
 	more: string;
 	signedInAs: string;
@@ -52,9 +52,9 @@ export const german: Words = {
 	next: 'Weiter',
 	skip: 'Überspringen',
 	totpTitle: 'Zwei-Faktor-Anmeldung',
-	carTitle: 'Dein erstes Fahrzeug',
+	vehicleTitle: 'Dein erstes Fahrzeug',
 	homeTitle: 'Übersicht',
-	noCar: 'Noch kein Fahrzeug',
+	noVehicle: 'Noch kein Fahrzeug',
 	navigation: 'Hauptnavigation',
 	more: 'Mehr',
 	signedInAs: 'Angemeldet als',
@@ -82,9 +82,9 @@ export const english: Words = {
 	next: 'Continue',
 	skip: 'Skip',
 	totpTitle: 'Two-factor sign-in',
-	carTitle: 'Your first vehicle',
+	vehicleTitle: 'Your first vehicle',
 	homeTitle: 'Overview',
-	noCar: 'No vehicle yet',
+	noVehicle: 'No vehicle yet',
 	navigation: 'Main navigation',
 	more: 'More',
 	signedInAs: 'Signed in as',
@@ -136,14 +136,14 @@ export async function firstRun(page: Page, t: Words): Promise<void> {
 	await checkPage(page);
 	await page.getByRole('button', { name: t.skip, exact: true }).click();
 
-	await expect(page.getByRole('heading', { level: 1, name: t.carTitle })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: t.vehicleTitle })).toBeVisible();
 	await checkPage(page);
 	await page.getByRole('button', { name: t.skip, exact: true }).click();
 
-	// Skipped: start page, no car yet.
+	// Skipped: start page, no vehicle yet.
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('heading', { level: 1, name: t.homeTitle })).toBeVisible();
-	await expect(page.getByRole('heading', { level: 2, name: t.noCar })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: t.noVehicle })).toBeVisible();
 	await checkPage(page);
 
 	// The tab "More": signed in as the new username.

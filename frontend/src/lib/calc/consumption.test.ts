@@ -22,7 +22,7 @@ interface StopInput {
 	volume_l: string;
 	/** In the stop's currency: deliberately not passed on. */
 	paid_total?: string;
-	paid_total_car: string;
+	paid_total_vehicle: string;
 }
 
 interface Case {
@@ -45,7 +45,7 @@ const toStop = (s: StopInput): ConsumptionStop => ({
 	isFull: s.is_full,
 	missedPrevious: s.missed_previous ?? false,
 	volumeL: dec(s.volume_l),
-	paidTotalCar: dec(s.paid_total_car)
+	paidTotalVehicle: dec(s.paid_total_vehicle)
 });
 
 const opt = (value: Decimal | null): string | null =>
@@ -60,7 +60,7 @@ function run(stops: ConsumptionStop[]) {
 			end_local_date: s.endLocalDate,
 			distance_km: formatDecimal(s.distanceKm),
 			volume_l: formatDecimal(s.volumeL),
-			cost_car: formatDecimal(s.costCar),
+			cost_vehicle: formatDecimal(s.costVehicle),
 			void: s.void,
 			l_per_100km: opt(s.lPer100Km),
 			cost_per_100km: opt(s.costPer100Km)
@@ -80,10 +80,10 @@ function summary(stops: ConsumptionStop[], from: string | null, to: string | nul
 	return {
 		stop_count: s.stopCount,
 		volume_l: formatDecimal(s.volumeL),
-		cost_car: formatDecimal(s.costCar),
+		cost_vehicle: formatDecimal(s.costVehicle),
 		distance_km: formatDecimal(s.distanceKm),
 		segment_volume_l: formatDecimal(s.segmentVolumeL),
-		segment_cost_car: formatDecimal(s.segmentCostCar),
+		segment_cost_vehicle: formatDecimal(s.segmentCostVehicle),
 		l_per_100km: opt(s.lPer100Km),
 		cost_per_100km: opt(s.costPer100Km)
 	};
@@ -211,7 +211,7 @@ describe('insertion order never changes a result', () => {
 					isFull: random.below(4) !== 0,
 					missedPrevious: random.below(6) === 0,
 					volumeL: dec(`${5 + random.below(50)}.${String(random.below(1000)).padStart(3, '0')}`),
-					paidTotalCar: dec(
+					paidTotalVehicle: dec(
 						`${1 + random.below(100)}.${String(random.below(1000)).padStart(3, '0')}`
 					)
 				};

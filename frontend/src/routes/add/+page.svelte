@@ -1,5 +1,5 @@
 <script lang="ts">
-	import NoCar from '#lib/cars/NoCar.svelte';
+	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo } from '#lib/nav.ts';
 	import { InfoCard, TopBar } from '#lib/ui/index.ts';
@@ -12,8 +12,8 @@
 {#if data.me}
 	<main class="page">
 		<TopBar title={m.add_title()} onback={back} backLabel={m.action_cancel()} />
-		{#if data.cars?.length === 0}
-			<NoCar />
+		{#if data.vehicles?.length === 0}
+			<NoVehicle />
 		{:else}
 			<InfoCard icon="fuel" title={m.add_coming_title()} text={m.add_coming()} />
 		{/if}

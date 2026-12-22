@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from './Icon.svelte';
+	import type { IconName } from './icons.ts';
 
 	interface Props {
 		/** Visible label. */
@@ -9,9 +10,25 @@
 		error?: string;
 		hint?: string;
 		name?: string;
+		/** Shown while nothing is chosen; it cannot be chosen itself. */
+		placeholder?: string;
+		/** Announced as needed; the form checks it, not the browser. */
+		required?: boolean;
+		/** Decoration in front of the chosen option. */
+		icon?: IconName;
 	}
 
-	let { label, options, value = $bindable(''), error, hint, name }: Props = $props();
+	let {
+		label,
+		options,
+		value = $bindable(''),
+		error,
+		hint,
+		name,
+		placeholder,
+		required = false,
+		icon
+	}: Props = $props();
 
 	const id = $props.id();
 	const describedBy = $derived(
@@ -20,17 +37,21 @@
 	);
 </script>
 
-<!-- The native picker, for choices that are made rarely; looks like a text field. -->
+<!-- The native picker, for choices from a fixed list; looks like a text field. -->
 <div class="field">
 	<label for={id}>{label}</label>
 	<div class="box">
+		{#if icon}<span class="icon"><Icon name={icon} size={22} /></span>{/if}
 		<select
 			{id}
 			{name}
+			class={[icon && 'with-icon', placeholder !== undefined && value === '' && 'empty']}
+			aria-required={required ? 'true' : undefined}
 			aria-invalid={error ? 'true' : undefined}
 			aria-describedby={describedBy}
 			bind:value
 		>
+			{#if placeholder !== undefined}<option value="" disabled hidden>{placeholder}</option>{/if}
 			{#each options as option (option.value)}
 				<option value={option.value}>{option.label}</option>
 			{/each}
@@ -82,14 +103,26 @@
 	select[aria-invalid='true'] {
 		border-color: var(--danger);
 	}
+	select.with-icon {
+		padding-inline-start: calc(var(--space-3) + 2rem);
+	}
+	select.empty {
+		color: var(--text-secondary);
+	}
+	.icon,
 	.chevron {
 		position: absolute;
 		inset-block: 0;
-		inset-inline-end: var(--space-3);
 		display: flex;
 		align-items: center;
 		color: var(--accent-text);
 		pointer-events: none;
+	}
+	.icon {
+		inset-inline-start: var(--space-3);
+	}
+	.chevron {
+		inset-inline-end: var(--space-3);
 	}
 	p {
 		font-size: var(--text-footnote);

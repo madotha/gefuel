@@ -5,7 +5,7 @@ import { isTab, type TabPath } from './shell.ts';
 
 /**
  * The page each page was opened from, by path. Coming back to a page with the phone's back gesture (or the button of
- * the page above it) keeps the first answer: from the dashboard to the cars, to a car, back to the cars, "Back" still
+ * the page above it) keeps the first answer: from the dashboard to the vehicles, to a vehicle, back to the vehicles, "Back" still
  * leads to the dashboard. In memory only: after a reload the pages fall back to their parent.
  */
 const openedFrom: Record<string, string | undefined> = {};
@@ -27,7 +27,7 @@ export interface BackOptions {
  * identity provider) it goes to `parent`. Call it while the component initialises.
  */
 export function backTo(
-	parent: TabPath | '/cars',
+	parent: TabPath | '/vehicles',
 	{ from: others = [], replace = false }: BackOptions = {}
 ): () => void {
 	afterNavigate(({ from, to, type }) => {

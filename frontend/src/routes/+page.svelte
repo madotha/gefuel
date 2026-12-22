@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import CarSwitcher from '#lib/cars/CarSwitcher.svelte';
-	import NoCar from '#lib/cars/NoCar.svelte';
-	import { activeCar, canLog } from '#lib/cars/cars.ts';
-	import { carNotice } from '#lib/cars/notice.ts';
-	import { carSheet } from '#lib/cars/sheet.svelte.ts';
+	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
+	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
+	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
+	import { vehicleNotice } from '#lib/vehicles/notice.ts';
+	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { Button, EmptyState, Icon, Notice, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
-	const notice = carNotice.take();
-	const car = $derived(activeCar(data.cars, data.me?.default_car_id));
+	const notice = vehicleNotice.take();
+	const vehicle = $derived(activeVehicle(data.vehicles, data.me?.default_vehicle_id));
 </script>
 
 <!-- Without an account (server not reachable) the layout says what is wrong. -->
@@ -21,7 +21,7 @@
 	<main class="page">
 		<TopBar title={m.home_title()}>
 			{#snippet leading()}
-				<CarSwitcher cars={data.cars} defaultId={data.me?.default_car_id} />
+				<VehicleSwitcher vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 			{/snippet}
 		</TopBar>
 
@@ -34,29 +34,29 @@
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 
 		<div class="stack">
-			{#if data.cars === null}
-				<Notice>{m.cars_load_failed()}</Notice>
+			{#if data.vehicles === null}
+				<Notice>{m.vehicles_load_failed()}</Notice>
 				<div><Button onclick={() => invalidateAll()}>{m.action_retry()}</Button></div>
-			{:else if data.cars.length === 0}
-				<NoCar />
-			{:else if car === null}
+			{:else if data.vehicles.length === 0}
+				<NoVehicle />
+			{:else if vehicle === null}
 				<EmptyState title={m.home_choose_title()} text={m.home_choose_text()}>
 					{#snippet action()}
 						<Button
 							variant="light"
 							size="large"
-							onclick={(event) => carSheet.show(event.currentTarget)}
+							onclick={(event) => vehicleSheet.show(event.currentTarget)}
 						>
-							{m.car_choose()}
+							{m.vehicle_choose()}
 						</Button>
 					{/snippet}
 				</EmptyState>
-			{:else if canLog(car)}
-				<!-- There is no API for fuel stops yet, so every car is in this state. The labelled
+			{:else if canLog(vehicle)}
+				<!-- There is no API for fuel stops yet, so every vehicle is in this state. The labelled
 				     button belongs to it: with the first stop only the add button remains. -->
 				<EmptyState
 					title={m.home_first_stop_title()}
-					text={m.home_first_stop_text({ car: car.name })}
+					text={m.home_first_stop_text({ vehicle: vehicle.name })}
 				>
 					{#snippet action()}
 						<Button variant="light" size="large" href={resolve('/add')}>
@@ -68,7 +68,7 @@
 			{:else}
 				<EmptyState
 					title={m.home_first_stop_title()}
-					text={m.home_first_stop_read_only({ car: car.name })}
+					text={m.home_first_stop_read_only({ vehicle: vehicle.name })}
 				/>
 			{/if}
 		</div>

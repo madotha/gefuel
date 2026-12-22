@@ -33,10 +33,14 @@ COPY backend/ ./
 ARG BUILD_JOBS=
 # The registry and the build output live in cache mounts (fast rebuilds); the binary
 # is copied out of the cache mount because the mount is not part of the image.
+# Cargo judges by file times, and the cache is shared by every checkout on a machine:
+# without the touch it may link our own crates as another checkout (or a newer branch)
+# last built them.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/cargo-target \
-    cargo build --release --locked -p gefuel ${BUILD_JOBS:+--jobs "$BUILD_JOBS"} \
+    find crates -name '*.rs' -exec touch {} + \
+    && cargo build --release --locked -p gefuel ${BUILD_JOBS:+--jobs "$BUILD_JOBS"} \
     && install -D -m 0755 /cargo-target/release/gefuel /out/gefuel
 
 # --- Stage 3: the final image ---------------------------------------------------

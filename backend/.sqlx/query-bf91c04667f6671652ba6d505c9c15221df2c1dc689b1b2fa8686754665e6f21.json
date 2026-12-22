@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE fuel_stops SET\n             updated_by = $3, occurred_at = $4, local_date = $5, utc_offset_minutes = $6,\n             odometer_km = $7, is_full = $8, missed_previous = $9, volume_l = $10,\n             price_entry = $11, pump_total = $12, pump_price_per_l = $13, coupon_per_l = $14,\n             paid_entry = $15, paid_total = $16, currency = $17, fx_rate = $18, fx_source = $19,\n             fx_rate_date = $20, paid_total_vehicle = $21, fuel_type = $22, fuel_type_other = $23,\n             station_name = $24, station_lat = $25, station_lon = $26, tags = $27, note = $28,\n             version = version + 1\n         WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Date",
+        "Int2",
+        "Numeric",
+        "Bool",
+        "Bool",
+        "Numeric",
+        "Text",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Text",
+        "Numeric",
+        "Bpchar",
+        "Numeric",
+        "Text",
+        "Date",
+        "Numeric",
+        "Text",
+        "Text",
+        "Text",
+        "Numeric",
+        "Numeric",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bf91c04667f6671652ba6d505c9c15221df2c1dc689b1b2fa8686754665e6f21"
+}

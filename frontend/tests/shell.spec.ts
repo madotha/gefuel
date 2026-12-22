@@ -8,11 +8,11 @@ import {
 	newPassword,
 	newUsername,
 	openFromMore,
-	skipCar
+	skipVehicle
 } from './totp-flow.ts';
 
 /**
- * The app shell: navigation, car switcher and the dashboard's states without stops. The tests run in this order on
+ * The app shell: navigation, vehicle switcher and the dashboard's states without stops. The tests run in this order on
  * one fresh database (./dev e2e recreates it before this file runs): the second signs up, the third signs in again.
  */
 
@@ -23,11 +23,11 @@ const pill = (page: Page) => page.getByRole('button', { name: /: Fahrzeug wechse
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Fahrzeug wählen', exact: true });
 const pageTitle = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 
-/** A new car, made by the app's own API as the signed-in user (its page has tests/cars.spec.ts). */
-async function addCar(page: Page, name: string, fuel: string): Promise<void> {
+/** A new vehicle, made by the app's own API as the signed-in user (its page has tests/vehicles.spec.ts). */
+async function addVehicle(page: Page, name: string, fuel: string): Promise<void> {
 	const status = await page.evaluate(
 		async (body) => {
-			const response = await fetch('/api/v1/cars', {
+			const response = await fetch('/api/v1/vehicles', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify(body)
@@ -47,17 +47,17 @@ test('the login page has no navigation', async ({ page }) => {
 	await expect(pill(page)).toHaveCount(0);
 });
 
-test('tabs, "Back", the states without a car and without stops, and the car switcher', async ({
+test('tabs, "Back", the states without a vehicle and without stops, and the vehicle switcher', async ({
 	page
 }) => {
 	test.setTimeout(180_000);
 	await firstRunToTotpStep(page);
 	await expect(navigation(page)).toHaveCount(0);
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
-	await skipCar(page);
+	await skipVehicle(page);
 	await expectHome(page);
 
-	// No car: the way to one's own, the hint about shared ones, the add button does nothing.
+	// No vehicle: the way to one's own, the hint about shared ones, the add button does nothing.
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Fahrzeug' })).toBeVisible();
 	await expect(
 		page.getByText('Wartest du auf ein geteiltes Fahrzeug?', { exact: true })
@@ -119,10 +119,10 @@ test('tabs, "Back", the states without a car and without stops, and the car swit
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
 	await expectMore(page);
 
-	// A car appears by itself when the app comes back to the foreground: no stops yet.
+	// A vehicle appears by itself when the app comes back to the foreground: no stops yet.
 	await tab(page, 'Übersicht').click();
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Fahrzeug' })).toBeVisible();
-	await addCar(page, 'Kombi', 'petrol');
+	await addVehicle(page, 'Kombi', 'petrol');
 	await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Tankstopp' })).toBeVisible();
 	await expect(page.getByText('Erfasse den ersten Tankstopp für Kombi.')).toBeVisible();
@@ -144,8 +144,8 @@ test('tabs, "Back", the states without a car and without stops, and the car swit
 		await expectHome(page);
 	}
 
-	// The car sheet with the keyboard: the focus moves in, stays in, and returns.
-	await addCar(page, 'Zweitwagen', 'diesel');
+	// The vehicle sheet with the keyboard: the focus moves in, stays in, and returns.
+	await addVehicle(page, 'Zweitwagen', 'diesel');
 	await page.reload();
 	await pill(page).focus();
 	await page.keyboard.press('Enter');
@@ -175,7 +175,7 @@ test('tabs, "Back", the states without a car and without stops, and the car swit
 	await expect(pill(page)).toBeFocused();
 	expect(await blur('nav.glass')).toContain('blur(30px)');
 
-	// Choosing a car: the sheet closes and the whole app shows the other car, also later.
+	// Choosing a vehicle: the sheet closes and the whole app shows the other vehicle, also later.
 	await pill(page).click();
 	await expect(sheet(page).getByRole('button', { name: /^Kombi/ })).toHaveAttribute(
 		'aria-pressed',
@@ -206,7 +206,7 @@ test('tabs, "Back", the states without a car and without stops, and the car swit
 	await expect(sheet(page)).toBeHidden();
 	await expectHome(page);
 
-	// From the sheet to the cars, and back to the page it was opened on, without the sheet.
+	// From the sheet to the vehicles, and back to the page it was opened on, without the sheet.
 	await pill(page).click();
 	await sheet(page).getByRole('link', { name: 'Alle Fahrzeuge verwalten', exact: true }).click();
 	await expect(pageTitle(page, 'Fahrzeuge')).toBeVisible();
@@ -234,8 +234,8 @@ test('small windows, very large text and less transparency', async ({ page, brow
 			'/',
 			'/history',
 			'/more',
-			'/cars',
-			'/cars/new',
+			'/vehicles',
+			'/vehicles/new',
 			'/settings',
 			'/admin',
 			'/add'
@@ -254,7 +254,7 @@ test('small windows, very large text and less transparency', async ({ page, brow
 		}, text);
 		await pill(page).click();
 		await expect(sheet(page)).toBeVisible();
-		await expectNoOverflow(page, `car sheet at ${width}x${height}, text ${text}`);
+		await expectNoOverflow(page, `vehicle sheet at ${width}x${height}, text ${text}`);
 		await checkPage(page);
 	}
 

@@ -16,16 +16,16 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
                           OR t.tag <> btrim(t.tag));
 $$;
 
--- One fuel stop of a car. Litres and km; money in `currency`, `paid_total_car` in the car's
--- currency (which cannot change while the car has rows here, deleted ones included).
--- Every write locks the car's row first: the currency lock and the odometer order depend on
+-- One fuel stop of a vehicle. Litres and km; money in `currency`, `paid_total_vehicle` in the vehicle's
+-- currency (which cannot change while the vehicle has rows here, deleted ones included).
+-- Every write locks the vehicle's row first: the currency lock and the odometer order depend on
 -- more than one row and are checked by the app under that lock.
 -- Soft delete: deleted_at; a job purges deleted stops after 30 days (M1 step 13).
 CREATE TABLE fuel_stops (
     -- UUIDv7, made by the client (idempotent create) or the server.
     id                  uuid           PRIMARY KEY DEFAULT uuidv7()
                                        CHECK (uuid_extract_version(id) = 7),
-    car_id              uuid           NOT NULL REFERENCES cars (id) ON DELETE CASCADE,
+    vehicle_id              uuid           NOT NULL REFERENCES vehicles (id) ON DELETE CASCADE,
     -- SHA-256 of the checked create request: the same ID with the same hash is a repeat,
     -- also after the stop was edited. NULL: not created through the API (imports).
     create_hash         bytea          CHECK (octet_length(create_hash) = 32),
@@ -52,16 +52,18 @@ CREATE TABLE fuel_stops (
     paid_total          numeric(12, 3) NOT NULL CHECK (paid_total > 0),
     currency            char(3)        NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
 
-    -- Units of the car's currency per 1 unit of `currency`, fixed when the stop is saved.
+    -- Units of the vehicle's currency per 1 unit of `currency`, fixed when the stop is saved.
     fx_rate             numeric(18, 8) NOT NULL CHECK (fx_rate > 0),
     fx_source           text           NOT NULL CHECK (fx_source IN ('same', 'ecb', 'manual')),
     -- Publication date of the ECB rate. Not compared with local_date: an edit that moves the
     -- stop keeps its rate.
     fx_rate_date        date,
-    paid_total_car      numeric(12, 3) NOT NULL CHECK (paid_total_car > 0),
+    paid_total_vehicle      numeric(12, 3) NOT NULL CHECK (paid_total_vehicle > 0),
 
-    -- Only when it differs from the car's.
+    -- Only when it differs from the vehicle's.
     fuel_type           text           CHECK (fuel_type IN ('petrol', 'diesel', 'lpg', 'cng', 'other')),
+    -- The name of another fuel as typed ("E85").
+    fuel_type_other     text           CHECK (char_length(fuel_type_other) BETWEEN 1 AND 50),
     station_name        text           CHECK (char_length(station_name) BETWEEN 1 AND 100),
     station_lat         numeric(9, 6)  CHECK (station_lat BETWEEN -90 AND 90),
     station_lon         numeric(9, 6)  CHECK (station_lon BETWEEN -180 AND 180),
@@ -87,11 +89,14 @@ CREATE TABLE fuel_stops (
         paid_entry = 'typed' OR coupon_per_l IS NOT NULL OR paid_total = pump_total),
     CONSTRAINT fuel_stops_same_currency_rate CHECK (fx_source <> 'same' OR fx_rate = 1),
     CONSTRAINT fuel_stops_rate_date_only_ecb CHECK ((fx_source = 'ecb') = (fx_rate_date IS NOT NULL)),
+    -- IS NOT DISTINCT FROM: without a fuel type of its own (NULL) a stop has no name for it either.
+    CONSTRAINT fuel_stops_fuel_type_other_only_other CHECK (
+        fuel_type_other IS NULL OR fuel_type IS NOT DISTINCT FROM 'other'),
     CONSTRAINT fuel_stops_pin_complete CHECK ((station_lat IS NULL) = (station_lon IS NULL))
 );
-CREATE INDEX fuel_stops_car_time_idx ON fuel_stops (car_id, occurred_at) WHERE deleted_at IS NULL;
--- Every row of a car, deleted ones included (currency lock, purge of a car).
-CREATE INDEX fuel_stops_car_idx ON fuel_stops (car_id);
+CREATE INDEX fuel_stops_vehicle_time_idx ON fuel_stops (vehicle_id, occurred_at) WHERE deleted_at IS NULL;
+-- Every row of a vehicle, deleted ones included (currency lock, purge of a vehicle).
+CREATE INDEX fuel_stops_vehicle_idx ON fuel_stops (vehicle_id);
 CREATE INDEX fuel_stops_deleted_at_idx ON fuel_stops (deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX fuel_stops_created_by_idx ON fuel_stops (created_by) WHERE created_by IS NOT NULL;
 CREATE INDEX fuel_stops_updated_by_idx ON fuel_stops (updated_by) WHERE updated_by IS NOT NULL;

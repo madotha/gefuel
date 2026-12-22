@@ -21,7 +21,7 @@
 		appName: string;
 		/** Two tabs before and two after the add button. */
 		tabs: [Tab, Tab, Tab, Tab];
-		/** The add button; without `href` it is dimmed and does nothing (no car). */
+		/** The add button; without `href` it is dimmed and does nothing (no vehicle). */
 		add: { label: string; href: string | null };
 	}
 

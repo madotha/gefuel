@@ -7,7 +7,7 @@ import {
 	signOut,
 	openFromMore,
 	expectMore,
-	skipCar
+	skipVehicle
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
 
@@ -38,7 +38,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	await firstRunToTotpStep(page);
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
-	await skipCar(page);
+	await skipVehicle(page);
 	await expectHome(page);
 	await openFromMore(page, 'Verwaltung');
 	await page.getByRole('button', { name: 'Einladung erstellen', exact: true }).click();

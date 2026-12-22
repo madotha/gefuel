@@ -1,12 +1,12 @@
 # Gefuel concept
 
-Gefuel is a self-hosted, phone-first fuel log that also tracks other vehicle expenses, to show what driving a car really costs. It is fast at the pump (a stop in under 15 seconds), modern on the desktop, and available in German and English. Users can share cars with each other. It is built for a household first and installable by anyone later.
+Gefuel is a self-hosted, phone-first fuel log that also tracks other vehicle expenses, to show what driving a vehicle really costs. It is fast at the pump (a stop in under 15 seconds), modern on the desktop, and available in German and English. Users can share vehicles with each other. It is built for a household first and installable by anyone later.
 
 ## Goals
 
 - Log a fuel stop quickly and see recent fuel prices at a glance.
-- Overview of all expenses of a car or several cars.
-- Several users manage the same car, by inviting each other.
+- Overview of all expenses of a vehicle or several vehicles.
+- Several users manage the same vehicle, by inviting each other.
 
 ## Non-goals
 
@@ -39,6 +39,8 @@ Newest first.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-21 | Vehicles have a type (car by default, motorbike, moped or scooter, van, other) that only chooses the icon; fuel type and vehicle type are native pickers; "other fuel" can be named (`fuel_type_other`, on vehicles and stops) | A motorbike should look like one without an extra tap for everyone else; a picker is familiar and compact, a block of options did not look tappable |
+| 2026-12-21 | "Vehicle" also in the database, the API, the routes and the code, before the first release with vehicles; the unused columns 0.1.x released (`default_car_id`, `invitations.car_id`) stay until 0.3.0 at the earliest, new ones stand next to them; no old API names are kept | Nothing released uses the old API names yet, later every client would; the previous release must stay startable on the new schema |
 | 2026-12-21 | All texts say "Fahrzeug" / "vehicle" instead of "Auto" / "car"; code, API and routes follow in a separate step | Gefuel is also for motorbikes, mopeds and other vehicles |
 | 2026-12-21 | Car pages: adding is its own page with three fields, the rest folded away; an edit conflict is merged field by field and named; deleting is final in the app; the app's version is told to signed-in users only (see [ux.md](ux.md), [architecture.md](architecture.md)) | Quick to start, and nothing typed or changed elsewhere is lost silently; a public version helps attackers |
 | 2026-12-21 | Fuel stops API: members change every stop of a car; deleted stops keep the currency locked until the purge; a repeated create is recognised by a hash of the request and every other use of a known ID has a defined answer that tells nothing about other people's stops; equal odometer readings are allowed (see [architecture.md](architecture.md) section 4) | A retry after a lost answer must be safe even when someone edited the stop meanwhile; a restore must never bring back rates that point to another currency |

@@ -1,4 +1,4 @@
-//! Odometer order of a car's stops (architecture section 5, "Odometer order").
+//! Odometer order of a vehicle's stops (architecture section 5, "Odometer order").
 //!
 //! API, mirrored one to one in `frontend/src/lib/calc/odometer.ts`:
 //!
@@ -30,8 +30,8 @@ pub struct OdometerOutOfOrder<Id> {
     pub next: Option<OdometerStop<Id>>,
 }
 
-/// Checks `stop` against the car's other stops (not deleted, in any order). An entry with the
-/// ID of `stop` itself is skipped, so an edit can pass all stops of the car.
+/// Checks `stop` against the vehicle's other stops (not deleted, in any order). An entry with the
+/// ID of `stop` itself is skipped, so an edit can pass all stops of the vehicle.
 pub fn check_odometer_order<Id: Ord + Clone>(
     stops: &[OdometerStop<Id>],
     stop: &OdometerStop<Id>,

@@ -59,7 +59,7 @@
 	/* Cards let a little of the wash through, without blur. */
 	--card: rgb(255 255 255 / 0.84);
 	--card-sheet: rgb(255 255 255 / 0.82);
-	/* Accent surfaces: hero card, form footer, chosen car */
+	/* Accent surfaces: hero card, form footer, chosen vehicle */
 	--hero-from: color-mix(in srgb, var(--accent) 80%, black);
 	--hero-to: color-mix(in srgb, var(--accent-2) 50%, black);
 	--hero-sheen: rgb(255 255 255 / 0.14);
@@ -366,7 +366,7 @@ html:has(dialog[open]) .glass-footer {
 	box-shadow: var(--shadow-card);
 }
 
-/* Accent surface: hero card, empty state, chosen car. */
+/* Accent surface: hero card, empty state, chosen vehicle. */
 .hero {
 	--focus: var(--on-hero);
 	border: 1px solid var(--hero-edge);

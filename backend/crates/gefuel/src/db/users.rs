@@ -46,8 +46,8 @@ pub struct Profile {
     /// May create invitations: an admin, or anyone while `invite_new_users`
     /// is `everyone`.
     pub can_invite: bool,
-    /// The default car, only while the user can see it.
-    pub default_car_id: Option<Uuid>,
+    /// The default vehicle, only while the user can see it.
+    pub default_vehicle_id: Option<Uuid>,
     /// The user's own default currency; `None`: the instance's.
     pub default_currency: Option<String>,
     /// The instance's default currency.
@@ -64,8 +64,8 @@ pub async fn profile(
                   u.color_mode, u.password_changed_at,
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
-                  (SELECT a.car_id FROM car_access a
-                   WHERE a.user_id = u.id AND a.car_id = u.default_car_id) AS default_car_id,
+                  (SELECT a.vehicle_id FROM vehicle_access a
+                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency
            FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
         id,
@@ -293,18 +293,18 @@ pub async fn set_display_name(
     Ok(())
 }
 
-/// Sets the default car (already checked: one the user can see). Follow it
-/// with `db::cars::settle_default_car`, which also fills in `None` when the
-/// user sees exactly one car.
-pub async fn set_default_car(
+/// Sets the default vehicle (already checked: one the user can see). Follow it
+/// with `db::vehicles::settle_default_vehicle`, which also fills in `None` when the
+/// user sees exactly one vehicle.
+pub async fn set_default_vehicle(
     executor: impl PgExecutor<'_>,
     id: Uuid,
-    car_id: Option<Uuid>,
+    vehicle_id: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE users SET default_car_id = $2 WHERE id = $1",
+        "UPDATE users SET default_vehicle_id = $2 WHERE id = $1",
         id,
-        car_id,
+        vehicle_id,
     )
     .execute(executor)
     .await?;

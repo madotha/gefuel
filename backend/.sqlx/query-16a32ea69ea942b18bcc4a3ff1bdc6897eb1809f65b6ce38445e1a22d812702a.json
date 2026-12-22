@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (vehicle_id = $2 AND created_by IS NOT DISTINCT FROM $3) AS \"own!\",\n                  deleted_at IS NOT NULL AS \"deleted!\", create_hash\n           FROM fuel_stops WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "own!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "create_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "create_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "16a32ea69ea942b18bcc4a3ff1bdc6897eb1809f65b6ce38445e1a22d812702a"
+}

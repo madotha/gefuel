@@ -1,16 +1,16 @@
-//! Exchange rate and conversion of a stop's amount paid into its car's currency
+//! Exchange rate and conversion of a stop's amount paid into its vehicle's currency
 //! (architecture section 5, "Currency").
 //!
 //! API, mirrored one to one in `frontend/src/lib/calc/fx.ts`:
 //!
 //! | Rust              | TypeScript       | Does                                                        |
 //! |-------------------|------------------|-------------------------------------------------------------|
-//! | `cross_rate`      | `crossRate`      | `eur_rate(car) / eur_rate(stop)`, 8 decimals                |
-//! | `convert_to_car`  | `convertToCar`   | `paid_total x fx_rate`, the car currency's decimals         |
+//! | `cross_rate`      | `crossRate`      | `eur_rate(vehicle) / eur_rate(stop)`, 8 decimals                |
+//! | `convert_to_vehicle`  | `convertToVehicle`   | `paid_total x fx_rate`, the vehicle currency's decimals         |
 //! | `ecb_rate`        | `ecbRate`        | Rate from a list of ECB rates for a stop's local date       |
 //! | `resolve_fx`      | `resolveFx`      | Same currency, typed (`manual`) or ECB rate; else required  |
 //!
-//! `fx_rate` is the number of units of the car's currency for 1 unit of the stop's currency.
+//! `fx_rate` is the number of units of the vehicle's currency for 1 unit of the stop's currency.
 //! Rounding is half away from zero, as everywhere.
 
 use rust_decimal::Decimal;
@@ -32,7 +32,7 @@ fn max_fx_rate() -> Decimal {
 /// Where a stop's rate comes from (`fx_source`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FxSource {
-    /// Stop and car in the same currency; the rate is 1.
+    /// Stop and vehicle in the same currency; the rate is 1.
     Same,
     /// Cross rate from the ECB euro reference rates.
     Ecb,
@@ -68,20 +68,20 @@ pub struct Fx {
     pub rate_date: Option<Date>,
 }
 
-/// `car_eur_rate / stop_eur_rate`, rounded to 8 decimals: the car currency per 1 unit of the
+/// `vehicle_eur_rate / stop_eur_rate`, rounded to 8 decimals: the vehicle currency per 1 unit of the
 /// stop currency, from two rates per 1 EUR (EUR itself: 1).
 ///
 /// # Panics
 /// If `stop_eur_rate` is zero (published rates are positive).
 #[must_use]
-pub fn cross_rate(stop_eur_rate: Decimal, car_eur_rate: Decimal) -> Decimal {
-    round_half_away(car_eur_rate / stop_eur_rate, FX_RATE_DECIMALS)
+pub fn cross_rate(stop_eur_rate: Decimal, vehicle_eur_rate: Decimal) -> Decimal {
+    round_half_away(vehicle_eur_rate / stop_eur_rate, FX_RATE_DECIMALS)
 }
 
-/// `paid_total x fx_rate`, rounded to the car currency's `car_decimals`: `paid_total_car`.
+/// `paid_total x fx_rate`, rounded to the vehicle currency's `vehicle_decimals`: `paid_total_vehicle`.
 #[must_use]
-pub fn convert_to_car(paid_total: Decimal, fx_rate: Decimal, car_decimals: u32) -> Decimal {
-    round_half_away(paid_total * fx_rate, car_decimals)
+pub fn convert_to_vehicle(paid_total: Decimal, fx_rate: Decimal, vehicle_decimals: u32) -> Decimal {
+    round_half_away(paid_total * fx_rate, vehicle_decimals)
 }
 
 fn eur_rate_on(rates: &[EurRate], currency: &str, date: Date) -> Option<Decimal> {
@@ -102,7 +102,7 @@ fn eur_rate_on(rates: &[EurRate], currency: &str, date: Date) -> Option<Decimal>
 pub fn ecb_rate(
     rates: &[EurRate],
     stop_currency: &str,
-    car_currency: &str,
+    vehicle_currency: &str,
     local_date: Date,
 ) -> Option<Fx> {
     let oldest = local_date - Duration::days(MAX_RATE_AGE_DAYS);
@@ -115,9 +115,9 @@ pub fn ecb_rate(
     dates.dedup();
     dates.into_iter().rev().find_map(|date| {
         let stop = eur_rate_on(rates, stop_currency, date)?;
-        let car = eur_rate_on(rates, car_currency, date)?;
+        let vehicle = eur_rate_on(rates, vehicle_currency, date)?;
         Some(Fx {
-            rate: cross_rate(stop, car),
+            rate: cross_rate(stop, vehicle),
             source: FxSource::Ecb,
             rate_date: Some(date),
         })
@@ -144,12 +144,12 @@ pub fn validate_fx_rate(rate: Decimal) -> Option<PricingError> {
 /// `too_many_decimals`, `too_large`), or no rate found (`fx_rate_required`).
 pub fn resolve_fx(
     stop_currency: &str,
-    car_currency: &str,
+    vehicle_currency: &str,
     local_date: Date,
     typed_rate: Option<Decimal>,
     rates: &[EurRate],
 ) -> Result<Fx, PricingError> {
-    if stop_currency == car_currency {
+    if stop_currency == vehicle_currency {
         return Ok(Fx {
             rate: Decimal::ONE,
             source: FxSource::Same,
@@ -166,7 +166,7 @@ pub fn resolve_fx(
             rate_date: None,
         });
     }
-    ecb_rate(rates, stop_currency, car_currency, local_date)
+    ecb_rate(rates, stop_currency, vehicle_currency, local_date)
         .ok_or_else(|| PricingError::new(Field::FxRate, ErrorCode::FxRateRequired))
 }
 
@@ -190,11 +190,11 @@ mod tests {
             "1.06247344"
         );
         assert_eq!(
-            convert_to_car(dec("1.00"), dec("0.125"), 2).to_string(),
+            convert_to_vehicle(dec("1.00"), dec("0.125"), 2).to_string(),
             "0.13"
         );
         assert_eq!(
-            convert_to_car(dec("60.00"), Decimal::ONE, 2).to_string(),
+            convert_to_vehicle(dec("60.00"), Decimal::ONE, 2).to_string(),
             "60.00"
         );
     }

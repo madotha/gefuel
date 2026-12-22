@@ -1,14 +1,14 @@
-//! `/cars/{car_id}/fuel-stops`: the fuel stops of a car.
+//! `/vehicles/{vehicle_id}/fuel-stops`: the fuel stops of a vehicle.
 //!
-//! - Everyone with a role for the car reads them; members and the owner add,
-//!   edit, delete and restore every stop of the car, not only their own
+//! - Everyone with a role for the vehicle reads them; members and the owner add,
+//!   edit, delete and restore every stop of the vehicle, not only their own
 //!   (architecture, section 7). No role: 404, read-only: 403.
 //! - The server calculates everything (`gefuel-calc`): the client sends what
 //!   the user typed, never a derived value.
 //! - A create may carry the stop's ID (`UUIDv7`), which makes it repeatable:
 //!   see [`create`].
-//! - Every write locks the car's row first, so the odometer order and the
-//!   car's currency hold until the write is done.
+//! - Every write locks the vehicle's row first, so the odometer order and the
+//!   vehicle's currency hold until the write is done.
 //! - Audit entries hold IDs and field names, never contents.
 
 use std::{cmp::Ordering, collections::HashMap};
@@ -20,7 +20,7 @@ use axum::{
 };
 use gefuel_calc::{
     EurRate, Fx, FxSource, OdometerStop, PaidEntry, PriceEntry, Pricing, PricingInput,
-    StopConsumption, check_odometer_order, compute_pricing, convert_to_car, price_per_l,
+    StopConsumption, check_odometer_order, compute_pricing, convert_to_vehicle, price_per_l,
     resolve_fx, round_half_away, stop_consumptions, stop_order, validate_fx_rate, validate_pricing,
 };
 use rust_decimal::Decimal;
@@ -33,10 +33,13 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::{Uuid, Variant};
 
 use crate::{
-    access::car::{CarAccess, Read, Requirement, Write},
+    access::vehicle::{Read, Requirement, VehicleAccess, Write},
     api::{
-        cars::{FuelType, ODOMETER_LIMIT_KM, date_text, decimal_text, earliest_date},
         extract::{ApiJson, ApiPath},
+        vehicles::{
+            FuelType, ODOMETER_LIMIT_KM, date_text, decimal_text, earliest_date,
+            parse_fuel_type_other,
+        },
     },
     currency,
     db::{
@@ -65,7 +68,7 @@ const LATITUDE_LIMIT: Decimal = Decimal::from_parts(90, 0, 0, false, 0);
 const LONGITUDE_LIMIT: Decimal = Decimal::from_parts(180, 0, 0, false, 0);
 /// Offsets from UTC in use anywhere, in minutes (-12:00 to +14:00).
 const UTC_OFFSETS: std::ops::RangeInclusive<i16> = -720..=840;
-/// `paid_total_car` is below this (`NUMERIC(12,3)`).
+/// `paid_total_vehicle` is below this (`NUMERIC(12,3)`).
 const TOTAL_LIMIT: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
 
 /// Which pump price the user typed; the server derives the other one.
@@ -111,7 +114,7 @@ impl PaidEntryKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FxSourceKind {
-    /// The stop is in the car's currency; the rate is 1.
+    /// The stop is in the vehicle's currency; the rate is 1.
     Same,
     /// The ECB's euro reference rates (not available yet).
     Ecb,
@@ -133,7 +136,7 @@ pub enum ConsumptionState {
 }
 
 /// The consumption of the stretch a full stop closes; always calculated from
-/// the car's stops as they are now.
+/// the vehicle's stops as they are now.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ConsumptionResponse {
     pub state: ConsumptionState,
@@ -183,17 +186,19 @@ pub struct FuelStopResponse {
     pub paid_price_per_l: String,
     /// ISO 4217 code of the stop.
     pub currency: String,
-    /// Units of the car's currency for 1 unit of `currency`, fixed when the
+    /// Units of the vehicle's currency for 1 unit of `currency`, fixed when the
     /// stop was saved.
     pub fx_rate: String,
     pub fx_source: FxSourceKind,
     /// Publication date of the rate; only for `ecb`.
     #[schema(format = Date)]
     pub fx_rate_date: Option<String>,
-    /// The amount paid in the car's currency; statistics use it.
-    pub paid_total_car: String,
-    /// Only when it differs from the car's.
+    /// The amount paid in the vehicle's currency; statistics use it.
+    pub paid_total_vehicle: String,
+    /// Only when it differs from the vehicle's.
     pub fuel_type: Option<FuelType>,
+    /// The name of the fuel as typed (`E85`); only with `fuel_type` `other`.
+    pub fuel_type_other: Option<String>,
     pub station_name: Option<String>,
     pub station_lat: Option<String>,
     pub station_lon: Option<String>,
@@ -252,9 +257,10 @@ impl FuelStopResponse {
                 FxSource::Manual => FxSourceKind::Manual,
             },
             fx_rate_date: stop.fx_rate_date.map(date_text),
-            paid_total_car: money(stop.paid_total_car, &stop.car_currency),
+            paid_total_vehicle: money(stop.paid_total_vehicle, &stop.vehicle_currency),
             currency: stop.currency,
             fuel_type: stop.fuel_type.as_deref().map(FuelType::parse),
+            fuel_type_other: stop.fuel_type_other,
             station_name: stop.station_name,
             station_lat: stop.station_lat.map(decimal_text),
             station_lon: stop.station_lon.map(decimal_text),
@@ -337,16 +343,20 @@ pub struct CreateFuelStop {
     /// Only with `paid_entry` `typed`; at most the pump total.
     #[serde(default)]
     pub paid_total: Option<String>,
-    /// ISO 4217 code in capitals. Left out: the car's currency.
+    /// ISO 4217 code in capitals. Left out: the vehicle's currency.
     #[serde(default)]
     pub currency: Option<String>,
-    /// Units of the car's currency for 1 unit of `currency`, up to 8
+    /// Units of the vehicle's currency for 1 unit of `currency`, up to 8
     /// decimals. Ignored when both are the same.
     #[serde(default)]
     pub fx_rate: Option<String>,
-    /// Only when it differs from the car's.
+    /// Only when it differs from the vehicle's.
     #[serde(default)]
     pub fuel_type: Option<FuelType>,
+    /// The name of the fuel, only with `fuel_type` `other`: up to 50
+    /// characters; empty means none.
+    #[serde(default)]
+    pub fuel_type_other: Option<String>,
     /// Up to 100 characters; empty means none.
     #[serde(default)]
     pub station_name: Option<String>,
@@ -400,6 +410,8 @@ pub struct UpdateFuelStop {
     #[serde(default)]
     pub fuel_type: Option<FuelType>,
     #[serde(default)]
+    pub fuel_type_other: Option<String>,
+    #[serde(default)]
     pub station_name: Option<String>,
     #[serde(default)]
     pub station_lat: Option<String>,
@@ -428,6 +440,7 @@ struct Typed {
     currency: Option<String>,
     fx_rate: Option<String>,
     fuel_type: Option<FuelType>,
+    fuel_type_other: Option<String>,
     station_name: Option<String>,
     station_lat: Option<String>,
     station_lon: Option<String>,
@@ -452,6 +465,7 @@ impl From<CreateFuelStop> for Typed {
             currency: body.currency,
             fx_rate: body.fx_rate,
             fuel_type: body.fuel_type,
+            fuel_type_other: body.fuel_type_other,
             station_name: body.station_name,
             station_lat: body.station_lat,
             station_lon: body.station_lon,
@@ -478,6 +492,7 @@ impl From<UpdateFuelStop> for Typed {
             currency: Some(body.currency),
             fx_rate: body.fx_rate,
             fuel_type: body.fuel_type,
+            fuel_type_other: body.fuel_type_other,
             station_name: body.station_name,
             station_lat: body.station_lat,
             station_lon: body.station_lon,
@@ -502,6 +517,7 @@ struct Draft {
     currency: String,
     typed_rate: Option<Decimal>,
     fuel_type: Option<FuelType>,
+    fuel_type_other: Option<String>,
     station_name: Option<String>,
     pin: Option<(Decimal, Decimal)>,
     tags: Vec<String>,
@@ -644,7 +660,7 @@ fn parse_tags(typed: &[String]) -> Result<Vec<String>, &'static str> {
 impl Typed {
     /// Checks everything that does not depend on other rows; every rejected
     /// field is reported at once.
-    fn check(self, car_currency: &str, now: OffsetDateTime) -> Result<Draft, ApiError> {
+    fn check(self, vehicle_currency: &str, now: OffsetDateTime) -> Result<Draft, ApiError> {
         let mut errors = Errors::default();
         let occurred_at = errors.take("occurred_at", parse_occurred_at(&self.occurred_at, now));
         let odometer_km = match &self.odometer_km {
@@ -655,7 +671,11 @@ impl Typed {
             Some(None) => None,
             Some(Some(km)) => errors.take("odometer_km", parse_odometer(km)),
         };
-        let currency = self.currency.as_deref().unwrap_or(car_currency).to_owned();
+        let currency = self
+            .currency
+            .as_deref()
+            .unwrap_or(vehicle_currency)
+            .to_owned();
         let decimals = currency::decimals(&currency);
         if decimals.is_none() {
             errors.push("currency", "unknown_currency");
@@ -665,7 +685,7 @@ impl Typed {
             Some(rate) => errors.take(
                 "fx_rate",
                 number(rate).and_then(|rate| match validate_fx_rate(rate) {
-                    Some(error) if currency != car_currency => Err(error.code.as_str()),
+                    Some(error) if currency != vehicle_currency => Err(error.code.as_str()),
                     _ => Ok(rate),
                 }),
             ),
@@ -677,6 +697,10 @@ impl Typed {
         let volume_l = errors.take("volume_l", number(&self.volume_l));
         let pricing = self.pricing(&mut errors, volume_l, coupon_per_l, decimals);
         let pin = self.pin(&mut errors);
+        let fuel_type_other = errors.take(
+            "fuel_type_other",
+            parse_fuel_type_other(self.fuel_type, self.fuel_type_other.as_deref()),
+        );
         let station_name = errors.take(
             "station_name",
             parse_station_name(self.station_name.as_deref()),
@@ -702,6 +726,7 @@ impl Typed {
             currency,
             typed_rate,
             fuel_type: self.fuel_type,
+            fuel_type_other: fuel_type_other.flatten(),
             station_name: station_name.flatten(),
             pin,
             tags: tags.unwrap_or_default(),
@@ -841,6 +866,7 @@ impl Draft {
         );
         add("fx_rate", self.typed_rate.map(decimal_text));
         add("fuel_type", self.fuel_type.map(|f| f.as_str().to_owned()));
+        add("fuel_type_other", self.fuel_type_other.clone());
         add("station_name", self.station_name.clone());
         add("station_lat", self.pin.map(|(lat, _)| decimal_text(lat)));
         add("station_lon", self.pin.map(|(_, lon)| decimal_text(lon)));
@@ -858,7 +884,7 @@ impl Draft {
 
     /// Adds the exchange rate: `kept` (an edit that leaves the rate alone),
     /// else by the order of `resolve_fx`.
-    fn finish(self, car_currency: &str, kept: Option<Fx>) -> Result<StopFields, ApiError> {
+    fn finish(self, vehicle_currency: &str, kept: Option<Fx>) -> Result<StopFields, ApiError> {
         // The stored ECB rates join with the job that fetches them (M1 step
         // 13); until then a foreign currency without a typed rate is answered
         // with `fx_rate_required`.
@@ -867,22 +893,23 @@ impl Draft {
             Some(fx) => fx,
             None => resolve_fx(
                 &self.currency,
-                car_currency,
+                vehicle_currency,
                 self.local_date(),
                 self.typed_rate,
                 rates,
             )
             .map_err(|error| ApiError::field(error.field.as_str(), error.code.as_str()))?,
         };
-        let car_decimals = currency::decimals(car_currency).ok_or_else(|| {
-            ApiError::Internal(format!("unknown car currency {car_currency}").into())
+        let vehicle_decimals = currency::decimals(vehicle_currency).ok_or_else(|| {
+            ApiError::Internal(format!("unknown vehicle currency {vehicle_currency}").into())
         })?;
-        let paid_total_car = convert_to_car(self.pricing.paid_total, fx.rate, car_decimals);
+        let paid_total_vehicle =
+            convert_to_vehicle(self.pricing.paid_total, fx.rate, vehicle_decimals);
         // The rate alone is in range, but the amount it gives may not be.
-        if paid_total_car <= Decimal::ZERO {
+        if paid_total_vehicle <= Decimal::ZERO {
             return Err(ApiError::field("fx_rate", "not_positive"));
         }
-        if paid_total_car >= TOTAL_LIMIT {
+        if paid_total_vehicle >= TOTAL_LIMIT {
             return Err(ApiError::field("fx_rate", "too_large"));
         }
         Ok(StopFields {
@@ -903,8 +930,9 @@ impl Draft {
             fx_rate: fx.rate,
             fx_source: fx.source.as_str(),
             fx_rate_date: fx.rate_date,
-            paid_total_car,
+            paid_total_vehicle,
             fuel_type: self.fuel_type.map(FuelType::as_str),
+            fuel_type_other: self.fuel_type_other,
             station_name: self.station_name,
             station_lat: self.pin.map(|(lat, _)| lat),
             station_lon: self.pin.map(|(_, lon)| lon),
@@ -946,6 +974,10 @@ fn changed_fields(before: &FuelStop, after: &StopFields) -> Vec<&'static str> {
                 || before.fx_rate_date != after.fx_rate_date,
         ),
         ("fuel_type", before.fuel_type.as_deref() != after.fuel_type),
+        (
+            "fuel_type_other",
+            before.fuel_type_other != after.fuel_type_other,
+        ),
         ("station_name", before.station_name != after.station_name),
         (
             "station_position",
@@ -960,7 +992,7 @@ fn changed_fields(before: &FuelStop, after: &StopFields) -> Vec<&'static str> {
 }
 
 /// What a create finds under its ID: a repeat (`Ok`), or the defined answer.
-/// Only the user's own stop of this car is told apart; everything else is
+/// Only the user's own stop of this vehicle is told apart; everything else is
 /// `id_taken`, which says nothing about whose stop it is.
 fn check_repeat(existing: &Existing, hash: &[u8]) -> Result<(), ApiError> {
     if !existing.own {
@@ -986,7 +1018,7 @@ fn consumptions(timeline: &[TimelineStop]) -> HashMap<Uuid, StopConsumption> {
 /// The stop as it is now, with its consumption.
 async fn load<R: Requirement>(
     connection: &mut PgConnection,
-    access: &CarAccess<R>,
+    access: &VehicleAccess<R>,
     stop_id: Uuid,
 ) -> Result<FuelStopResponse, ApiError> {
     let stop = db::fuel_stops::get(&mut *connection, access, stop_id)
@@ -1000,10 +1032,10 @@ async fn load<R: Requirement>(
 }
 
 /// Refuses an odometer that does not lie between the nearest earlier and
-/// later known ones. The car's row must be locked.
+/// later known ones. The vehicle's row must be locked.
 async fn check_order(
     connection: &mut PgConnection,
-    access: &CarAccess<Write>,
+    access: &VehicleAccess<Write>,
     stop_id: Uuid,
     occurred_at: OffsetDateTime,
     odometer_km: Option<Decimal>,
@@ -1046,12 +1078,12 @@ async fn check_order(
 
 async fn audit(
     connection: &mut PgConnection,
-    access: &CarAccess<Write>,
+    access: &VehicleAccess<Write>,
     action: Action,
     stop_id: Uuid,
     fields: Option<&[&str]>,
 ) -> Result<(), ApiError> {
-    let mut detail = json!({ "car_id": access.car_id() });
+    let mut detail = json!({ "vehicle_id": access.vehicle_id() });
     if let Some(fields) = fields {
         detail["fields"] = json!(fields);
     }
@@ -1074,23 +1106,23 @@ pub struct FuelStopQuery {
     pub before: Option<Uuid>,
 }
 
-/// The car's fuel stops, newest first (by `occurred_at`), 50 per page, each
+/// The vehicle's fuel stops, newest first (by `occurred_at`), 50 per page, each
 /// with the consumption it closes.
 #[utoipa::path(
     get,
-    path = "/cars/{car_id}/fuel-stops",
+    path = "/vehicles/{vehicle_id}/fuel-stops",
     tag = "fuel-stops",
-    params(("car_id" = Uuid, Path, description = "The car"), FuelStopQuery),
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle"), FuelStopQuery),
     responses(
         (status = 200, description = "One page of stops", body = FuelStopPage),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 404, description = "`not_found`: no such car, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`before`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn list(
     State(state): State<AppState>,
-    access: CarAccess<Read>,
+    access: VehicleAccess<Read>,
     query: Result<Query<FuelStopQuery>, QueryRejection>,
 ) -> Result<Json<FuelStopPage>, ApiError> {
     let invalid = || ApiError::field("before", "invalid");
@@ -1145,28 +1177,28 @@ pub async fn list(
 /// With a client-made `id` the request can be repeated safely: the same
 /// request again answers 200 with the stop as it is now and changes nothing.
 /// The same ID otherwise answers 409: `stop_exists` (the user's own stop of
-/// this car, sent with other values: read it and edit it), `stop_deleted`
-/// (the user's own stop of this car, deleted since), `id_taken` (any other
+/// this vehicle, sent with other values: read it and edit it), `stop_deleted`
+/// (the user's own stop of this vehicle, deleted since), `id_taken` (any other
 /// stop; nothing about it is told: use a new ID).
 #[utoipa::path(
     post,
-    path = "/cars/{car_id}/fuel-stops",
+    path = "/vehicles/{vehicle_id}/fuel-stops",
     tag = "fuel-stops",
-    params(("car_id" = Uuid, Path, description = "The car")),
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
     request_body = CreateFuelStop,
     responses(
         (status = 200, description = "A repeat: the stop exists already", body = FuelStopResponse),
         (status = 201, description = "Created", body = FuelStopResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members add no stops", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 404, description = "`not_found`: no such car, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 409, description = "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn create(
     State(state): State<AppState>,
-    access: CarAccess<Write>,
+    access: VehicleAccess<Write>,
     ApiJson(body): ApiJson<CreateFuelStop>,
 ) -> Result<(StatusCode, Json<FuelStopResponse>), ApiError> {
     let stop_id = match body.id {
@@ -1175,10 +1207,10 @@ pub async fn create(
         Some(_) => return Err(ApiError::field("id", "invalid")),
     };
     let mut tx = state.pool.begin().await?;
-    let car_currency = db::fuel_stops::lock_car(&mut *tx, &access)
+    let vehicle_currency = db::fuel_stops::lock_vehicle(&mut *tx, &access)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let draft = Typed::from(body).check(&car_currency, OffsetDateTime::now_utc())?;
+    let draft = Typed::from(body).check(&vehicle_currency, OffsetDateTime::now_utc())?;
     let hash = draft.hash();
     // Before the rules that depend on other rows: a repeat must succeed even
     // when newer stops or missing rates would refuse it today.
@@ -1187,7 +1219,7 @@ pub async fn create(
         let stop = load(&mut tx, &access, stop_id).await?;
         return Ok((StatusCode::OK, Json(stop)));
     }
-    let fields = draft.finish(&car_currency, None)?;
+    let fields = draft.finish(&vehicle_currency, None)?;
     check_order(
         &mut tx,
         &access,
@@ -1197,8 +1229,8 @@ pub async fn create(
     )
     .await?;
     if !db::fuel_stops::create(&mut *tx, &access, stop_id, &hash, &fields).await? {
-        // Taken in the meantime. Creates on this car wait for its lock, so it
-        // is a stop of another car.
+        // Taken in the meantime. Creates on this vehicle wait for its lock, so it
+        // is a stop of another vehicle.
         return Err(ApiError::Conflict("id_taken"));
     }
     audit(&mut tx, &access, Action::FuelStopCreated, stop_id, None).await?;
@@ -1209,21 +1241,21 @@ pub async fn create(
 
 #[utoipa::path(
     get,
-    path = "/cars/{car_id}/fuel-stops/{stop_id}",
+    path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}",
     tag = "fuel-stops",
     params(
-        ("car_id" = Uuid, Path, description = "The car"),
+        ("vehicle_id" = Uuid, Path, description = "The vehicle"),
         ("stop_id" = Uuid, Path, description = "The fuel stop"),
     ),
     responses(
         (status = 200, description = "The stop", body = FuelStopResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 404, description = "`not_found`: no such stop on this car, or deleted", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such stop on this vehicle, or deleted", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn show(
     State(state): State<AppState>,
-    access: CarAccess<Read>,
+    access: VehicleAccess<Read>,
     ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let mut connection = state.pool.acquire().await?;
@@ -1236,10 +1268,10 @@ pub async fn show(
 /// stays as it is unless another one is typed or the currency changes.
 #[utoipa::path(
     put,
-    path = "/cars/{car_id}/fuel-stops/{stop_id}",
+    path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}",
     tag = "fuel-stops",
     params(
-        ("car_id" = Uuid, Path, description = "The car"),
+        ("vehicle_id" = Uuid, Path, description = "The vehicle"),
         ("stop_id" = Uuid, Path, description = "The fuel stop"),
     ),
     request_body = UpdateFuelStop,
@@ -1247,26 +1279,26 @@ pub async fn show(
         (status = 200, description = "The stop as it is now (new `version` if anything changed)", body = FuelStopResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members edit no stops", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 404, description = "`not_found`: no such stop on this car, or deleted", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such stop on this vehicle, or deleted", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 409, description = "`version_conflict`: changed in the meantime (`current` holds the stop as it is now); `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "As at creation", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
     State(state): State<AppState>,
-    access: CarAccess<Write>,
+    access: VehicleAccess<Write>,
     ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(body): ApiJson<UpdateFuelStop>,
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let version = body.version;
     let mut tx = state.pool.begin().await?;
-    let car_currency = db::fuel_stops::lock_car(&mut *tx, &access)
+    let vehicle_currency = db::fuel_stops::lock_vehicle(&mut *tx, &access)
         .await?
         .ok_or(ApiError::NotFound)?;
     let before = db::fuel_stops::get(&mut *tx, &access, stop_id)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let draft = Typed::from(body).check(&car_currency, OffsetDateTime::now_utc())?;
+    let draft = Typed::from(body).check(&vehicle_currency, OffsetDateTime::now_utc())?;
     if before.version != version {
         let current = load(&mut tx, &access, stop_id).await?;
         let current = serde_json::to_value(current).map_err(ApiError::internal)?;
@@ -1277,7 +1309,7 @@ pub async fn update(
         source: fx_source(&before.fx_source),
         rate_date: before.fx_rate_date,
     });
-    let fields = draft.finish(&car_currency, kept)?;
+    let fields = draft.finish(&vehicle_currency, kept)?;
     let changed = changed_fields(&before, &fields);
     if !changed.is_empty() {
         check_order(
@@ -1307,26 +1339,26 @@ pub async fn update(
 /// be restored until it is purged after 30 days.
 #[utoipa::path(
     delete,
-    path = "/cars/{car_id}/fuel-stops/{stop_id}",
+    path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}",
     tag = "fuel-stops",
     params(
-        ("car_id" = Uuid, Path, description = "The car"),
+        ("vehicle_id" = Uuid, Path, description = "The vehicle"),
         ("stop_id" = Uuid, Path, description = "The fuel stop"),
     ),
     responses(
         (status = 204, description = "Deleted"),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members delete no stops", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 404, description = "`not_found`: no such stop on this car, or deleted already", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such stop on this vehicle, or deleted already", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn remove(
     State(state): State<AppState>,
-    access: CarAccess<Write>,
+    access: VehicleAccess<Write>,
     ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
-    db::fuel_stops::lock_car(&mut *tx, &access)
+    db::fuel_stops::lock_vehicle(&mut *tx, &access)
         .await?
         .ok_or(ApiError::NotFound)?;
     if !db::fuel_stops::soft_delete(&mut *tx, &access, stop_id).await? {
@@ -1342,27 +1374,27 @@ pub async fn remove(
 /// added or changed since contradict its odometer.
 #[utoipa::path(
     post,
-    path = "/cars/{car_id}/fuel-stops/{stop_id}/restore",
+    path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}/restore",
     tag = "fuel-stops",
     params(
-        ("car_id" = Uuid, Path, description = "The car"),
+        ("vehicle_id" = Uuid, Path, description = "The vehicle"),
         ("stop_id" = Uuid, Path, description = "The fuel stop"),
     ),
     responses(
         (status = 200, description = "The stop, not deleted any more", body = FuelStopResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members restore no stops", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 404, description = "`not_found`: no such stop on this car, or purged", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such stop on this vehicle, or purged", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 409, description = "`odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; the stop stays deleted", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn restore(
     State(state): State<AppState>,
-    access: CarAccess<Write>,
+    access: VehicleAccess<Write>,
     ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let mut tx = state.pool.begin().await?;
-    db::fuel_stops::lock_car(&mut *tx, &access)
+    db::fuel_stops::lock_vehicle(&mut *tx, &access)
         .await?
         .ok_or(ApiError::NotFound)?;
     let restored = db::fuel_stops::restore(&mut *tx, &access, stop_id).await?;

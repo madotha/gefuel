@@ -8,12 +8,12 @@
 		failureOf,
 		fieldErrors,
 		redirectFor,
-		type Car,
+		type Vehicle,
 		type Failure
 	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
-	import AddCar from '#lib/cars/AddCar.svelte';
-	import CurrencyField from '#lib/cars/CurrencyField.svelte';
+	import AddVehicle from '#lib/vehicles/AddVehicle.svelte';
+	import CurrencyField from '#lib/vehicles/CurrencyField.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale, locales } from '#lib/paraglide/runtime.js';
 	import { providerName } from '#lib/sso/name.ts';
@@ -32,9 +32,11 @@
 	let { data } = $props();
 
 	// Step 1, the new password, is done on /password before the setup starts.
-	type Step = 'instance' | 'totp' | 'sso' | 'car';
+	type Step = 'instance' | 'totp' | 'sso' | 'vehicle';
 	const steps: Step[] = $derived(
-		data.instance?.oidc_enabled ? ['instance', 'totp', 'sso', 'car'] : ['instance', 'totp', 'car']
+		data.instance?.oidc_enabled
+			? ['instance', 'totp', 'sso', 'vehicle']
+			: ['instance', 'totp', 'vehicle']
 	);
 	let index = $state(0);
 	const step = $derived(steps[index]);
@@ -51,8 +53,8 @@
 	// Step "sso": whether the account is linked already.
 	let ssoLinked = $state(false);
 	let ssoNotice = $state('');
-	// Step "car": added already (also before a reload), only the end of the setup is missing.
-	let car = $state<Car | null>(null);
+	// Step "vehicle": added already (also before a reload), only the end of the setup is missing.
+	let vehicle = $state<Vehicle | null>(null);
 	const provider = $derived(providerName(data.instance));
 
 	const languageNames: Record<string, string> = { de: 'Deutsch', en: 'English' };
@@ -79,7 +81,7 @@
 			const settings = await api.instanceSettings();
 			name = settings.instance_name;
 			currency = settings.default_currency;
-			car = (await api.cars())[0] ?? null;
+			vehicle = (await api.vehicles())[0] ?? null;
 			totpOn = (await api.totpStatus()).enabled;
 			if (data.instance?.oidc_enabled) {
 				ssoLinked = (await api.oidcStatus()).identities.length > 0;
@@ -126,7 +128,7 @@
 		index += by;
 	}
 
-	function leaveCar(by: number) {
+	function leaveVehicle(by: number) {
 		message = '';
 		index += by;
 	}
@@ -137,8 +139,8 @@
 		index += 1;
 	}
 
-	async function carAdded(added: Car) {
-		car = added;
+	async function vehicleAdded(added: Vehicle) {
+		vehicle = added;
 		await finish();
 	}
 
@@ -242,22 +244,22 @@
 			<Button variant="tinted" onclick={() => leaveSso(-1)}>{m.action_back()}</Button>
 		</div>
 	{:else}
-		<h1 class="page-title">{m.setup_car_title()}</h1>
-		{#if car}
-			<Notice tone="info">{m.car_added({ name: car.name })}</Notice>
+		<h1 class="page-title">{m.setup_vehicle_title()}</h1>
+		{#if vehicle}
+			<Notice tone="info">{m.vehicle_added({ name: vehicle.name })}</Notice>
 			{#if message}<Notice>{message}</Notice>{/if}
 			<div class="actions">
 				<Button onclick={finish} disabled={busy}>{m.setup_finish()}</Button>
-				<Button variant="tinted" onclick={() => leaveCar(-1)}>{m.action_back()}</Button>
+				<Button variant="tinted" onclick={() => leaveVehicle(-1)}>{m.action_back()}</Button>
 			</div>
 		{:else}
-			<p class="page-intro">{m.setup_car_text()}</p>
-			<AddCar currency={currency.trim().toUpperCase()} onadded={carAdded}>
+			<p class="page-intro">{m.setup_vehicle_text()}</p>
+			<AddVehicle currency={currency.trim().toUpperCase()} onadded={vehicleAdded}>
 				{#snippet actions()}
 					<Button variant="tinted" onclick={finish} disabled={busy}>{m.action_skip()}</Button>
-					<Button variant="tinted" onclick={() => leaveCar(-1)}>{m.action_back()}</Button>
+					<Button variant="tinted" onclick={() => leaveVehicle(-1)}>{m.action_back()}</Button>
 				{/snippet}
-			</AddCar>
+			</AddVehicle>
 			{#if message}<Notice>{message}</Notice>{/if}
 		{/if}
 	{/if}

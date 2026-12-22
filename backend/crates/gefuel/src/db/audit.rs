@@ -92,25 +92,25 @@ pub enum Action {
     AdminGranted,
     /// An admin took the instance admin role away.
     AdminRevoked,
-    /// A user created a car (target: the car). Car entries never hold the
-    /// car's contents (name, plates, …): admins read the audit log and must
+    /// A user created a vehicle (target: the vehicle). Vehicle entries never hold the
+    /// vehicle's contents (name, plates, …): admins read the audit log and must
     /// not see them.
-    CarCreated,
-    /// The owner changed a car or its plates (detail: the names of the
+    VehicleCreated,
+    /// The owner changed a vehicle or its plates (detail: the names of the
     /// changed fields, never their values).
-    CarUpdated,
-    /// The owner deleted a car (soft; detail: how many open invitations to it
+    VehicleUpdated,
+    /// The owner deleted a vehicle (soft; detail: how many open invitations to it
     /// ended).
-    CarDeleted,
-    /// A user logged a fuel stop (target: the stop; detail: the car's ID).
-    /// Like car entries, fuel stop entries never hold contents.
+    VehicleDeleted,
+    /// A user logged a fuel stop (target: the stop; detail: the vehicle's ID).
+    /// Like vehicle entries, fuel stop entries never hold contents.
     FuelStopCreated,
-    /// A user changed a fuel stop (detail: the car's ID and the names of the
+    /// A user changed a fuel stop (detail: the vehicle's ID and the names of the
     /// changed fields, never their values).
     FuelStopUpdated,
-    /// A user deleted a fuel stop (soft; detail: the car's ID).
+    /// A user deleted a fuel stop (soft; detail: the vehicle's ID).
     FuelStopDeleted,
-    /// A user brought a deleted fuel stop back (detail: the car's ID).
+    /// A user brought a deleted fuel stop back (detail: the vehicle's ID).
     FuelStopRestored,
 }
 
@@ -158,9 +158,9 @@ impl Action {
             Self::UserEnabled => "user_enabled",
             Self::AdminGranted => "admin_granted",
             Self::AdminRevoked => "admin_revoked",
-            Self::CarCreated => "car_created",
-            Self::CarUpdated => "car_updated",
-            Self::CarDeleted => "car_deleted",
+            Self::VehicleCreated => "vehicle_created",
+            Self::VehicleUpdated => "vehicle_updated",
+            Self::VehicleDeleted => "vehicle_deleted",
             Self::FuelStopCreated => "fuel_stop_created",
             Self::FuelStopUpdated => "fuel_stop_updated",
             Self::FuelStopDeleted => "fuel_stop_deleted",

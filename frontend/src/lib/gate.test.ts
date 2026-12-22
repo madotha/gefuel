@@ -12,7 +12,7 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	language: null,
 	color_mode: 'system',
 	can_invite: true,
-	default_car_id: null,
+	default_vehicle_id: null,
 	default_currency: null,
 	instance_currency: 'EUR',
 	app_version: '1.2.3',

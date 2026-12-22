@@ -42,7 +42,7 @@ struct StopInput {
     /// In the stop's currency: deliberately not passed on.
     #[allow(dead_code)]
     paid_total: Option<String>,
-    paid_total_car: String,
+    paid_total_vehicle: String,
 }
 
 #[derive(Deserialize)]
@@ -73,7 +73,7 @@ fn to_stop(input: &StopInput) -> Stop {
         is_full: input.is_full,
         missed_previous: input.missed_previous,
         volume_l: dec(&input.volume_l),
-        paid_total_car: dec(&input.paid_total_car),
+        paid_total_vehicle: dec(&input.paid_total_vehicle),
     }
 }
 
@@ -92,7 +92,7 @@ fn run(stops: &[Stop]) -> Value {
                 "end_local_date": s.end_local_date.to_string(),
                 "distance_km": s.distance_km.to_string(),
                 "volume_l": s.volume_l.to_string(),
-                "cost_car": s.cost_car.to_string(),
+                "cost_vehicle": s.cost_vehicle.to_string(),
                 "void": s.void,
                 "l_per_100km": opt(s.l_per_100km()),
                 "cost_per_100km": opt(s.cost_per_100km()),
@@ -118,10 +118,10 @@ fn summary(stops: &[Stop], from: Option<Date>, to: Option<Date>) -> Value {
     json!({
         "stop_count": s.stop_count,
         "volume_l": s.volume_l.to_string(),
-        "cost_car": s.cost_car.to_string(),
+        "cost_vehicle": s.cost_vehicle.to_string(),
         "distance_km": s.distance_km.to_string(),
         "segment_volume_l": s.segment_volume_l.to_string(),
-        "segment_cost_car": s.segment_cost_car.to_string(),
+        "segment_cost_vehicle": s.segment_cost_vehicle.to_string(),
         "l_per_100km": opt(s.l_per_100km),
         "cost_per_100km": opt(s.cost_per_100km),
     })
@@ -281,7 +281,7 @@ fn insertion_order_never_changes_random_stops() {
                     is_full: rng.below(4) != 0,
                     missed_previous: rng.below(6) == 0,
                     volume_l: Decimal::new(i64::try_from(5_000 + rng.below(50_000)).unwrap(), 3),
-                    paid_total_car: Decimal::new(
+                    paid_total_vehicle: Decimal::new(
                         i64::try_from(1_000 + rng.below(100_000)).unwrap(),
                         3,
                     ),

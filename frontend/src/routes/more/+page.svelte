@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.ts';
-	import CarSwitcher from '#lib/cars/CarSwitcher.svelte';
+	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { Button, Cell, Icon, LanguageSwitch, ListGroup, TopBar } from '#lib/ui/index.ts';
@@ -21,12 +21,12 @@
 	<main class="page">
 		<TopBar title={m.more_title()}>
 			{#snippet leading()}
-				<CarSwitcher cars={data.cars} defaultId={data.me?.default_car_id} />
+				<VehicleSwitcher vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 			{/snippet}
 		</TopBar>
 
 		<ListGroup>
-			<Cell icon="car" label={m.cars_title()} href={resolve('/cars')} />
+			<Cell icon="vehicle" label={m.vehicles_title()} href={resolve('/vehicles')} />
 			<Cell icon="settings" label={m.home_settings()} href={resolve('/settings')} />
 			{#if data.me.is_admin}
 				<Cell icon="shield" label={m.home_admin()} href={resolve('/admin')} />

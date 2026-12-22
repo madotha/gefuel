@@ -9,7 +9,7 @@ import {
 	signOut,
 	openFromMore,
 	expectMore,
-	skipCar
+	skipVehicle
 } from './totp-flow.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
 
@@ -19,7 +19,7 @@ test('TOTP: skipped in the wizard, set up later in the settings; new recovery co
 }) => {
 	await firstRunToTotpStep(page);
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
-	await skipCar(page);
+	await skipVehicle(page);
 	await expectHome(page);
 	await openFromMore(page, 'Einstellungen');
 	await expect(page.getByText('Aus', { exact: true })).toBeVisible();

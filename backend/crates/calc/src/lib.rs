@@ -21,7 +21,7 @@ pub use consumption::{
     per_100_km, period_summary, segments, sort_stops, stop_consumptions, stop_order,
 };
 pub use fx::{
-    EurRate, FX_RATE_DECIMALS, Fx, FxSource, MAX_RATE_AGE_DAYS, convert_to_car, cross_rate,
+    EurRate, FX_RATE_DECIMALS, Fx, FxSource, MAX_RATE_AGE_DAYS, convert_to_vehicle, cross_rate,
     ecb_rate, resolve_fx, validate_fx_rate,
 };
 

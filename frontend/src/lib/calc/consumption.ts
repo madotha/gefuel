@@ -1,5 +1,5 @@
 /**
- * Consumption and cost per 100 km of a car's stops (concept/architecture.md, section 5,
+ * Consumption and cost per 100 km of a vehicle's stops (concept/architecture.md, section 5,
  * "Consumption").
  *
  * Mirrors `backend/crates/calc/src/consumption.rs` one to one:
@@ -10,7 +10,7 @@
  *   periodSummary     period_summary      totals and averages for a range of local dates
  *   per100Km          per_100_km          amount / distance x 100, 2 decimals
  *
- * Every function takes the car's stops (not deleted) in any order and sorts them itself, so
+ * Every function takes the vehicle's stops (not deleted) in any order and sorts them itself, so
  * the order they come in never changes a result. Sums (litres, km, money) are exact; only the
  * values per 100 km are rounded, once, to 2 decimals (half away from zero). Dates are ISO
  * strings (YYYY-MM-DD); occurredAt is an RFC 3339 instant with an offset.
@@ -33,8 +33,8 @@ export interface ConsumptionStop {
 	/** A fuel-up before this stop was not logged: voids the segment this stop lies in. */
 	missedPrevious: boolean;
 	volumeL: Decimal;
-	/** The amount paid in the car's currency. */
-	paidTotalCar: Decimal;
+	/** The amount paid in the vehicle's currency. */
+	paidTotalVehicle: Decimal;
 }
 
 /** From one anchor to the next; litres and cost of the stops after startId up to endId. */
@@ -44,7 +44,7 @@ export interface Segment {
 	endLocalDate: string;
 	distanceKm: Decimal;
 	volumeL: Decimal;
-	costCar: Decimal;
+	costVehicle: Decimal;
 	/** A stop in it is flagged missedPrevious, or the distance is not positive. */
 	void: boolean;
 	/** null if void. */
@@ -65,10 +65,10 @@ export interface StopResult {
 export interface PeriodSummary {
 	stopCount: number;
 	volumeL: Decimal;
-	costCar: Decimal;
+	costVehicle: Decimal;
 	distanceKm: Decimal;
 	segmentVolumeL: Decimal;
-	segmentCostCar: Decimal;
+	segmentCostVehicle: Decimal;
 	lPer100Km: Decimal | null;
 	costPer100Km: Decimal | null;
 }
@@ -131,7 +131,7 @@ export function segments(stops: readonly ConsumptionStop[]): Segment[] {
 	for (const stop of sortStops(stops)) {
 		if (start) {
 			volume = add(volume, stop.volumeL);
-			cost = add(cost, stop.paidTotalCar);
+			cost = add(cost, stop.paidTotalVehicle);
 			broken ||= stop.missedPrevious;
 		}
 		if (!stop.isFull || stop.odometerKm === null) continue;
@@ -144,7 +144,7 @@ export function segments(stops: readonly ConsumptionStop[]): Segment[] {
 				endLocalDate: stop.localDate,
 				distanceKm: distance,
 				volumeL: volume,
-				costCar: cost,
+				costVehicle: cost,
 				void: isVoid,
 				lPer100Km: isVoid ? null : per100Km(volume, distance),
 				costPer100Km: isVoid ? null : per100Km(cost, distance)
@@ -180,30 +180,30 @@ export function periodSummary(
 ): PeriodSummary {
 	let stopCount = 0;
 	let volumeL = ZERO;
-	let costCar = ZERO;
+	let costVehicle = ZERO;
 	for (const stop of stops) {
 		if (!inRange(stop.localDate, from, to)) continue;
 		stopCount += 1;
 		volumeL = add(volumeL, stop.volumeL);
-		costCar = add(costCar, stop.paidTotalCar);
+		costVehicle = add(costVehicle, stop.paidTotalVehicle);
 	}
 	let distanceKm = ZERO;
 	let segmentVolumeL = ZERO;
-	let segmentCostCar = ZERO;
+	let segmentCostVehicle = ZERO;
 	for (const segment of segments(stops)) {
 		if (segment.void || !inRange(segment.endLocalDate, from, to)) continue;
 		distanceKm = add(distanceKm, segment.distanceKm);
 		segmentVolumeL = add(segmentVolumeL, segment.volumeL);
-		segmentCostCar = add(segmentCostCar, segment.costCar);
+		segmentCostVehicle = add(segmentCostVehicle, segment.costVehicle);
 	}
 	return {
 		stopCount,
 		volumeL,
-		costCar,
+		costVehicle,
 		distanceKm,
 		segmentVolumeL,
-		segmentCostCar,
+		segmentCostVehicle,
 		lPer100Km: per100Km(segmentVolumeL, distanceKm),
-		costPer100Km: per100Km(segmentCostCar, distanceKm)
+		costPer100Km: per100Km(segmentCostVehicle, distanceKm)
 	};
 }

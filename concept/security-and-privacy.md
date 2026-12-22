@@ -4,7 +4,7 @@ Requirements from the first line of code.
 
 ## Application
 
-- Every endpoint checks who may see which car; deny by default.
+- Every endpoint checks who may see which vehicle; deny by default.
 - All input is validated; database queries are parameterised.
 - No secrets in code or logs.
 

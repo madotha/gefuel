@@ -340,169 +340,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/cars": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The cars the user owns or is a member of, by name, each with the user's
-         *     role. Deleted cars are not listed. An empty list is normal: a user needs no
-         *     car (an invited user may wait for a shared one).
-         */
-        get: operations["list"];
-        put?: never;
-        /**
-         * Creates a car owned by the signed-in user. A user who had no car (or whose
-         *     default car is gone) and now sees exactly this one gets it as default car.
-         */
-        post: operations["create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cars/{car_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["show"];
-        /**
-         * Replaces the car's fields (owner only). The `version` must be the current
-         *     one, else `409 version_conflict` with the current car in `current`. The
-         *     currency can change only while the car has no fuel stops.
-         */
-        put: operations["update"];
-        post?: never;
-        /**
-         * Deletes the car (owner only). It disappears for everyone at once and is
-         *     purged after 30 days. Open invitations to it end. Everyone whose default
-         *     car it was gets their only remaining car as default if they see exactly
-         *     one, else none.
-         */
-        delete: operations["remove"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cars/{car_id}/fuel-stops": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The car's fuel stops, newest first (by `occurred_at`), 50 per page, each
-         *     with the consumption it closes.
-         */
-        get: operations["list"];
-        put?: never;
-        /**
-         * Logs a fuel stop (members and the owner).
-         * @description With a client-made `id` the request can be repeated safely: the same
-         *     request again answers 200 with the stop as it is now and changes nothing.
-         *     The same ID otherwise answers 409: `stop_exists` (the user's own stop of
-         *     this car, sent with other values: read it and edit it), `stop_deleted`
-         *     (the user's own stop of this car, deleted since), `id_taken` (any other
-         *     stop; nothing about it is told: use a new ID).
-         */
-        post: operations["create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cars/{car_id}/fuel-stops/{stop_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["show"];
-        /**
-         * Replaces the stop's fields (members and the owner, also stops others
-         *     logged). The `version` must be the current one, else `409
-         *     version_conflict` with the current stop in `current`. The exchange rate
-         *     stays as it is unless another one is typed or the currency changes.
-         */
-        put: operations["update"];
-        post?: never;
-        /**
-         * Deletes the stop (members and the owner, also stops others logged). It can
-         *     be restored until it is purged after 30 days.
-         */
-        delete: operations["remove"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cars/{car_id}/fuel-stops/{stop_id}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Brings a deleted stop back (undo; members and the owner). A stop that is
-         *     not deleted is answered as it is, so a repeat is safe. Refused when stops
-         *     added or changed since contradict its odometer.
-         */
-        post: operations["restore"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cars/{car_id}/plates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["plates"];
-        put?: never;
-        /** Adds a plate at the end of the list (owner only). At most 10 per car. */
-        post: operations["add_plate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cars/{car_id}/plates/{plate_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Changes a plate (owner only). A plate ID of another car is not found. */
-        put: operations["update_plate"];
-        post?: never;
-        /** Removes a plate (owner only). A plate ID of another car is not found. */
-        delete: operations["delete_plate"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -667,7 +504,7 @@ export interface paths {
         head?: never;
         /**
          * Changes the signed-in user's display name (the username stays), default
-         *     car and default currency; fields left out stay. Needs no step-up: it only
+         *     vehicle and default currency; fields left out stay. Needs no step-up: it only
          *     changes how the name is shown and what the app opens with.
          */
         patch: operations["update"];
@@ -959,13 +796,176 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The vehicles the user owns or is a member of, by name, each with the user's
+         *     role. Deleted vehicles are not listed. An empty list is normal: a user needs no
+         *     vehicle (an invited user may wait for a shared one).
+         */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Creates a vehicle owned by the signed-in user. A user who had no vehicle (or whose
+         *     default vehicle is gone) and now sees exactly this one gets it as default vehicle.
+         */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show"];
+        /**
+         * Replaces the vehicle's fields (owner only). The `version` must be the current
+         *     one, else `409 version_conflict` with the current vehicle in `current`. The
+         *     currency can change only while the vehicle has no fuel stops.
+         */
+        put: operations["update"];
+        post?: never;
+        /**
+         * Deletes the vehicle (owner only). It disappears for everyone at once and is
+         *     purged after 30 days. Open invitations to it end. Everyone whose default
+         *     vehicle it was gets their only remaining vehicle as default if they see exactly
+         *     one, else none.
+         */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The vehicle's fuel stops, newest first (by `occurred_at`), 50 per page, each
+         *     with the consumption it closes.
+         */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Logs a fuel stop (members and the owner).
+         * @description With a client-made `id` the request can be repeated safely: the same
+         *     request again answers 200 with the stop as it is now and changes nothing.
+         *     The same ID otherwise answers 409: `stop_exists` (the user's own stop of
+         *     this vehicle, sent with other values: read it and edit it), `stop_deleted`
+         *     (the user's own stop of this vehicle, deleted since), `id_taken` (any other
+         *     stop; nothing about it is told: use a new ID).
+         */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops/{stop_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show"];
+        /**
+         * Replaces the stop's fields (members and the owner, also stops others
+         *     logged). The `version` must be the current one, else `409
+         *     version_conflict` with the current stop in `current`. The exchange rate
+         *     stays as it is unless another one is typed or the currency changes.
+         */
+        put: operations["update"];
+        post?: never;
+        /**
+         * Deletes the stop (members and the owner, also stops others logged). It can
+         *     be restored until it is purged after 30 days.
+         */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops/{stop_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Brings a deleted stop back (undo; members and the owner). A stop that is
+         *     not deleted is answered as it is, so a repeat is safe. Refused when stops
+         *     added or changed since contradict its odometer.
+         */
+        post: operations["restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/plates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["plates"];
+        put?: never;
+        /** Adds a plate at the end of the list (owner only). At most 10 per vehicle. */
+        post: operations["add_plate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/plates/{plate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Changes a plate (owner only). A plate ID of another vehicle is not found. */
+        put: operations["update_plate"];
+        post?: never;
+        /** Removes a plate (owner only). A plate ID of another vehicle is not found. */
+        delete: operations["delete_plate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AcceptInvitation: {
             /**
-             * @description Shown to others (later: on shared cars). Default: the username. At
+             * @description Shown to others (later: on shared vehicles). Default: the username. At
              *     most 100 characters, no control or invisible format characters.
              */
             display_name?: string | null;
@@ -989,7 +989,7 @@ export interface components {
             /** @description The same rules as for `POST /invitations/accept`. */
             username: string;
         };
-        /** @description An account as admins see it. Never the contents of anyone's cars. */
+        /** @description An account as admins see it. Never the contents of anyone's vehicles. */
         AdminUserInfo: {
             /** Format: date-time */
             created_at: string;
@@ -1043,47 +1043,6 @@ export interface components {
         AuthorizationRedirect: {
             authorization_url: string;
         };
-        /** @description A car as the signed-in user sees it. */
-        CarResponse: {
-            /** Format: date-time */
-            created_at: string;
-            /**
-             * @description ISO 4217 code; statistics are shown in it. Changeable only while the
-             *     car has no fuel stops.
-             */
-            currency: string;
-            fuel_type: components["schemas"]["FuelType"];
-            /** Format: uuid */
-            id: string;
-            name: string;
-            owner_display_name: string;
-            /** @description In `position` order. */
-            plates: components["schemas"]["PlateResponse"][];
-            /**
-             * Format: date
-             * @description `YYYY-MM-DD`.
-             */
-            purchase_date?: string | null;
-            /** @description Kilometres, decimal string (up to 1 decimal). */
-            purchase_odometer_km?: string | null;
-            /** @description The signed-in user's role for this car. */
-            role: components["schemas"]["CarRole"];
-            /** @description Litres, decimal string (up to 2 decimals). */
-            tank_capacity_l?: string | null;
-            /** Format: date-time */
-            updated_at: string;
-            /**
-             * Format: int32
-             * @description Send it back with an edit.
-             */
-            version: number;
-        };
-        /**
-         * @description A user's role for a car. The order matters: each role can do everything
-         *     the ones before it can.
-         * @enum {string}
-         */
-        CarRole: "read_only" | "member" | "owner";
         ChangePassword: {
             /**
              * @description Required, unless the account has no password yet (sign-in through the
@@ -1100,7 +1059,7 @@ export interface components {
         };
         /**
          * @description The consumption of the stretch a full stop closes; always calculated from
-         *     the car's stops as they are now.
+         *     the vehicle's stops as they are now.
          */
         ConsumptionResponse: {
             /** @description Decimal string with 2 decimals; only when `state` is `known`. */
@@ -1109,44 +1068,20 @@ export interface components {
         };
         /** @enum {string} */
         ConsumptionState: "none" | "void" | "known";
-        /** @description The fields of a new car. */
-        CreateCar: {
-            /**
-             * @description ISO 4217 code in capitals. Left out: the user's default currency, else
-             *     the instance's.
-             */
-            currency?: string | null;
-            fuel_type: components["schemas"]["FuelType"];
-            /**
-             * @description 1 to 100 characters (surrounding spaces are removed), no control or
-             *     invisible format characters.
-             */
-            name: string;
-            /**
-             * Format: date
-             * @description `YYYY-MM-DD`, from 1886-01-01 to tomorrow.
-             */
-            purchase_date?: string | null;
-            /**
-             * @description Kilometres as a decimal string, 0 or more, below 10 000 000, up to 1
-             *     decimal.
-             */
-            purchase_odometer_km?: string | null;
-            /**
-             * @description Litres as a decimal string, more than 0 and at most 1000, up to 2
-             *     decimals.
-             */
-            tank_capacity_l?: string | null;
-        };
         /** @description A new fuel stop, as typed. Numbers are decimal strings with a point. */
         CreateFuelStop: {
             /** @description Discount per litre, up to 4 decimals. */
             coupon_per_l?: string | null;
-            /** @description ISO 4217 code in capitals. Left out: the car's currency. */
+            /** @description ISO 4217 code in capitals. Left out: the vehicle's currency. */
             currency?: string | null;
             fuel_type?: components["schemas"]["FuelType"] | null;
             /**
-             * @description Units of the car's currency for 1 unit of `currency`, up to 8
+             * @description The name of the fuel, only with `fuel_type` `other`: up to 50
+             *     characters; empty means none.
+             */
+            fuel_type_other?: string | null;
+            /**
+             * @description Units of the vehicle's currency for 1 unit of `currency`, up to 8
              *     decimals. Ignored when both are the same.
              */
             fx_rate?: string | null;
@@ -1210,9 +1145,46 @@ export interface components {
             note?: string | null;
             /**
              * @description 1 to 20 characters; stored trimmed, runs of spaces as one, in
-             *     capitals. Unique per car.
+             *     capitals. Unique per vehicle.
              */
             plate: string;
+        };
+        /** @description The fields of a new vehicle. */
+        CreateVehicle: {
+            /**
+             * @description ISO 4217 code in capitals. Left out: the user's default currency, else
+             *     the instance's.
+             */
+            currency?: string | null;
+            fuel_type: components["schemas"]["FuelType"];
+            /**
+             * @description The name of the fuel, only with `fuel_type` `other` (else
+             *     `not_allowed`): up to 50 characters, no control or invisible format
+             *     characters; empty means none.
+             */
+            fuel_type_other?: string | null;
+            /**
+             * @description 1 to 100 characters (surrounding spaces are removed), no control or
+             *     invisible format characters.
+             */
+            name: string;
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`, from 1886-01-01 to tomorrow.
+             */
+            purchase_date?: string | null;
+            /**
+             * @description Kilometres as a decimal string, 0 or more, below 10 000 000, up to 1
+             *     decimal.
+             */
+            purchase_odometer_km?: string | null;
+            /**
+             * @description Litres as a decimal string, more than 0 and at most 1000, up to 2
+             *     decimals.
+             */
+            tank_capacity_l?: string | null;
+            /** @description Left out: `car`. */
+            vehicle_type?: components["schemas"]["VehicleType"];
         };
         /**
          * @description A new invitation. The link is shown this once: only a hash of its token
@@ -1258,8 +1230,10 @@ export interface components {
             /** @description ISO 4217 code of the stop. */
             currency: string;
             fuel_type?: components["schemas"]["FuelType"] | null;
+            /** @description The name of the fuel as typed (`E85`); only with `fuel_type` `other`. */
+            fuel_type_other?: string | null;
             /**
-             * @description Units of the car's currency for 1 unit of `currency`, fixed when the
+             * @description Units of the vehicle's currency for 1 unit of `currency`, fixed when the
              *     stop was saved.
              */
             fx_rate: string;
@@ -1291,8 +1265,8 @@ export interface components {
             /** @description `paid_total` per litre. */
             paid_price_per_l: string;
             paid_total: string;
-            /** @description The amount paid in the car's currency; statistics use it. */
-            paid_total_car: string;
+            /** @description The amount paid in the vehicle's currency; statistics use it. */
+            paid_total_vehicle: string;
             price_entry: components["schemas"]["PriceEntryKind"];
             pump_price_per_l: string;
             /** @description In `currency`, like the other prices. */
@@ -1311,7 +1285,7 @@ export interface components {
             volume_l: string;
         };
         /**
-         * @description What the car runs on. `electric` joins with kWh support.
+         * @description What the vehicle runs on. `electric` joins with kWh support.
          * @enum {string}
          */
         FuelType: "petrol" | "diesel" | "lpg" | "cng" | "other";
@@ -1346,7 +1320,7 @@ export interface components {
         };
         /** @description All instance settings (admins only). */
         InstanceSettings: {
-            /** @description ISO 4217 code, proposed for new cars. */
+            /** @description ISO 4217 code, proposed for new vehicles. */
             default_currency: string;
             /** @description Language for people who have not picked one (`de` or `en`). */
             default_language: string;
@@ -1429,23 +1403,23 @@ export interface components {
              */
             can_invite: boolean;
             color_mode: string;
+            /** @description The currency new vehicles get (ISO 4217). `None`: the instance's default. */
+            default_currency?: string | null;
             /**
              * Format: uuid
-             * @description The car the app opens with: any car the user can see (owned or
-             *     shared). `None`: no car, or several and none chosen. Kept by the
-             *     server: when the default car is deleted, left or no longer shared with
-             *     the user, the only remaining car takes its place if there is exactly
-             *     one, else none; a user who sees exactly one car and has no default gets
+             * @description The vehicle the app opens with: any vehicle the user can see (owned or
+             *     shared). `None`: no vehicle, or several and none chosen. Kept by the
+             *     server: when the default vehicle is deleted, left or no longer shared with
+             *     the user, the only remaining vehicle takes its place if there is exactly
+             *     one, else none; a user who sees exactly one vehicle and has no default gets
              *     that one.
              */
-            default_car_id?: string | null;
-            /** @description The currency new cars get (ISO 4217). `None`: the instance's default. */
-            default_currency?: string | null;
+            default_vehicle_id?: string | null;
             display_name: string;
             /** Format: uuid */
             id: string;
             /**
-             * @description The instance's default currency: what new cars get while
+             * @description The instance's default currency: what new vehicles get while
              *     `default_currency` is `None`, so a form can prefill it.
              */
             instance_currency: string;
@@ -1498,7 +1472,7 @@ export interface components {
          * @enum {string}
          */
         PasswordLoginMode: "all" | "break_glass";
-        /** @description One plate of a car. */
+        /** @description One plate of a vehicle. */
         PlateResponse: {
             /** Format: uuid */
             id: string;
@@ -1637,26 +1611,6 @@ export interface components {
              */
             recovery_codes_left: number;
         };
-        /** @description All editable fields of a car, and the version they replace. */
-        UpdateCar: {
-            /**
-             * @description A different currency only while the car has no fuel stops (else `409
-             *     currency_locked`).
-             */
-            currency: string;
-            fuel_type: components["schemas"]["FuelType"];
-            /** @description Same rules as at creation. */
-            name: string;
-            /** Format: date */
-            purchase_date?: string | null;
-            purchase_odometer_km?: string | null;
-            tank_capacity_l?: string | null;
-            /**
-             * Format: int32
-             * @description The `version` of the car as read.
-             */
-            version: number;
-        };
         /**
          * @description All editable fields of a fuel stop, and the version they replace. Same
          *     rules as at creation; an optional field left out is emptied, except
@@ -1666,6 +1620,7 @@ export interface components {
             coupon_per_l?: string | null;
             currency: string;
             fuel_type?: components["schemas"]["FuelType"] | null;
+            fuel_type_other?: string | null;
             /**
              * @description Left out while `currency` stays the same: the stop keeps its rate and
              *     where it came from.
@@ -1725,19 +1680,41 @@ export interface components {
         };
         /** @description The fields to change; a field left out stays as it is. */
         UpdateProfile: {
+            /** @description ISO 4217 code in capitals, for new vehicles. `null`: the instance's default. */
+            default_currency?: string | null;
             /**
              * Format: uuid
-             * @description A car the user can see (owned or shared). `null`: none chosen (a user
-             *     who sees exactly one car gets that one anyway).
+             * @description A vehicle the user can see (owned or shared). `null`: none chosen (a user
+             *     who sees exactly one vehicle gets that one anyway).
              */
-            default_car_id?: string | null;
-            /** @description ISO 4217 code in capitals, for new cars. `null`: the instance's default. */
-            default_currency?: string | null;
+            default_vehicle_id?: string | null;
             /**
              * @description Shown to others. 1 to 100 characters, no control or invisible format
              *     characters; empty means the username. The same rules as at sign-up.
              */
             display_name?: string | null;
+        };
+        /** @description All editable fields of a vehicle, and the version they replace. */
+        UpdateVehicle: {
+            /**
+             * @description A different currency only while the vehicle has no fuel stops (else `409
+             *     currency_locked`).
+             */
+            currency: string;
+            fuel_type: components["schemas"]["FuelType"];
+            fuel_type_other?: string | null;
+            /** @description Same rules as at creation. */
+            name: string;
+            /** Format: date */
+            purchase_date?: string | null;
+            purchase_odometer_km?: string | null;
+            tank_capacity_l?: string | null;
+            vehicle_type: components["schemas"]["VehicleType"];
+            /**
+             * Format: int32
+             * @description The `version` of the vehicle as read.
+             */
+            version: number;
         };
         UserPage: {
             /** @description Pass as `after` for the next page; `null` on the last page. */
@@ -1745,6 +1722,56 @@ export interface components {
             /** @description In username order. */
             users: components["schemas"]["AdminUserInfo"][];
         };
+        /** @description A vehicle as the signed-in user sees it. */
+        VehicleResponse: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description ISO 4217 code; statistics are shown in it. Changeable only while the
+             *     vehicle has no fuel stops.
+             */
+            currency: string;
+            fuel_type: components["schemas"]["FuelType"];
+            /** @description The name of the fuel as typed (`E85`); only with `fuel_type` `other`. */
+            fuel_type_other?: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            owner_display_name: string;
+            /** @description In `position` order. */
+            plates: components["schemas"]["PlateResponse"][];
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`.
+             */
+            purchase_date?: string | null;
+            /** @description Kilometres, decimal string (up to 1 decimal). */
+            purchase_odometer_km?: string | null;
+            /** @description The signed-in user's role for this vehicle. */
+            role: components["schemas"]["VehicleRole"];
+            /** @description Litres, decimal string (up to 2 decimals). */
+            tank_capacity_l?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            vehicle_type: components["schemas"]["VehicleType"];
+            /**
+             * Format: int32
+             * @description Send it back with an edit.
+             */
+            version: number;
+        };
+        /**
+         * @description A user's role for a vehicle. The order matters: each role can do everything
+         *     the ones before it can.
+         * @enum {string}
+         */
+        VehicleRole: "read_only" | "member" | "owner";
+        /**
+         * @description The kind of vehicle. It only chooses the icon and never affects a
+         *     calculation.
+         * @enum {string}
+         */
+        VehicleType: "car" | "motorbike" | "moped" | "van" | "other";
     };
     responses: never;
     parameters: never;
@@ -2569,828 +2596,6 @@ export interface operations {
             };
         };
     };
-    list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The cars, by name */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CarResponse"][];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateCar"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CarResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `name`: `required`, `too_long`, `invalid`; `tank_capacity_l`, `purchase_odometer_km`: `invalid`, `too_many_decimals`, `out_of_range`; `purchase_date`: `invalid`, `out_of_range`; `currency`: `unknown_currency` */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    show: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The car with its plates and the user's role */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CarResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found`: no such car, deleted, or not shared with the user */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateCar"];
-            };
-        };
-        responses: {
-            /** @description The car as it is now (new `version`) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CarResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: only the owner edits the car */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found` */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `version_conflict`: changed in the meantime (`current` holds the car as it is now); `currency_locked`: the car has fuel stops */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description As at creation; `currency`: `unknown_currency` */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    remove: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: only the owner deletes the car */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found` */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    list: {
-        parameters: {
-            query?: {
-                /** @description Cursor: the `next_cursor` of the previous page. */
-                before?: string;
-            };
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description One page of stops */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FuelStopPage"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found`: no such car, deleted, or not shared with the user */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `before`: `invalid` */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateFuelStop"];
-            };
-        };
-        responses: {
-            /** @description A repeat: the stop exists already */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FuelStopResponse"];
-                };
-            };
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FuelStopResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: read-only members add no stops */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found`: no such car, deleted, or not shared with the user */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours` */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    show: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-                /** @description The fuel stop */
-                stop_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The stop */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FuelStopResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found`: no such stop on this car, or deleted */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-                /** @description The fuel stop */
-                stop_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateFuelStop"];
-            };
-        };
-        responses: {
-            /** @description The stop as it is now (new `version` if anything changed) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FuelStopResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: read-only members edit no stops */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found`: no such stop on this car, or deleted */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `version_conflict`: changed in the meantime (`current` holds the stop as it is now); `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours` */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description As at creation */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    remove: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-                /** @description The fuel stop */
-                stop_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: read-only members delete no stops */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found`: no such stop on this car, or deleted already */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    restore: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-                /** @description The fuel stop */
-                stop_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The stop, not deleted any more */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FuelStopResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: read-only members restore no stops */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found`: no such stop on this car, or purged */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; the stop stays deleted */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    plates: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The plates, in order */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlateResponse"][];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found` */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    add_plate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreatePlate"];
-            };
-        };
-        responses: {
-            /** @description Added */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlateResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: only the owner changes plates */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found` */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `too_many_plates`: remove one first */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `plate`: `required`, `too_long`, `invalid`, `taken` (the car has it already); `note`: `too_long`, `invalid` */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    update_plate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-                /** @description The plate */
-                plate_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdatePlate"];
-            };
-        };
-        responses: {
-            /** @description The plate as it is now */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlateResponse"];
-                };
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: only the owner changes plates */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found` */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description As when adding one */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    delete_plate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The car */
-                car_id: string;
-                /** @description The plate */
-                plate_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Removed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description `unauthorized`: not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `forbidden`: only the owner changes plates */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description `not_found` */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     health: {
         parameters: {
             query?: never;
@@ -3826,7 +3031,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `display_name`: `too_long`, `invalid`; `default_car_id`: `unknown` (no car the user can see); `default_currency`: `unknown_currency` */
+            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4551,6 +3756,828 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vehicles, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVehicle"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `name`: `required`, `too_long`, `invalid`; `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `tank_capacity_l`, `purchase_odometer_km`: `invalid`, `too_many_decimals`, `out_of_range`; `purchase_date`: `invalid`, `out_of_range`; `currency`: `unknown_currency` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vehicle with its plates and the user's role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateVehicle"];
+            };
+        };
+        responses: {
+            /** @description The vehicle as it is now (new `version`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner edits the vehicle */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `currency_locked`: the vehicle has fuel stops */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As at creation; `currency`: `unknown_currency` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner deletes the vehicle */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: {
+                /** @description Cursor: the `next_cursor` of the previous page. */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of stops */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopPage"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `before`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFuelStop"];
+            };
+        };
+        responses: {
+            /** @description A repeat: the stop exists already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members add no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The fuel stop */
+                stop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stop */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such stop on this vehicle, or deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The fuel stop */
+                stop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFuelStop"];
+            };
+        };
+        responses: {
+            /** @description The stop as it is now (new `version` if anything changed) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members edit no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such stop on this vehicle, or deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict`: changed in the meantime (`current` holds the stop as it is now); `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As at creation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The fuel stop */
+                stop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members delete no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such stop on this vehicle, or deleted already */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The fuel stop */
+                stop_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stop, not deleted any more */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelStopResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members restore no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such stop on this vehicle, or purged */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; the stop stays deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    plates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plates, in order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateResponse"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_plate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlate"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner changes plates */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_plates`: remove one first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `plate`: `required`, `too_long`, `invalid`, `taken` (the vehicle has it already); `note`: `too_long`, `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_plate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The plate */
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePlate"];
+            };
+        };
+        responses: {
+            /** @description The plate as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner changes plates */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As when adding one */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_plate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The plate */
+                plate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner changes plates */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

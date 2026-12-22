@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vehicle_plates SET plate = $3, note = $4\n         WHERE id = $1 AND vehicle_id = $2\n         RETURNING id, vehicle_id, plate, note, position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicle_plates",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "vehicle_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicle_plates",
+            "name": "vehicle_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "plate",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicle_plates",
+            "name": "plate"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicle_plates",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "position",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "vehicle_plates",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "b3bf194607cd686b9534c6486ea4a3f5c7720244e082f7e000280baa564abb34"
+}

@@ -9,7 +9,7 @@ import {
 	openFromMore,
 	openMore,
 	expectMore,
-	skipCar
+	skipVehicle
 } from './totp-flow.ts';
 import type { Locator, Page } from '@playwright/test';
 
@@ -61,7 +61,7 @@ test('single sign-on: linked in the wizard, signs in without the password, break
 	await checkPage(page);
 	await page.getByRole('button', { name: 'Weiter', exact: true }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Dein erstes Fahrzeug' })).toBeVisible();
-	await skipCar(page);
+	await skipVehicle(page);
 	await expectHome(page);
 
 	// Sign in through the provider: no password, no Gefuel code.

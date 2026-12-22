@@ -68,12 +68,12 @@ export async function confirmSetUp(page: Page, secret: Buffer, step: number): Pr
 /** After the recovery codes in the wizard: finish it and arrive home. */
 export async function finishWizard(page: Page): Promise<void> {
 	await page.getByRole('button', { name: 'Ich habe die Codes gespeichert', exact: true }).click();
-	await skipCar(page);
+	await skipVehicle(page);
 	await expectHome(page);
 }
 
-/** The wizard's last page, without adding a car: that ends the setup. */
-export async function skipCar(page: Page): Promise<void> {
+/** The wizard's last page, without adding a vehicle: that ends the setup. */
+export async function skipVehicle(page: Page): Promise<void> {
 	await expect(page.getByRole('heading', { level: 1, name: 'Dein erstes Fahrzeug' })).toBeVisible();
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
 }

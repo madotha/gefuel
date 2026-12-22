@@ -35,11 +35,12 @@ export type AcceptWithProvider = Schemas['AcceptWithProvider'];
 export type AdminUserInfo = Schemas['AdminUserInfo'];
 export type UserPage = Schemas['UserPage'];
 export type OneTimePassword = Schemas['OneTimePassword'];
-export type Car = Schemas['CarResponse'];
+export type Vehicle = Schemas['VehicleResponse'];
 export type Plate = Schemas['PlateResponse'];
+export type VehicleType = Schemas['VehicleType'];
 export type FuelType = Schemas['FuelType'];
-export type CreateCar = Schemas['CreateCar'];
-export type UpdateCar = Schemas['UpdateCar'];
+export type CreateVehicle = Schemas['CreateVehicle'];
+export type UpdateVehicle = Schemas['UpdateVehicle'];
 export type CreatePlate = Schemas['CreatePlate'];
 export type UpdatePlate = Schemas['UpdatePlate'];
 export type UpdateProfile = Schemas['UpdateProfile'];
@@ -209,7 +210,7 @@ export async function request<T>(
 	throw new ApiError(toFailure(response.status, response.headers, parsed));
 }
 
-const carPath = (id: string) => `/api/v1/cars/${encodeURIComponent(id)}` as const;
+const vehiclePath = (id: string) => `/api/v1/vehicles/${encodeURIComponent(id)}` as const;
 
 /** The endpoints the app uses. `fetchFn` lets SvelteKit load functions pass their own fetch. */
 export const api = {
@@ -223,24 +224,25 @@ export const api = {
 	/** Also ends a login that waits for its TOTP code. */
 	logout: () => request<void>('POST', '/api/v1/auth/logout'),
 	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
-	/** The cars the user can see (own and shared), by name. */
-	cars: (fetchFn?: Fetch) => request<Car[]>('GET', '/api/v1/cars', undefined, fetchFn),
-	/** The car the app shows and logs stops for. */
-	setDefaultCar: (id: string) => request<Me>('PATCH', '/api/v1/me', { default_car_id: id }),
-	/** The default car and the currency of new cars; `null`: none chosen, the instance's. */
-	updateCarDefaults: (body: Pick<UpdateProfile, 'default_car_id' | 'default_currency'>) =>
+	/** The vehicles the user can see (own and shared), by name. */
+	vehicles: (fetchFn?: Fetch) => request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn),
+	/** The vehicle the app shows and logs stops for. */
+	setDefaultVehicle: (id: string) => request<Me>('PATCH', '/api/v1/me', { default_vehicle_id: id }),
+	/** The default vehicle and the currency of new vehicles; `null`: none chosen, the instance's. */
+	updateVehicleDefaults: (body: Pick<UpdateProfile, 'default_vehicle_id' | 'default_currency'>) =>
 		request<Me>('PATCH', '/api/v1/me', body),
-	createCar: (body: CreateCar) => request<Car>('POST', '/api/v1/cars', body),
-	/** Refused with version_conflict (and the car as it is now) unless `version` is the current one. */
-	updateCar: (id: string, body: UpdateCar) => request<Car>('PUT', carPath(id), body),
+	createVehicle: (body: CreateVehicle) => request<Vehicle>('POST', '/api/v1/vehicles', body),
+	/** Refused with version_conflict (and the vehicle as it is now) unless `version` is the current one. */
+	updateVehicle: (id: string, body: UpdateVehicle) =>
+		request<Vehicle>('PUT', vehiclePath(id), body),
 	/** For everyone who sees it. There is no way back in the app. */
-	deleteCar: (id: string) => request<void>('DELETE', carPath(id)),
-	addPlate: (car: string, body: CreatePlate) =>
-		request<Plate>('POST', `${carPath(car)}/plates`, body),
-	updatePlate: (car: string, id: string, body: UpdatePlate) =>
-		request<Plate>('PUT', `${carPath(car)}/plates/${encodeURIComponent(id)}`, body),
-	deletePlate: (car: string, id: string) =>
-		request<void>('DELETE', `${carPath(car)}/plates/${encodeURIComponent(id)}`),
+	deleteVehicle: (id: string) => request<void>('DELETE', vehiclePath(id)),
+	addPlate: (vehicle: string, body: CreatePlate) =>
+		request<Plate>('POST', `${vehiclePath(vehicle)}/plates`, body),
+	updatePlate: (vehicle: string, id: string, body: UpdatePlate) =>
+		request<Plate>('PUT', `${vehiclePath(vehicle)}/plates/${encodeURIComponent(id)}`, body),
+	deletePlate: (vehicle: string, id: string) =>
+		request<void>('DELETE', `${vehiclePath(vehicle)}/plates/${encodeURIComponent(id)}`),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
 	reauthenticate: (password: string) =>
 		request<void>('POST', '/api/v1/me/reauthenticate', { password }),

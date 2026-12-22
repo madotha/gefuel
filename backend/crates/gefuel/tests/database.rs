@@ -18,9 +18,6 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
         [
             "audit_log",
             "auth_identities",
-            "car_members",
-            "car_plates",
-            "cars",
             "fuel_stops",
             "instance_settings",
             "invitations",
@@ -30,7 +27,10 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "sessions",
             "totp_credentials",
             "totp_recovery_codes",
-            "users"
+            "users",
+            "vehicle_members",
+            "vehicle_plates",
+            "vehicles"
         ]
     );
 }
@@ -168,4 +168,312 @@ async fn activity_does_not_count_as_a_change_of_the_account(pool: PgPool) {
         .await
         .unwrap();
     assert!(!old(pool.clone()).await, "a real change sets updated_at");
+}
+
+/// The newest migration of release 0.1.3. Everything after it says "vehicle".
+const RELEASE_0_1_3: i64 = 20_261_224_000_000;
+
+/// A database as release 0.1.3 leaves it: its migrations, two users, an
+/// invitation in every state it knows, a sign-up on its way through the
+/// identity provider, a session and audit entries.
+async fn database_of_0_1_3(pool: &PgPool) {
+    let released: Vec<_> = gefuel::db::MIGRATOR
+        .iter()
+        .filter(|migration| migration.version <= RELEASE_0_1_3)
+        .cloned()
+        .collect();
+    assert_eq!(released.len(), 7, "the migrations of 0.1.3");
+    sqlx::migrate::Migrator::with_migrations(released)
+        .run(pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "UPDATE instance_settings SET setup_completed_at = now(), default_currency = 'CHF';
+         INSERT INTO users (id, username, display_name, password_hash, is_admin, default_currency, updated_at)
+         VALUES ('00000000-0000-7000-8000-000000000001', 'admin', 'Admin', 'hash', true, 'CHF',
+                 '2026-12-01T00:00Z');
+         INSERT INTO users (id, username, display_name, password_hash)
+         VALUES ('00000000-0000-7000-8000-000000000002', 'mia', 'Mia', 'hash');
+
+         INSERT INTO invitations (token_hash, note, created_by, expires_at)
+         VALUES (sha256('open'), 'open', '00000000-0000-7000-8000-000000000001', now() + interval '7 days');
+         INSERT INTO invitations (token_hash, note, created_by, expires_at, accepted_at, accepted_by)
+         VALUES (sha256('used'), 'used', '00000000-0000-7000-8000-000000000001', now() + interval '1 day',
+                 now(), '00000000-0000-7000-8000-000000000002');
+         INSERT INTO invitations (token_hash, note, created_by, expires_at, revoked_at)
+         VALUES (sha256('revoked'), 'revoked', '00000000-0000-7000-8000-000000000001', now(), now());
+
+         INSERT INTO login_flows (state_hash, browser_hash, nonce, pkce_verifier, return_to, purpose,
+                                  expires_at, invitation_id, signup_username)
+         SELECT sha256('state'), sha256('browser'), repeat('n', 16), repeat('v', 43), '/invite', 'signup',
+                now() + interval '5 minutes', id, 'newcomer'
+         FROM invitations WHERE note = 'open';
+
+         INSERT INTO sessions (token_hash, user_id, state, auth_method, authenticated_at, last_seen_at,
+                               idle_expires_at, absolute_expires_at)
+         VALUES (sha256('session'), '00000000-0000-7000-8000-000000000002', 'active', 'password', now(),
+                 now(), now() + interval '30 days', now() + interval '180 days');
+
+         INSERT INTO audit_log (actor_user_id, action, target_type, target_id, detail)
+         VALUES ('00000000-0000-7000-8000-000000000001', 'login', NULL, NULL, '{}'),
+                ('00000000-0000-7000-8000-000000000001', 'invitation_created', 'invitation', uuidv7(),
+                 '{}');",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Every row of a table as text, only the columns 0.1.3 knows.
+async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT (to_jsonb(t) - 'default_vehicle_id' - 'vehicle_id')::text FROM {table} t ORDER BY id"
+    )))
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// An install that ran 0.1.3 updates: everything in it stays as it was, and
+/// the new columns work.
+#[sqlx::test(migrations = false)]
+async fn a_database_of_release_0_1_3_updates(pool: PgPool) {
+    database_of_0_1_3(&pool).await;
+    let tables = [
+        "users",
+        "invitations",
+        "login_flows",
+        "sessions",
+        "audit_log",
+    ];
+    let mut before = Vec::new();
+    for table in tables {
+        before.push(rows(&pool, table).await);
+    }
+    gefuel::db::migrate(&pool).await.unwrap();
+    for (table, before) in tables.into_iter().zip(before) {
+        assert_eq!(rows(&pool, table).await, before, "{table}");
+    }
+
+    // Only the leftovers are still named after cars.
+    let leftovers: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM (
+             SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace
+             UNION ALL
+             SELECT c.relname::text || '.' || a.attname::text
+             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+             WHERE c.relnamespace = 'public'::regnamespace AND NOT a.attisdropped
+             UNION ALL
+             SELECT conname::text FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+             UNION ALL
+             SELECT tgname::text FROM pg_trigger
+             UNION ALL
+             SELECT proname::text || ' ' || prosrc FROM pg_proc
+             WHERE pronamespace = 'public'::regnamespace
+         ) AS names (name)
+         WHERE name ~* '(^|[^a-z])cars?([^a-z]|$)' ORDER BY name",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(leftovers, ["invitations.car_id", "users.default_car_id"]);
+
+    // A vehicle becomes the default, which is a change of the account.
+    let vehicle: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+         SELECT id, 'First', 'petrol', 'CHF' FROM users WHERE username = 'admin' RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let admin: (Option<uuid::Uuid>, bool) = sqlx::query_as(
+        "SELECT default_vehicle_id, updated_at > '2026-12-01T00:00Z' FROM users WHERE username = 'admin'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(admin, (Some(vehicle), true));
+
+    // An invitation to a vehicle names it and a role; no other kind does.
+    let invite = |kind: &'static str, vehicle: Option<uuid::Uuid>, role: Option<&'static str>| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO invitations (token_hash, kind, vehicle_id, role, created_by, expires_at)
+                 SELECT sha256(uuidv7()::text::bytea), $1, $2, $3, id, now() + interval '7 days'
+                 FROM users WHERE username = 'admin'",
+            )
+            .bind(kind)
+            .bind(vehicle)
+            .bind(role)
+            .execute(&pool)
+            .await
+            .is_ok()
+        }
+    };
+    assert!(invite("vehicle", Some(vehicle), Some("member")).await);
+    assert!(invite("instance", None, None).await);
+    assert!(!invite("vehicle", None, Some("member")).await);
+    assert!(!invite("vehicle", Some(vehicle), None).await);
+    assert!(!invite("instance", Some(vehicle), None).await);
+    assert!(!invite("instance", Some(vehicle), Some("member")).await);
+    assert!(!invite("vehicle", Some(uuid::Uuid::now_v7()), Some("member")).await);
+}
+
+/// The previous release must stay startable on the new schema (architecture,
+/// section 4): statements copied from the code of 0.1.3, in the order of a
+/// sign-in, an invitation and its use. That the old image itself starts is a
+/// check of its own.
+#[sqlx::test(migrations = false)]
+async fn release_0_1_3_works_on_the_new_schema(pool: PgPool) {
+    database_of_0_1_3(&pool).await;
+    gefuel::db::migrate(&pool).await.unwrap();
+    // A vehicle and an invitation to it, made by the newer release before going back.
+    sqlx::raw_sql(
+        "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+         SELECT id, 'First', 'petrol', 'CHF' FROM users WHERE username = 'admin';
+         INSERT INTO invitations (token_hash, kind, vehicle_id, role, created_by, expires_at)
+         SELECT sha256('vehicle'), 'vehicle', id, 'member', owner_id, now() + interval '7 days'
+         FROM vehicles;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Sign-in, then GET /me.
+    let (admin, _, _, is_admin, disabled): (uuid::Uuid, String, Option<String>, bool, bool) =
+        sqlx::query_as(
+            r#"SELECT id, username, password_hash, is_admin, disabled_at IS NOT NULL AS "disabled!"
+               FROM users WHERE username = $1"#,
+        )
+        .bind("admin")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(is_admin && !disabled);
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, state, auth_method, authenticated_at,
+                               last_seen_at, idle_expires_at, absolute_expires_at, user_agent)
+         VALUES ($1, $2, $3, $4, now(), now(),
+                 now() + make_interval(days => $5), now() + make_interval(days => $6), $7)",
+    )
+    .bind(vec![1_u8; 32])
+    .bind(admin)
+    .bind("active")
+    .bind("password")
+    .bind(30)
+    .bind(180)
+    .bind("old release")
+    .execute(&pool)
+    .await
+    .unwrap();
+    let session: (uuid::Uuid, String, bool, bool) = sqlx::query_as(
+        "SELECT s.user_id, u.username, u.is_admin, u.must_change_password
+           FROM sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.token_hash = $1
+             AND s.idle_expires_at > now()
+             AND s.absolute_expires_at > now()
+             AND (s.state = 'active' OR s.created_at > now() - interval '5 minutes')
+             AND u.disabled_at IS NULL",
+    )
+    .bind(vec![1_u8; 32])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(session, (admin, "admin".to_owned(), true, false));
+    let profile: (String, bool, bool) = sqlx::query_as(
+        r#"SELECT u.display_name,
+                  (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
+                  (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!"
+           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
+    )
+    .bind(admin)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(profile, ("Admin".to_owned(), false, true));
+
+    // Create and list: the invitation to a vehicle is not one of its kinds.
+    let token = vec![2_u8; 32];
+    sqlx::query(
+        "INSERT INTO invitations (token_hash, kind, note, created_by, expires_at)
+         VALUES ($1, 'instance', $2, $3, now() + make_interval(days => $4))",
+    )
+    .bind(&token)
+    .bind("from the old release")
+    .bind(admin)
+    .bind(7)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let list = "SELECT i.note
+           FROM invitations i
+           JOIN users u ON u.id = i.created_by
+           CROSS JOIN instance_settings s
+           WHERE i.kind = 'instance'
+             AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+             AND u.disabled_at IS NULL
+             AND (u.is_admin OR s.invite_new_users = 'everyone')
+             AND ($1::uuid IS NULL OR i.created_by = $1)
+           ORDER BY i.id DESC";
+    let listed: Vec<Option<String>> = sqlx::query_scalar(list)
+        .bind(None::<uuid::Uuid>)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        listed,
+        [
+            Some("from the old release".to_owned()),
+            Some("open".to_owned())
+        ]
+    );
+
+    // Redeem it.
+    let mut tx = pool.begin().await.unwrap();
+    let invitation: uuid::Uuid = sqlx::query_scalar(
+        "SELECT i.id
+           FROM invitations i
+           JOIN users u ON u.id = i.created_by
+           CROSS JOIN instance_settings s
+           WHERE i.token_hash = $1 AND i.kind = 'instance'
+             AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+             AND u.disabled_at IS NULL
+             AND (u.is_admin OR s.invite_new_users = 'everyone')
+           FOR UPDATE OF i FOR SHARE OF u, s",
+    )
+    .bind(&token)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let created: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO users (username, display_name, password_hash, password_changed_at)
+         VALUES ($1, $2, $3, CASE WHEN $3::text IS NOT NULL THEN now() END)
+         ON CONFLICT (username) DO NOTHING
+         RETURNING id",
+    )
+    .bind("newcomer")
+    .bind("Newcomer")
+    .bind(Some("hash"))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE invitations SET accepted_at = now(), accepted_by = $2 WHERE id = $1")
+        .bind(invitation)
+        .bind(created)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // Disabling an account revokes everything it has open, of any kind.
+    let revoked = sqlx::query(
+        "UPDATE invitations SET revoked_at = now()
+         WHERE created_by = $1 AND accepted_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(admin)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(revoked.rows_affected(), 2);
 }

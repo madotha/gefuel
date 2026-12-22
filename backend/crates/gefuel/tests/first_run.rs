@@ -485,7 +485,7 @@ async fn the_whole_wizard_ends_with_setup_completed_at(pool: PgPool) {
     assert_eq!(public.json["instance_name"], "Familie Muster");
     assert_eq!(public.json["default_language"], "de");
 
-    // Steps 3 to 5 (TOTP, single sign-on, first car) have no endpoints yet.
+    // Steps 3 to 5 (TOTP, single sign-on, first vehicle) have no endpoints yet.
     let done = call(Method::POST, "/api/v1/admin/setup/complete")
         .token(&token)
         .send(&app)

@@ -16,7 +16,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo } from '#lib/nav.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import CarDefaults from '#lib/cars/CarDefaults.svelte';
+	import VehicleDefaults from '#lib/vehicles/VehicleDefaults.svelte';
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { providerName } from '#lib/sso/name.ts';
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
@@ -301,7 +301,7 @@
 	{/if}
 
 	{#if data.me}
-		<CarDefaults me={data.me} cars={data.cars} />
+		<VehicleDefaults me={data.me} vehicles={data.vehicles} />
 	{/if}
 
 	{#if sso}

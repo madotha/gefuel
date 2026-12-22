@@ -108,7 +108,7 @@ pub struct InstanceSettings {
     pub instance_name: String,
     /// Language for people who have not picked one (`de` or `en`).
     pub default_language: String,
-    /// ISO 4217 code, proposed for new cars.
+    /// ISO 4217 code, proposed for new vehicles.
     pub default_currency: String,
     /// `all`, or `break_glass` (only admins may use the password form).
     pub password_login: String,

@@ -14,7 +14,7 @@
 | Totals this year vs last year | Year |
 
 - Stations: check free services to find the nearest station from the stop's location (later).
-- All costs use the amount paid, in the car's currency.
+- All costs use the amount paid, in the vehicle's currency.
 
 ## Dashboard
 

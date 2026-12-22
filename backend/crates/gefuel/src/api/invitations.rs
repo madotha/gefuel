@@ -409,7 +409,7 @@ pub struct AcceptInvitation {
     /// lower case. A few official-sounding names (`admin`, `support`, …) are
     /// reserved.
     pub username: String,
-    /// Shown to others (later: on shared cars). Default: the username. At
+    /// Shown to others (later: on shared vehicles). Default: the username. At
     /// most 100 characters, no control or invisible format characters.
     #[serde(default)]
     pub display_name: Option<String>,

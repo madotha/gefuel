@@ -54,16 +54,16 @@ pub struct MeResponse {
     /// May create invitations (`POST /invitations`): an instance admin, or
     /// anyone while the instance lets everyone invite.
     pub can_invite: bool,
-    /// The car the app opens with: any car the user can see (owned or
-    /// shared). `None`: no car, or several and none chosen. Kept by the
-    /// server: when the default car is deleted, left or no longer shared with
-    /// the user, the only remaining car takes its place if there is exactly
-    /// one, else none; a user who sees exactly one car and has no default gets
+    /// The vehicle the app opens with: any vehicle the user can see (owned or
+    /// shared). `None`: no vehicle, or several and none chosen. Kept by the
+    /// server: when the default vehicle is deleted, left or no longer shared with
+    /// the user, the only remaining vehicle takes its place if there is exactly
+    /// one, else none; a user who sees exactly one vehicle and has no default gets
     /// that one.
-    pub default_car_id: Option<Uuid>,
-    /// The currency new cars get (ISO 4217). `None`: the instance's default.
+    pub default_vehicle_id: Option<Uuid>,
+    /// The currency new vehicles get (ISO 4217). `None`: the instance's default.
     pub default_currency: Option<String>,
-    /// The instance's default currency: what new cars get while
+    /// The instance's default currency: what new vehicles get while
     /// `default_currency` is `None`, so a form can prefill it.
     pub instance_currency: String,
     /// The version of the running server. Only here, for signed-in users:
@@ -83,7 +83,7 @@ impl From<Profile> for MeResponse {
             color_mode: profile.color_mode,
             setup_pending: profile.setup_pending,
             can_invite: profile.can_invite,
-            default_car_id: profile.default_car_id,
+            default_vehicle_id: profile.default_vehicle_id,
             default_currency: profile.default_currency,
             instance_currency: profile.instance_currency,
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -128,19 +128,19 @@ pub struct UpdateProfile {
     /// characters; empty means the username. The same rules as at sign-up.
     #[serde(default)]
     pub display_name: Option<String>,
-    /// A car the user can see (owned or shared). `null`: none chosen (a user
-    /// who sees exactly one car gets that one anyway).
+    /// A vehicle the user can see (owned or shared). `null`: none chosen (a user
+    /// who sees exactly one vehicle gets that one anyway).
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
-    pub default_car_id: Option<Option<Uuid>>,
-    /// ISO 4217 code in capitals, for new cars. `null`: the instance's default.
+    pub default_vehicle_id: Option<Option<Uuid>>,
+    /// ISO 4217 code in capitals, for new vehicles. `null`: the instance's default.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     pub default_currency: Option<Option<String>>,
 }
 
 /// Changes the signed-in user's display name (the username stays), default
-/// car and default currency; fields left out stay. Needs no step-up: it only
+/// vehicle and default currency; fields left out stay. Needs no step-up: it only
 /// changes how the name is shown and what the app opens with.
 #[utoipa::path(
     patch,
@@ -151,7 +151,7 @@ pub struct UpdateProfile {
         (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_car_id`: `unknown` (no car the user can see); `default_currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -185,10 +185,10 @@ pub async fn update(
     let profile = db::users::profile(&mut *tx, user.id())
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    if let Some(Some(car_id)) = body.default_car_id
-        && !db::cars::visible_for_share(&mut *tx, car_id, user.id()).await?
+    if let Some(Some(vehicle_id)) = body.default_vehicle_id
+        && !db::vehicles::visible_for_share(&mut *tx, vehicle_id, user.id()).await?
     {
-        return Err(ApiError::field("default_car_id", "unknown"));
+        return Err(ApiError::field("default_vehicle_id", "unknown"));
     }
     if let Some(typed) = typed_name {
         let display_name = typed.unwrap_or_else(|| profile.username.clone());
@@ -207,9 +207,9 @@ pub async fn update(
     if let Some(currency) = &body.default_currency {
         db::users::set_default_currency(&mut *tx, user.id(), currency.as_deref()).await?;
     }
-    if let Some(car_id) = body.default_car_id {
-        db::users::set_default_car(&mut *tx, user.id(), car_id).await?;
-        db::cars::settle_default_car(&mut *tx, user.id()).await?;
+    if let Some(vehicle_id) = body.default_vehicle_id {
+        db::users::set_default_vehicle(&mut *tx, user.id(), vehicle_id).await?;
+        db::vehicles::settle_default_vehicle(&mut *tx, user.id()).await?;
     }
     let profile = db::users::profile(&mut *tx, user.id())
         .await?

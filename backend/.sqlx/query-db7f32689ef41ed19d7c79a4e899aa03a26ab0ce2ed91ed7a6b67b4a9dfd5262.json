@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id FROM vehicles c\n           WHERE c.id = $1 AND c.deleted_at IS NULL\n             AND (c.owner_id = $2\n                  OR EXISTS (SELECT 1 FROM vehicle_members m WHERE m.vehicle_id = c.id AND m.user_id = $2))\n           FOR SHARE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "db7f32689ef41ed19d7c79a4e899aa03a26ab0ce2ed91ed7a6b67b4a9dfd5262"
+}

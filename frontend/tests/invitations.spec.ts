@@ -10,7 +10,7 @@ import {
 	openFromMore,
 	openMore,
 	expectMore,
-	skipCar
+	skipVehicle
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
 
@@ -47,7 +47,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	// First run (2 strict requests), straight home.
 	await firstRunToTotpStep(page);
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
-	await skipCar(page);
+	await skipVehicle(page);
 	await expectHome(page);
 
 	// The admin creates an invitation; its link is shown once.

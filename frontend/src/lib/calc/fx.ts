@@ -1,15 +1,15 @@
 /**
- * Exchange rate and conversion of a stop's amount paid into its car's currency
+ * Exchange rate and conversion of a stop's amount paid into its vehicle's currency
  * (concept/architecture.md, section 5, "Currency").
  *
  * Mirrors `backend/crates/calc/src/fx.rs` one to one:
  *
- *   crossRate     cross_rate      eur_rate(car) / eur_rate(stop), 8 decimals
- *   convertToCar  convert_to_car  paid_total x fx_rate, the car currency's decimals
+ *   crossRate     cross_rate      eur_rate(vehicle) / eur_rate(stop), 8 decimals
+ *   convertToVehicle  convert_to_vehicle  paid_total x fx_rate, the vehicle currency's decimals
  *   ecbRate       ecb_rate        rate from a list of ECB rates for a stop's local date
  *   resolveFx     resolve_fx      same currency, typed (manual) or ECB rate; else required
  *
- * fx_rate is the number of units of the car's currency for 1 unit of the stop's currency.
+ * fx_rate is the number of units of the vehicle's currency for 1 unit of the stop's currency.
  * Dates are ISO strings (YYYY-MM-DD). Rounding is half away from zero, as everywhere.
  */
 import { type Decimal, dec, divRound, isPositive, mul, roundHalfAway } from './decimal.ts';
@@ -42,14 +42,18 @@ export interface Fx {
 
 export type FxResult = { ok: true; value: Fx } | { ok: false; error: PricingError };
 
-/** carEurRate / stopEurRate, rounded to 8 decimals. Throws if stopEurRate is 0. */
-export function crossRate(stopEurRate: Decimal, carEurRate: Decimal): Decimal {
-	return divRound(carEurRate, stopEurRate, FX_RATE_DECIMALS);
+/** vehicleEurRate / stopEurRate, rounded to 8 decimals. Throws if stopEurRate is 0. */
+export function crossRate(stopEurRate: Decimal, vehicleEurRate: Decimal): Decimal {
+	return divRound(vehicleEurRate, stopEurRate, FX_RATE_DECIMALS);
 }
 
-/** paid_total x fx_rate, rounded to the car currency's decimals: paid_total_car. */
-export function convertToCar(paidTotal: Decimal, fxRate: Decimal, carDecimals: number): Decimal {
-	return roundHalfAway(mul(paidTotal, fxRate), carDecimals);
+/** paid_total x fx_rate, rounded to the vehicle currency's decimals: paid_total_vehicle. */
+export function convertToVehicle(
+	paidTotal: Decimal,
+	fxRate: Decimal,
+	vehicleDecimals: number
+): Decimal {
+	return roundHalfAway(mul(paidTotal, fxRate), vehicleDecimals);
 }
 
 /** Days from a to b (ISO dates); integer arithmetic on UTC midnights. */
@@ -77,7 +81,7 @@ function eurRateOn(rates: EurRate[], currency: string, date: string): Decimal | 
 export function ecbRate(
 	rates: EurRate[],
 	stopCurrency: string,
-	carCurrency: string,
+	vehicleCurrency: string,
 	localDate: string
 ): Fx | null {
 	const dates = [...new Set(rates.map((r) => r.rateDate))]
@@ -89,9 +93,9 @@ export function ecbRate(
 		.reverse();
 	for (const date of dates) {
 		const stop = eurRateOn(rates, stopCurrency, date);
-		const car = eurRateOn(rates, carCurrency, date);
-		if (stop !== null && car !== null) {
-			return { rate: crossRate(stop, car), source: 'ecb', rateDate: date };
+		const vehicle = eurRateOn(rates, vehicleCurrency, date);
+		if (stop !== null && vehicle !== null) {
+			return { rate: crossRate(stop, vehicle), source: 'ecb', rateDate: date };
 		}
 	}
 	return null;
@@ -111,12 +115,12 @@ export function validateFxRate(rate: Decimal): PricingError | null {
  */
 export function resolveFx(
 	stopCurrency: string,
-	carCurrency: string,
+	vehicleCurrency: string,
 	localDate: string,
 	typedRate: Decimal | null,
 	rates: EurRate[]
 ): FxResult {
-	if (stopCurrency === carCurrency) {
+	if (stopCurrency === vehicleCurrency) {
 		return { ok: true, value: { rate: ONE, source: 'same', rateDate: null } };
 	}
 	if (typedRate !== null) {
@@ -124,7 +128,7 @@ export function resolveFx(
 		if (error) return { ok: false, error };
 		return { ok: true, value: { rate: typedRate, source: 'manual', rateDate: null } };
 	}
-	const fx = ecbRate(rates, stopCurrency, carCurrency, localDate);
+	const fx = ecbRate(rates, stopCurrency, vehicleCurrency, localDate);
 	return fx
 		? { ok: true, value: fx }
 		: { ok: false, error: { field: 'fx_rate', code: 'fx_rate_required' } };

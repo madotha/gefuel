@@ -1,5 +1,5 @@
 //! Fuel stops through the API (architecture, sections 4, 5 and 7). The role
-//! matrix of the routes is in `tests/cars.rs`; the calculations run the shared
+//! matrix of the routes is in `tests/vehicles.rs`; the calculations run the shared
 //! vectors of `testdata/calc/` here once more, through the server.
 
 mod common;
@@ -23,10 +23,10 @@ async fn user(pool: &PgPool, name: &str) -> Uuid {
     create_user(pool, name, PASSWORD, NewUser::default()).await
 }
 
-async fn seed_car(pool: &PgPool, owner: Uuid, currency: &str) -> Uuid {
+async fn seed_vehicle(pool: &PgPool, owner: Uuid, currency: &str) -> Uuid {
     sqlx::query_scalar(
-        "INSERT INTO cars (owner_id, name, fuel_type, currency)
-         VALUES ($1, 'Car', 'petrol', $2) RETURNING id",
+        "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+         VALUES ($1, 'Vehicle', 'petrol', $2) RETURNING id",
     )
     .bind(owner)
     .bind(currency)
@@ -35,9 +35,9 @@ async fn seed_car(pool: &PgPool, owner: Uuid, currency: &str) -> Uuid {
     .unwrap()
 }
 
-async fn seed_member(pool: &PgPool, car: Uuid, user: Uuid, role: &str) {
-    sqlx::query("INSERT INTO car_members (car_id, user_id, role) VALUES ($1, $2, $3)")
-        .bind(car)
+async fn seed_member(pool: &PgPool, vehicle: Uuid, user: Uuid, role: &str) {
+    sqlx::query("INSERT INTO vehicle_members (vehicle_id, user_id, role) VALUES ($1, $2, $3)")
+        .bind(vehicle)
         .bind(user)
         .bind(role)
         .execute(pool)
@@ -45,18 +45,18 @@ async fn seed_member(pool: &PgPool, car: Uuid, user: Uuid, role: &str) {
         .unwrap();
 }
 
-/// An owner who is signed in, with one car in CHF.
+/// An owner who is signed in, with one vehicle in CHF.
 struct Setup {
     pool: PgPool,
     app: Router,
     token: String,
     owner: Uuid,
-    car: Uuid,
+    vehicle: Uuid,
 }
 
 async fn setup(pool: PgPool) -> Setup {
     let owner = user(&pool, "owner").await;
-    let car = seed_car(&pool, owner, "CHF").await;
+    let vehicle = seed_vehicle(&pool, owner, "CHF").await;
     let app = app(pool.clone());
     let token = login(&app, "owner", PASSWORD).await;
     Setup {
@@ -64,19 +64,19 @@ async fn setup(pool: PgPool) -> Setup {
         app,
         token,
         owner,
-        car,
+        vehicle,
     }
 }
 
-fn stops(car: Uuid) -> String {
-    format!("/api/v1/cars/{car}/fuel-stops")
+fn stops(vehicle: Uuid) -> String {
+    format!("/api/v1/vehicles/{vehicle}/fuel-stops")
 }
 
 fn id_of(reply: &Reply) -> Uuid {
     reply.json["id"].as_str().unwrap().parse().unwrap()
 }
 
-/// 40 L for 80.00 in the car's currency on a day of March 2026.
+/// 40 L for 80.00 in the vehicle's currency on a day of March 2026.
 #[allow(clippy::needless_pass_by_value)] // reads better with `json!` at the calls
 fn stop(day: u8, odometer: Value) -> Value {
     json!({
@@ -107,6 +107,7 @@ fn edit_of(stop: &Value) -> Value {
         "paid_entry",
         "currency",
         "fuel_type",
+        "fuel_type_other",
         "station_name",
         "station_lat",
         "station_lon",
@@ -128,14 +129,14 @@ fn edit_of(stop: &Value) -> Value {
 }
 
 impl Setup {
-    fn post(&self, car: Uuid, body: &Value) -> Call {
-        call(Method::POST, &stops(car))
+    fn post(&self, vehicle: Uuid, body: &Value) -> Call {
+        call(Method::POST, &stops(vehicle))
             .token(&self.token)
             .json(body)
     }
 
     async fn create(&self, body: &Value) -> Reply {
-        self.post(self.car, body).send(&self.app).await
+        self.post(self.vehicle, body).send(&self.app).await
     }
 
     async fn created(&self, body: &Value) -> Value {
@@ -145,7 +146,7 @@ impl Setup {
     }
 
     fn path(&self, id: &Value) -> String {
-        format!("{}/{}", stops(self.car), id.as_str().unwrap())
+        format!("{}/{}", stops(self.vehicle), id.as_str().unwrap())
     }
 
     async fn get(&self, id: &Value) -> Reply {
@@ -186,16 +187,17 @@ impl Setup {
     }
 
     async fn set_currency(&self, version: i64, currency: &str) -> Reply {
-        self.currency_call(self.car, version, currency)
+        self.currency_call(self.vehicle, version, currency)
             .send(&self.app)
             .await
     }
 
-    fn currency_call(&self, car: Uuid, version: i64, currency: &str) -> Call {
-        call(Method::PUT, &format!("/api/v1/cars/{car}"))
+    fn currency_call(&self, vehicle: Uuid, version: i64, currency: &str) -> Call {
+        call(Method::PUT, &format!("/api/v1/vehicles/{vehicle}"))
             .token(&self.token)
             .json(&json!({
-                "version": version, "name": "Car", "fuel_type": "petrol", "currency": currency
+                "version": version, "name": "Vehicle", "vehicle_type": "car", "fuel_type": "petrol",
+                "currency": currency
             }))
     }
 }
@@ -248,7 +250,8 @@ async fn a_stop_is_stored_and_answered_as_entered(pool: PgPool) {
             "id": id, "occurred_at": "2026-03-08T00:30:00+02:00", "odometer_km": "12345.60",
             "is_full": false, "missed_previous": true, "volume_l": "40.300",
             "price_entry": "total", "pump_total": "70.0", "coupon_per_l": "0.0500",
-            "fuel_type": "diesel", "station_name": " Main Street ", "station_lat": "47.123456",
+            "fuel_type": "other", "fuel_type_other": " E85 ", "station_name": " Main Street ",
+            "station_lat": "47.123456",
             "station_lon": "-8.5", "tags": ["trip", " Trip ", "winter"], "note": "line 1\nline 2"
         }))
         .await;
@@ -265,8 +268,9 @@ async fn a_stop_is_stored_and_answered_as_entered(pool: PgPool) {
             "volume_l": "40.3", "price_entry": "total", "pump_total": "70.00",
             "pump_price_per_l": "1.737", "coupon_per_l": "0.05", "paid_entry": "calculated",
             "paid_total": "67.99", "paid_price_per_l": "1.687", "currency": "CHF",
-            "fx_rate": "1", "fx_source": "same", "fx_rate_date": null, "paid_total_car": "67.99",
-            "fuel_type": "diesel", "station_name": "Main Street", "station_lat": "47.123456",
+            "fx_rate": "1", "fx_source": "same", "fx_rate_date": null, "paid_total_vehicle": "67.99",
+            "fuel_type": "other", "fuel_type_other": "E85", "station_name": "Main Street",
+            "station_lat": "47.123456",
             "station_lon": "-8.5", "tags": ["trip", "winter"], "note": "line 1\nline 2",
             "consumption": { "state": "none", "l_per_100km": null }, "version": 1
         })
@@ -303,21 +307,21 @@ async fn pricing_vectors_through_the_api(pool: PgPool) {
     let s = setup(pool).await;
     for case in vectors("pricing.json") {
         let input = &case["input"];
-        // Currencies with 0, 2 and 3 decimals, on a car in the same one.
+        // Currencies with 0, 2 and 3 decimals, on a vehicle in the same one.
         let currency = match input["currency_decimals"].as_u64().unwrap() {
             0 => "JPY",
             2 => "CHF",
             3 => "KWD",
             other => panic!("{other} decimals"),
         };
-        let car = seed_car(&s.pool, s.owner, currency).await;
+        let vehicle = seed_vehicle(&s.pool, s.owner, currency).await;
         let mut body = json!({ "occurred_at": "2026-03-08T08:00:00Z", "odometer_km": null });
         for (key, value) in input.as_object().unwrap() {
             if key != "currency_decimals" {
                 body[key] = value.clone();
             }
         }
-        let reply = s.post(car, &body).send(&s.app).await;
+        let reply = s.post(vehicle, &body).send(&s.app).await;
         let what = format!("{}: {}", case["id"], reply.json);
         if let Some(expected) = case["expected"].as_object() {
             assert_eq!(reply.status, StatusCode::CREATED, "{what}");
@@ -325,7 +329,7 @@ async fn pricing_vectors_through_the_api(pool: PgPool) {
                 assert_eq!(dec(&reply.json[key]), dec(value), "{key} of {what}");
             }
             assert_eq!(
-                reply.json["paid_total_car"], reply.json["paid_total"],
+                reply.json["paid_total_vehicle"], reply.json["paid_total"],
                 "{what}"
             );
         } else {
@@ -341,7 +345,7 @@ async fn consumption_vectors_through_the_api(pool: PgPool) {
     let s = setup(pool).await;
     for case in vectors("consumption.json") {
         let name = case["id"].as_str().unwrap();
-        let car = seed_car(&s.pool, s.owner, "CHF").await;
+        let vehicle = seed_vehicle(&s.pool, s.owner, "CHF").await;
         let mut inputs = case["stops"].as_array().unwrap().clone();
         // IDs that sort like the ones in the vectors: they break ties.
         inputs.sort_by_key(|stop| stop["id"].as_str().unwrap().to_owned());
@@ -349,7 +353,7 @@ async fn consumption_vectors_through_the_api(pool: PgPool) {
         let mut refused = false;
         for (input, id) in inputs.iter().zip(&ids).rev() {
             let mut body = json!({
-                "id": id, "price_entry": "total", "pump_total": input["paid_total_car"],
+                "id": id, "price_entry": "total", "pump_total": input["paid_total_vehicle"],
                 "missed_previous": input["missed_previous"].as_bool().unwrap_or(false)
             });
             for key in ["occurred_at", "odometer_km", "is_full", "volume_l"] {
@@ -361,7 +365,7 @@ async fn consumption_vectors_through_the_api(pool: PgPool) {
                 body["pump_total"] = input["paid_total"].clone();
                 body["fx_rate"] = json!("0.03841633");
             }
-            let reply = s.post(car, &body).send(&s.app).await;
+            let reply = s.post(vehicle, &body).send(&s.app).await;
             if reply.code() == "odometer_out_of_order" {
                 refused = true;
                 break;
@@ -369,8 +373,8 @@ async fn consumption_vectors_through_the_api(pool: PgPool) {
             assert_eq!(reply.status, StatusCode::CREATED, "{name}: {}", reply.json);
             assert_eq!(reply.json["local_date"], input["local_date"], "{name}");
             assert_eq!(
-                dec(&reply.json["paid_total_car"]),
-                dec(&input["paid_total_car"]),
+                dec(&reply.json["paid_total_vehicle"]),
+                dec(&input["paid_total_vehicle"]),
                 "{name}"
             );
         }
@@ -379,7 +383,7 @@ async fn consumption_vectors_through_the_api(pool: PgPool) {
         if refused {
             continue;
         }
-        let list = get_as(&stops(car), &s.token).send(&s.app).await;
+        let list = get_as(&stops(vehicle), &s.token).send(&s.app).await;
         list.assert(StatusCode::OK);
         let got: Vec<(String, Value)> = list.json["stops"]
             .as_array()
@@ -485,20 +489,20 @@ async fn exchange_rates(pool: PgPool) {
         ("0.125", "1.00", "0.13"),
     ] {
         let stop = s.created(&foreign(json!(rate), total)).await;
-        assert_eq!(stop["paid_total_car"], expected);
+        assert_eq!(stop["paid_total_vehicle"], expected);
         assert_eq!(stop["fx_rate"], rate);
         assert_eq!(stop["fx_source"], "manual");
         assert_eq!(stop["fx_rate_date"], Value::Null);
         assert_eq!(stop["paid_total"], total);
     }
-    // The converted amount has the decimals of the car's currency.
-    let yen = seed_car(&s.pool, s.owner, "JPY").await;
+    // The converted amount has the decimals of the vehicle's currency.
+    let yen = seed_vehicle(&s.pool, s.owner, "JPY").await;
     let reply = s
         .post(yen, &foreign(json!("162.35"), "60.01"))
         .send(&s.app)
         .await;
     reply.assert(StatusCode::CREATED);
-    assert_eq!(reply.json["paid_total_car"], "9743");
+    assert_eq!(reply.json["paid_total_vehicle"], "9743");
     // F7: no rate known, so it must be typed.
     let reply = s.create(&foreign(Value::Null, "60.00")).await;
     assert_eq!(field_codes(&reply), one("fx_rate", "fx_rate_required"));
@@ -539,7 +543,7 @@ async fn an_edit_keeps_the_exchange_rate(pool: PgPool) {
     );
     let reply = s.put(&stop["id"], &body).await;
     reply.assert(StatusCode::OK);
-    assert_eq!(reply.json["paid_total_car"], "95.00");
+    assert_eq!(reply.json["paid_total_vehicle"], "95.00");
     assert_eq!(reply.json["fx_source"], "ecb");
     assert_eq!(reply.json["fx_rate_date"], "2026-03-06");
     // Another currency needs its own rate.
@@ -549,14 +553,14 @@ async fn an_edit_keeps_the_exchange_rate(pool: PgPool) {
     // A typed one replaces the ECB rate.
     let body = with(edit_of(&reply.json), &json!({ "fx_rate": "0.90" }));
     let reply = s.put(&stop["id"], &body).await;
-    assert_eq!(reply.json["paid_total_car"], "90.00");
+    assert_eq!(reply.json["paid_total_vehicle"], "90.00");
     assert_eq!(reply.json["fx_source"], "manual");
     assert_eq!(reply.json["fx_rate_date"], Value::Null);
-    // Back to the car's currency.
+    // Back to the vehicle's currency.
     let body = with(edit_of(&reply.json), &json!({ "currency": "CHF" }));
     let reply = s.put(&stop["id"], &body).await;
     assert_eq!(reply.json["fx_source"], "same");
-    assert_eq!(reply.json["paid_total_car"], "100.00");
+    assert_eq!(reply.json["paid_total_vehicle"], "100.00");
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
@@ -567,7 +571,7 @@ async fn fields_are_checked_and_reported_together(pool: PgPool) {
             "occurred_at": "yesterday", "volume_l": "x", "price_entry": "unit",
             "pump_total": "80", "coupon_per_l": "0.12345", "paid_entry": "typed",
             "currency": "XXX", "fx_rate": "1e3", "station_name": "x".repeat(101),
-            "station_lat": "91", "tags": ["x".repeat(31)], "note": "a\u{202e}b"
+            "fuel_type": "diesel", "fuel_type_other": "E85", "station_lat": "91", "tags": ["x".repeat(31)], "note": "a\u{202e}b"
         }))
         .await;
     let expected: BTreeSet<(String, String)> = [
@@ -580,6 +584,7 @@ async fn fields_are_checked_and_reported_together(pool: PgPool) {
         ("paid_total", "required"),
         ("currency", "unknown_currency"),
         ("fx_rate", "invalid"),
+        ("fuel_type_other", "not_allowed"),
         ("station_name", "too_long"),
         ("station_lat", "out_of_range"),
         ("station_lon", "required"),
@@ -623,6 +628,22 @@ async fn fields_are_checked_and_reported_together(pool: PgPool) {
             "too_many_decimals",
         ),
         (json!({ "paid_total": "80" }), "paid_total", "not_allowed"),
+        // Without a fuel type of its own the stop has the vehicle's.
+        (
+            json!({ "fuel_type_other": "E85" }),
+            "fuel_type_other",
+            "not_allowed",
+        ),
+        (
+            json!({ "fuel_type": "other", "fuel_type_other": "x".repeat(51) }),
+            "fuel_type_other",
+            "too_long",
+        ),
+        (
+            json!({ "fuel_type": "other", "fuel_type_other": "E\u{202e}85" }),
+            "fuel_type_other",
+            "invalid",
+        ),
         (
             json!({ "station_lat": "1", "station_lon": "180.1" }),
             "station_lon",
@@ -643,7 +664,7 @@ async fn fields_are_checked_and_reported_together(pool: PgPool) {
         json!({ "volume_l": 40.5 }),
         json!({ "price_entry": "both" }),
         json!({ "fuel_type": "electric" }),
-        json!({ "paid_total_car": "80" }),
+        json!({ "paid_total_vehicle": "80" }),
     ] {
         let reply = s.create(&with(stop(8, json!(null)), &changes)).await;
         assert_eq!(field_codes(&reply), one("body", "invalid"), "{changes}");
@@ -661,23 +682,23 @@ async fn fields_are_checked_and_reported_together(pool: PgPool) {
 async fn a_create_can_be_repeated(pool: PgPool) {
     let s = setup(pool).await;
     let member = user(&s.pool, "member").await;
-    seed_member(&s.pool, s.car, member, "member").await;
+    seed_member(&s.pool, s.vehicle, member, "member").await;
     let strangers = user(&s.pool, "stranger").await;
-    let strangers_car = seed_car(&s.pool, strangers, "CHF").await;
-    let other_car = seed_car(&s.pool, s.owner, "CHF").await;
+    let strangers_vehicle = seed_vehicle(&s.pool, strangers, "CHF").await;
+    let other_vehicle = seed_vehicle(&s.pool, s.owner, "CHF").await;
     let member_token = login(&s.app, "member", PASSWORD).await;
     let stranger_token = login(&s.app, "stranger", PASSWORD).await;
 
     let body = with(
         stop(8, json!("10000")),
-        &json!({ "id": Uuid::now_v7(), "note": "secret" }),
+        &json!({ "id": Uuid::now_v7(), "note": "secret", "fuel_type": "other", "fuel_type_other": "E85" }),
     );
     let first = s.created(&body).await;
     // The same request, also written differently, is a repeat.
     let same = with(
         body.clone(),
         &json!({ "volume_l": "40.00", "pump_total": "80", "is_full": true, "currency": "CHF",
-                 "tags": [], "note": " secret " }),
+                 "tags": [], "note": " secret ", "fuel_type_other": " E85" }),
     );
     for repeat in [&body, &same] {
         let reply = s.create(repeat).await;
@@ -690,6 +711,8 @@ async fn a_create_can_be_repeated(pool: PgPool) {
         json!({ "volume_l": "41" }),
         json!({ "occurred_at": "2026-03-08T07:00:00+00:00" }),
         json!({ "note": "other" }),
+        json!({ "fuel_type_other": "E10" }),
+        json!({ "fuel_type_other": null }),
         json!({ "odometer_km": null }),
     ] {
         let reply = s.create(&with(body.clone(), &change)).await;
@@ -697,18 +720,18 @@ async fn a_create_can_be_repeated(pool: PgPool) {
         assert_eq!(reply.code(), "stop_exists", "{change}");
     }
 
-    // Another car or another user, whatever the body: taken, and no more.
+    // Another vehicle or another user, whatever the body: taken, and no more.
     let mut answers = Vec::new();
-    answers.push(s.post(other_car, &body).send(&s.app).await);
+    answers.push(s.post(other_vehicle, &body).send(&s.app).await);
     answers.push(
-        call(Method::POST, &stops(s.car))
+        call(Method::POST, &stops(s.vehicle))
             .token(&member_token)
             .json(&body)
             .send(&s.app)
             .await,
     );
     let foreign = |changes: Value| {
-        call(Method::POST, &stops(strangers_car))
+        call(Method::POST, &stops(strangers_vehicle))
             .token(&stranger_token)
             .json(&with(body.clone(), &changes))
     };
@@ -767,16 +790,16 @@ async fn a_repeat_is_not_checked_against_newer_stops(pool: PgPool) {
 async fn the_same_create_at_the_same_time_stores_one_stop(pool: PgPool) {
     let s = setup(pool).await;
     let body = with(stop(8, json!("10000")), &json!({ "id": Uuid::now_v7() }));
-    let calls = (0..6).map(|_| s.post(s.car, &body)).collect();
+    let calls = (0..6).map(|_| s.post(s.vehicle, &body)).collect();
     let replies = burst(&s.app, calls).await;
     assert_eq!(count(&replies, StatusCode::CREATED), 1);
     assert_eq!(count(&replies, StatusCode::OK), 5);
 
-    // The same ID on two cars at once: the cars have different locks, the
+    // The same ID on two vehicles at once: the vehicles have different locks, the
     // primary key decides.
     for _ in 0..5 {
-        let a = seed_car(&s.pool, s.owner, "CHF").await;
-        let b = seed_car(&s.pool, s.owner, "CHF").await;
+        let a = seed_vehicle(&s.pool, s.owner, "CHF").await;
+        let b = seed_vehicle(&s.pool, s.owner, "CHF").await;
         let body = with(stop(8, json!("10000")), &json!({ "id": Uuid::now_v7() }));
         let replies = burst(&s.app, vec![s.post(a, &body), s.post(b, &body)]).await;
         assert_eq!(count(&replies, StatusCode::CREATED), 1);
@@ -799,7 +822,8 @@ async fn an_edit_needs_the_current_version(pool: PgPool) {
         .await;
     let edit = with(
         edit_of(&stop),
-        &json!({ "volume_l": "41", "station_name": "North", "note": null }),
+        &json!({ "volume_l": "41", "station_name": "North", "note": null,
+                 "fuel_type": "other", "fuel_type_other": "HVO100" }),
     );
     let reply = s.put(&stop["id"], &edit).await;
     reply.assert(StatusCode::OK);
@@ -844,15 +868,16 @@ async fn an_edit_needs_the_current_version(pool: PgPool) {
                 "fuel_stop_created".to_owned(),
                 "fuel_stop".to_owned(),
                 id,
-                json!({ "car_id": s.car })
+                json!({ "vehicle_id": s.vehicle })
             ),
             (
                 "fuel_stop_updated".to_owned(),
                 "fuel_stop".to_owned(),
                 id,
                 json!({
-                    "car_id": s.car,
-                    "fields": ["volume_l", "pump_price_per_l", "station_name", "note"]
+                    "vehicle_id": s.vehicle,
+                    "fields": ["volume_l", "pump_price_per_l", "fuel_type", "fuel_type_other",
+                               "station_name", "note"]
                 })
             ),
         ]
@@ -870,7 +895,7 @@ async fn a_deleted_stop_is_gone_until_restored(pool: PgPool) {
         .await
         .assert(StatusCode::NOT_FOUND);
     s.delete(id).await.assert(StatusCode::NOT_FOUND);
-    let list = get_as(&stops(s.car), &s.token).send(&s.app).await;
+    let list = get_as(&stops(s.vehicle), &s.token).send(&s.app).await;
     assert_eq!(list.json, json!({ "stops": [], "next_cursor": null }));
 
     let restored = s.restore(id).await;
@@ -969,10 +994,10 @@ async fn a_restore_checks_the_odometer_order(pool: PgPool) {
 async fn concurrent_creates_keep_the_odometer_order(pool: PgPool) {
     let s = setup(pool).await;
     for _ in 0..10 {
-        let car = seed_car(&s.pool, s.owner, "CHF").await;
+        let vehicle = seed_vehicle(&s.pool, s.owner, "CHF").await;
         let calls = vec![
-            s.post(car, &stop(5, json!("10500"))),
-            s.post(car, &stop(6, json!("10400"))),
+            s.post(vehicle, &stop(5, json!("10500"))),
+            s.post(vehicle, &stop(6, json!("10400"))),
         ];
         let replies = burst(&s.app, calls).await;
         assert_eq!(count(&replies, StatusCode::CREATED), 1);
@@ -988,35 +1013,35 @@ async fn concurrent_creates_keep_the_odometer_order(pool: PgPool) {
 async fn the_list_is_paged_newest_first(pool: PgPool) {
     let s = setup(pool).await;
     // 120 stops, two at every instant (told apart by odometer, then ID), and
-    // one of another car.
+    // one of another vehicle.
     sqlx::query(
-        "INSERT INTO fuel_stops (car_id, occurred_at, local_date, utc_offset_minutes, odometer_km,
+        "INSERT INTO fuel_stops (vehicle_id, occurred_at, local_date, utc_offset_minutes, odometer_km,
              volume_l, price_entry, pump_total, pump_price_per_l, paid_total, currency, fx_rate,
-             fx_source, paid_total_car)
+             fx_source, paid_total_vehicle)
          SELECT $1, t.at, (t.at AT TIME ZONE 'UTC')::date, 0,
                 CASE WHEN n % 7 = 0 THEN NULL ELSE 10000 + n * 100 END,
                 40, 'total', 80, 2, 80, 'CHF', 1, 'same', 80
          FROM generate_series(1, 120) n,
               LATERAL (SELECT TIMESTAMPTZ '2025-01-01T00:00Z' + (n / 2) * interval '1 day') t(at)",
     )
-    .bind(s.car)
+    .bind(s.vehicle)
     .execute(&s.pool)
     .await
     .unwrap();
-    let other = seed_car(&s.pool, s.owner, "CHF").await;
+    let other = seed_vehicle(&s.pool, s.owner, "CHF").await;
     let foreign = s.post(other, &stop(8, json!(null))).send(&s.app).await;
     let expected: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM fuel_stops WHERE car_id = $1
+        "SELECT id FROM fuel_stops WHERE vehicle_id = $1
          ORDER BY occurred_at DESC, odometer_km DESC NULLS FIRST, id DESC",
     )
-    .bind(s.car)
+    .bind(s.vehicle)
     .fetch_all(&s.pool)
     .await
     .unwrap();
 
     let mut got: Vec<Uuid> = Vec::new();
     let mut sizes = Vec::new();
-    let mut path = stops(s.car);
+    let mut path = stops(s.vehicle);
     loop {
         let page = get_as(&path, &s.token).send(&s.app).await;
         page.assert(StatusCode::OK);
@@ -1029,7 +1054,7 @@ async fn the_list_is_paged_newest_first(pool: PgPool) {
         let Some(cursor) = page.json["next_cursor"].as_str() else {
             break;
         };
-        path = format!("{}?before={cursor}", stops(s.car));
+        path = format!("{}?before={cursor}", stops(s.vehicle));
         // The cursor's stop may be deleted before the next page is read.
         if sizes.len() == 1 {
             s.delete(&json!(cursor))
@@ -1040,13 +1065,13 @@ async fn the_list_is_paged_newest_first(pool: PgPool) {
     assert_eq!(sizes, [50, 50, 20]);
     assert_eq!(got, expected);
 
-    // No such stop on this car: also for one that exists on another.
+    // No such stop on this vehicle: also for one that exists on another.
     for cursor in [
         "nope".to_owned(),
         Uuid::now_v7().to_string(),
         id_of(&foreign).to_string(),
     ] {
-        let reply = get_as(&format!("{}?before={cursor}", stops(s.car)), &s.token)
+        let reply = get_as(&format!("{}?before={cursor}", stops(s.vehicle)), &s.token)
             .send(&s.app)
             .await;
         assert_eq!(field_codes(&reply), one("before", "invalid"));
@@ -1054,9 +1079,9 @@ async fn the_list_is_paged_newest_first(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
-async fn stop_ids_of_another_car_are_not_found(pool: PgPool) {
+async fn stop_ids_of_another_vehicle_are_not_found(pool: PgPool) {
     let s = setup(pool).await;
-    let other = seed_car(&s.pool, s.owner, "CHF").await;
+    let other = seed_vehicle(&s.pool, s.owner, "CHF").await;
     let stop = s.post(other, &stop(8, json!("10000"))).send(&s.app).await;
     stop.assert(StatusCode::CREATED);
     let id = &stop.json["id"];
@@ -1065,7 +1090,7 @@ async fn stop_ids_of_another_car_are_not_found(pool: PgPool) {
     s.put(id, &edit).await.assert(StatusCode::NOT_FOUND);
     s.delete(id).await.assert(StatusCode::NOT_FOUND);
     s.restore(id).await.assert(StatusCode::NOT_FOUND);
-    // Deleted on its own car: still not restorable from this one.
+    // Deleted on its own vehicle: still not restorable from this one.
     call(
         Method::DELETE,
         &format!("{}/{}", stops(other), id_of(&stop)),
@@ -1089,7 +1114,7 @@ async fn stop_ids_of_another_car_are_not_found(pool: PgPool) {
 async fn members_change_the_stops_of_others(pool: PgPool) {
     let mut s = setup(pool).await;
     let member = user(&s.pool, "member").await;
-    seed_member(&s.pool, s.car, member, "member").await;
+    seed_member(&s.pool, s.vehicle, member, "member").await;
     let owners = s.created(&stop(8, json!("10000"))).await;
     s.token = login(&s.app, "member", PASSWORD).await;
     let edit = with(edit_of(&owners), &json!({ "volume_l": "41" }));
@@ -1105,13 +1130,13 @@ async fn members_change_the_stops_of_others(pool: PgPool) {
 
     // A member who becomes read-only, or is removed, changes nothing more;
     // the stops stay.
-    sqlx::query("UPDATE car_members SET role = 'read_only'")
+    sqlx::query("UPDATE vehicle_members SET role = 'read_only'")
         .execute(&s.pool)
         .await
         .unwrap();
     s.delete(&owners["id"]).await.assert(StatusCode::FORBIDDEN);
     s.get(&owners["id"]).await.assert(StatusCode::OK);
-    sqlx::query("DELETE FROM car_members")
+    sqlx::query("DELETE FROM vehicle_members")
         .execute(&s.pool)
         .await
         .unwrap();
@@ -1128,10 +1153,10 @@ async fn members_change_the_stops_of_others(pool: PgPool) {
     assert_eq!(left, 1);
 }
 
-/// Stored rates point to the car's currency: with stops it is locked, also
+/// Stored rates point to the vehicle's currency: with stops it is locked, also
 /// while they are deleted but can still be restored.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
-async fn the_currency_is_locked_while_the_car_has_stops(pool: PgPool) {
+async fn the_currency_is_locked_while_the_vehicle_has_stops(pool: PgPool) {
     let s = setup(pool).await;
     let stop = s.created(&stop(8, json!("10000"))).await;
     let reply = s.set_currency(1, "EUR").await;
@@ -1152,15 +1177,15 @@ async fn the_currency_is_locked_while_the_car_has_stops(pool: PgPool) {
     s.set_currency(1, "EUR").await.assert(StatusCode::OK);
 }
 
-/// A stop in CHF and a change of the car from CHF to EUR at the same time:
+/// A stop in CHF and a change of the vehicle from CHF to EUR at the same time:
 /// whoever comes second is refused (the stop then needs an exchange rate).
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn a_concurrent_stop_and_currency_change_exclude_each_other(pool: PgPool) {
     let s = setup(pool).await;
     let body = with(stop(8, json!("10000")), &json!({ "currency": "CHF" }));
     for round in 0..20 {
-        let car = seed_car(&s.pool, s.owner, "CHF").await;
-        let mut calls = vec![s.post(car, &body), s.currency_call(car, 1, "EUR")];
+        let vehicle = seed_vehicle(&s.pool, s.owner, "CHF").await;
+        let mut calls = vec![s.post(vehicle, &body), s.currency_call(vehicle, 1, "EUR")];
         if round % 2 == 1 {
             calls.reverse();
         }
@@ -1178,7 +1203,7 @@ async fn a_concurrent_stop_and_currency_change_exclude_each_other(pool: PgPool) 
         }
     }
     let wrong: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM fuel_stops s JOIN cars c ON c.id = s.car_id
+        "SELECT count(*) FROM fuel_stops s JOIN vehicles c ON c.id = s.vehicle_id
          WHERE s.fx_source = 'same' AND s.currency <> c.currency",
     )
     .fetch_one(&s.pool)
@@ -1192,26 +1217,26 @@ async fn a_concurrent_stop_and_currency_change_exclude_each_other(pool: PgPool) 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn a_currency_change_waits_for_a_stop_being_saved(pool: PgPool) {
     let s = setup(pool).await;
-    // What a create does: lock the car, insert, commit.
+    // What a create does: lock the vehicle, insert, commit.
     let mut saving = s.pool.begin().await.unwrap();
-    sqlx::query("SELECT id FROM cars WHERE id = $1 FOR UPDATE")
-        .bind(s.car)
+    sqlx::query("SELECT id FROM vehicles WHERE id = $1 FOR UPDATE")
+        .bind(s.vehicle)
         .execute(&mut *saving)
         .await
         .unwrap();
     sqlx::query(
-        "INSERT INTO fuel_stops (car_id, occurred_at, local_date, utc_offset_minutes, volume_l,
+        "INSERT INTO fuel_stops (vehicle_id, occurred_at, local_date, utc_offset_minutes, volume_l,
              price_entry, pump_total, pump_price_per_l, paid_total, currency, fx_rate, fx_source,
-             paid_total_car)
+             paid_total_vehicle)
          VALUES ($1, '2026-03-08T08:00Z', '2026-03-08', 0, 40, 'total', 80, 2, 80, 'CHF', 1,
                  'same', 80)",
     )
-    .bind(s.car)
+    .bind(s.vehicle)
     .execute(&mut *saving)
     .await
     .unwrap();
     let app = s.app.clone();
-    let change = s.currency_call(s.car, 1, "EUR");
+    let change = s.currency_call(s.vehicle, 1, "EUR");
     let change = tokio::spawn(async move { change.send(&app).await });
     // Until PostgreSQL reports it waiting for the lock (or it wrongly got through).
     for _ in 0..600 {
@@ -1256,8 +1281,12 @@ async fn the_database_refuses_impossible_stops(pool: PgPool) {
         "fx_rate = 2",
         "fx_source = 'ecb'",
         "fx_rate_date = local_date",
-        "paid_total_car = 0",
+        "paid_total_vehicle = 0",
         "fuel_type = 'electric'",
+        "fuel_type_other = 'E85'",
+        "fuel_type = 'petrol', fuel_type_other = 'E85'",
+        "fuel_type = 'other', fuel_type_other = ''",
+        "fuel_type = 'other', fuel_type_other = repeat('x', 51)",
         "station_lat = 47",
         "station_name = ''",
         "tags = '{\"\"}'",

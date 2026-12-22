@@ -182,8 +182,8 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `gefuel` | `main` (serve, `healthcheck`, `admin` subcommands), modules below | One binary |
 
 Modules of `gefuel`: `config`, `error`, `web` (static files, headers, CSRF check), `auth` (password, session, totp,
-oidc, lockout, setup), `access` (principals, car roles, guards), `api` (one file per resource: `instance`, `me`,
-`users`, `invitations`, `cars`, `fuel_stops`, `exchange_rates`, `export`), `db` (queries, grouped per table), `jobs`
+oidc, lockout, setup), `access` (principals, vehicle roles, guards), `api` (one file per resource: `instance`, `me`,
+`users`, `invitations`, `vehicles`, `fuel_stops`, `exchange_rates`, `export`), `db` (queries, grouped per table), `jobs`
 (exchange rates, purge), `openapi`.
 
 Workspace rules: edition 2024, `unsafe_code = "forbid"`, clippy warnings are errors, one version for the whole
@@ -260,9 +260,9 @@ identity gets a new account at its first sign-in, username suggested from `prefe
 | Currency | ISO 4217 code; a table in code gives the number of decimals (default 2) | CHF/EUR have 2, others 0 or 3 |
 | Timestamps | `timestamptz` for instants. A fuel stop also stores `local_date` and `utc_offset_minutes` as entered | "Monday's stop" stays on Monday for every viewer; periods and exchange rates use the local date |
 | IDs | UUIDv7 everywhere (`DEFAULT uuidv7()`). Fuel stops (and later costs) accept a client-generated UUIDv7 | Sortable, no enumeration, idempotent offline creates |
-| Delete | Cars and fuel stops are soft-deleted (`deleted_at`), purged after 30 days by a job. Everything else is deleted for real | Undo for irreplaceable data; no data kept longer than needed |
-| Concurrent edits | `version` column on cars and fuel stops; an update sends the version it read, a mismatch returns 409 with the current row | Two people share a car |
-| Derived values | Stored at write time by the server (`pump_total` or `pump_price_per_l`, `paid_total`, `paid_total_car`); consumption is never stored, always computed from the ordered stops | Sums are simple; out-of-order edits need no repair |
+| Delete | Vehicles and fuel stops are soft-deleted (`deleted_at`), purged after 30 days by a job. Everything else is deleted for real | Undo for irreplaceable data; no data kept longer than needed |
+| Concurrent edits | `version` column on vehicles and fuel stops; an update sends the version it read, a mismatch returns 409 with the current row | Two people share a vehicle |
+| Derived values | Stored at write time by the server (`pump_total` or `pump_price_per_l`, `paid_total`, `paid_total_vehicle`); consumption is never stored, always computed from the ordered stops | Sums are simple; out-of-order edits need no repair |
 | Units | Stored in km and litres only; other units are converted at the edge later | One canonical form |
 
 ### Migrations
@@ -272,6 +272,9 @@ identity gets a new account at its first sign-in, username suggested from `prefe
 - **The previous release must stay startable.** A release may only add (tables, nullable or defaulted columns,
   indexes) or relax. Dropping, renaming or tightening something the previous release uses waits one release.
   The migrator ignores applied migrations it does not know, so the older binary starts on the newer schema.
+- Leftovers of 0.1.x, from before "car" became "vehicle": `users.default_car_id`, `invitations.car_id` and the
+  invitation kind `car`. No release ever wrote them; nothing reads them. They are dropped in 0.3.0 at the earliest, once
+  the release before (0.2.0) no longer knows them.
 - CI proves it from the second release on: migrate with the new binary, then start the previous release's image on
   that database and run its health check and a smoke request.
 - Before a release, migrations run on a copy of real data (`./dev migrate-check`).
@@ -285,7 +288,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | Table | Columns (key ones) | Notes |
 |---|---|---|
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`) | Typed columns, not key/value |
-| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_car_id`, `password_changed_at`, `disabled_at`, `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
+| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
@@ -293,17 +296,17 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `login_flows` | `state_hash`, `browser_hash` (hash of the flow cookie), `nonce`, `pkce_verifier`, `return_to` (`/`, `/settings`, `/setup`, `/admin`, `/invite`), `purpose` (`login`, `link`, `reauth`, `signup`), `user_id` (the signed-in user of `link` and `reauth`), `invitation_id`, `signup_username`, `signup_display_name` (only `signup`: the invitation and the chosen names, checked again at the callback), `expires_at` (10 min) | One row per running OIDC login; taken (deleted) at the callback, so a state works once |
 | `totp_credentials` | `user_id` PK, `secret_enc` (format version byte, nonce, ciphertext), `confirmed_at` (null: set-up not confirmed yet), `last_used_step`, `failed_codes` (wrong codes since the last accepted one) | Secret encrypted with `SECRET_KEY` |
 | `totp_recovery_codes` | `id`, `user_id` FK, `code_hash` (HMAC-SHA-256 under a key derived from `SECRET_KEY`), `used_at` | 10 single-use codes |
-| `invitations` | `id`, `token_hash`, `kind` (`instance`, `car`), `car_id`, `role`, `note` (who it is for, optional, 100 characters), `created_by`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at` | Token only as hash |
+| `invitations` | `id`, `token_hash`, `kind` (`instance`, `vehicle`), `vehicle_id`, `role`, `note` (who it is for, optional, 100 characters), `created_by`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at` | Token only as hash |
 | `audit_log` | `id`, `at`, `actor_user_id`, `action`, `target_type`, `target_id`, `detail` (jsonb, no secrets) | Logins, role and sharing changes, admin actions |
 
 **M1**
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `cars` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
-| `car_plates` | `id`, `car_id` FK cascade, `plate` (1 to 20; trimmed, runs of spaces as one, capitals), `note` (1 to 100), `position` (0 to 99), unique (`car_id`, `plate`) | Several plates per car, at most 10 (checked by the app); positions are kept gap-free |
-| `car_members` | `car_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`car_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
-| `car_access` (view) | `car_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `cars` plus `car_members`, deleted cars left out. The one definition of who sees which car; `CarAccess`, the car list and the default car read it |
+| `vehicles` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `vehicle_type` (`car` (default), `motorbike`, `moped`, `van`, `other`), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `fuel_type_other` (1 to 50, only with `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
+| `vehicle_plates` | `id`, `vehicle_id` FK cascade, `plate` (1 to 20; trimmed, runs of spaces as one, capitals), `note` (1 to 100), `position` (0 to 99), unique (`vehicle_id`, `plate`) | Several plates per vehicle, at most 10 (checked by the app); positions are kept gap-free |
+| `vehicle_members` | `vehicle_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`vehicle_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
+| `vehicle_access` (view) | `vehicle_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `vehicles` plus `vehicle_members`, deleted vehicles left out. The one definition of who sees which vehicle; `VehicleAccess`, the vehicle list and the default vehicle read it |
 | `fuel_stops` | see below | |
 | `exchange_rates` (with the job that fills it, step 13) | `rate_date`, `currency`, `eur_rate` NUMERIC(18,8), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published |
 
@@ -312,7 +315,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | Column | Type | Rule |
 |---|---|---|
 | `id` | uuid | Client- or server-generated UUIDv7 (`CHECK`) |
-| `car_id` | uuid FK cascade | |
+| `vehicle_id` | uuid FK cascade | |
 | `create_hash` | bytea, nullable | SHA-256 of the checked create request, to recognise a repeat (below); null for imported stops |
 | `occurred_at`, `local_date`, `utc_offset_minutes` | timestamptz, date, smallint | Kept to the microsecond; from 1886, not more than one day in the future (checked by the app); offset -12:00 to +14:00; `local_date` must be the date of `occurred_at` at that offset (`CHECK`) |
 | `odometer_km` | NUMERIC(8,1), nullable | >= 0. Null only when the user marks it unknown (a stop added later); the form asks for it otherwise |
@@ -326,21 +329,21 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `paid_total` | NUMERIC(12,3) | > 0, derived or typed |
 | `paid_entry` | `calculated` or `typed` | Typed: stored unchanged, must be > 0 and <= `pump_total`; the form shows the difference to the calculated amount |
 | `currency` | char(3) | |
-| `fx_rate`, `fx_source`, `fx_rate_date` | NUMERIC(18,8), (`same`, `ecb`, `manual`), date | Car currency per 1 unit of stop currency; `same` is always 1; the date is set for `ecb` only |
-| `paid_total_car` | NUMERIC(12,3) | > 0. Derived: what statistics use |
-| `fuel_type` | nullable | Override of the car's |
+| `fx_rate`, `fx_source`, `fx_rate_date` | NUMERIC(18,8), (`same`, `ecb`, `manual`), date | Vehicle currency per 1 unit of stop currency; `same` is always 1; the date is set for `ecb` only |
+| `paid_total_vehicle` | NUMERIC(12,3) | > 0. Derived: what statistics use |
+| `fuel_type`, `fuel_type_other` | nullable, text (1 to 50) | Override of the vehicle's; the typed name only with `other` (`CHECK`) |
 | `station_name`, `station_lat`, `station_lon`, `station_osm_id` | text (1 to 100), NUMERIC(9,6) x2, text (1 to 64); all nullable | A name, a pin or both. Latitude and longitude both or neither; `station_osm_id` is filled from M3 |
 | `tags`, `note` | text[] (max 10, each 1 to 30), text (1 to 1000, line breaks allowed) | Tags: trimmed, runs of spaces as one, repeated ones (ignoring case) dropped |
-| `created_by`, `updated_by`, `version`, `deleted_at` | FK users, set null | Index (`car_id`, `occurred_at`) where not deleted |
+| `created_by`, `updated_by`, `version`, `deleted_at` | FK users, set null | Index (`vehicle_id`, `occurred_at`) where not deleted |
 
 `exchange_rates` is not in the migration of `fuel_stops`: nothing reads or writes it before step 13, and a stop
 keeps its own copy of the rate and its date, so the table is a pure addition later. *Why: a released migration is
 frozen, and a table is best fixed together with the code that fills it.*
 
-**Writing fuel stops** (`/cars/{car_id}/fuel-stops`, decided 2026-12-21)
+**Writing fuel stops** (`/vehicles/{vehicle_id}/fuel-stops`, decided 2026-12-21)
 
-- Every write (create, edit, delete, restore) first locks the car's row and checks the role again on it. A change
-  of the car's currency locks the same row and then counts the stops. *Why: the currency lock and the odometer
+- Every write (create, edit, delete, restore) first locks the vehicle's row and checks the role again on it. A change
+  of the vehicle's currency locks the same row and then counts the stops. *Why: the currency lock and the odometer
   order depend on several rows; two requests at once must not pass both checks.*
 - Deleted stops count for the currency lock until they are purged. *Why: they can be restored, and their stored
   rates point to the currency they were saved with.*
@@ -353,32 +356,32 @@ frozen, and a table is best fixed together with the code that fills it.*
 | The ID belongs to | Answer |
 |---|---|
 | no stop | 201, or an error; nothing is stored then and the ID can be used again |
-| the user's own stop on this car, same request | 200 with the stop as it is now; nothing changes, and the rules that depend on other stops are not checked again |
-| the user's own stop on this car, other request | `409 stop_exists`: read it and edit it |
-| the user's own stop on this car, deleted | `409 stop_deleted` (whatever the request) |
-| any other stop (another car or another user, deleted or not) | `409 id_taken`, always the same answer, nothing about the stop |
+| the user's own stop on this vehicle, same request | 200 with the stop as it is now; nothing changes, and the rules that depend on other stops are not checked again |
+| the user's own stop on this vehicle, other request | `409 stop_exists`: read it and edit it |
+| the user's own stop on this vehicle, deleted | `409 stop_deleted` (whatever the request) |
+| any other stop (another vehicle or another user, deleted or not) | `409 id_taken`, always the same answer, nothing about the stop |
 
-- Edit: replaces all fields, `version` as for cars; nothing changed means no new version and no audit entry. The
+- Edit: replaces all fields, `version` as for vehicles; nothing changed means no new version and no audit entry. The
   exchange rate stays (also when the date changes) unless another one is typed or the stop's currency changes. The
   request for a refresh from the ECB joins in step 13.
 - Restore undoes a delete until the purge; it checks the odometer order again (`409`, the stop stays deleted) and is
   harmless on a stop that is not deleted.
 - The list is ordered like the calculations, newest first, 50 per page; the cursor is the last stop's ID and keeps
-  working when that stop is deleted. Consumption is calculated from all stops of the car for every answer.
-- Audit entries (`fuel_stop_created`, `_updated`, `_deleted`, `_restored`) hold the stop's and the car's ID and
+  working when that stop is deleted. Consumption is calculated from all stops of the vehicle for every answer.
+- Audit entries (`fuel_stop_created`, `_updated`, `_deleted`, `_restored`) hold the stop's and the vehicle's ID and
   the names of changed fields.
 
-**The default car** (`users.default_car_id`, FK to `cars`, set null when a car is purged) is any car the user can
-see, owned or shared; a user may have no car at all (an invited user waits for a shared car or adds their own).
-The database keeps the rule in one function, `settle_default_car`, which triggers run whenever a car is created,
-deleted, restored or changes owner and whenever a membership starts or ends (so leaving a car and being removed
-from it are covered without the sharing code doing anything):
+**The default vehicle** (`users.default_vehicle_id`, FK to `vehicles`, set null when a vehicle is purged) is any vehicle
+the user can see, owned or shared; a user may have no vehicle at all (an invited user waits for a shared vehicle or adds
+their own). The database keeps the rule in one function, `settle_default_vehicle`, which triggers run whenever a vehicle
+is created, deleted, restored or changes owner and whenever a membership starts or ends (so leaving a vehicle and being
+removed from it are covered without the sharing code doing anything):
 
 - a default the user can still see stays;
-- otherwise the user's only visible car becomes the default if there is exactly one, else there is none.
+- otherwise the user's only visible vehicle becomes the default if there is exactly one, else there is none.
 
-`PATCH /me` accepts only a car the user can see (locked `FOR SHARE` while the request runs, so a concurrent
-delete waits); `null` means "none chosen", which for a user with exactly one car is that car. `GET /me` reports
+`PATCH /me` accepts only a vehicle the user can see (locked `FOR SHARE` while the request runs, so a concurrent
+delete waits); `null` means "none chosen", which for a user with exactly one vehicle is that vehicle. `GET /me` reports
 the default only while the user can see it. *Why in the database: deleting, leaving, removing, transferring and the
 purge job all change visibility; a rule kept in one place cannot be forgotten in one of them.*
 
@@ -386,8 +389,8 @@ purge job all change visibility; a rule kept in one place cannot be forgotten in
 
 | Table | Columns | Notes |
 |---|---|---|
-| `api_tokens` (M3) | `id`, `user_id` FK, `name`, `kind` (`personal`, `device`), `prefix`, `token_hash`, `scopes` text[], `car_id` (optional limit), `expires_at` (required), `last_used_at`, `revoked_at` | The auth code already has the seam (section 6) |
-| `car_photos` (M1 or later) | `car_id` PK, `content_type`, `bytes` | In the database, so the container stays read-only and a dump is a full backup |
+| `api_tokens` (M3) | `id`, `user_id` FK, `name`, `kind` (`personal`, `device`), `prefix`, `token_hash`, `scopes` text[], `vehicle_id` (optional limit), `expires_at` (required), `last_used_at`, `revoked_at` | The auth code already has the seam (section 6) |
+| `vehicle_photos` (M1 or later) | `vehicle_id` PK, `content_type`, `bytes` | In the database, so the container stays read-only and a dump is a full backup |
 | `stations` (M3) | see section 10 | |
 
 ## 5. Calculations
@@ -423,10 +426,10 @@ the currency's decimals `d`.
 
 ### Currency
 
-- `fx_rate` = units of the car's currency for 1 unit of the stop's currency. `paid_total_car = paid_total x fx_rate`,
-  rounded to the car currency's decimals.
+- `fx_rate` = units of the vehicle's currency for 1 unit of the stop's currency. `paid_total_vehicle = paid_total x
+  fx_rate`, rounded to the vehicle currency's decimals.
 - Same currency: `fx_rate = 1`, `fx_source = same`.
-- Automatic rate: the ECB euro reference rates. Cross rate `= eur_rate(car currency) / eur_rate(stop currency)`
+- Automatic rate: the ECB euro reference rates. Cross rate `= eur_rate(vehicle currency) / eur_rate(stop currency)`
   (EUR itself is 1), rounded to 8 decimals.
 - Which day: the newest published rate with `rate_date <= local_date`, at most 7 days back; the date used is stored
   in `fx_rate_date`. *Why: the ECB publishes on working days around 16:00 CET, so weekends, holidays and "today,
@@ -441,11 +444,11 @@ the currency's decimals `d`.
 - Offline: the PWA keeps the last rates it has seen. A foreign-currency stop entered offline is queued without a
   rate (the preview is marked "approximate") or with a typed one; the server sets the rate when it syncs, using the
   stop's local date.
-- A car's currency can be changed only while the car has no stops. *Why: stored rates point to it.*
+- A vehicle's currency can be changed only while the vehicle has no stops. *Why: stored rates point to it.*
 - Order of precedence (decided 2026-12-21): same currency gives `1`/`same` even when a rate was typed; else a typed
   rate (`manual`, checked like a column value: positive, at most 8 decimals, below `NUMERIC(18,8)`'s limit, errors on
   field `fx_rate`); else the ECB rate. `fx_rate_date` is set only for `ecb`.
-- A rate whose converted amount rounds to 0 or exceeds `paid_total_car` is refused on `fx_rate` (`not_positive`,
+- A rate whose converted amount rounds to 0 or exceeds `paid_total_vehicle` is refused on `fx_rate` (`not_positive`,
   `too_large`).
 - Both ECB rates of a cross rate come from the same publication date: the newest date in the 7-day window on which
   both currencies (EUR is always 1) have a rate. *Why: a cross rate from two different days is not a rate anyone
@@ -453,7 +456,7 @@ the currency's decimals `d`.
 
 ### Consumption
 
-Input: a car's stops that are not deleted, sorted by `occurred_at` (ties: odometer, then `id`).
+Input: a vehicle's stops that are not deleted, sorted by `occurred_at` (ties: odometer, then `id`).
 
 Definitions:
 
@@ -483,7 +486,7 @@ Further rules:
 
 - Averages over a period: sum of litres divided by sum of distance over the non-void segments ending in the period
   (by the end anchor's `local_date`), never the mean of per-segment values.
-- Cost per 100 km: the same segments, with `paid_total_car` instead of litres.
+- Cost per 100 km: the same segments, with `paid_total_vehicle` instead of litres.
 - Shown per stop: an anchor shows the consumption of the segment it ends; partial fills show none.
 - Entering, editing or deleting stops out of order needs no repair, because nothing derived is stored.
 - Odometer order is validated when writing (create, edit, restore): a stop's odometer must lie between the nearest
@@ -494,7 +497,7 @@ Further rules:
 - Results are kept unrounded for sums and rounded to 2 decimals in the API (shown with 1).
 - Details fixed with the functions (2026-12-21): the functions sort the stops themselves (`occurred_at`, then the
   odometer with unknown ones last, then `id`), so callers pass them in any order. A segment's money is the
-  `paid_total_car` of the same stops as its litres. A per-100-km value is one division of exact sums, rounded half
+  `paid_total_vehicle` of the same stops as its litres. A per-100-km value is one division of exact sums, rounded half
   away from zero to 2 decimals. A period summary has two kinds of totals: stop count, litres and money of every stop
   whose own `local_date` is in the period (void segments and stops before the first anchor included: the money was
   spent), and distance, litres and money of the non-void segments ending in it, which give L/100 km and cost per
@@ -508,13 +511,13 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 
 | Function | Input | Output |
 |---|---|---|
-| `resolve_fx` | stop and car currency, `local_date`, typed rate (optional), ECB rows (`EurRate`: `rate_date`, `currency`, `eur_rate`; any dates, any order) | `Fx {rate, source, rate_date}` or `{field: fx_rate, code}` (`fx_rate_required`, or a check of the typed rate) |
+| `resolve_fx` | stop and vehicle currency, `local_date`, typed rate (optional), ECB rows (`EurRate`: `rate_date`, `currency`, `eur_rate`; any dates, any order) | `Fx {rate, source, rate_date}` or `{field: fx_rate, code}` (`fx_rate_required`, or a check of the typed rate) |
 | `ecb_rate`, `cross_rate` | as above; two rates per EUR | the ECB `Fx` or none; the rate rounded to 8 decimals |
-| `convert_to_car` | `paid_total`, `fx_rate`, car currency decimals | `paid_total_car` |
-| `segments` | the car's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_car`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
-| `stop_consumptions` | the car's stops | every stop in order with none, `void` or its L/100 km |
-| `check_odometer_order` | the car's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
-| `period_summary` | the car's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above |
+| `convert_to_vehicle` | `paid_total`, `fx_rate`, vehicle currency decimals | `paid_total_vehicle` |
+| `segments` | the vehicle's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_vehicle`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
+| `stop_consumptions` | the vehicle's stops | every stop in order with none, `void` or its L/100 km |
+| `check_odometer_order` | the vehicle's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
+| `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above |
 
 ### Test tables
 
@@ -538,10 +541,10 @@ Currency:
 
 | # | Case | Expected |
 |---|---|---|
-| F1 | Stop and car in the same currency | rate 1, `same` |
-| F2 | Stop EUR, car CHF, EUR-CHF 0.9412, paid 60.00 | 56.47 |
-| F3 | Stop CZK (24.500), car CHF (0.9412), paid 1500.00 | rate 0.03841633, 57.62 |
-| F4 | Stop CHF, car EUR | rate 1.06247344 |
+| F1 | Stop and vehicle in the same currency | rate 1, `same` |
+| F2 | Stop EUR, vehicle CHF, EUR-CHF 0.9412, paid 60.00 | 56.47 |
+| F3 | Stop CZK (24.500), vehicle CHF (0.9412), paid 1500.00 | rate 0.03841633, 57.62 |
+| F4 | Stop CHF, vehicle EUR | rate 1.06247344 |
 | F5 | Stop on a Sunday, rates up to Friday | Friday's rate, `fx_rate_date` = Friday |
 | F6 | Stop today before publication | Previous working day |
 | F7 | Newest rate 8 days old; currency not in the list | rate required |
@@ -568,13 +571,13 @@ Consumption (F = full, P = partial, odometer / litres):
 | C13 | Period borders: segment counted by its end anchor's local date | in exactly one period |
 | C14 | Void segment in a period | excluded from consumption, included in cost |
 | C15 | Two stops at the same time | stable order |
-| C16 | Cost per 100 km with a foreign-currency stop | uses `paid_total_car` |
+| C16 | Cost per 100 km with a foreign-currency stop | uses `paid_total_vehicle` |
 
 Odometer order (earlier stop a at 10000 km, later stop b at 11000 km, unless said):
 
 | # | Case | Expected |
 |---|---|---|
-| O1 | First stop of the car | in order |
+| O1 | First stop of the vehicle | in order |
 | O2 | 10500 between them | in order |
 | O3 | 9999.9; 11000.1 | conflict with a and b |
 | O4 | Only an earlier, only a later stop | conflict with that one, the other is none |
@@ -717,7 +720,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 - Linking: an identity is the pair (issuer, subject). It is linked to a user in exactly three ways: a logged-in
   user connects it in the settings; a person accepts an invitation with it; or `OIDC_SIGNUP=open` creates a new user
   at first login. **Never by matching email addresses.** *Why: an email claim must not take over an account.*
-- The identity provider only says who someone is. Roles and car access stay in Gefuel.
+- The identity provider only says who someone is. Roles and vehicle access stay in Gefuel.
 - Logout ends the Gefuel session only.
 
 ### Break-glass
@@ -736,7 +739,7 @@ edge cases; `testdata/calc/*.json` is the full list.
   users signed in with a password); only new password sign-ins of non-admins are refused.
 - `gefuel admin enable-password-login` sets `password_login` back to `all` from the host (audit log).
 - Admin user list (`/admin`, `GET /admin/users`, 100 per page in username order): role, disabled, the sign-in
-  methods (password, TOTP, number of linked identities) and the last activity; never anyone's cars. Admins can
+  methods (password, TOTP, number of linked identities) and the last activity; never anyone's vehicles. Admins can
   disable and enable a user (disabling ends their sessions), grant and remove admin rights, reset another user's
   password to a generated one-time password (shown once; must be changed at the next sign-in; ends their sessions
   and lifts their login pauses) and reset their TOTP. Not for other admins: the password and TOTP of another
@@ -773,7 +776,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 - A session of a user with `must_change_password` can only call "change password" and "log out"; this is enforced
   in the same central place as all access (section 7).
 - Wizard: 1. new password (and optionally a different username than `admin`), 2. instance name, language, default
-  currency, 3. TOTP (recommended, can be skipped), 4. connect single sign-on if configured, 5. first car (M1).
+  currency, 3. TOTP (recommended, can be skipped), 4. connect single sign-on if configured, 5. first vehicle (M1).
   Then `setup_completed_at` is set.
 - API (M0 step 10): step 1 is `POST /me/password` with an optional `new_username` (instance admins only); step 2
   is `PUT /admin/instance`; `POST /admin/setup/complete` sets `setup_completed_at`. `GET /me` says
@@ -819,7 +822,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 
 - Format `gfl_<prefix>_<secret>`, 32 random bytes; shown once; stored as SHA-256 with the prefix for lookup.
 - Always expiring (default 90 days, at most 1 year), revocable, with `last_used_at`.
-- Scopes such as `cars:read`, `stops:read`, `stops:write`, `widget:read`; optionally limited to one car. A token
+- Scopes such as `vehicles:read`, `stops:read`, `stops:write`, `widget:read`; optionally limited to one vehicle. A token
   can never do more than its user, never admin actions, never account changes.
 - Sent as `Authorization: Bearer`. Native apps get a `device` token through a login in the system browser (designed
   with the first native app).
@@ -832,34 +835,34 @@ edge cases; `testdata/calc/*.json` is the full list.
 
 | Action | Read-only | Member | Owner | Instance admin (not a member) |
 |---|---|---|---|---|
-| See the car, its stops and statistics; export | yes | yes | yes | no |
-| Add, edit, delete, restore stops (any stop of the car, not only one's own) | no | yes | yes | no |
-| Edit the car, plates | no | no | yes | no |
-| Share, change roles, remove members, transfer ownership, delete the car | no | no | yes | no |
-| Leave the car | yes | yes | after transferring | no |
+| See the vehicle, its stops and statistics; export | yes | yes | yes | no |
+| Add, edit, delete, restore stops (any stop of the vehicle, not only one's own) | no | yes | yes | no |
+| Edit the vehicle, plates | no | no | yes | no |
+| Share, change roles, remove members, transfer ownership, delete the vehicle | no | no | yes | no |
+| Leave the vehicle | yes | yes | after transferring | no |
 | Users, invitations to the instance, instance settings, audit log | no | no | no | yes |
 
-- An instance admin sees how many cars a user has, never their contents.
-- A user who owns cars cannot be deleted until the cars are transferred or deleted (`cars.owner_id` is
-  `ON DELETE RESTRICT`; a deleted car counts until it is purged).
-- Deleting a car (owner only) is soft: it disappears for every member at once, open invitations to it end, and
-  the default car of everyone who had it follows the rule in section 4.
+- An instance admin sees how many vehicles a user has, never their contents.
+- A user who owns vehicles cannot be deleted until the vehicles are transferred or deleted (`vehicles.owner_id` is
+  `ON DELETE RESTRICT`; a deleted vehicle counts until it is purged).
+- Deleting a vehicle (owner only) is soft: it disappears for every member at once, open invitations to it end, and
+  the default vehicle of everyone who had it follows the rule in section 4.
 
 ### One place that decides
 
 - Every `/api/v1` route is in one of three routers: `public` (a short, explicit list), `authenticated`, `admin`.
   A layer on the whole API rejects anything not in the public list without a valid principal.
 - Handlers get access through extractor types, so the check is in the function signature:
-  `CurrentUser`, `AdminUser`, and `CarAccess<Read>`, `CarAccess<Write>`, `CarAccess<Own>`.
-- All car data lives under `/api/v1/cars/{car_id}/...`. `CarAccess` loads the role of the principal for that car
-  from the view `car_access` (owner and members; deleted cars have no roles): no role gives **404** (the car's
-  existence is not revealed), a role that is too low gives 403. Writes that need the owner also filter on
+  `CurrentUser`, `AdminUser`, and `VehicleAccess<Read>`, `VehicleAccess<Write>`, `VehicleAccess<Own>`.
+- All vehicle data lives under `/api/v1/vehicles/{vehicle_id}/...`. `VehicleAccess` loads the role of the principal for
+  that vehicle from the view `vehicle_access` (owner and members; deleted vehicles have no roles): no role gives **404**
+  (the vehicle's existence is not revealed), a role that is too low gives 403. Writes that need the owner also filter on
   `owner_id`, so a transfer between the check and the write finds nothing.
-- Audit entries about cars name the car by ID and list changed field names only, never values: admins read the
-  audit log and must not see car contents.
-- Database functions for car data take a `CarAccess` value, not a bare car ID, and that value can only be created
-  by the extractor. Child rows are always fetched with `WHERE id = $1 AND car_id = $2`. *Why: a handler that forgot
-  the check does not compile, and an ID from another car finds nothing.*
+- Audit entries about vehicles name the vehicle by ID and list changed field names only, never values: admins read the
+  audit log and must not see vehicle contents.
+- Database functions for vehicle data take a `VehicleAccess` value, not a bare vehicle ID, and that value can only be
+  created by the extractor. Child rows are always fetched with `WHERE id = $1 AND vehicle_id = $2`. *Why: a handler that
+  forgot the check does not compile, and an ID from another vehicle finds nothing.*
 - Token scopes and `must_change_password` are checked in the same extractors.
 
 ### Invitations
@@ -868,8 +871,8 @@ edge cases; `testdata/calc/*.json` is the full list.
   use, revocable). The inviter shares it themselves (share sheet, QR code).
 - The token is in the URL fragment (`/invite#...`) and sent to the API in a request body. *Why: it never appears in
   proxy or server logs.*
-- Car invitation: created by the owner with a role (`member` or `read_only`). The page shows only the car's name,
-  the inviter's display name and the role. A logged-in user accepts with one tap.
+- Vehicle invitation: created by the owner with a role (`member` or `read_only`). The page shows only the vehicle's
+  name, the inviter's display name and the role. A logged-in user accepts with one tap.
 - Instance invitation: created by an admin, or by any user while `invite_new_users` is `everyone`; lets a new
   person create an account (password, or single sign-on when configured). Creating one needs the step-up; at
   most 20 open invitations per user; an optional note says who it is for. The link is shown once. Admins see and
@@ -900,18 +903,18 @@ edge cases; `testdata/calc/*.json` is the full list.
   revoked, expired or malformed token gets one answer (`404 invitation_invalid`); refusals are audited at most
   once a minute per network. The token is never written to logs or the audit log.
 - Setting `invite_new_users`: `admins` (default) or `everyone`. In M0 it decides who may create instance
-  invitations (above); with the car invitations (M1) `everyone` also lets a car invitation create the account,
-  while with `admins` a car invitation works only for people who already have an account.
+  invitations (above); with the vehicle invitations (M1) `everyone` also lets a vehicle invitation create the account,
+  while with `admins` a vehicle invitation works only for people who already have an account.
 - There is no user search or list for non-admins. *Why: no way to find out who has an account.*
 
 ### Tests that prove deny by default
 
 - A test walks every route in the OpenAPI document: without a principal, every route outside the public list
   answers 401. A new route is covered automatically.
-- For every car route: a logged-in user without a role gets 404, and each role gets exactly what the table above
+- For every vehicle route: a logged-in user without a role gets 404, and each role gets exactly what the table above
   says (generated from one matrix in the test code).
-- Child IDs from another car (stop of car B under car A's path) give 404.
-- Admin routes give 403 to non-admins; admins get 404 on other people's cars.
+- Child IDs from another vehicle (stop of vehicle B under vehicle A's path) give 404.
+- Admin routes give 403 to non-admins; admins get 404 on other people's vehicles.
 - A session with `must_change_password` or `totp_pending` is refused everywhere else (`totp_pending` may still
   log out).
 - The public list itself is compared against a fixed list in the test, so adding to it is a visible change.
@@ -941,31 +944,32 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### Routes
 
-`/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/cars`, `/cars/new`, `/cars/[id]`,
-`/cars/[id]/sharing`,
+`/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
+`/vehicles/[id]/sharing`,
 `/settings`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
-- The root layout loads `/api/v1/me`, `/api/v1/instance` and (signed in) `/api/v1/cars`, and redirects to `/login` or
-  `/setup`. This is convenience only; the server decides. Cars that could not be loaded are `null`, which the pages
-  show as an error, never as "no car".
-- Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the car
+- The root layout loads `/api/v1/me`, `/api/v1/instance` and (signed in) `/api/v1/vehicles`, and redirects to `/login`
+  or `/setup`. This is convenience only; the server decides. Vehicles that could not be loaded are `null`, which the
+  pages show as an error, never as "no vehicle".
+- Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the vehicle
   switcher. From 1100 px the same navigation stands at the side, plain for now: a detailed desktop design comes later.
-- "More" leads to the cars, the settings, the administration (admins only), the language and signing out.
-- The navigation is shown on the tabs and the pages below them (`/cars`, `/cars/[id]`, `/settings`, `/admin`), not on
-  the forms (`/add`, `/cars/new`) and the pages before the app starts (`/login`, `/setup`, `/password`, `/invite`). `src/lib/shell.ts`
-  decides it in one place.
+- "More" leads to the vehicles, the settings, the administration (admins only), the language and signing out.
+- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/settings`, `/admin`),
+  not on the forms (`/add`, `/vehicles/new`) and the pages before the app starts (`/login`, `/setup`, `/password`,
+  `/invite`). `src/lib/shell.ts` decides it in one place.
 - "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
-  that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/cars`,
-  `/settings` and `/admin` to `/more`, `/cars/[id]` and `/cars/new` to `/cars`, `/add` to the dashboard). The app
-  remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not change
-  where its "Back" leads. `/cars/new` returns to whatever page it was opened from. A view inside a page (an opened list item, such as a
-  user in the administration, the form or the delete question on a car's page, or the car sheet) is a history entry of its own, so the phone's back gesture and the
-  button lead to the same place.
-- After a version conflict the car's form merges field by field (`src/lib/cars/form.ts`): typed values stay, untouched
-  fields take the current value, both are named, and the next save sends the current version.
-- The active car is the account's default car (`default_car_id`); choosing one in the car sheet sets it with
-  `PATCH /me`. With several cars and no default the app asks and never guesses. *Why: a stop must not end up on the
-  wrong car.* Without an active car, or on a car the user may only read, the add button is dimmed (`aria-disabled`).
+  that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
+  `/settings` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
+  The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
+  change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. A view inside a page (an
+  opened list item, such as a user in the administration, the form or the delete question on a vehicle's page, or the
+  vehicle sheet) is a history entry of its own, so the phone's back gesture and the button lead to the same place.
+- After a version conflict the vehicle's form merges field by field (`src/lib/vehicles/form.ts`): typed values stay,
+  untouched fields take the current value (a fuel and its typed name together), both are named, and the next save sends the current version.
+- The active vehicle is the account's default vehicle (`default_vehicle_id`); choosing one in the vehicle sheet sets it
+  with `PATCH /me`. With several vehicles and no default the app asks and never guesses. *Why: a stop must not end up on
+  the wrong vehicle.* Without an active vehicle, or on a vehicle the user may only read, the add button is dimmed
+  (`aria-disabled`).
 
 ### Languages
 
@@ -979,11 +983,12 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 ### Design system
 
 - Own components in `src/lib/ui/`, styled with CSS custom properties (colour, spacing, radius, type scale) and
-  presentational only: texts, resolved addresses and callbacks come from the caller. Shell: tab bar, top bar, car
-  pill, car sheet, sheet, update notice. Content: hero card, stat tile, sparkline tile, list group with cells, month
+  presentational only: texts, resolved addresses and callbacks come from the caller. Shell: tab bar, top bar, vehicle
+  pill, vehicle sheet, sheet, update notice. Content: hero card, stat tile, sparkline tile, list group with cells, month
   header, stop row, status pill (value, partial, pending), empty state, info card, notice (error, warning, info).
-  Forms: button, text field, select field (native picker, for rare choices), disclosure (optional fields), number row, segmented control, switch row, form footer with the calculated value. The
-  toast comes with the first step that needs it (undo, M1 step 7).
+  Forms: button, text field, select field (native picker, for a fixed list), segmented control (two or three options in
+  one line), disclosure (optional fields), number row, switch row, form footer with the calculated value. The toast
+  comes with the first step that needs it (undo, M1 step 7).
 - System font stack. *Why: looks native on each platform and loads no font.*
 - **Tokens** live in `src/app.css` only, in groups: accent, neutrals, finish, fonts and type scale, spacing, shape,
   phone rules. Everything teal derives from `--accent` (`color-mix()`; the second gradient colour is the accent
@@ -1012,7 +1017,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   `type="number"`. *Why: `type="number"` rejects the decimal comma in some browser and language combinations.*
 - Accepts comma and point as decimal separator; grouping characters are removed; the value is a decimal string that
   goes into the BigInt fixed-point type. Too many decimals are refused while typing.
-- The optional numbers of a car use the plain text field with the same rules (`src/lib/number.ts`; with at most two
+- The optional numbers of a vehicle use the plain text field with the same rules (`src/lib/number.ts`; with at most two
   decimals, a separator before exactly three digits groups thousands).
 - `enterkeyhint` moves through the form (litres, price, odometer, save). Date and time use the native picker.
 
@@ -1039,14 +1044,14 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### Offline queue for fuel stops
 
-- IndexedDB stores: `outbox` (stops waiting to be sent) and `cache` (the user, cars, recent stops, last odometer,
+- IndexedDB stores: `outbox` (stops waiting to be sent) and `cache` (the user, vehicles, recent stops, last odometer,
   last exchange rates) so the form can prefill, check and calculate offline.
 - Offline scope in M1: **creating** fuel stops. Editing and deleting need a connection. *Why: creates cannot
   conflict with each other; this keeps the rules small.*
-- Create: the client makes a UUIDv7 and sends `POST /api/v1/cars/{car}/fuel-stops` with it. The same ID again
+- Create: the client makes a UUIDv7 and sends `POST /api/v1/vehicles/{vehicle}/fuel-stops` with it. The same ID again
   returns the stored stop and changes nothing (idempotent), so a retry after a lost answer is safe. The other
   answers for a known ID are in section 4 ("Writing fuel stops").
-- Sync runs when the app starts, comes to the foreground or goes online, and by a "sync now" button; one car's
+- Sync runs when the app starts, comes to the foreground or goes online, and by a "sync now" button; one vehicle's
   stops in time order. (Background Sync is not available on iOS, so the app does it itself.)
 
 | Server answer | What the client does |
@@ -1172,14 +1177,14 @@ Each step is one local branch, squash-merged after `./dev ci` passes.
 | 17 | PWA: manifest, icons, service worker with update prompt | Installable; opens offline to the shell; no `/api` in any cache |
 | 18 | `release.yml`, `rebuild.yml`, changelog, first tag `v0.1.0` | Multi-arch image on GHCR; the empty app runs behind its public address with OIDC |
 
-M1 then starts with the consumption and currency functions (tables C and F), the car and stop tables, and the
+M1 then starts with the consumption and currency functions (tables C and F), the vehicle and stop tables, and the
 quick-fill form.
 
 ## 12. Decisions of 2026-12-20 (were open questions)
 
 1. Dependabot: alerts only, no update pull requests; `./dev outdated` instead (section 9).
 2. A stop without odometer counts its litres in its segment and is only not a measuring point (section 5).
-3. A car's currency can be changed only while the car has no stops; every stop keeps its own currency.
+3. A vehicle's currency can be changed only while the vehicle has no stops; every stop keeps its own currency.
 4. The amount paid can be typed instead of calculated (section 5).
 5. A login through the identity provider does not ask for Gefuel's TOTP.
 6. Sessions: 30 days without use, 180 days at most.
@@ -1195,36 +1200,37 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 | # | Step | Done when |
 |---|---|---|
 | 1 | Consumption and currency functions in `gefuel-calc` and `frontend/src/lib/calc`, test vectors in `testdata/calc/` | Tables C1 to C17 and F1 to F9 pass in Rust and TypeScript; the property test (insertion order never changes results) runs |
-| 2 | Cars backend: migration (`cars`, `car_plates`, `car_members`; foreign keys for `users.default_car_id` and `invitations.car_id` while the tables are empty), `CarAccess<Read/Write/Own>` reading owner and members, car API (create, list, edit, delete, plates; currency locked once a car has stops; currency inherited from the user's default, else the instance's), default car (any car the user can see, owned or shared; a user with exactly one car has it as default automatically) and `PATCH /me` for the user's defaults; what happens to the default car when its car is deleted, left or the membership removed | API tests incl. the generated access matrix of section 7 with members seeded directly (no role: 404, role too low: 403) |
-| 3 | Design: mockups of the main screens (dashboard, quick-fill form, history, car switcher, tab bar) in two or three directions; runs in parallel to steps 1 and 2, the owner chooses | A chosen direction with tokens (colour, type scale, spacing, radius) and component list, written into [ux.md](ux.md) |
-| 4a | App shell in the chosen look: tab bar (dashboard, history, add, statistics as a placeholder until M3, more), top bar with the car switcher, side navigation from 1100 px, the components (section 8), the M0 pages restyled | Browser tests: navigation on all projects, axe, 44 px check |
-| 4b | Car pages `/cars`, `/cars/[id]`, the empty state on the dashboard and `/add` for a user without any car (invited users never see the wizard): "add your own car" or wait for a shared one, which then appears by itself; no car is forced, the wizard's "first car" page, settings for default car and currency | Browser tests: a new user adds a car from the empty state; the wizard's car page |
-| 5 | Fuel stops API: migration (`fuel_stops`, every `CHECK` final; `fx_source` includes `ecb` from the start), create with a client UUIDv7 (idempotent; the same ID with another body, car or user, or for a deleted stop, gets a defined answer), list, get, edit (`version` conflicts), delete (soft) and restore, odometer order check, pricing with coupon and typed paid amount, typed exchange rate, fuel type, station (text; optional coordinates), tags, note, consumption per stop | API tests for every rule of section 5 through the API, the idempotency cases, version conflict, child IDs of another car give 404 |
+| 2 | Vehicles backend: migration (`vehicles`, `vehicle_plates`, `vehicle_members`; foreign keys for `users.default_vehicle_id` and `invitations.vehicle_id` while the tables are empty), `VehicleAccess<Read/Write/Own>` reading owner and members, vehicle API (create, list, edit, delete, plates; currency locked once a vehicle has stops; currency inherited from the user's default, else the instance's), default vehicle (any vehicle the user can see, owned or shared; a user with exactly one vehicle has it as default automatically) and `PATCH /me` for the user's defaults; what happens to the default vehicle when its vehicle is deleted, left or the membership removed | API tests incl. the generated access matrix of section 7 with members seeded directly (no role: 404, role too low: 403) |
+| 3 | Design: mockups of the main screens (dashboard, quick-fill form, history, vehicle switcher, tab bar) in two or three directions; runs in parallel to steps 1 and 2, the owner chooses | A chosen direction with tokens (colour, type scale, spacing, radius) and component list, written into [ux.md](ux.md) |
+| 4a | App shell in the chosen look: tab bar (dashboard, history, add, statistics as a placeholder until M3, more), top bar with the vehicle switcher, side navigation from 1100 px, the components (section 8), the M0 pages restyled | Browser tests: navigation on all projects, axe, 44 px check |
+| 4b | Vehicle pages `/vehicles`, `/vehicles/[id]`, the empty state on the dashboard and `/add` for a user without any vehicle (invited users never see the wizard): "add your own vehicle" or wait for a shared one, which then appears by itself; no vehicle is forced, the wizard's "first vehicle" page, settings for default vehicle and currency | Browser tests: a new user adds a vehicle from the empty state; the wizard's vehicle page |
+| 5 | Fuel stops API: migration (`fuel_stops`, every `CHECK` final; `fx_source` includes `ecb` from the start), create with a client UUIDv7 (idempotent; the same ID with another body, vehicle or user, or for a deleted stop, gets a defined answer), list, get, edit (`version` conflicts), delete (soft) and restore, odometer order check, pricing with coupon and typed paid amount, typed exchange rate, fuel type, station (text; optional coordinates), tags, note, consumption per stop | API tests for every rule of section 5 through the API, the idempotency cases, version conflict, child IDs of another vehicle give 404 |
+| 5b | "Vehicle" instead of "car" everywhere (database, API, routes, code), vehicle type with its icons, native pickers with a typed name for another fuel | Tests update a 0.1.3 database and run statements of 0.1.3 on the new schema; API, `CHECK` and form tests for `vehicle_type` and `fuel_type_other`; the form at 320 px and with 200 % text |
 | 6 | Quick-fill form `/add`: number fields, date and time prefilled, last odometer as hint, full/partial, coupon, typed paid amount, currency and rate, plausibility warnings, confirmation with the consumption since the last full tank; an unsent form is kept as a local draft with a retry on network errors | Browser test of the whole flow with a tap count (fixed upper bound), both languages; the draft survives a failed save |
 | 7 | History and detail: `/history` as tiles (newest first, consumption per anchor), `/history/[id]` edit with the extra fields (fuel type, station with "use my location" for the coordinates, tags, note), delete with undo, "missed previous stop" and "odometer unknown" | Browser tests: edit, delete and undo, flagged and unknown-odometer stops change the consumption as in C4 to C7 |
-| 8 | Summary endpoint per car (period averages as in C12 to C14, cost per 100 km, last stop, days since it) and the dashboard's fixed tiles with the add button | API test against the calc vectors; browser test with seeded stops |
+| 8 | Summary endpoint per vehicle (period averages as in C12 to C14, cost per 100 km, last stop, days since it) and the dashboard's fixed tiles with the add button | API test against the calc vectors; browser test with seeded stops |
 | 9 | `./dev migrate-check` (a dump restored into a throwaway database, migrations run), release 0.2.0, update of the homelab instance | migrate-check passes on a copy of the real data; the previous release starts on the new schema; real stops can be logged on the phone |
 
 **Release 0.3.0: family sharing**
 
 | # | Step | Done when |
 |---|---|---|
-| 10 | Sharing API: car invitations (role `member` or `read_only`), accept, change roles, remove, leave, transfer ownership, `invite_new_users = everyone` for car invitations, audit; open car invitations become void when the car is deleted or its owner changes | API tests for every invitation rule of section 7 and the void rules |
-| 11 | Sharing UI: `/cars/[id]/sharing`, link and QR code, the car variant of `/invite`, write actions hidden for read-only members, the dialog for `409` version conflicts | Browser test: share a car, the other user logs a stop; a read-only member sees no edit buttons |
-| 12 | Release 0.3.0 | Shared cars work on the instance |
+| 10 | Sharing API: vehicle invitations (role `member` or `read_only`), accept, change roles, remove, leave, transfer ownership, `invite_new_users = everyone` for vehicle invitations, audit; open vehicle invitations become void when the vehicle is deleted or its owner changes | API tests for every invitation rule of section 7 and the void rules |
+| 11 | Sharing UI: `/vehicles/[id]/sharing`, link and QR code, the vehicle variant of `/invite`, write actions hidden for read-only members, the dialog for `409` version conflicts | Browser test: share a vehicle, the other user logs a stop; a read-only member sees no edit buttons |
+| 12 | Release 0.3.0 | Shared vehicles work on the instance |
 
 **Release 0.4.0: background jobs, exchange rates, offline, export (end of M1)**
 
 | # | Step | Done when |
 |---|---|---|
-| 13 | Job runner (Tokio task with a PostgreSQL advisory lock), the purge of deleted cars and stops after 30 days, ECB exchange rates (`exchange_rates`, daily file, 90-day file at first start, full history on demand, `FX_PROVIDER`, newest rate up to 7 days back, `fx_rate_required`) | Tests for the purge and for F5 to F7 against stored rates; the fetcher is tested against saved ECB files, never the network |
-| 14 | Offline: IndexedDB cache and outbox, sync state machine (section 8 table, incl. 403 and 404 for a car one was removed from), "not synced yet" icon and count, provisional consumption, warning on logout with a full outbox, `navigator.storage.persist()` | Vitest for the state machine (`fake-indexeddb`); browser test: create offline, go online, the stop syncs once |
-| 15 | Export: CSV per car and full JSON backup (format version, explicit units), from the settings | Golden-file tests of both formats; the JSON backup validates against its schema |
+| 13 | Job runner (Tokio task with a PostgreSQL advisory lock), the purge of deleted vehicles and stops after 30 days, ECB exchange rates (`exchange_rates`, daily file, 90-day file at first start, full history on demand, `FX_PROVIDER`, newest rate up to 7 days back, `fx_rate_required`) | Tests for the purge and for F5 to F7 against stored rates; the fetcher is tested against saved ECB files, never the network |
+| 14 | Offline: IndexedDB cache and outbox, sync state machine (section 8 table, incl. 403 and 404 for a vehicle one was removed from), "not synced yet" icon and count, provisional consumption, warning on logout with a full outbox, `navigator.storage.persist()` | Vitest for the state machine (`fake-indexeddb`); browser test: create offline, go online, the stop syncs once |
+| 15 | Export: CSV per vehicle and full JSON backup (format version, explicit units), from the settings | Golden-file tests of both formats; the JSON backup validates against its schema |
 | 16 | Release 0.4.0 | M1 is done once real stops have been logged for two weeks |
 
 Notes:
 
-- Units stay km and litres (section 4); `cars.distance_unit` and `volume_unit` are left out until other units come.
-- Car photos (`car_photos`) wait until after M1; the car pages show the placeholder.
+- Units stay km and litres (section 4); `vehicles.distance_unit` and `volume_unit` are left out until other units come.
+- Vehicle photos (`vehicle_photos`) wait until after M1; the vehicle pages show the placeholder.
 - The JSON backup's round trip (export, wipe, import) needs the import, so its test comes with M4; step 15 fixes the
   format.

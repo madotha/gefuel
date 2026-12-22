@@ -77,7 +77,7 @@ pub enum ApiError {
     #[error("version conflict")]
     VersionConflict(Box<serde_json::Value>),
     /// A fuel stop's odometer does not lie between the nearest earlier and
-    /// later stop of the car. The answer names both, so the form can say what
+    /// later stop of the vehicle. The answer names both, so the form can say what
     /// is wrong.
     #[error("odometer out of order")]
     OdometerOutOfOrder(Box<OdometerNeighbours>),

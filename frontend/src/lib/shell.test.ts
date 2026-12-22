@@ -8,8 +8,8 @@ describe('navigation of the app shell', () => {
 			'/history',
 			'/stats',
 			'/more',
-			'/cars',
-			'/cars/0190f5d4',
+			'/vehicles',
+			'/vehicles/0190f5d4',
 			'/settings',
 			'/admin'
 		]) {
@@ -20,7 +20,7 @@ describe('navigation of the app shell', () => {
 	it('hides on the form and on the pages before the app starts', () => {
 		for (const path of [
 			'/add',
-			'/cars/new',
+			'/vehicles/new',
 			'/login',
 			'/setup',
 			'/password',
@@ -40,7 +40,7 @@ describe('navigation of the app shell', () => {
 		expect(currentTab('/', '/')).toBe('page');
 		expect(currentTab('/more', '/more')).toBe('page');
 		expect(currentTab('/more', '/settings')).toBe('true');
-		expect(currentTab('/more', '/cars/0190f5d4')).toBe('true');
+		expect(currentTab('/more', '/vehicles/0190f5d4')).toBe('true');
 		expect(currentTab('/', '/settings')).toBeUndefined();
 	});
 });

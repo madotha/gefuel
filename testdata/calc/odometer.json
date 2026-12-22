@@ -1,7 +1,7 @@
 {
-	"description": "Odometer order vectors (concept/architecture.md, section 5, table O). 'stops': the car's stops in any order (id, occurred_at as RFC 3339, odometer_km as a string or null: unknown). 'stop': the stop being saved; an entry of 'stops' with its id is skipped (an edit). Output: 'ok' true, or 'conflict' with the ids of the nearest earlier (previous) and later (next) stop with a known odometer, null when there is none. Both implementations also run every case with the stops reversed.",
+	"description": "Odometer order vectors (concept/architecture.md, section 5, table O). 'stops': the vehicle's stops in any order (id, occurred_at as RFC 3339, odometer_km as a string or null: unknown). 'stop': the stop being saved; an entry of 'stops' with its id is skipped (an edit). Output: 'ok' true, or 'conflict' with the ids of the nearest earlier (previous) and later (next) stop with a known odometer, null when there is none. Both implementations also run every case with the stops reversed.",
 	"cases": [
-		{ "id": "O1", "name": "the first stop of a car", "stops": [], "stop": { "id": "x", "occurred_at": "2026-01-05T08:00:00Z", "odometer_km": "10000.0" }, "ok": true },
+		{ "id": "O1", "name": "the first stop of a vehicle", "stops": [], "stop": { "id": "x", "occurred_at": "2026-01-05T08:00:00Z", "odometer_km": "10000.0" }, "ok": true },
 		{
 			"id": "O2",
 			"name": "between its neighbours",

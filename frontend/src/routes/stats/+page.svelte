@@ -1,5 +1,5 @@
 <script lang="ts">
-	import CarSwitcher from '#lib/cars/CarSwitcher.svelte';
+	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { InfoCard, TopBar } from '#lib/ui/index.ts';
 
@@ -10,7 +10,7 @@
 	<main class="page">
 		<TopBar title={m.nav_stats()}>
 			{#snippet leading()}
-				<CarSwitcher cars={data.cars} defaultId={data.me?.default_car_id} />
+				<VehicleSwitcher vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 			{/snippet}
 		</TopBar>
 		<InfoCard icon="chart" title={m.add_coming_title()} text={m.stats_coming()} />

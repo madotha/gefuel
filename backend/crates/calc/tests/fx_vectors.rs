@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use gefuel_calc::{EurRate, convert_to_car, resolve_fx};
+use gefuel_calc::{EurRate, convert_to_vehicle, resolve_fx};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use time::Date;
@@ -30,10 +30,10 @@ struct Case {
 #[serde(deny_unknown_fields)]
 struct Input {
     stop_currency: String,
-    car_currency: String,
+    vehicle_currency: String,
     local_date: String,
     paid_total: String,
-    car_decimals: u32,
+    vehicle_decimals: u32,
     typed_rate: Option<String>,
     rates: Vec<RateRow>,
 }
@@ -87,7 +87,7 @@ fn fx_vectors() {
             .collect();
         let got = match resolve_fx(
             &input.stop_currency,
-            &input.car_currency,
+            &input.vehicle_currency,
             date(&input.local_date),
             input.typed_rate.as_deref().map(dec),
             &rates,
@@ -100,9 +100,9 @@ fn fx_vectors() {
                     fx.rate_date.map(|d| d.to_string()),
                 ),
                 (
-                    "paid_total_car".to_owned(),
+                    "paid_total_vehicle".to_owned(),
                     Some(
-                        convert_to_car(dec(&input.paid_total), fx.rate, input.car_decimals)
+                        convert_to_vehicle(dec(&input.paid_total), fx.rate, input.vehicle_decimals)
                             .to_string(),
                     ),
                 ),

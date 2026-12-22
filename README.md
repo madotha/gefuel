@@ -7,7 +7,7 @@
 
 # Gefuel
 
-**Your fuel log, quick at the pump: what your car really costs, on your own server.**
+**Your fuel log, quick at the pump: what your vehicle really costs, on your own server.**
 
 [![Checks](https://img.shields.io/github/actions/workflow/status/madotha/gefuel/checks.yml?branch=main&label=checks)](https://github.com/madotha/gefuel/actions/workflows/checks.yml) [![Docker image](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](deploy/compose.yaml) [![Rust](https://img.shields.io/badge/rust-axum-CE422B?logo=rust&logoColor=white)](backend) [![SvelteKit](https://img.shields.io/badge/sveltekit-PWA-FF3E00?logo=svelte&logoColor=white)](frontend) [![License](https://img.shields.io/github/license/madotha/gefuel)](LICENSE)
 
@@ -15,8 +15,8 @@
 
 </div>
 
-Gefuel is a self-hosted, phone-first app for logging fuel stops and keeping an eye on what a car really costs: fuel
-prices, consumption and other car expenses. Logging a stop at the pump takes seconds; the statistics are there when
+Gefuel is a self-hosted, phone-first app for logging fuel stops and keeping an eye on what a vehicle really costs: fuel
+prices, consumption and other vehicle expenses. Logging a stop at the pump takes seconds; the statistics are there when
 you sit down for them. In German and English.
 
 > 🚧 **Early stage:** version 0.1 is the foundation (sign-in, users and invitations, single sign-on, the
@@ -32,8 +32,8 @@ Planned for the first release; what is already built is marked ✅.
   rate limits, a setup wizard on the first start.
 - **A stop in seconds:** litres, price and odometer on one phone screen, with coupons and other currencies.
 - **Numbers you can trust:** exact decimals everywhere; consumption only between two full tanks.
-- **Statistics:** price per litre over time, consumption, how often you fuel, costs per month and per car.
-- **Shared cars:** invite others in your household to the same car.
+- **Statistics:** price per litre over time, consumption, how often you fuel, costs per month and per vehicle.
+- **Shared vehicles:** invite others in your household to the same vehicle.
 - ✅ **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
 - ✅ **On your phone:** installs as an app on the home screen, light and dark.
 - **Dashboards:** a read-only API for tiles such as Homepage (days since the last stop, price, litres).

@@ -24,7 +24,6 @@ use crate::{
 
 mod admin;
 mod auth_routes;
-mod cars;
 pub mod extract;
 mod fuel_stops;
 mod health;
@@ -34,6 +33,7 @@ pub mod me;
 mod oidc;
 pub mod totp;
 mod users;
+mod vehicles;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -52,8 +52,8 @@ mod users;
         (name = "auth", description = "Login (password, then TOTP if it is on; or single sign-on) and logout"),
         (name = "me", description = "The signed-in user's account, sessions, second factor and single sign-on links"),
         (name = "invitations", description = "Invitation links that let a new person create an account"),
-        (name = "cars", description = "The user's cars (owned or shared) and their plates; access per car role"),
-        (name = "fuel-stops", description = "The fuel stops of a car, with the consumption each full stop closes"),
+        (name = "vehicles", description = "The user's vehicles (owned or shared) and their plates; access per vehicle role"),
+        (name = "fuel-stops", description = "The fuel stops of a vehicle, with the consumption each full stop closes"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
 )]
@@ -101,11 +101,11 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(oidc::unlink))
         .routes(routes!(invitations::create, invitations::list))
         .routes(routes!(invitations::revoke))
-        // Car routes: `CarAccess` decides per car (no role 404, too low 403).
-        .routes(routes!(cars::list, cars::create))
-        .routes(routes!(cars::show, cars::update, cars::remove))
-        .routes(routes!(cars::plates, cars::add_plate))
-        .routes(routes!(cars::update_plate, cars::delete_plate))
+        // Vehicle routes: `VehicleAccess` decides per vehicle (no role 404, too low 403).
+        .routes(routes!(vehicles::list, vehicles::create))
+        .routes(routes!(vehicles::show, vehicles::update, vehicles::remove))
+        .routes(routes!(vehicles::plates, vehicles::add_plate))
+        .routes(routes!(vehicles::update_plate, vehicles::delete_plate))
         .routes(routes!(fuel_stops::list, fuel_stops::create))
         .routes(routes!(
             fuel_stops::show,

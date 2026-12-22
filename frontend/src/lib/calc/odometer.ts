@@ -1,5 +1,5 @@
 /**
- * Odometer order of a car's stops (concept/architecture.md, section 5, "Odometer order").
+ * Odometer order of a vehicle's stops (concept/architecture.md, section 5, "Odometer order").
  *
  * Mirrors `backend/crates/calc/src/odometer.rs` one to one:
  *
@@ -30,8 +30,8 @@ export interface OdometerOutOfOrder {
 type Known = OdometerStop & { odometerKm: Decimal };
 
 /**
- * Checks `stop` against the car's other stops (not deleted, in any order); null: in order. An
- * entry with the id of `stop` itself is skipped, so an edit can pass all stops of the car.
+ * Checks `stop` against the vehicle's other stops (not deleted, in any order); null: in order. An
+ * entry with the id of `stop` itself is skipped, so an edit can pass all stops of the vehicle.
  */
 export function checkOdometerOrder(
 	stops: readonly OdometerStop[],

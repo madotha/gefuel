@@ -4,10 +4,10 @@ declare global {
 		interface PageState {
 			/** The user an admin opened in the administration (shallow routing, so the back gesture returns to the list). */
 			user?: string;
-			/** The car sheet is open (shallow routing, so the back gesture closes it). */
-			carSheet?: boolean;
-			/** What is open on a car's page (shallow routing, so the back gesture closes it). */
-			car?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
+			/** The vehicle sheet is open (shallow routing, so the back gesture closes it). */
+			vehicleSheet?: boolean;
+			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
+			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
 		}
 	}
 }

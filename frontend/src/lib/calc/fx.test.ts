@@ -3,17 +3,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { dec, formatDecimal } from './decimal.ts';
-import { convertToCar, crossRate, resolveFx, validateFxRate } from './fx.ts';
+import { convertToVehicle, crossRate, resolveFx, validateFxRate } from './fx.ts';
 
 interface Case {
 	id: string;
 	name: string;
 	input: {
 		stop_currency: string;
-		car_currency: string;
+		vehicle_currency: string;
 		local_date: string;
 		paid_total: string;
-		car_decimals: number;
+		vehicle_decimals: number;
 		typed_rate?: string;
 		rates: { rate_date: string; currency: string; eur_rate: string }[];
 	};
@@ -28,7 +28,7 @@ const vectors: { cases: Case[] } = JSON.parse(
 function run({ input }: Case) {
 	const result = resolveFx(
 		input.stop_currency,
-		input.car_currency,
+		input.vehicle_currency,
 		input.local_date,
 		input.typed_rate === undefined ? null : dec(input.typed_rate),
 		input.rates.map((r) => ({
@@ -44,8 +44,8 @@ function run({ input }: Case) {
 			fx_rate: formatDecimal(fx.rate),
 			fx_source: fx.source,
 			fx_rate_date: fx.rateDate,
-			paid_total_car: formatDecimal(
-				convertToCar(dec(input.paid_total), fx.rate, input.car_decimals)
+			paid_total_vehicle: formatDecimal(
+				convertToVehicle(dec(input.paid_total), fx.rate, input.vehicle_decimals)
 			)
 		}
 	};
@@ -71,7 +71,7 @@ describe('currency steps', () => {
 	it('computes cross rates and conversions', () => {
 		expect(formatDecimal(crossRate(dec('24.500'), dec('0.9412')))).toBe('0.03841633');
 		expect(formatDecimal(crossRate(dec('0.9412'), dec('1')))).toBe('1.06247344');
-		expect(formatDecimal(convertToCar(dec('1.00'), dec('0.125'), 2))).toBe('0.13');
+		expect(formatDecimal(convertToVehicle(dec('1.00'), dec('0.125'), 2))).toBe('0.13');
 	});
 
 	it('checks typed rates', () => {

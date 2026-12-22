@@ -15,12 +15,12 @@
 
 - The dashboard shows the last stop; a history lists all stops as tiles.
 - Tap a tile to open, edit or delete it; a delete can be undone.
-- Members edit and delete every stop of a shared car, not only their own.
+- Members edit and delete every stop of a shared vehicle, not only their own.
 
-## Cars
+## Vehicles
 
-- The active car is shown in the top bar; tap it to switch or open the car overview.
-- From there: add, edit, delete a car and set the default car.
+- The active vehicle is shown in the top bar; tap it to switch or open the vehicle overview.
+- From there: add, edit, delete a vehicle and set the default vehicle.
 - Required: name, fuel type; the currency is prefilled. Everything else optional (see [data-model.md](data-model.md)).
 
 ## Statistics

@@ -9,7 +9,7 @@
 		/** The button at the start of the bar goes up one level. */
 		onback?: () => void;
 		backLabel?: string;
-		/** Start of the bar instead of the back button: the car switcher. */
+		/** Start of the bar instead of the back button: the vehicle switcher. */
 		leading?: Snippet;
 	}
 
