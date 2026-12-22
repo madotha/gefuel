@@ -156,6 +156,7 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
 | `./dev upgrade-check [version] [image]` | The update from the previous release and the way back, with made-up data (section 4, "Migrations") |
 | `./dev migrate-check <dump> [image]` | Restores a dump into a throwaway database, starts this checkout's image on it (which runs the migrations) and checks health, row counts and constraints (section 4, "Migrations"; real data stays local) |
+| `./dev queue` | Who has the machine-wide build lock and who waits (first come, first served); fails when someone waits longer than 30 minutes |
 | `./dev hooks` | Installs the pre-push hook (copy of `scripts/hooks/pre-push`; a different existing hook is kept as `pre-push.bak`) |
 | `./dev build` | Rebuilds the tool images (done on demand by `ci`) |
 
