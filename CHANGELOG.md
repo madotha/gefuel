@@ -70,7 +70,11 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 
 - All texts say "Fahrzeug" / "vehicle" instead of "Auto" / "car", and so do the API, the routes and the
   database: Gefuel is also for motorbikes, mopeds and others. The columns that 0.1.x prepared for cars stay
-  unused for now, so 0.1.3 still works on the new schema.
+  unused for now.
+- Going back to the previous release works from this version on: the app ignores migrations a later version has
+  applied (and logs that the database is newer) instead of refusing to start; a changed known migration still stops
+  it. Before updating from 0.1.x, take a backup: 0.1.0 to 0.1.3 do not start on the updated database, so the way
+  back to them is that dump.
 - "Back" in the settings and the administration is now at the top and leads to the tab the page was opened from.
 
 ## [0.1.3] - 2026-12-21

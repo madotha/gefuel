@@ -76,7 +76,9 @@ Checks
                   database, fills it through its API with made-up data (two users, an
                   open and a used invitation), starts this checkout's image on the same
                   database and checks data, sessions and sign-in; then the previous
-                  image again, which must still start and work (the way back)
+                  image again, which must still start and work (the way back).
+                  Known exception: 0.1.0 to 0.1.3 refuse newer migrations; for them
+                  exactly that refusal is expected, and the result line says so
   migrate-check <dump> [image]
                   Tries this checkout's migrations on a backup: restores the dump into a
                   throwaway database, starts this checkout's image on it and checks
@@ -675,9 +677,14 @@ previous_release() {
     | grep -vxF "v${own%-dev}" | sed -n '1s/^v//p'
 }
 
+# Releases that refuse a database with newer migrations (their migrator lacked
+# ignore_missing; fixed in 0.2.0): the way back to them is the dump from before the
+# update. A closed list: every release from 0.2.0 on must start.
+refuses_newer_database() { [[ "$1" =~ ^0\.1\.[0-3]$ ]]; }
+
 # ./dev upgrade-check [version] [image]: see the help.
 upgrade_check() {
-  local version="${1:-}" image="${2:-}" failed=0 started=$SECONDS previous
+  local version="${1:-}" image="${2:-}" failed=0 started=$SECONDS previous UPGRADE_NOTE=""
   version="${version#v}"
   if [[ -z "$version" ]]; then
     version="$(previous_release || true)"
@@ -700,11 +707,12 @@ upgrade_check() {
   upgrade_check_run "$version" "$previous" "$image" || failed=1
   throwaway_remove
   [[ $failed -eq 0 ]] || { echo "upgrade-check: FAILED (from $version, $((SECONDS - started)) s)" >&2; return 1; }
-  echo "upgrade-check: passed (from $version, $((SECONDS - started)) s)"
+  echo "upgrade-check: passed (from $version, $((SECONDS - started)) s)$UPGRADE_NOTE"
 }
 
+# Sets UPGRADE_NOTE when the way back is the documented exception.
 upgrade_check_run() { # <version> <previous image> <new image>
-  local failed=0 url=http://localhost:8080 rows_before rows_after done_before done_after
+  local failed=0 url=http://localhost:8080 rows_before rows_after done_before done_after first known=0
   echo "==> upgrade-check: release $1 on an empty database, filled through its API"
   throwaway_start upgrade-check || return 1
   if ! throwaway_app "$2"; then
@@ -732,15 +740,27 @@ upgrade_check_run() { # <version> <previous image> <new image>
     throwaway_check upgrade-api.sh verify "$url" /state || failed=1
     return "$failed"
   fi
-  printf '%s\n' "  FAIL release $1 does not start on the updated database:" "$APP_ERROR" >&2
-  # Still a failure, but worth knowing why: does it only refuse the record of migrations
-  # it does not know, or can it not work with the new schema either?
+  # The documented exception: exactly this refusal, about the first new migration.
+  first="$(grep -vxF "$done_before" <<<"$done_after" | sed -n 1p || true)"
+  if refuses_newer_database "$1" && [[ -n "$first" && "$(count_lines "$APP_ERROR")" == 1 ]] \
+    && grep -qF "\"error\":\"migration $first was previously applied but is missing in the resolved migrations\"" <<<"$APP_ERROR"; then
+    known=1
+    echo "  note release $1 refuses a database with newer migrations, as documented (0.1.0 to 0.1.3)"
+  else
+    printf '%s\n' "  FAIL release $1 does not start on the updated database:" "$APP_ERROR" >&2
+  fi
+  # Does it only refuse the record of migrations it does not know, or can it not work
+  # with the new schema either? The second is a failure for every release.
   echo "==> upgrade-check: why? release $1 again, with the new migrations struck from the record"
   throwaway_sql "DELETE FROM _sqlx_migrations WHERE version NOT IN (${done_before//$'\n'/,})" || return 1
   if ! throwaway_app "$2"; then
     printf '%s\n' "  It fails then too: the new schema itself does not suit release $1." "$APP_ERROR" >&2
   elif throwaway_check smoke.sh "$url" && throwaway_check upgrade-api.sh verify "$url" /state; then
-    echo "  It works then: the new schema suits release $1, only its migrator refuses to start." >&2
+    echo "  It works then: the new schema suits release $1, only its migrator refuses to start."
+    if [[ $known -eq 1 ]]; then
+      UPGRADE_NOTE="; NO way back to $1 without the dump from before the update (known: 0.1.0 to 0.1.3 refuse newer migrations)"
+      return "$failed"
+    fi
   else
     echo "  It starts then, but does not work: the new schema itself does not suit release $1." >&2
   fi

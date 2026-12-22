@@ -17,8 +17,8 @@
 - Instances follow a major-version image tag, so a breaking release never arrives with a plain pull.
 - An update is safe to try and to take back: the previous release must start on the updated database.
   `./dev upgrade-check` (part of `./dev ci`) proves both ways with made-up data.
-  Exception: releases 0.1.0 to 0.1.3 refuse a database with newer migrations; going back to them means restoring the
-  dump from before the update.
+  This holds from 0.2.0 on. Exception: 0.1.0 to 0.1.3 refuse a database with newer migrations, so going back from
+  0.2.0 to 0.1.3 needs the dump from before the update: take one right before updating.
 
 ### Try an update on a copy of the real data
 

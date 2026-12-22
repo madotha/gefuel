@@ -477,3 +477,41 @@ async fn release_0_1_3_works_on_the_new_schema(pool: PgPool) {
     .unwrap();
     assert_eq!(revoked.rows_affected(), 2);
 }
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_database_with_newer_migrations_is_accepted(pool: PgPool) {
+    gefuel::db::migrate(&pool).await.unwrap();
+    let none: [i64; 0] = [];
+    assert_eq!(gefuel::db::unknown_migrations(&pool).await.unwrap(), none);
+
+    let newer = 99_990_101_000_000_i64;
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+         VALUES ($1, 'from a later release', true, '\\x00', 0)",
+    )
+    .bind(newer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    gefuel::db::migrate(&pool).await.unwrap();
+    assert_eq!(
+        gefuel::db::unknown_migrations(&pool).await.unwrap(),
+        [newer]
+    );
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_known_migration_with_other_content_is_refused(pool: PgPool) {
+    let version: i64 = sqlx::query_scalar(
+        "UPDATE _sqlx_migrations SET checksum = '\\x00'
+         WHERE version = (SELECT min(version) FROM _sqlx_migrations) RETURNING version",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let error = gefuel::db::migrate(&pool).await.unwrap_err();
+    assert!(
+        matches!(error, sqlx::migrate::MigrateError::VersionMismatch(v) if v == version),
+        "{error}"
+    );
+}

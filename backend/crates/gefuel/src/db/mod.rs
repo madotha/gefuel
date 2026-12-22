@@ -3,7 +3,7 @@
 //! Queries use `sqlx::query!` and friends, checked at compile time against the
 //! committed metadata in `backend/.sqlx/` (refresh it with `./dev prepare`).
 
-use std::{str::FromStr, time::Duration};
+use std::{str::FromStr, sync::LazyLock, time::Duration};
 
 use sqlx::{
     PgPool,
@@ -15,7 +15,15 @@ use crate::config::Config;
 
 /// The migrations, embedded in the binary. Forward only; they run at startup
 /// under sqlx's advisory lock, so several instances can start together.
-pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
+///
+/// Applied migrations this binary does not know are ignored, so the previous
+/// release starts on the schema of the next one (architecture, section 4). A known
+/// migration whose content changed is still an error.
+pub static MIGRATOR: LazyLock<Migrator> = LazyLock::new(|| {
+    let mut migrator = sqlx::migrate!("../../migrations");
+    migrator.set_ignore_missing(true);
+    migrator
+});
 
 const MAX_CONNECTIONS: u32 = 10;
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -31,7 +39,28 @@ pub async fn connect(config: &Config) -> Result<PgPool, sqlx::Error> {
 }
 
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    MIGRATOR.run(pool).await
+    MIGRATOR.run(pool).await?;
+    let unknown = unknown_migrations(pool).await?;
+    if let Some(newest) = unknown.last() {
+        tracing::warn!(
+            newest,
+            count = unknown.len(),
+            "the database is newer than this version of Gefuel: a later version has updated it"
+        );
+    }
+    Ok(())
+}
+
+/// Versions of the applied migrations this binary does not have, oldest first: a
+/// newer version of the app has updated the database.
+pub async fn unknown_migrations(pool: &PgPool) -> Result<Vec<i64>, sqlx::Error> {
+    // Not `query!`: the table is sqlx's own, not part of our migrations.
+    let mut versions: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(pool)
+            .await?;
+    versions.retain(|version| !MIGRATOR.version_exists(*version));
+    Ok(versions)
 }
 
 /// Cheap round trip, for the health route.

@@ -272,9 +272,13 @@ identity gets a new account at its first sign-in, username suggested from `prefe
 - A released migration file is never edited (a repo check compares against the last release tag).
 - **The previous release must stay startable.** A release may only add (tables, nullable or defaulted columns,
   indexes) or relax. Dropping, renaming or tightening something the previous release uses waits one release.
-  The older binary must also tolerate applied migrations it does not know (sqlx refuses them unless the migrator has
-  `set_ignore_missing(true)`). Releases 0.1.0 to 0.1.3 do not: they stop with "previously applied but is missing in
-  the resolved migrations", so from a newer schema the way back to them is restoring the dump from before the update.
+  From 0.2.0 on the migrator ignores applied migrations it does not know (`set_ignore_missing(true)`; it logs one
+  warning that the database is newer), so the older binary starts on the newer schema. A known migration with a
+  changed checksum still stops the start.
+- Exception: releases 0.1.0 to 0.1.3 lack that setting and stop with "previously applied but is missing in the
+  resolved migrations". Going back from 0.2.0 to them needs the dump from before the update. `./dev upgrade-check`
+  expects exactly this refusal for exactly these versions (and that the schema itself still suits them), names it in
+  its result line, and fails on anything else.
 - Leftovers of 0.1.x, from before "car" became "vehicle": `users.default_car_id`, `invitations.car_id` and the
   invitation kind `car`. No release ever wrote them; nothing reads them. They are dropped in 0.3.0 at the earliest, once
   the release before (0.2.0) no longer knows them.
