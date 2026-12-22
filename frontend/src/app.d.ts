@@ -8,6 +8,8 @@ declare global {
 			vehicleSheet?: boolean;
 			/** The question whether to discard an unsaved stop is open (shallow routing, as above). */
 			discardStop?: boolean;
+			/** The form on a stop's page is open, or on top of it the question whether to discard the changes. */
+			stop?: 'edit' | 'discard';
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
 			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
 		}

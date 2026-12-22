@@ -32,6 +32,15 @@
   focus; an odometer that does not fit names the stops before and after it with date and reading.
 - The vehicle stays in the top bar while scrolling.
 
+## History and a stop's page
+
+- History: one card of rows per month, the month's number of stops and total above it. A row shows the amount paid large,
+  one pill (the consumption, or in an outlined pill why there is none), litres, paid price per litre and the day.
+- A stop's page is for reading: the teal card with the amount paid, below it the plain reason if there is no consumption,
+  then groups for the fill-up, the price and the rest. Only what is set has a row; what the app calculated says so. A stop
+  in another currency shows the rate, where it came from, and the amount in the vehicle's currency.
+- "Edit" and "Delete" stand at the end of the page; who may only read sees neither.
+
 ## Messages
 
 - One short message at the bottom, above the tab bar and never over its add button, e.g. after saving. It is announced to

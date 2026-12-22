@@ -31,6 +31,8 @@
 		before?: Snippet;
 		/** Below the message of a refused save: what else can be done; `busy` while something is sent. */
 		choices?: Snippet<[busy: boolean]>;
+		/** Cells below the station's name. */
+		station?: Snippet;
 	}
 
 	let {
@@ -42,7 +44,8 @@
 		disabled = false,
 		onsend,
 		before,
-		choices
+		choices,
+		station
 	}: Props = $props();
 
 	let busy = $state(false);
@@ -148,7 +151,7 @@
 >
 	{@render before?.()}
 
-	<StopFields bind:values {errors} {warnings} {vehicle} {summary} bind:moreOpen />
+	<StopFields bind:values {errors} {warnings} {vehicle} {summary} bind:moreOpen {station} />
 
 	<div bind:this={problems}>
 		{#if message}<Notice>{message}</Notice>{/if}

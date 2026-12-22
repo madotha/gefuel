@@ -1,0 +1,269 @@
+<script lang="ts">
+	import { tick, untrack } from 'svelte';
+	import { beforeNavigate, goto, invalidateAll, pushState } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { failureOf, redirectFor, type Failure, type FuelStop } from '#lib/api/client.ts';
+	import { failureMessage } from '#lib/api/messages.ts';
+	import { findStop, type FoundStop } from '#lib/history/find.ts';
+	import { stopHistory } from '#lib/history/history.svelte.ts';
+	import { offerUndo, reloadStops, removeStop } from '#lib/history/remove.ts';
+	import StopDetails from '#lib/history/StopDetails.svelte';
+	import StopEditor from '#lib/history/StopEditor.svelte';
+	import { savedText } from '#lib/stops/answers.ts';
+	import { toast } from '#lib/toast.svelte.ts';
+	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { backTo, origin } from '#lib/nav.ts';
+	import { Button, InfoCard, Notice, Sheet, TopBar } from '#lib/ui/index.ts';
+
+	let { data } = $props();
+
+	const leave = backTo('/history');
+
+	const id = $derived(page.params.id ?? '');
+	const account = $derived(data.me?.id);
+	const vehicles = $derived(data.vehicles);
+
+	/** null: gone (deleted, or on a vehicle the user does not see); undefined: not known yet. */
+	let found = $state.raw<FoundStop | null | undefined>(undefined);
+	let failure = $state.raw<Failure | null>(null);
+	let run = 0;
+
+	const vehicle = $derived(vehicles?.find((other) => other.id === found?.vehicle) ?? null);
+	const gone = $derived(found === null || (found !== undefined && vehicle === null));
+
+	async function load() {
+		if (data.vehicles === null) return;
+		const mine = (run += 1);
+		failure = null;
+		// The vehicle it is known to be on, then the active one, then the others.
+		const seen = data.vehicles.map((other) => other.id);
+		const likely = [found?.vehicle, data.me?.default_vehicle_id].filter(
+			(other) => other !== undefined && other !== null && seen.includes(other)
+		) as string[];
+		const ids = [...new Set([...likely, ...seen])];
+		try {
+			const answer = await findStop(id, ids);
+			if (mine === run) found = answer;
+		} catch (caught) {
+			if (mine !== run) return;
+			failure = failureOf(caught);
+			const target = redirectFor(failure);
+			if (target) await goto(resolve(target), { invalidateAll: true });
+		}
+	}
+
+	$effect(() => {
+		const known = [id, account] as const;
+		void vehicles;
+		untrack(() => {
+			if (found?.stop.id !== known[0]) found = stopHistory.find(known[1], known[0]) ?? undefined;
+			void load();
+		});
+	});
+
+	// ---- Editing: a view of its own in the history, so "Cancel" and the back gesture close it ----
+
+	const writable = $derived(vehicle !== null && canLog(vehicle));
+	let editing = $state(false);
+	let editor = $state<StopEditor>();
+	/** The form is closed on purpose: nothing asks any more. */
+	let closing = false;
+
+	$effect(() => {
+		const view = page.state.stop;
+		untrack(() => {
+			if (view !== undefined) {
+				editing = writable;
+				return;
+			}
+			if (!editing) return;
+			if (!closing && editor?.edited()) {
+				// The back gesture has closed the form already: put it back and ask.
+				pushState('', { stop: 'edit' });
+				pushState('', { stop: 'discard' });
+				return;
+			}
+			closing = false;
+			editing = false;
+		});
+	});
+
+	// Closing or reloading the browser tab with unsaved changes.
+	beforeNavigate(({ type, cancel }) => {
+		if (type === 'leave' && editing && !closing && editor?.edited()) cancel();
+	});
+
+	/** Resolves when the page's own history entry is the current one again. */
+	function closeForm(): Promise<void> {
+		if (page.state.stop === undefined) return Promise.resolve();
+		closing = true;
+		return new Promise((done) => {
+			addEventListener('popstate', () => setTimeout(done), { once: true });
+			history.go(page.state.stop === 'discard' ? -2 : -1);
+		});
+	}
+
+	function back() {
+		if (!editing) leave();
+		else if (editor?.edited()) pushState('', { stop: 'discard' });
+		else void closeForm();
+	}
+
+	// The form takes the place of the page (and the other way round): start at its top, also for screen readers.
+	let shownForm = false;
+	$effect(() => {
+		if (editing === shownForm) return;
+		shownForm = editing;
+		void tick().then(() => {
+			const heading = document.querySelector<HTMLElement>('main h1');
+			if (!heading) return;
+			heading.tabIndex = -1;
+			heading.focus({ preventScroll: true });
+			window.scrollTo(0, 0);
+		});
+	});
+
+	const keep = (stop: FuelStop) => {
+		if (found) found = { ...found, stop };
+	};
+
+	async function saved(stop: FuelStop) {
+		keep(stop);
+		await closeForm();
+		toast.show({ text: savedText(stop) });
+		void reloadStops();
+	}
+
+	async function lost() {
+		await closeForm();
+		found = null;
+		void reloadStops();
+	}
+
+	// ---- Deleting: at once, with a way back in the history ----
+
+	let deleting = $state(false);
+	let message = $state('');
+	/** An attempt without an answer: "not there" then means that it arrived. */
+	let unanswered = false;
+
+	async function remove(on: string, stop: FuelStop) {
+		if (deleting) return;
+		deleting = true;
+		message = '';
+		try {
+			await removeStop(on, stop);
+		} catch (caught) {
+			const problem = failureOf(caught);
+			const target = redirectFor(problem);
+			if (target) {
+				await goto(resolve(target), { invalidateAll: true });
+				return;
+			}
+			if (problem.kind !== 'problem' || problem.code !== 'not_found') {
+				unanswered ||= problem.kind === 'network';
+				message = failureMessage(problem);
+				return;
+			}
+			if (!unanswered) {
+				await lost();
+				return;
+			}
+			offerUndo(on, stop);
+		} finally {
+			deleting = false;
+		}
+		// In place of the page, which has nothing to show any more.
+		if (origin() === '/history') history.back();
+		else await goto(resolve('/history'), { replaceState: true });
+	}
+</script>
+
+{#if data.me}
+	<main class="page">
+		<TopBar
+			title={editing ? m.detail_edit_title() : m.detail_title()}
+			onback={back}
+			backLabel={editing ? m.action_cancel() : m.action_back()}
+		/>
+		{#if vehicles === null}
+			<Notice>{m.vehicles_load_failed()}</Notice>
+			<div class="actions">
+				<Button onclick={() => invalidateAll()}>{m.action_retry()}</Button>
+			</div>
+		{:else}
+			{#if failure}
+				<Notice>{failureMessage(failure)}</Notice>
+				<div class="actions">
+					<Button variant="tinted" onclick={load}>{m.action_retry()}</Button>
+				</div>
+			{/if}
+			{#if gone}
+				<div class="stack">
+					<InfoCard icon="fuel" title={m.detail_gone_card()} text={m.detail_gone_text()} />
+					<Button size="large" href={resolve('/history')}>{m.detail_gone_action()}</Button>
+				</div>
+			{:else if found && vehicle && editing}
+				<StopEditor
+					bind:this={editor}
+					stop={found.stop}
+					{vehicle}
+					onsaved={saved}
+					onstale={keep}
+					ongone={lost}
+					onleave={() => (closing = true)}
+				/>
+				<Sheet
+					open={page.state.stop === 'discard'}
+					title={m.detail_discard_title()}
+					closeLabel={m.action_close()}
+					onclose={() => history.back()}
+				>
+					<p>{m.detail_discard_text()}</p>
+					<Button variant="danger" onclick={closeForm}>{m.action_discard()}</Button>
+					<Button variant="tinted" onclick={() => history.back()}>{m.stop_discard_stay()}</Button>
+				</Sheet>
+			{:else if found && vehicle}
+				<StopDetails stop={found.stop} {vehicle} />
+				{#if writable}
+					{#if message}<Notice>{message}</Notice>{/if}
+					<div class="end">
+						<Button variant="tinted" size="large" onclick={() => pushState('', { stop: 'edit' })}>
+							{m.detail_edit()}
+						</Button>
+						<Button
+							variant="danger"
+							size="large"
+							disabled={deleting}
+							onclick={() => found && remove(found.vehicle, found.stop)}
+						>
+							{m.detail_delete()}
+						</Button>
+					</div>
+				{:else}
+					<p>{m.detail_read_only()}</p>
+				{/if}
+			{:else if !failure}
+				<p role="status">{m.detail_loading()}</p>
+			{/if}
+		{/if}
+	</main>
+{/if}
+
+<style>
+	.actions {
+		margin-bottom: var(--space-4);
+	}
+	main > p {
+		padding-inline: var(--space-1);
+		color: var(--text-secondary);
+	}
+	.end {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		margin-top: var(--space-5);
+	}
+</style>

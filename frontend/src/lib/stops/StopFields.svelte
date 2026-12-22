@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { Vehicle, VehicleSummary } from '#lib/api/client.ts';
 	import { compare, dec, formatDecimal } from '#lib/calc/index.ts';
 	import { currencyDecimals } from '#lib/currency.ts';
@@ -32,6 +33,8 @@
 		summary: VehicleSummary | null;
 		/** The optional fields are unfolded. */
 		moreOpen: boolean;
+		/** Cells below the station's name. */
+		station?: Snippet;
 	}
 
 	let {
@@ -40,7 +43,8 @@
 		warnings,
 		vehicle,
 		summary,
-		moreOpen = $bindable()
+		moreOpen = $bindable(),
+		station
 	}: Props = $props();
 
 	const currency = $derived(currencyOf(values) || vehicle.currency);
@@ -255,6 +259,7 @@
 				error={errors.station_name}
 			/>
 		</Cell>
+		{@render station?.()}
 		<Cell>
 			<TextField
 				label={m.stop_tags()}

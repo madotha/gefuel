@@ -9,9 +9,12 @@ const parents: Record<string, TabPath> = {
 	'/admin': '/more'
 };
 
-/** The tab a page lies below, if any: also every vehicle's page, but not the form for a new vehicle. */
-const parentOf = (path: string): TabPath | undefined =>
-	parents[path] ?? (/^\/vehicles\/(?!new$)[^/]+$/.test(path) ? '/more' : undefined);
+/** The tab a page lies below, if any: also every stop's and vehicle's page, but not the form for a new vehicle. */
+function parentOf(path: string): TabPath | undefined {
+	if (/^\/history\/[^/]+$/.test(path)) return '/history';
+	if (/^\/vehicles\/(?!new$)[^/]+$/.test(path)) return '/more';
+	return parents[path];
+}
 
 export const isTab = (path: string): path is TabPath =>
 	(tabPaths as readonly string[]).includes(path);

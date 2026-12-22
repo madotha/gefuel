@@ -6,6 +6,7 @@ describe('navigation of the app shell', () => {
 		for (const path of [
 			'/',
 			'/history',
+			'/history/0190f5d4',
 			'/stats',
 			'/more',
 			'/vehicles',
@@ -41,6 +42,7 @@ describe('navigation of the app shell', () => {
 		expect(currentTab('/more', '/more')).toBe('page');
 		expect(currentTab('/more', '/settings')).toBe('true');
 		expect(currentTab('/more', '/vehicles/0190f5d4')).toBe('true');
+		expect(currentTab('/history', '/history/0190f5d4')).toBe('true');
 		expect(currentTab('/', '/settings')).toBeUndefined();
 	});
 });

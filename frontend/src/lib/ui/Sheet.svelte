@@ -138,6 +138,9 @@
 		gap: var(--space-3);
 	}
 	h2 {
+		/* A long word with very large text breaks instead of pushing the close button out. */
+		min-width: 0;
+		overflow-wrap: anywhere;
 		font-size: var(--text-title);
 		font-weight: 800;
 		letter-spacing: -0.01em;

@@ -49,6 +49,8 @@ export type CreateFuelStop = Schemas['CreateFuelStop'];
 export type UpdateFuelStop = Schemas['UpdateFuelStop'];
 export type VehicleSummary = Schemas['SummaryResponse'];
 export type OdometerNeighbours = Schemas['OdometerNeighbours'];
+export type FuelStopPage = Schemas['FuelStopPage'];
+export type MonthTotal = Schemas['MonthResponse'];
 
 export type Failure =
 	/**
@@ -279,6 +281,28 @@ export const api = {
 	/** Refused with version_conflict (and the stop as it is now) unless `version` is the current one. */
 	updateFuelStop: (vehicle: string, id: string, body: UpdateFuelStop) =>
 		request<FuelStop>('PUT', stopPath(vehicle, id), body, undefined, PUMP_TIMEOUT_MS),
+	deleteFuelStop: (vehicle: string, id: string) =>
+		request<void>('DELETE', stopPath(vehicle, id), undefined, undefined, PUMP_TIMEOUT_MS),
+	/** Undoes a delete. Refused with odometer_out_of_order when it no longer fits between the other stops. */
+	restoreFuelStop: (vehicle: string, id: string) =>
+		request<FuelStop>(
+			'POST',
+			`${stopPath(vehicle, id)}/restore`,
+			undefined,
+			undefined,
+			PUMP_TIMEOUT_MS
+		),
+	/** One page of a vehicle's stops, newest first; `before`: the `next_cursor` of the page above. */
+	fuelStops: (vehicle: string, before: string | null = null) =>
+		request<FuelStopPage>(
+			'GET',
+			before === null
+				? `${vehiclePath(vehicle)}/fuel-stops`
+				: `${vehiclePath(vehicle)}/fuel-stops?before=${encodeURIComponent(before)}`
+		),
+	/** Count and total of every month with stops, in the vehicle's currency. */
+	fuelStopMonths: (vehicle: string) =>
+		request<MonthTotal[]>('GET', `${vehiclePath(vehicle)}/fuel-stops/months`),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
 	reauthenticate: (password: string) =>
 		request<void>('POST', '/api/v1/me/reauthenticate', { password }),

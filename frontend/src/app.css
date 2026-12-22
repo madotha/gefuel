@@ -356,7 +356,8 @@ html:has(dialog[open]) .glass:not(dialog) {
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
 }
-html:has(dialog[open]) .glass-footer {
+/* Named with both classes: the rule above would win otherwise, and turn the footer light under its white text. */
+html:has(dialog[open]) .glass.glass-footer:not(dialog) {
 	background: linear-gradient(180deg, var(--hero-from), var(--hero-to));
 }
 

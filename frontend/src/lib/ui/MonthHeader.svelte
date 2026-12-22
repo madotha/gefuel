@@ -1,10 +1,10 @@
 <script lang="ts">
 	interface Props {
 		title: string;
-		/** E.g. "3 stops". */
-		count: string;
+		/** E.g. "3 stops"; left out while it is not known. */
+		count?: string;
 		/** The month's total with its currency. */
-		total: string;
+		total?: string;
 	}
 
 	let { title, count, total }: Props = $props();
@@ -12,7 +12,7 @@
 
 <div>
 	<h2>{title}</h2>
-	<p>{count} · <strong>{total}</strong></p>
+	{#if count && total}<p>{count} · <strong>{total}</strong></p>{/if}
 </div>
 
 <style>

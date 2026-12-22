@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest';
+import type { FuelStop } from '#lib/api/client.ts';
+import { checkStop } from '#lib/stops/form.ts';
+import { now, stop } from '#lib/stops/samples.ts';
+import {
+	editBody,
+	editFields,
+	editLabel,
+	editOf,
+	isEdited,
+	mergeEdit,
+	rateMissing,
+	shownField,
+	type EditField,
+	type EditValues
+} from './edit.ts';
+import { positionOf } from './position.ts';
+
+const everything: Partial<FuelStop> = {
+	currency: 'EUR',
+	fx_rate: '0.94',
+	fx_source: 'manual',
+	coupon_per_l: '0.05',
+	paid_entry: 'typed',
+	missed_previous: true,
+	is_full: false,
+	fuel_type: 'other',
+	fuel_type_other: 'E85',
+	station_name: 'Teststation',
+	station_lat: '1.5',
+	station_lon: '-2.25',
+	tags: ['a, b', 'c'],
+	note: 'n',
+	version: 7
+};
+
+function bodyOf(stored: FuelStop, change: (values: EditValues) => void = () => undefined) {
+	const values = editOf(stored);
+	change(values);
+	const checked = checkStop(values.form, {
+		vehicleCurrency: 'CHF',
+		now,
+		exactAt: stored.occurred_at
+	});
+	if (checked.body === null) throw new Error(JSON.stringify(checked.errors));
+	return editBody(checked.body, values, stored);
+}
+
+describe('the body of an edit', () => {
+	it('keeps every stored value that nobody touched', () => {
+		const stored = stop(everything);
+		expect(bodyOf(stored, ({ form }) => (form.note = 'changed'))).toEqual({
+			version: 7,
+			occurred_at: '2026-12-12T08:10:25+01:00',
+			odometer_km: '48215',
+			is_full: false,
+			missed_previous: true,
+			volume_l: '40.3',
+			price_entry: 'total',
+			// The same number as the stored 74.10.
+			pump_total: '74.1',
+			pump_price_per_l: null,
+			coupon_per_l: '0.05',
+			paid_entry: 'typed',
+			paid_total: '74.1',
+			currency: 'EUR',
+			fuel_type: 'other',
+			fuel_type_other: 'E85',
+			station_name: 'Teststation',
+			station_lat: '1.5',
+			station_lon: '-2.25',
+			tags: ['a, b', 'c'],
+			note: 'changed'
+		});
+	});
+
+	it('sends the rate only when it or the currency changed', () => {
+		for (const fx_source of ['manual', 'ecb'] as const) {
+			const stored = stop({ ...everything, fx_source });
+			expect(bodyOf(stored)).not.toHaveProperty('fx_rate');
+			expect(bodyOf(stored, ({ form }) => (form.fx_rate = '0,95')).fx_rate).toBe('0.95');
+			const other = bodyOf(stored, ({ form }) => {
+				form.currency = 'usd';
+				form.fx_rate = '0.94';
+			});
+			expect([other.currency, other.fx_rate]).toEqual(['USD', '0.94']);
+		}
+		expect(bodyOf(stop(everything), ({ form }) => (form.fx_rate = '0,940'))).not.toHaveProperty(
+			'fx_rate'
+		);
+	});
+
+	it('does not let an emptied rate pass as "keep the old one"', () => {
+		const stored = stop(everything);
+		const values = editOf(stored);
+		expect(rateMissing(values, stored, 'CHF')).toBe(false);
+		values.form.fx_rate = ' ';
+		expect(rateMissing(values, stored, 'CHF')).toBe(true);
+		expect(rateMissing(editOf(stop()), stop(), 'CHF')).toBe(false);
+	});
+
+	it('takes new coordinates, their removal and typed tags', () => {
+		const stored = stop(everything);
+		const moved = bodyOf(stored, (values) => (values.position = { lat: '3', lon: '4' }));
+		expect([moved.station_lat, moved.station_lon]).toEqual(['3', '4']);
+		const removed = bodyOf(stored, (values) => (values.position = null));
+		expect([removed.station_lat, removed.station_lon]).toEqual([null, null]);
+		expect(bodyOf(stored, ({ form }) => (form.tags = 'c, d')).tags).toEqual(['c', 'd']);
+	});
+});
+
+describe('unsaved changes', () => {
+	it('counts the coordinates too', () => {
+		const start = editOf(stop(everything));
+		expect(isEdited(editOf(stop(everything)), start)).toBe(false);
+		expect(isEdited({ ...start, position: null }, start)).toBe(true);
+		expect(isEdited({ ...start, form: { ...start.form, note: 'x' } }, start)).toBe(true);
+	});
+});
+
+describe('after a version conflict', () => {
+	const base = editOf(stop());
+	const typed = (form: Partial<EditValues['form']>, position = base.position): EditValues => ({
+		form: { ...base.form, ...form },
+		position
+	});
+
+	it('keeps what was typed, takes the rest and names both', () => {
+		const current = editOf(
+			stop({
+				volume_l: '41',
+				station_name: 'Nord',
+				station_lat: '1',
+				station_lon: '2',
+				odometer_km: null,
+				price_entry: 'unit',
+				pump_price_per_l: '1.9'
+			})
+		);
+		const merged = mergeEdit(base, typed({ volume_l: '42', note: 'mine' }), current);
+		expect(merged.kept).toEqual(['volume_l']);
+		expect(merged.taken).toEqual(['price', 'odometer', 'station_name', 'position']);
+		expect(merged.values).toEqual({
+			form: { ...current.form, volume_l: '42', note: 'mine' },
+			position: { lat: '1', lon: '2' }
+		});
+		expect(merged.same).toBe(false);
+	});
+
+	it('treats fields that belong together as one', () => {
+		const merged = mergeEdit(
+			base,
+			typed({ fuel_type: 'other', fuel_type_other: 'HVO100' }),
+			editOf(stop({ fuel_type: 'other', fuel_type_other: 'E10' }))
+		);
+		expect(merged.kept).toEqual(['fuel_type']);
+		expect(merged.values.form.fuel_type_other).toBe('HVO100');
+	});
+
+	it('recognises an edit that arrived without its answer', () => {
+		const merged = mergeEdit(base, typed({ volume_l: '42,0' }), editOf(stop({ volume_l: '42' })));
+		expect(merged).toMatchObject({ kept: [], taken: [], same: true });
+	});
+
+	it('has a name and a value for every field', () => {
+		for (const field of Object.keys(editFields) as EditField[]) {
+			expect(editLabel[field]()).not.toBe('');
+			expect(shownField(stop(everything), field), field).toBeTruthy();
+		}
+		expect(shownField(stop(), 'position')).toBeNull();
+		expect(shownField(stop(), 'coupon')).toBeNull();
+	});
+});
+
+it('coordinates have at most six decimals and no exponent', () => {
+	const at = (latitude: number, longitude: number) =>
+		positionOf({ latitude, longitude } as GeolocationCoordinates);
+	expect(at(1.23456789, -2.5)).toEqual({ lat: '1.234568', lon: '-2.5' });
+	expect(at(0.0000001, -0.0000001)).toEqual({ lat: '0', lon: '0' });
+	expect(at(10, 100)).toEqual({ lat: '10', lon: '100' });
+});

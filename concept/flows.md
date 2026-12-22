@@ -21,8 +21,16 @@
 
 ## Edit or delete a stop
 
-- The dashboard shows the last stop; a history lists all stops as tiles.
-- Tap a tile to open, edit or delete it; a delete can be undone.
+- The dashboard shows the last stop; a history lists all stops by month, the newest first. The month's header has the
+  number of stops and the amount paid in the vehicle's currency; a row has the amount paid in the stop's currency, the
+  date, litres, the paid price per litre and the consumption, or why there is none (partial fill, first full tank,
+  unknown odometer, a missing stop).
+- Tap a stop to read its details: everything that is set, what was calculated is marked. "Edit" and "Delete" are there
+  for those who may.
+- Editing shows every field, also the date, "odometer unknown" and "missed previous stop". "Use my location" adds the
+  station's coordinates; the app asks for the location only on that tap. Leaving with unsaved changes asks first.
+- Deleting asks nothing: the history opens with a message that offers "Undo" for 10 seconds. If the stop no longer fits
+  between its neighbours, the message says so and names them; the stop stays deleted.
 - Members edit and delete every stop of a shared vehicle, not only their own.
 
 ## Vehicles

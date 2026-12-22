@@ -997,10 +997,29 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
   `/settings` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
   The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
-  change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a stop always leads to the dashboard, in place of the
-  form. A view inside a page (an
-  opened list item, such as a user in the administration, the form or the delete question on a vehicle's page, or the
-  vehicle sheet) is a history entry of its own, so the phone's back gesture and the button lead to the same place.
+  change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a new stop always
+  leads to the dashboard, in place of the form. A view inside a page (an opened list item, such as a user in the
+  administration, the form or the delete question on a vehicle's page, the form on a stop's page, or the vehicle sheet)
+  is a history entry of its own, so the phone's back gesture and the button lead to the same place.
+- A stop's address (`/history/[id]`) does not name its vehicle: the page asks for it on the active vehicle first, then
+  on the others the user sees, so a link also works for a stop of another vehicle. "Not there" is said only when every
+  vehicle answered so.
+- The history (`src/lib/history/history.svelte.ts`) keeps the loaded rows in memory for one account and vehicle, so
+  coming back from a stop finds the same rows and scroll position; they are loaded again in the background, also when
+  the app comes to the foreground. Pages of 50 load shortly before the end scrolls into view, with a button as
+  fallback. Counts and totals of the months always come from `GET .../fuel-stops/months`, never from the loaded rows.
+- **Editing a stop** is a view inside its page with a history entry of its own and `StopForm`; like `/add` it has no
+  navigation. With unsaved changes "Cancel" and the back gesture lead to the question whether to discard them. There is
+  no draft for an edit.
+  - What the form does not show is sent back as stored: the coordinates, and a tag with a comma in it while the tags are
+    untouched. The exchange rate is left out unless it or the currency changed, so the stop keeps its rate and source.
+  - After a version conflict the same merge as in the vehicle's form (`src/lib/history/edit.ts`); price and its kind,
+    odometer and "unknown", coupon, currency and rate, fuel and its name, and the coordinates count as one field each. A
+    conflict with exactly what was typed is an earlier attempt whose answer was lost, and counts as saved.
+  - The coordinates come from the browser's location (`geolocation=(self)` in the `Permissions-Policy`), asked for only
+    on the tap, rounded to 6 decimals, sent to the own server only.
+- **Deleting a stop** asks nothing: the history opens with a message that offers "Undo" for 10 seconds (restore). A
+  refused restore names the neighbours. "Not there" after an attempt without an answer counts as deleted.
 - After a version conflict the vehicle's form merges field by field (`src/lib/vehicles/form.ts`): typed values stay,
   untouched fields take the current value (a fuel and its typed name together), both are named, and the next save sends the current version.
 - The active vehicle is the account's default vehicle (`default_vehicle_id`); choosing one in the vehicle sheet sets it
@@ -1281,7 +1300,7 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 | 5 | Fuel stops API: migration (`fuel_stops`, every `CHECK` final; `fx_source` includes `ecb` from the start), create with a client UUIDv7 (idempotent; the same ID with another body, vehicle or user, or for a deleted stop, gets a defined answer), list, get, edit (`version` conflicts), delete (soft) and restore, odometer order check, pricing with coupon and typed paid amount, typed exchange rate, fuel type, station (text; optional coordinates), tags, note, consumption per stop | API tests for every rule of section 5 through the API, the idempotency cases, version conflict, child IDs of another vehicle give 404 |
 | 5b | "Vehicle" instead of "car" everywhere (database, API, routes, code), vehicle type with its icons, native pickers with a typed name for another fuel | Tests update a 0.1.3 database and run statements of 0.1.3 on the new schema; API, `CHECK` and form tests for `vehicle_type` and `fuel_type_other`; the form at 320 px and with 200 % text |
 | 6 | Quick-fill form `/add`: number fields, date and time prefilled, last odometer as hint, full/partial, coupon, typed paid amount, currency and rate, plausibility warnings, confirmation with the consumption since the last full tank; an unsent form is kept as a local draft with a retry on network errors | Browser test of the whole flow with a tap count (fixed upper bound), both languages; the draft survives a failed save |
-| 7 | History and detail: `/history` as tiles (newest first, consumption per anchor), `/history/[id]` edit with the extra fields (fuel type, station with "use my location" for the coordinates, tags, note), delete with undo, "missed previous stop" and "odometer unknown" | Browser tests: edit, delete and undo, flagged and unknown-odometer stops change the consumption as in C4 to C7 |
+| 7 | History and detail: `/history` by month (newest first, consumption per anchor), `/history/[id]` read-only first, with the edit form as a view of its own in it: the extra fields (fuel type, station with "use my location" for the coordinates, tags, note), "missed previous stop" and "odometer unknown"; delete with undo | Browser tests: edit, delete and undo, flagged and unknown-odometer stops change the consumption as in C4 to C7 |
 | 8 | Summary endpoint per vehicle (period averages as in C12 to C14, cost per 100 km, last stop, days since it) and the dashboard's fixed tiles with the add button | API test against the calc vectors; browser test with seeded stops |
 | 9 | `./dev migrate-check` (a dump restored into a throwaway database, migrations run), release 0.2.0, update of the homelab instance | migrate-check passes on a copy of the real data; the previous release starts on the new schema; real stops can be logged on the phone |
 

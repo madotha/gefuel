@@ -66,13 +66,17 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   the last 30 days and a line of the last 6 prices per litre. It refreshes when the app comes back to the foreground.
 - Summary (API): `GET /vehicles/{vehicle_id}/summary?today=YYYY-MM-DD` with the dashboard's numbers, the last odometer reading
   and the last coupon, and `GET /vehicles/{vehicle_id}/fuel-stops/months` with stops and amount paid per month.
+- History: the vehicle's fuel stops by month with the number of stops and the amount paid, each with litres, price per
+  litre and the consumption or why there is none; older stops load on scrolling. A stop's page shows everything that is
+  set, marks what was calculated and explains a missing consumption; members and the owner edit it there (all fields,
+  the station's coordinates from the device's location on request) or delete it, which can be undone for 10 seconds.
 - New look and app shell: tab bar with the add button in the middle (side navigation from 1100 px), a top bar with the
   vehicle switcher, glass bars, gradients and shadows in light and dark, all teal derived from one accent token. Solid
   surfaces with "reduce transparency" or without browser support. The settings, administration, login, setup,
   password and invitation pages are restyled.
 - Vehicle switcher: a sheet with the vehicles you own or that are shared with you; choosing one makes it the default
-  vehicle. The dashboard shows what is missing: no vehicle yet, no vehicle chosen, or no fuel stop yet. History,
-  statistics and the form for a fuel stop are placeholders until their steps.
+  vehicle. The dashboard shows what is missing: no vehicle yet, no vehicle chosen, or no fuel stop yet. The
+  statistics are a placeholder until their step.
 - The tab "More" with vehicles, settings, administration, language and signing out (before on the start page).
 - The settings show the app's version at the bottom. It comes from `GET /me` (`app_version`), so only signed-in users
   learn it.

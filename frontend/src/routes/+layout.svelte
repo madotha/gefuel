@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import { redirectFor } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
+	import { stopHistory } from '#lib/history/history.svelte.ts';
 	import VehiclePicker from '#lib/vehicles/VehiclePicker.svelte';
 	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -26,7 +27,9 @@
 	);
 
 	const path = $derived(page.url.pathname);
-	const navigation = $derived(hasNavigation(path, data.me !== null));
+	// The form on a stop's page is a form like /add: its footer takes the place of the tab bar.
+	const editing = $derived(page.state.stop !== undefined);
+	const navigation = $derived(hasNavigation(path, data.me !== null) && !editing);
 	const tab = (to: TabPath, label: string, icon: Tab['icon']): Tab => ({
 		label,
 		icon,
@@ -47,6 +50,11 @@
 	const userId = $derived(data.me?.id);
 	$effect(() => {
 		if (userId !== undefined) dropDrafts(userId);
+	});
+
+	// Signed out: nothing of the account stays in memory.
+	$effect(() => {
+		if (data.me === null) stopHistory.clear();
 	});
 
 	$effect(() => {
@@ -85,6 +93,6 @@
 			onclose={(message) => toast.dismiss(message)}
 		/>
 		<!-- Not over the save button of a stop: an update can wait until it is saved. -->
-		{#if path !== resolve('/add')}<UpdateNotice />{/if}
+		{#if path !== resolve('/add') && !editing}<UpdateNotice />{/if}
 	</div>
 </div>

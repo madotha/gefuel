@@ -1,0 +1,90 @@
+import type { FuelStop, MonthTotal } from '#lib/api/client.ts';
+import { regionLocale } from '#lib/number.ts';
+import { m } from '#lib/paraglide/messages.js';
+
+/** How a fuel stop is shown in the history and on its page: texts and grouping, no calculation. */
+
+/** A decimal string of the API with exactly its decimals ("80.90" stays "80.90"). */
+export function formatExact(value: string, locale: string = regionLocale()): string {
+	const digits = value.split('.')[1]?.length ?? 0;
+	return new Intl.NumberFormat(locale, {
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits
+	}).format(value as `${number}`);
+}
+
+/** Litres: at least two decimals, a third one only when it is there. */
+export const formatLitres = (value: string, locale: string = regionLocale()): string =>
+	new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(
+		value as `${number}`
+	);
+
+/** L/100 km, always with one decimal. */
+export const formatConsumption = (value: string, locale: string = regionLocale()): string =>
+	new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(
+		value as `${number}`
+	);
+
+const dateFormat = (
+	value: string,
+	options: Intl.DateTimeFormatOptions,
+	locale: string = regionLocale()
+) => new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(new Date(value));
+
+/** "Sa., 12. Dez.": the day of a stop inside its month. */
+export const formatDay = (date: string, locale?: string): string =>
+	dateFormat(`${date}T00:00:00Z`, { weekday: 'short', day: 'numeric', month: 'short' }, locale);
+
+/** "Dezember 2026" for "2026-12". */
+export const formatMonth = (month: string, locale?: string): string =>
+	dateFormat(`${month}-01T00:00:00Z`, { month: 'long', year: 'numeric' }, locale);
+
+export interface MonthGroup {
+	/** `YYYY-MM`. */
+	month: string;
+	stops: FuelStop[];
+	/** From the server: the list is paged, so a month may not be loaded completely. */
+	total: MonthTotal | null;
+}
+
+/**
+ * The loaded stops by month of their local date, newest first. The stops come in the order of their instants, which
+ * can differ from the order of the dates around midnight in another time zone: a month never appears twice.
+ */
+export function byMonth(stops: FuelStop[], totals: MonthTotal[]): MonthGroup[] {
+	const groups: Record<string, FuelStop[]> = {};
+	for (const stop of stops) (groups[stop.local_date.slice(0, 7)] ??= []).push(stop);
+	return Object.keys(groups)
+		.sort()
+		.reverse()
+		.map((month) => ({
+			month,
+			stops: groups[month],
+			total: totals.find((total) => total.month === month) ?? null
+		}));
+}
+
+export const stopCount = (count: number): string =>
+	count === 1 ? m.history_month_one() : m.history_month_count({ count: String(count) });
+
+/** Why a stop shows no consumption: a short text for the list and a sentence for its page. */
+export function noConsumption(stop: FuelStop): { short: string; text: string } | null {
+	if (stop.consumption.state === 'known') return null;
+	if (!stop.is_full) return { short: m.detail_partial(), text: m.detail_why_partial() };
+	if (stop.odometer_km === null || stop.odometer_km === undefined) {
+		return { short: m.detail_no_odometer(), text: m.detail_why_no_odometer() };
+	}
+	if (stop.consumption.state === 'none') {
+		return { short: m.detail_first_full(), text: m.detail_why_first_full() };
+	}
+	if (stop.missed_previous) return { short: m.detail_missed(), text: m.detail_why_missed() };
+	return { short: m.detail_not_measurable(), text: m.detail_why_not_measurable() };
+}
+
+/** The consumption, or why there is none, for the pill in a row. */
+export function stopStatus(stop: FuelStop): { kind: 'value' | 'partial'; text: string } {
+	const reason = noConsumption(stop);
+	return reason === null
+		? { kind: 'value', text: `${formatConsumption(stop.consumption.l_per_100km ?? '')} L/100 km` }
+		: { kind: 'partial', text: reason.short };
+}
