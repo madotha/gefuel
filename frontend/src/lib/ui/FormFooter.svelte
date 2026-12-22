@@ -37,7 +37,14 @@
 		if (!footer.parentElement?.contains(field) || !field.matches(':focus-visible')) return;
 		const row = (field.closest('li') ?? field).getBoundingClientRect();
 		const hidden = row.bottom + 8 - footer.getBoundingClientRect().top;
-		if (hidden > 0) window.scrollBy(0, hidden);
+		// A row can be taller than the room (an open list of suggestions): the field with its label stays below the top bar.
+		const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+		const label = field instanceof HTMLInputElement ? field.labels?.[0] : undefined;
+		const start = Math.min(
+			...[field, label ?? field].map((part) => part.getBoundingClientRect().top)
+		);
+		const by = Math.min(hidden, start - top);
+		if (by > 0) window.scrollBy(0, by);
 	}
 
 	onMount(() => {

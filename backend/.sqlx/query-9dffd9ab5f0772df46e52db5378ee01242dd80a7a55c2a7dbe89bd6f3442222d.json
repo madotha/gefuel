@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.disabled_at IS NOT NULL AS \"disabled!\"\n           FROM vehicle_members m JOIN users u ON u.id = m.user_id\n           WHERE m.vehicle_id = $1 AND m.user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "disabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9dffd9ab5f0772df46e52db5378ee01242dd80a7a55c2a7dbe89bd6f3442222d"
+}

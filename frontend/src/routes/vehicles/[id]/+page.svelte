@@ -5,6 +5,8 @@
 	import { page } from '$app/state';
 	import { api, failureOf, redirectFor, type Plate } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
+	import Sharing from '#lib/sharing/Sharing.svelte';
+	import { ownChange } from '#lib/vehicles/access.ts';
 	import VehicleEditor from '#lib/vehicles/VehicleEditor.svelte';
 	import VehicleHead from '#lib/vehicles/VehicleHead.svelte';
 	import { vehicleChoice } from '#lib/vehicles/vehicles.ts';
@@ -64,7 +66,7 @@
 
 	/** Closes what is open; resolves when the page's own history entry is the current one again. */
 	function closeView(): Promise<void> {
-		if (!page.state.vehicle) return Promise.resolve();
+		if (!page.state.vehicle && !page.state.sharing) return Promise.resolve();
 		return new Promise((done) => {
 			addEventListener('popstate', () => setTimeout(done), { once: true });
 			history.back();
@@ -119,6 +121,8 @@
 			}
 			if (failure.kind === 'problem' && failure.code === 'not_found') await gone();
 			else message = failureMessage(failure);
+			// Handed over on another device: the page shows what is left to do.
+			if (failure.kind === 'problem' && failure.code === 'forbidden') await refreshAll();
 		} finally {
 			busy = false;
 		}
@@ -141,9 +145,9 @@
 			await refreshAll();
 		});
 
-	/** To the list, past the entries of the dialog and of the vehicle, which no longer exists. */
-	async function leaveDeleted(name: string) {
-		vehicleNotice.leave(m.vehicle_deleted({ name }));
+	/** To the list, past the entries of the dialog and of the vehicle, which the user no longer sees. */
+	async function leaveFor(text: string) {
+		vehicleNotice.leave(text);
 		if (origin() === '/vehicles') history.go(-2);
 		else {
 			await closeView();
@@ -156,8 +160,8 @@
 		busy = true;
 		deleteMessage = '';
 		try {
-			await api.deleteVehicle(id);
-			await leaveDeleted(name);
+			await ownChange.during(id, () => api.deleteVehicle(id));
+			await leaveFor(m.vehicle_deleted({ name }));
 		} catch (caught) {
 			const failure = failureOf(caught);
 			const target = redirectFor(failure);
@@ -201,6 +205,7 @@
 			<VehicleHead
 				icon={choice?.icon ?? 'vehicle'}
 				detail={choice?.detail ?? ''}
+				plate={choice?.plate}
 				badge={choice?.badge}
 			/>
 			{#if notice}<Notice tone="info">{notice}</Notice>{/if}
@@ -227,6 +232,8 @@
 					onmove={movePlate}
 				/>
 			{/if}
+
+			<Sharing {vehicle} me={data.me} onleft={leaveFor} />
 
 			<div class="end">
 				{#if !isDefault}

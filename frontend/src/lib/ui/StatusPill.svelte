@@ -5,9 +5,10 @@
 	interface Props {
 		/**
 		 * `value`: a result such as the consumption, or a role; `partial`: no result yet (partial
-		 * fill); `pending`: waits for something (not synced yet).
+		 * fill), or a role that may only read; `pending`: waits for something (not synced yet);
+		 * `strong`: stands out from the others (the owner).
 		 */
-		kind: 'value' | 'partial' | 'pending';
+		kind: 'value' | 'partial' | 'pending' | 'strong';
 		children: Snippet;
 	}
 
@@ -40,6 +41,10 @@
 	.partial {
 		border-color: var(--outline);
 		color: var(--text-secondary);
+	}
+	.strong {
+		background: var(--accent-text);
+		color: var(--on-accent);
 	}
 	.pending {
 		background: var(--warning-bg);

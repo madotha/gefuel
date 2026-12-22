@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
 		api,
@@ -45,13 +45,11 @@
 
 	// What the form started with. It stays when the page loads the stop again: only a conflict changes it.
 	let stored = $state.raw(untrack(() => stop));
-	const first = untrack(() => editOf(stop));
-	let values = $state(first.form);
-	let position = $state.raw(first.position);
+	let values = $state(untrack(() => editOf(stop)));
 	let conflict = $state.raw<{ kept: EditField[]; taken: EditField[] } | null>(null);
 	let form = $state<StopForm>();
 
-	const now = () => ({ form: $state.snapshot(values), position });
+	const now = () => $state.snapshot(values);
 
 	/** Whether something would be lost. */
 	export const edited = (): boolean => isEdited(now(), editOf(stored));
@@ -97,19 +95,23 @@
 					await onsaved(current);
 					return null;
 				}
-				values = merged.values.form;
-				position = merged.values.position;
+				values = merged.values;
 				stored = current;
 				conflict = { kept: merged.kept, taken: merged.taken };
 				onstale(current);
 				return only(m.detail_conflict());
+			}
+			if (code === 'forbidden') {
+				// May only read now. The form stays, with what is typed.
+				void refreshAll();
+				return only(m.detail_no_access());
 			}
 			return answerTo(failure);
 		}
 	}
 
 	function useCurrent() {
-		({ form: values, position } = editOf(stored));
+		values = editOf(stored);
 		conflict = null;
 		form?.clear();
 	}
@@ -142,7 +144,7 @@
 {/snippet}
 
 {#snippet station()}
-	<PositionField bind:position />
+	<PositionField bind:lat={values.station_lat} bind:lon={values.station_lon} />
 {/snippet}
 
 <StopForm

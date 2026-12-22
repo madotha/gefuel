@@ -55,7 +55,7 @@ describe('stopWarnings', () => {
 
 	it('mopeds and motorbikes may use as little as 1 L/100 km', () => {
 		const values = { odometer_km: '48815', volume_l: '7', pump_total: '12.87' };
-		const moped = vehicle({ vehicle_type: 'moped' });
+		const moped = vehicle({ vehicle_kind: 'moped' });
 		expect(kinds(values)).toEqual(['consumption']);
 		expect(kinds(values, moped)).toEqual([]);
 	});

@@ -10,6 +10,8 @@ import {
 	type Me
 } from '#lib/api/client.ts';
 import { gate } from '#lib/gate.ts';
+import { pendingInvitation } from '#lib/invitations/pending.ts';
+import { resume, resumeTarget } from '#lib/sso/resume.ts';
 
 export const ssr = false;
 export const prerender = false;
@@ -30,6 +32,16 @@ export async function load({ url, fetch }: { url: URL; fetch: typeof globalThis.
 	const failure = account.status === 'rejected' ? failureOf(account.reason) : null;
 	const target = gate(url.pathname, me, failure);
 	if (target !== null) redirect(307, resolve(target));
+	if (me !== null) {
+		// Signed in to accept a link to a vehicle: back to it, however the sign-in went (code, new password, provider).
+		if (url.pathname === '/' && pendingInvitation.peek() !== null)
+			redirect(307, resolve('/invite'));
+		// Back from a step-up at the provider that started on a vehicle's page.
+		const vehicle = resumeTarget(url, me.id, resume.peek());
+		if (vehicle !== null) {
+			redirect(307, `${resolve('/vehicles/[id]', { id: vehicle })}${url.search}`);
+		}
+	}
 	// "No vehicle" and "the vehicles could not be loaded" are different things: null is the second.
 	const vehicles =
 		me !== null && !me.must_change_password && !me.setup_pending

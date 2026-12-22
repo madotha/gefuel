@@ -6,6 +6,7 @@ export type TabPath = (typeof tabPaths)[number];
 const parents: Record<string, TabPath> = {
 	'/vehicles': '/more',
 	'/settings': '/more',
+	'/prices': '/more',
 	'/admin': '/more'
 };
 

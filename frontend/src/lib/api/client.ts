@@ -7,6 +7,7 @@
  * password first", 429 and 503 carry the seconds from Retry-After.
  */
 import type { components } from './schema';
+import type { ThemeMode } from '../appearance/theme.ts';
 
 type Schemas = components['schemas'];
 export type Me = Schemas['MeResponse'];
@@ -30,6 +31,13 @@ export type InviteNewUsers = Schemas['InviteNewUsers'];
 export type CreatedInvitation = Schemas['CreatedInvitation'];
 export type InvitationInfo = Schemas['InvitationInfo'];
 export type InvitationPreview = Schemas['InvitationPreview'];
+export type MemberRole = Schemas['MemberRole'];
+export type MemberInfo = Schemas['MemberInfo'];
+export type MemberCandidate = Schemas['MemberCandidate'];
+export type MemberCandidates = Schemas['MemberCandidates'];
+export type CreatedVehicleInvitation = Schemas['CreatedVehicleInvitation'];
+export type VehicleInvitationInfo = Schemas['VehicleInvitationInfo'];
+export type JoinedVehicle = Schemas['JoinedVehicle'];
 export type AcceptInvitation = Schemas['AcceptInvitation'];
 export type AcceptWithProvider = Schemas['AcceptWithProvider'];
 export type AdminUserInfo = Schemas['AdminUserInfo'];
@@ -37,7 +45,7 @@ export type UserPage = Schemas['UserPage'];
 export type OneTimePassword = Schemas['OneTimePassword'];
 export type Vehicle = Schemas['VehicleResponse'];
 export type Plate = Schemas['PlateResponse'];
-export type VehicleType = Schemas['VehicleType'];
+export type VehicleKind = Schemas['VehicleKind'];
 export type FuelType = Schemas['FuelType'];
 export type CreateVehicle = Schemas['CreateVehicle'];
 export type UpdateVehicle = Schemas['UpdateVehicle'];
@@ -48,6 +56,7 @@ export type FuelStop = Schemas['FuelStopResponse'];
 export type CreateFuelStop = Schemas['CreateFuelStop'];
 export type UpdateFuelStop = Schemas['UpdateFuelStop'];
 export type VehicleSummary = Schemas['SummaryResponse'];
+export type Station = Schemas['StationResponse'];
 export type OdometerNeighbours = Schemas['OdometerNeighbours'];
 export type FuelStopPage = Schemas['FuelStopPage'];
 export type MonthTotal = Schemas['MonthResponse'];
@@ -229,6 +238,8 @@ export async function request<T>(
 const vehiclePath = (id: string) => `/api/v1/vehicles/${encodeURIComponent(id)}` as const;
 const stopPath = (vehicle: string, id: string) =>
 	`${vehiclePath(vehicle)}/fuel-stops/${encodeURIComponent(id)}` as const;
+const memberPath = (vehicle: string, user: string) =>
+	`${vehiclePath(vehicle)}/members/${encodeURIComponent(user)}` as const;
 
 /** Bad reception at a pump: nobody waits longer for an answer. Sending a stop again is safe. */
 const PUMP_TIMEOUT_MS = 20_000;
@@ -245,6 +256,8 @@ export const api = {
 	/** Also ends a login that waits for its TOTP code. */
 	logout: () => request<void>('POST', '/api/v1/auth/logout'),
 	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
+	/** The theme of the account: system, light or dark. */
+	setColorMode: (color_mode: ThemeMode) => request<Me>('PATCH', '/api/v1/me', { color_mode }),
 	/** The vehicles the user can see (own and shared), by name. */
 	vehicles: (fetchFn?: Fetch) => request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn),
 	/** The vehicle the app shows and logs stops for. */
@@ -258,6 +271,34 @@ export const api = {
 		request<Vehicle>('PUT', vehiclePath(id), body),
 	/** For everyone who sees it. There is no way back in the app. */
 	deleteVehicle: (id: string) => request<void>('DELETE', vehiclePath(id)),
+	/** Who the vehicle is shared with, by name; the owner is not in it. */
+	members: (vehicle: string) => request<MemberInfo[]>('GET', `${vehiclePath(vehicle)}/members`),
+	/** Accounts the vehicle can be shared with, at most 50 (owner only, while the list is on). */
+	memberCandidates: (vehicle: string, search: string) =>
+		request<MemberCandidates>(
+			'GET',
+			`${vehiclePath(vehicle)}/member-candidates?search=${encodeURIComponent(search)}`
+		),
+	/** They have access at once (step-up). */
+	addMember: (vehicle: string, user_id: string, role: MemberRole) =>
+		request<MemberInfo>('POST', `${vehiclePath(vehicle)}/members`, { user_id, role }),
+	setMemberRole: (vehicle: string, user: string, role: MemberRole) =>
+		request<MemberInfo>('PUT', memberPath(vehicle, user), { role }),
+	removeMember: (vehicle: string, user: string) =>
+		request<void>('DELETE', memberPath(vehicle, user)),
+	/** A link that gives access (step-up); it is in this answer only. */
+	createVehicleInvitation: (vehicle: string, role: MemberRole) =>
+		request<CreatedVehicleInvitation>('POST', `${vehiclePath(vehicle)}/invitations`, { role }),
+	/** The open links of the vehicle, newest first (owner only). */
+	vehicleInvitations: (vehicle: string) =>
+		request<VehicleInvitationInfo[]>('GET', `${vehiclePath(vehicle)}/invitations`),
+	revokeVehicleInvitation: (vehicle: string, id: string) =>
+		request<void>('DELETE', `${vehiclePath(vehicle)}/invitations/${encodeURIComponent(id)}`),
+	/** Gives up one's own access. */
+	leaveVehicle: (vehicle: string) => request<void>('POST', `${vehiclePath(vehicle)}/leave`),
+	/** Makes a member the owner (step-up); the old owner stays as a member. */
+	transferVehicle: (vehicle: string, user_id: string) =>
+		request<Vehicle>('POST', `${vehiclePath(vehicle)}/transfer`, { user_id }),
 	addPlate: (vehicle: string, body: CreatePlate) =>
 		request<Plate>('POST', `${vehiclePath(vehicle)}/plates`, body),
 	updatePlate: (vehicle: string, id: string, body: UpdatePlate) =>
@@ -299,6 +340,12 @@ export const api = {
 			before === null
 				? `${vehiclePath(vehicle)}/fuel-stops`
 				: `${vehiclePath(vehicle)}/fuel-stops?before=${encodeURIComponent(before)}`
+		),
+	/** The stations the vehicle's stops name, the most visited first; `query`: a part of the name. */
+	stations: (vehicle: string, query: string, limit: number) =>
+		request<Station[]>(
+			'GET',
+			`${vehiclePath(vehicle)}/stations?limit=${limit}${query.trim() === '' ? '' : `&q=${encodeURIComponent(query.trim())}`}`
 		),
 	/** Count and total of every month with stops, in the vehicle's currency. */
 	fuelStopMonths: (vehicle: string) =>
@@ -349,6 +396,9 @@ export const api = {
 	/** Public: whether an invitation link works, and who sent it. */
 	checkInvitation: (token: string) =>
 		request<InvitationPreview>('POST', '/api/v1/invitations/check', { token }),
+	/** Accepts a link to a vehicle with the signed-in account. */
+	joinVehicle: (token: string) =>
+		request<JoinedVehicle>('POST', '/api/v1/invitations/join', { token }),
 	/** Public: creates the account with a password and signs it in. */
 	acceptInvitation: (body: AcceptInvitation) =>
 		request<Me>('POST', '/api/v1/invitations/accept', body),

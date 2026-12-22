@@ -41,6 +41,10 @@ deleted at the end, and nothing prints row contents (error messages leave values
 - SemVer; changelog in Keep a Changelog format, written per change.
 - Tag `vX.Y.Z` builds and publishes the image to GHCR via GitHub Actions on GitHub-hosted runners; the release
   carries `compose.yaml` and `env.example`. A weekly rebuild brings base-image security updates to the newest release.
+- The links to fuel price services (`frontend/src/lib/prices/services.ts`) are checked by hand before each release: each
+  address still opens, still shows prices for that country, and the provider's terms still allow linking. The date of the
+  check is written into the file (`checked`); a service that is gone is removed, one that asks not to be linked gets
+  `link: false`.
 - First releases v0.x during M0 to M4 (v0.1.0: the M0 foundation).
 - v1.0.0 after M4.
 

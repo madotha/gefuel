@@ -1,14 +1,15 @@
 <script lang="ts">
-	import { icons, type IconName } from './icons.ts';
+	import { icons, iconWeight, type IconName } from './icons.ts';
 
 	interface Props {
 		name: IconName;
 		/** Size in px at the normal text size; it grows with the text. */
 		size?: number;
+		/** Left out: by the size. */
 		weight?: number;
 	}
 
-	let { name, size = 24, weight = 2 }: Props = $props();
+	let { name, size = 24, weight = iconWeight(size) }: Props = $props();
 	const length = $derived(`${size / 16}rem`);
 </script>
 

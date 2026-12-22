@@ -6,12 +6,18 @@ declare global {
 			user?: string;
 			/** The vehicle sheet is open (shallow routing, so the back gesture closes it). */
 			vehicleSheet?: boolean;
+			/** The kinds of vehicles are open in the form for a vehicle (shallow routing, as above). */
+			vehicleKinds?: boolean;
 			/** The question whether to discard an unsaved stop is open (shallow routing, as above). */
 			discardStop?: boolean;
 			/** The form on a stop's page is open, or on top of it the question whether to discard the changes. */
 			stop?: 'edit' | 'discard';
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
 			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
+			/** The open sheet about sharing on a vehicle's page (shallow routing, as above). */
+			sharing?: { view: 'add' | 'link' | 'leave' } | { view: 'member'; user: string };
+			/** The question about a sharing switch in the administration is open (shallow routing, as above). */
+			sharingSwitch?: boolean;
 		}
 	}
 }

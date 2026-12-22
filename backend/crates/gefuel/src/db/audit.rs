@@ -71,12 +71,14 @@ pub enum Action {
     /// is limited to admins (break-glass); written at most once a minute per
     /// user.
     PasswordLoginRefused,
-    /// A user created an invitation (detail: when it expires; never the token).
+    /// A user created an invitation (detail: when it expires, or the vehicle's ID
+    /// and the role; never the token).
     InvitationCreated,
     /// An invitation was revoked (by its creator or an admin).
     InvitationRevoked,
-    /// Someone accepted an invitation and got an account (actor: the new
-    /// user; detail: `via` password or oidc, and the inviter).
+    /// Someone accepted an invitation (actor: that user; detail: the inviter,
+    /// and `via`: `password` or `oidc` for a new account, `signed_in` for a
+    /// vehicle, then also with its ID and the role).
     InvitationAccepted,
     /// A token that leads to no open invitation (wrong, used, revoked,
     /// expired); at most one entry per client network and minute.
@@ -102,6 +104,19 @@ pub enum Action {
     /// The owner deleted a vehicle (soft; detail: how many open invitations to it
     /// ended).
     VehicleDeleted,
+    /// The owner shared the vehicle with an account from the list (target: the
+    /// vehicle; detail: the account's ID and the role).
+    VehicleMemberAdded,
+    /// The owner changed a member's role (target: the vehicle; detail: the
+    /// member's ID, the old and the new role).
+    VehicleMemberRoleChanged,
+    /// The owner removed a member (detail: the member's ID and role).
+    VehicleMemberRemoved,
+    /// A member left the vehicle (detail: the role they had).
+    VehicleLeft,
+    /// The owner handed the vehicle to a member (detail: the new owner's ID, the
+    /// role the old owner keeps, how many open invitations ended).
+    VehicleTransferred,
     /// A user logged a fuel stop (target: the stop; detail: the vehicle's ID).
     /// Like vehicle entries, fuel stop entries never hold contents.
     FuelStopCreated,
@@ -161,6 +176,11 @@ impl Action {
             Self::VehicleCreated => "vehicle_created",
             Self::VehicleUpdated => "vehicle_updated",
             Self::VehicleDeleted => "vehicle_deleted",
+            Self::VehicleMemberAdded => "vehicle_member_added",
+            Self::VehicleMemberRoleChanged => "vehicle_member_role_changed",
+            Self::VehicleMemberRemoved => "vehicle_member_removed",
+            Self::VehicleLeft => "vehicle_left",
+            Self::VehicleTransferred => "vehicle_transferred",
             Self::FuelStopCreated => "fuel_stop_created",
             Self::FuelStopUpdated => "fuel_stop_updated",
             Self::FuelStopDeleted => "fuel_stop_deleted",

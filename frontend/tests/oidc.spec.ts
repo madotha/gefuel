@@ -72,7 +72,7 @@ test('single sign-on: linked in the wizard, signs in without the password, break
 	await atProvider(page, subject);
 	await expectHome(page);
 	await openMore(page);
-	await expect(page.getByText(newUsername, { exact: true })).toBeVisible();
+	await expect(page.getByText(`@${newUsername}`, { exact: true })).toBeVisible();
 
 	// The settings show the link; the admin limits the password form to admins.
 	await openFromMore(page, 'Einstellungen');

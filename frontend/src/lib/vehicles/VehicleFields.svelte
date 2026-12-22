@@ -2,8 +2,10 @@
 	import { fieldMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Cell, ListGroup, SelectField, TextField } from '#lib/ui/index.ts';
-	import { fuelName, fuelTypes, vehicleIcon, vehicleTypeName, vehicleTypes } from './vehicles.ts';
+	import { fuelName, fuelTypes } from './vehicles.ts';
 	import CurrencyField from './CurrencyField.svelte';
+	import KindCell from './KindCell.svelte';
+	import KindSheet from './KindSheet.svelte';
 	import type { VehicleValues } from './form.ts';
 
 	interface Props {
@@ -25,12 +27,11 @@
 	}: Props = $props();
 
 	const error = (field: string) => (errors[field] ? fieldMessage(field, errors[field]) : undefined);
-	const types = vehicleTypes.map((value) => ({ value, label: vehicleTypeName(value) }));
 	const fuels = fuelTypes.map((value) => ({ value, label: fuelName(value) }));
 </script>
 
 {#if part === 'main'}
-	<ListGroup>
+	<ListGroup footer={m.vehicle_type_hint()}>
 		<Cell>
 			<TextField
 				label={m.vehicle_name()}
@@ -42,16 +43,7 @@
 				required
 			/>
 		</Cell>
-		<Cell>
-			<SelectField
-				label={m.vehicle_type()}
-				options={types}
-				icon={vehicleIcon(values.vehicle_type)}
-				bind:value={values.vehicle_type}
-				error={error('vehicle_type')}
-				required
-			/>
-		</Cell>
+		<KindCell value={values.vehicle_kind} error={error('vehicle_kind')} />
 		<Cell>
 			<SelectField
 				label={m.vehicle_fuel_type()}
@@ -86,6 +78,7 @@
 			/>
 		</Cell>
 	</ListGroup>
+	<KindSheet bind:value={values.vehicle_kind} />
 {:else}
 	<ListGroup header={plate === undefined ? m.vehicle_more() : undefined}>
 		{#if plate !== undefined}

@@ -7,7 +7,7 @@
 //! user can see a vehicle.
 
 use rust_decimal::Decimal;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::PgExecutor;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -16,7 +16,7 @@ use crate::access::vehicle::{Own, Requirement, VehicleAccess, VehicleRole};
 /// The user's role for a vehicle, from `vehicle_access`; `None` when the user may not
 /// see it (no role, or the vehicle is deleted or does not exist).
 pub async fn role(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     vehicle_id: Uuid,
     user_id: Uuid,
 ) -> Result<Option<VehicleRole>, sqlx::Error> {
@@ -25,7 +25,7 @@ pub async fn role(
         vehicle_id,
         user_id,
     )
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(stored.as_deref().and_then(VehicleRole::parse))
 }
@@ -35,7 +35,8 @@ pub async fn role(
 pub struct Vehicle {
     pub id: Uuid,
     pub name: String,
-    pub vehicle_type: String,
+    /// The column `vehicle_kind`, else `vehicle_type` (see the migration).
+    pub vehicle_kind: String,
     pub fuel_type: String,
     pub fuel_type_other: Option<String>,
     pub tank_capacity_l: Option<Decimal>,
@@ -54,7 +55,10 @@ pub struct Vehicle {
 #[derive(Debug, Clone)]
 pub struct VehicleFields {
     pub name: String,
+    /// The coarse type release 0.2.0 knows.
     pub vehicle_type: &'static str,
+    /// The finer kind below it, if there is one.
+    pub vehicle_kind: Option<&'static str>,
     pub fuel_type: &'static str,
     /// Only with the fuel type `other`.
     pub fuel_type_other: Option<String>,
@@ -71,8 +75,8 @@ pub async fn list_visible(
 ) -> Result<Vec<Vehicle>, sqlx::Error> {
     sqlx::query_as!(
         Vehicle,
-        r#"SELECT c.id, c.name, c.vehicle_type, c.fuel_type, c.fuel_type_other, c.tank_capacity_l,
-                  c.currency AS "currency!",
+        r#"SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS "vehicle_kind!",
+                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
                   c.purchase_date, c.purchase_odometer_km, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name, c.created_at, c.updated_at
            FROM vehicle_access a
@@ -94,8 +98,8 @@ pub async fn get<R: Requirement>(
 ) -> Result<Option<Vehicle>, sqlx::Error> {
     sqlx::query_as!(
         Vehicle,
-        r#"SELECT c.id, c.name, c.vehicle_type, c.fuel_type, c.fuel_type_other, c.tank_capacity_l,
-                  c.currency AS "currency!",
+        r#"SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS "vehicle_kind!",
+                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
                   c.purchase_date, c.purchase_odometer_km, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name, c.created_at, c.updated_at
            FROM vehicle_access a
@@ -133,18 +137,20 @@ pub async fn create(
     sqlx::query_as!(
         Vehicle,
         r#"WITH c AS (
-               INSERT INTO vehicles (owner_id, name, vehicle_type, fuel_type, fuel_type_other,
-                                     tank_capacity_l, currency, purchase_date, purchase_odometer_km)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+               INSERT INTO vehicles (owner_id, name, vehicle_type, vehicle_kind, fuel_type,
+                                     fuel_type_other, tank_capacity_l, currency, purchase_date,
+                                     purchase_odometer_km)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                RETURNING *)
-           SELECT c.id, c.name, c.vehicle_type, c.fuel_type, c.fuel_type_other, c.tank_capacity_l,
-                  c.currency AS "currency!",
+           SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS "vehicle_kind!",
+                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
                   c.purchase_date, c.purchase_odometer_km, c.version, 'owner' AS "role!",
                   o.display_name AS owner_display_name, c.created_at, c.updated_at
            FROM c JOIN users o ON o.id = c.owner_id"#,
         owner_id,
         fields.name,
         fields.vehicle_type,
+        fields.vehicle_kind,
         fields.fuel_type,
         fields.fuel_type_other,
         fields.tank_capacity_l,
@@ -196,14 +202,15 @@ pub async fn update(
     fields: &VehicleFields,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE vehicles SET name = $3, vehicle_type = $4, fuel_type = $5, fuel_type_other = $6,
-                             tank_capacity_l = $7, currency = $8, purchase_date = $9,
-                             purchase_odometer_km = $10, version = version + 1
+        "UPDATE vehicles SET name = $3, vehicle_type = $4, vehicle_kind = $5, fuel_type = $6,
+                             fuel_type_other = $7, tank_capacity_l = $8, currency = $9,
+                             purchase_date = $10, purchase_odometer_km = $11, version = version + 1
          WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
         access.vehicle_id(),
         access.user_id(),
         fields.name,
         fields.vehicle_type,
+        fields.vehicle_kind,
         fields.fuel_type,
         fields.fuel_type_other,
         fields.tank_capacity_l,
@@ -233,14 +240,17 @@ pub async fn soft_delete(
     Ok(done.rows_affected() == 1)
 }
 
-/// Ends the open invitations to a vehicle (when it is deleted). Returns how many.
+/// Ends the open invitations to a vehicle for good (when it is deleted or changes
+/// owner). Returns how many.
 pub async fn revoke_open_invitations(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<Own>,
 ) -> Result<u64, sqlx::Error> {
     let done = sqlx::query!(
         "UPDATE invitations SET revoked_at = now()
-         WHERE vehicle_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL",
+         WHERE id IN (SELECT id FROM invitations
+                      WHERE vehicle_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL
+                      ORDER BY id FOR UPDATE)",
         access.vehicle_id(),
     )
     .execute(executor)

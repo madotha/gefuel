@@ -283,10 +283,17 @@ identity gets a new account at its first sign-in, username suggested from `prefe
 - Leftovers of 0.1.x, from before "car" became "vehicle": `users.default_car_id`, `invitations.car_id` and the
   invitation kind `car`. No release ever wrote them; nothing reads them. They are dropped in 0.3.0 at the earliest, once
   the release before (0.2.0) no longer knows them.
+- **A value the previous release does not know** goes into a new column, not into an old one, when that release would
+  stumble over it. Example, the finer vehicle types of 0.3.0: `vehicles.vehicle_type` keeps the five values of 0.2.0,
+  the new nullable `vehicle_kind` holds the finer one, and a `CHECK` ties each to its `vehicle_type` (`car`: `compact`,
+  `sedan`, `estate`, `suv`, `convertible`, `minivan`, `pickup`; `van`: `camper`; `other`: `truck`, `tractor`). The type
+  shown is `COALESCE(vehicle_kind, vehicle_type)`. When 0.2.0 edits such a vehicle and leaves its type alone, the finer
+  one stays; when it chooses another type, a trigger drops the finer one, so the last choice counts.
+  The two columns can become one in 0.4.0 at the earliest.
 - CI proves it from the second release on (`./dev upgrade-check`, the last part of `./dev ci`; the previous release
   is the newest `vX.Y.Z` tag in the history of `HEAD` that is not the version in preparation): the published image of
   the previous release starts on an empty database and gets made-up data through its API (admin, second user, an open
-  and a used invitation); the new image starts on the same database, then the previous image again. After each start:
+  and a used invitation, a vehicle, which each release then edits); the new image starts on the same database, then the previous image again. After each start:
   health, sessions from before, new sign-ins and the data; after the update also row counts and constraints. A
   missing tag or image is a failure, never a skipped check.
 - Before a release, migrations run on a copy of real data (`./dev migrate-check`, see [operations.md](operations.md)).
@@ -304,7 +311,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`) | Typed columns, not key/value |
+| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services) | Typed columns, not key/value |
 | `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
@@ -320,7 +327,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `vehicles` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `vehicle_type` (`car` (default), `motorbike`, `moped`, `van`, `other`), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `fuel_type_other` (1 to 50, only with `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
+| `vehicles` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `vehicle_type` (`car` (default), `motorbike`, `moped`, `van`, `other`), `vehicle_kind` (the finer type below it, null for none; see Migrations), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `fuel_type_other` (1 to 50, only with `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
 | `vehicle_plates` | `id`, `vehicle_id` FK cascade, `plate` (1 to 20; trimmed, runs of spaces as one, capitals), `note` (1 to 100), `position` (0 to 99), unique (`vehicle_id`, `plate`) | Several plates per vehicle, at most 10 (checked by the app); positions are kept gap-free |
 | `vehicle_members` | `vehicle_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`vehicle_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
 | `vehicle_access` (view) | `vehicle_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `vehicles` plus `vehicle_members`, deleted vehicles left out. The one definition of who sees which vehicle; `VehicleAccess`, the vehicle list and the default vehicle read it |
@@ -555,6 +562,29 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
 - `GET /vehicles/{vehicle_id}/fuel-stops/months`: stops and amount paid per calendar month, newest first. *Why from the
   server: the history is paged, so the client cannot add up a month.*
 - Totals and averages are in the vehicle's currency and use the amount paid.
+
+### Stations (API, 11b)
+
+`GET /vehicles/{vehicle_id}/stations?q=&limit=`, for everyone with a role for the vehicle. Nothing is stored (no table,
+no migration): the answer is made from the vehicle's stops that are not deleted and have a station name
+(`src/stations.rs`, plain code with unit tests, no floating point). Each entry: `name` (as written on the newest stop of
+the group), `lat` and `lon` (those of the newest stop of the group that has some, else `null`), `visits` and
+`last_visit` (the date as entered on the newest stop).
+
+- **Grouping**: by name, ignoring case and repeated spaces. The same name in places further apart than 500 m is
+  several stations (chains have many): a stop with coordinates joins the nearest group of its name whose newest member
+  is within 500 m, else it starts one, going through the stops by time. The distance is a flat approximation in whole
+  numbers: millionths of a degree, 111 195 m per degree of latitude, the cosine of the mean latitude from a table of
+  whole degrees, the shorter way over the 180th meridian. A stop without coordinates joins the group of its name that
+  has the member nearest in time (a tie goes to the larger, then the older group); if no stop of that name has
+  coordinates, they are one group.
+- **Order**: most visits first, then the most recent visit, then name and place, so the answer is the same every time.
+- `q`: a part of the name, ignoring case and repeated spaces; every other character stands for itself (`%`, `_` and
+  `\` have no special meaning, there is no SQL pattern behind it). Up to 100 characters (`422` on `q`: `too_long`).
+  `limit` 1 to 20, default 5 (`422` on `limit`: `invalid`, `out_of_range`).
+- *Why derived and not a table: a shared vehicle then has one list for everyone, a deleted or corrected stop corrects
+  it at once, and there is nothing to keep in step or to purge. A vehicle has some thousand stops at most, so reading
+  them is cheap; if that ever changes the grouping can move into a job without changing the answer.*
 
 ### Test tables
 
@@ -872,7 +902,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 
 | Action | Read-only | Member | Owner | Instance admin (not a member) |
 |---|---|---|---|---|
-| See the vehicle, its stops and statistics; export | yes | yes | yes | no |
+| See the vehicle, its stops, its stations and statistics; export | yes | yes | yes | no |
 | Add, edit, delete, restore stops (any stop of the vehicle, not only one's own) | no | yes | yes | no |
 | Edit the vehicle, plates | no | no | yes | no |
 | Share, change roles, remove members, transfer ownership, delete the vehicle | no | no | yes | no |
@@ -880,6 +910,8 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Users, invitations to the instance, instance settings, audit log | no | no | no | yes |
 
 - An instance admin sees how many vehicles a user has, never their contents.
+- The list of stations (section 5) is made of the vehicle's stops and belongs to the vehicle: everyone with a role for it
+  reads the same list, including what other members logged. It names no user.
 - A user who owns vehicles cannot be deleted until the vehicles are transferred or deleted (`vehicles.owner_id` is
   `ON DELETE RESTRICT`; a deleted vehicle counts until it is purged).
 - Deleting a vehicle (owner only) is soft: it disappears for every member at once, open invitations to it end, and
@@ -909,24 +941,27 @@ edge cases; `testdata/calc/*.json` is the full list.
 - The token is in the URL fragment (`/invite#...`) and sent to the API in a request body. *Why: it never appears in
   proxy or server logs.*
 - Vehicle invitation: created by the owner with a role (`member` or `read_only`). The page shows only the vehicle's
-  name, the inviter's display name and the role. A logged-in user accepts with one tap.
+  name, the inviter's display name and the role. A logged-in user accepts with one tap; it never creates an account.
+  The rules are in "Sharing a vehicle" below.
 - Instance invitation: created by an admin, or by any user while `invite_new_users` is `everyone`; lets a new
   person create an account (password, or single sign-on when configured). Creating one needs the step-up; at
-  most 20 open invitations per user; an optional note says who it is for. The link is shown once. Admins see and
-  revoke all open invitations, other users their own. An invitation stops working when its creator is disabled
-  or may no longer invite (`everyone` switched back to `admins` for a user who is no admin). Disabling a user, an
-  admin's password or TOTP reset of a user (the account may be in the wrong hands) and removing the admin role
-  while `invite_new_users` is `admins` revoke the user's open invitations for good (`revoked_at`; enabling the
-  account or granting the role again does not bring them back); the audit entry counts them
-  (`invitations_revoked`). Accepting locks the invitation (`FOR UPDATE`) and the inviter's and the settings rows
-  (`FOR SHARE`) and checks all conditions on them, so a concurrent change waits or wins.
+  most 20 open invitations per user (both kinds together); an optional note says who it is for. The link is shown
+  once. Admins see and revoke all open instance invitations, other users their own. An invitation stops working when
+  its creator is disabled or may no longer invite (`everyone` switched back to `admins` for a user who is no admin).
+  Disabling a user and an admin's password or TOTP reset of a user (the account may be in the wrong hands) revoke all
+  open invitations of that user for good, removing the admin role while `invite_new_users` is `admins` those to the
+  instance (`revoked_at`; enabling the account or granting the role again does not bring them back); the audit entry
+  counts them (`invitations_revoked`). Accepting locks, always in this order, the settings, the vehicle, the users involved (by ID)
+  and the invitation, and checks all conditions after that, so a concurrent change waits or wins. *Why one order: two
+  requests that lock the same rows the other way round would block each other.*
 - New usernames (accepting an invitation, `OIDC_SIGNUP=open`) may not be one of a short list of reserved names
   (`admin`, `root`, `system`, `gefuel`, `support`, …; `422 reserved`; a suggestion from the provider gets a number
   instead). Display names, notes and the instance name refuse control characters and invisible format characters
   (Unicode category Cf: bidi overrides and isolates, zero-width characters, …); names from the provider have them
   removed.
 - The page `/invite` reads the token from the fragment, takes it out of the address bar and the history at once
-  (`history.replaceState`) and keeps it in memory only; the page is served with `Referrer-Policy: no-referrer`.
+  (the browser's own `history.replaceState`: SvelteKit's function stores the page's first address in the entry's state)
+  and keeps it in memory only; the page is served with `Referrer-Policy: no-referrer`.
   `POST /invitations/check` shows who invited; `POST /invitations/accept` creates the account with username,
   optional display name and password and signs it in (a session the browser had before ends);
   `POST /invitations/accept/oidc` starts a sign-up at the provider (`prompt=login`), and the callback checks the
@@ -939,10 +974,78 @@ edge cases; `testdata/calc/*.json` is the full list.
 - The public invitation endpoints are rate limited like the login (10 per minute and network). A wrong, used,
   revoked, expired or malformed token gets one answer (`404 invitation_invalid`); refusals are audited at most
   once a minute per network. The token is never written to logs or the audit log.
-- Setting `invite_new_users`: `admins` (default) or `everyone`. In M0 it decides who may create instance
-  invitations (above); with the vehicle invitations (M1) `everyone` also lets a vehicle invitation create the account,
-  while with `admins` a vehicle invitation works only for people who already have an account.
-- There is no user search or list for non-admins. *Why: no way to find out who has an account.*
+- Setting `invite_new_users`: `admins` (default) or `everyone`. It decides who may create instance invitations (above)
+  and nothing else; vehicles are shared with existing accounts only.
+- There is no user search or list for non-admins, except for owners who share a vehicle while an admin allows
+  `share_from_list` (below; off by default). *Why: no way to find out who has an account.*
+
+### Sharing a vehicle
+
+Two ways, each switched on or off for the whole instance by an admin (`instance_settings`; changed with
+`PUT /admin/instance`, a change needs the step-up; signed-in users read them in `GET /me`):
+
+| Setting | Default | On | Switched off |
+|---|---|---|---|
+| `share_from_list` | off | The owner picks a person from the accounts of the instance; they are a member at once and can leave at any time | `403 sharing_from_list_off`, which tells nothing about accounts |
+| `share_by_link` | on | The owner makes a link that someone with an account accepts | `403 sharing_by_link_off` for new links; the open ones are revoked for good |
+
+*Why the list is off by default: an instance does not show its accounts to its users before an admin wants that. Why two
+switches: a private instance wants the short way, a public one must not list its users.* With both off nobody new gets
+access; those who have it keep it.
+
+**An account always comes first.** A link to a vehicle never creates one, whoever made it: a new person first accepts an
+invitation to the instance, then gets the vehicle. *Why: who may get an account is one decision in one place.*
+
+Routes below `/vehicles/{vehicle_id}`; for the owner only unless noted:
+
+| Route | Does | Refusals of its own |
+|---|---|---|
+| `GET /member-candidates` (`search`) | Accounts that can be added: user ID and display name, at most 50 (`more` says there are others); the username only where two enabled accounts have the same display name | `403 sharing_from_list_off`; 60 per minute and user |
+| `GET /members` | Everyone with access: who the vehicle is shared with (user ID, display name, role; never a username; the owner is not listed) | |
+| `POST /members` (`user_id`, `role`) | Adds an account from the list; needs the step-up | `403 sharing_from_list_off`; `409 own_vehicle`, `already_member`; `422 user_id: unknown` (no such account or a disabled one, the same answer) |
+| `PUT /members/{user_id}` (`role`) | Changes the role, from the member's next request on | 404 when the user is no member |
+| `DELETE /members/{user_id}` | Ends the membership at once; the stops they logged stay | 404 when the user is no member |
+| `POST /invitations` (`role`, optional `note`) | New link, shown once; needs the step-up | `403 sharing_by_link_off`, `409 too_many_open_invitations` |
+| `GET /invitations`, `DELETE /invitations/{invitation_id}` | Open links of this vehicle; revoke one | 404 when it is not open or not of this vehicle |
+| `POST /leave` | Everyone with access: ends one's own membership | `409 owner_cannot_leave` |
+| `POST /transfer` (`user_id`) | Makes a member the owner; needs the step-up | `422 user_id: not_a_member`; `409 user_disabled` |
+
+- The search looks for a part of the display name and ignores case and accents (`name_search_key` in the database).
+  Members, the owner and disabled accounts are left out. Usernames are not searched.
+- Vehicle links are visible to the vehicle's owner only: admins find them neither in `GET /invitations` nor can they
+  revoke them one by one.
+- **Accepting a link.** `POST /invitations/check` answers for both kinds (`kind`; for a vehicle `vehicle_name` and
+  `role`). `POST /invitations/join` accepts a vehicle link with the signed-in account:
+
+| Case | Answer | The link |
+|---|---|---|
+| no role yet | 200 with `vehicle_id` and `role` | used |
+| the same user again (the answer got lost) and still with access | 200, the role as it is now | stays used |
+| the owner | `409 own_vehicle` | stays open |
+| a member, with the same role or another one | `409 already_member`; the role stays | stays open |
+| an invitation to the instance | `409 instance_invitation` | stays open |
+| wrong, used, expired, revoked; vehicle deleted or handed over; inviter disabled; links switched off | `404 invitation_invalid`, one answer for all | |
+
+  The sign-up routes refuse a vehicle link like a wrong token (`404 invitation_invalid`).
+- *Why a link never changes a role: the owner sees and changes roles in the member list; a forgotten link must not lift
+  a read-only member, nor lower one.*
+- **Void.** Deleting the vehicle, transferring it and switching links off revoke the open links for good, also when the
+  vehicle comes back to the old owner or links are switched on again. Besides that, a link is open only while the
+  vehicle is not deleted, belongs to the one who made it, and links are on.
+- **Transfer.** Only to a member whose account is enabled. The old owner stays as `member`; the new owner can change
+  that. Default vehicles stay: both see the vehicle before and after, so the transfer puts back what the triggers of
+  section 4 clear between its steps. *Why the step-up: only the new owner can give the vehicle back.*
+- **At the same time.** Locks are taken in one order: settings, vehicle, users (by ID), invitations. Adding, inviting and
+  accepting check the settings again under the lock, so nothing slips in after a way was switched off. Every change of
+  members, owner or stops locks the vehicle's row, and the role is read by a statement of its own after that. *Why: a
+  statement that waited for the lock still sees the memberships from before the wait, so a member removed or set to
+  read-only meanwhile could still write.* A write that waited for such a change gets 404 or 403; a change that waited
+  for a write comes after it.
+- Audit: `vehicle_member_added`, `invitation_created`, `_revoked`, `_accepted` (`via`: `signed_in` for a vehicle),
+  `vehicle_member_role_changed`, `vehicle_member_removed`, `vehicle_left`, `vehicle_transferred`; vehicle and user IDs
+  and roles only.
+- A disabled member keeps the membership (and has it again when enabled). A disabled owner's vehicles stay as they are
+  for the members; nobody else can manage them until the account is enabled again.
 
 ### Tests that prove deny by default
 
@@ -968,6 +1071,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 | i18n | Paraglide JS | 3.5 | Typed message functions, unused texts drop out of the bundle |
 | Offline store | `idb` | 8.0.4 | Thin, typed IndexedDB wrapper |
 | Icons | Own inline SVG line icons (`src/lib/ui/icons.ts`, drawn by `Icon.svelte`) | - | About twenty icons: no dependency, no icon font, no CDN |
+| QR code of a sharing link | `uqr` (MIT) | 0.1.3 | Encodes in the browser; small, no dependencies. Bundled, so it is the one entry in `dependencies`, which `./dev audit` checks |
 | Tests | Vitest, Playwright, `@axe-core/playwright` | 5.1, 1.66.1, 4.14 | |
 
 - SvelteKit 3 specifics (found in step 5): there is no `svelte.config.js`; the adapter is passed to
@@ -982,26 +1086,47 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 ### Routes
 
 `/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
-`/vehicles/[id]/sharing`,
-`/settings`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
+`/prices`, `/settings`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
+- The page of price links (`/prices`) is switched on or off for the instance by an admin (`instance_settings.fuel_price_links`,
+  `PUT /admin/instance`, no step-up: it only hides links; signed-in users read it in `GET /me`, nothing public names it). The
+  one place the app asks is `src/lib/prices/enabled.ts`; off, neither entry is shown and `/prices` leads back to "More".
 - The root layout loads `/api/v1/me`, `/api/v1/instance` and (signed in) `/api/v1/vehicles`, and redirects to `/login`
   or `/setup`. This is convenience only; the server decides. Vehicles that could not be loaded are `null`, which the
   pages show as an error, never as "no vehicle".
 - Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the vehicle
   switcher. From 1100 px the same navigation stands at the side, plain for now: a detailed desktop design comes later.
 - "More" leads to the vehicles, the settings, the administration (admins only), the language and signing out.
-- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/settings`, `/admin`),
+- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/prices`, `/settings`, `/admin`),
   not on the forms (`/add`, `/vehicles/new`) and the pages before the app starts (`/login`, `/setup`, `/password`,
   `/invite`). `src/lib/shell.ts` decides it in one place.
 - "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
-  `/settings` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
+  `/prices`, `/settings` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
   The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
   change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a new stop always
   leads to the dashboard, in place of the form. A view inside a page (an opened list item, such as a user in the
-  administration, the form or the delete question on a vehicle's page, the form on a stop's page, or the vehicle sheet)
+  administration, the form or the delete question on a vehicle's page, the form on a stop's page, the vehicle sheet, or
+  the sheet with the vehicle types)
   is a history entry of its own, so the phone's back gesture and the button lead to the same place.
+- **Sharing** (`src/lib/sharing/`) has no route of its own: it is a section of `/vehicles/[id]`, and each sheet (add a
+  person, link, one member, leave) is a history entry (`page.state.sharing`). *Why: who has access belongs to the vehicle,
+  and nothing links to it.*
+  - A new link is in memory only while its sheet is open. Its QR code is made in the browser (`uqr`, MIT, no dependencies
+    of its own) and drawn as one SVG path; no request carries the link.
+  - The search asks the server 250 ms after the last key; an answer that a later search overtook is dropped.
+  - A step-up with the password runs the refused request again. One at the provider loads the page again: what was chosen
+    (IDs, search text and role, never a link) waits in `sessionStorage` for up to 10 minutes, bound to the account
+    (`src/lib/sso/resume.ts`). The provider returns to `/settings`, one of the fixed pages a flow may return to, and the
+    root layout goes on to the vehicle. The sheet is open again as it was; the user taps once more. *Why not by itself:
+    nothing that gives someone access starts from a page load.*
+- **A link to a vehicle** on `/invite`: like every invitation the token leaves the address at once and stays in memory.
+  Only when the reader taps "Sign in" the tab keeps it in `sessionStorage` (`src/lib/invitations/pending.ts`; 30 minutes
+  at most), because the provider's page replaces the app. After the sign-in (password, code, new password or provider all
+  end on `/`) the root layout goes back to `/invite`, which takes the token out again. Signing out removes it.
+- **Access that changes while the app is open**: the root layout compares the vehicles of two loads and names in a
+  message what is gone or has another role, unless the user did it themselves (`src/lib/vehicles/access.ts`). Pages load the
+  vehicles again when the server answers 403 or 404.
 - A stop's address (`/history/[id]`) does not name its vehicle: the page asks for it on the active vehicle first, then
   on the others the user sees, so a link also works for a stop of another vehicle. "Not there" is said only when every
   vehicle answered so.
@@ -1012,15 +1137,22 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - **Editing a stop** is a view inside its page with a history entry of its own and `StopForm`; like `/add` it has no
   navigation. With unsaved changes "Cancel" and the back gesture lead to the question whether to discard them. There is
   no draft for an edit.
-  - What the form does not show is sent back as stored: the coordinates, and a tag with a comma in it while the tags are
-    untouched. The exchange rate is left out unless it or the currency changed, so the stop keeps its rate and source.
+  - What the form does not show is sent back as stored: a tag with a comma in it while the tags are untouched. The exchange rate is left out unless it or the currency changed, so the stop keeps its rate and source.
   - After a version conflict the same merge as in the vehicle's form (`src/lib/history/edit.ts`); price and its kind,
     odometer and "unknown", coupon, currency and rate, fuel and its name, and the coordinates count as one field each. A
     conflict with exactly what was typed is an earlier attempt whose answer was lost, and counts as saved.
+  - The coordinates are part of the form's values (`station_lat`, `station_lon`, both or neither), whether they came
+    from the stored stop, from a station picked in the list or from the device. Another name than the picked
+    station's drops those of that station; coordinates that were the stop's own stay while the name is corrected.
   - The coordinates come from the browser's location (`geolocation=(self)` in the `Permissions-Policy`), asked for only
     on the tap, rounded to 6 decimals, sent to the own server only.
 - **Deleting a stop** asks nothing: the history opens with a message that offers "Undo" for 10 seconds (restore). A
   refused restore names the neighbours. "Not there" after an attempt without an answer counts as deleted.
+- **Vehicle types in the API**: the one field for clients is `vehicle_kind` (15 values, in answers and requests; left out
+  at creation: `car`). `vehicle_type` stays for clients up to 0.2.0, which may still be cached on a phone after an update:
+  answers carry it with one of the five values they know, and a request with only `vehicle_type` changes the kind only if
+  it names another type than the stored one. Without either, an edit is refused (`vehicle_kind`: `required`). An app that
+  meets a kind it does not know shows "Other" with the neutral icon. The audit log names the field `vehicle_kind`.
 - After a version conflict the vehicle's form merges field by field (`src/lib/vehicles/form.ts`): typed values stay,
   untouched fields take the current value (a fuel and its typed name together), both are named, and the next save sends the current version.
 - The active vehicle is the account's default vehicle (`default_vehicle_id`); choosing one in the vehicle sheet sets it
@@ -1051,11 +1183,14 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 - Own components in `src/lib/ui/`, styled with CSS custom properties (colour, spacing, radius, type scale) and
   presentational only: texts, resolved addresses and callbacks come from the caller. Shell: tab bar, top bar, vehicle
-  pill, vehicle sheet, sheet, update notice. Content: hero card, stat tile, sparkline tile, list group with cells, month
-  header, stop row, status pill (value, partial, pending), empty state, info card, notice (error, warning, info).
+  pill, vehicle sheet, sheet (stands on the on-screen keyboard), update notice. Vehicles: icon slot (the tinted square),
+  plate badge. Content: avatar (initials), person name (with `@username`), hero card, stat tile, sparkline tile, list group
+  with cells, month header, stop row, status pill (value, partial, pending, strong), empty state, info card, notice (error,
+  warning, info).
   Forms: button, text field, text area, select field (native picker, for a fixed list), segmented control (two or three
-  options in one line), disclosure (optional fields), number row, switch row, form footer with the calculated value.
+  options in one line), picture choice (tiles with an icon, radio buttons with arrow keys), disclosure (optional fields), number row, switch row, form footer with the calculated value.
   Message (`Toast.svelte`, shown with `toast.show()` from `src/lib/toast.svelte.ts`; it survives a navigation).
+- Icons get a thinner line the larger they are (24 grid): 2 up to 35 px, 1.8 from 36 px, 1.5 from 64 px.
 - System font stack. *Why: looks native on each platform and loads no font.*
 - **Tokens** live in `src/app.css` only, in groups: accent, neutrals, finish, fonts and type scale, spacing, shape,
   phone rules. Everything teal derives from `--accent` (`color-mix()`; the second gradient colour is the accent
@@ -1072,7 +1207,21 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   `src/lib/theme.test.ts` reads the tokens from `app.css` and computes every text and surface pair in both modes.
 - The sheet is a native modal `<dialog>` (the page behind it is inert); it keeps the focus inside, closes with Escape,
   the scrim, the close button or the back gesture, and gives the focus back.
-- Light and dark by `prefers-color-scheme`, with a user override.
+- **Theme** (M1 step 11c): light and dark by `prefers-color-scheme` or by the user's override. `<html data-theme="light|dark">`
+  alone picks the values: the dark tokens stand once in `:root[data-theme='dark']` (no media query repeats them, no
+  `light-dark()`, so no browser support is needed beyond custom properties) and `color-scheme` follows, so native
+  pickers, date fields, scrollbars and form controls match. The attribute is never `system`: `src/lib/appearance`
+  resolves it (`matchMedia`) and follows the system while "System" is chosen. *Why not `light-dark()`: shadows and
+  gradients cannot take it, and the contrast test would read two values per token.*
+  - **First paint**: one inline script in `app.html`, before `%sveltekit.head%` and the style sheet, reads the device's
+    mode (`localStorage` key `gefuel-theme`), sets the attribute, `theme-color` and the `color-scheme` meta. The CSP
+    allows it as it allows SvelteKit's own start script, by the hash of its bytes (computed from the built
+    `index.html` at start, `security.rs`); the policy is not weakened. `src/lib/appearance/theme.test.ts` runs that
+    script and `paint()` side by side, so they stay equal.
+  - **Which value counts** is written in [ux.md](ux.md) ("Theme"): the account once loaded, except a choice not saved
+    yet (`gefuel-theme-unsaved` holds the account id; the save is retried at the next load). Saves are queued, so quick
+    taps arrive in order. `PATCH /me` takes `color_mode` (`system`, `light`, `dark`; `422 unknown` otherwise).
+  - `theme-color` is one meta tag (no `media`), set by the script and by `paint()`.
 - Phone rules built into the components: targets at least 44 x 44 px, inputs at 16 px, safe-area insets, `100dvh`,
   reduced motion respected. Text sizes are in `rem`; with very large text on a narrow phone the tab bar shows only its
   icons (the names stay for screen readers).
@@ -1113,12 +1262,26 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - **Keyboard**: iOS and Android lay the keyboard over the page. The footer follows `visualViewport` and stands on it.
   iOS opens the keyboard only for a focus inside the tap itself, so the add button focuses an invisible field that hands
   over to the first field of the form (`src/lib/ui/keyboard.ts`).
+- **Station** (11b): the field "Fuel station" stands in its own group below litres, price and odometer, outside the
+  fold, so the stations used before are at hand without unfolding anything and the footer with the save button stays
+  where it is. `StationField` is an editable combobox (`role=combobox`, `aria-expanded`, `aria-controls`,
+  `aria-activedescendant`; the list is a `listbox` of `option`s of at least 44 px, no glass, a live region says how many
+  there are): reaching the field loads the vehicle's most visited stations (`GET /vehicles/{id}/stations`, 5), typing
+  narrows them down after 150 ms, arrow keys and Enter pick, Escape closes the list, a tap picks. Two stations with
+  the same name differ in the date of their last visit, which every row shows. Picking takes over the name and the
+  place (`station_lat`, `station_lon` in the form's values). Another name afterwards, or an empty field, drops the
+  place; the same name with other case or spaces keeps it. Without an answer the field is a plain text field.
+  - The values go into the draft with the rest, so a reload and the retry after a lost answer send the same body (the
+    server compares a hash that includes the coordinates). A draft of an older version has no coordinates and restores
+    as a name only.
+  - Taps at the pump: the quick path (add, "next", "next", save) is unchanged; a frequent station takes two more: the
+    field and the suggestion.
 - The update notice waits while the form is open.
 
 ### PWA and service worker
 
-- Web manifest (`static/manifest.webmanifest`) with own icons, `display: standalone`; `theme-color` meta tags for
-  light and dark in `app.html`. Icons: SVG favicon (a second file for dark mode, linked with a `media` query, because
+- Web manifest (`static/manifest.webmanifest`) with own icons, `display: standalone`; one `theme-color` meta tag in
+  `app.html`, set to the chosen theme at the start (see the theme in section 8). Icons: SVG favicon (a second file for dark mode, linked with a `media` query, because
   an inline `<style>` in an SVG would be blocked by the CSP), PNG 192 and 512 for `any` and `maskable` (white pump and
   coral heart on teal, inside the 40 % safe zone), apple-touch-icon 180. The PNGs are made from `docs/*.svg` by
   `frontend/scripts/make-icons.mjs` (`./dev npm run icons`, pinned resvg) and committed.
@@ -1236,7 +1399,8 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 
 - **Rule: the browser never talks to a third party.** Every map, station or price request goes to our backend, so
   `connect-src 'self'` stays. Device location is used only when the user taps for it and is sent only to our backend.
-- MVP (M1): the station is free text plus optional pin coordinates on the stop. No external requests.
+- MVP (M1): the station is free text plus optional pin coordinates on the stop. No external requests. Stations used
+  before are offered from the vehicle's own stops (section 5, 11b); the `stations` table below is for M3's OSM extract.
 - M3 direction (provider details stay open until then):
   - Stations: a local extract of OpenStreetMap fuel stations in a `stations` table (`osm_id`, `name`, `brand`,
     `lat`, `lon`, `country`, `updated_at`), loaded by an admin command; nearest-station queries run on our server.
@@ -1309,8 +1473,12 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 
 | # | Step | Done when |
 |---|---|---|
-| 10 | Sharing API: vehicle invitations (role `member` or `read_only`), accept, change roles, remove, leave, transfer ownership, `invite_new_users = everyone` for vehicle invitations, audit; open vehicle invitations become void when the vehicle is deleted or its owner changes | API tests for every invitation rule of section 7 and the void rules |
-| 11 | Sharing UI: `/vehicles/[id]/sharing`, link and QR code, the vehicle variant of `/invite`, write actions hidden for read-only members, the dialog for `409` version conflicts | Browser test: share a vehicle, the other user logs a stop; a read-only member sees no edit buttons |
+| 10 | Sharing API: add a member from the list of accounts (search) or by a link that someone with an account accepts (role `member` or `read_only`), the instance settings `share_from_list` and `share_by_link`, change roles, remove, leave, transfer ownership, audit; open links become void when the vehicle is deleted, its owner changes or links are switched off | API tests for every sharing rule of section 7, both settings in every combination, and the void rules |
+| 11 | Sharing UI: the section "Shared with" on `/vehicles/[id]` with the member list, adding from the list (search), link and QR code (each only while it is on), the two switches in the administration, the vehicle variant of `/invite` (sign in, then join), write actions hidden for read-only members, the dialog for `409` version conflicts | Browser test: share a vehicle, the other user logs a stop; a read-only member sees no edit buttons |
+| 11b | Frequently used stations: `GET /vehicles/{id}/stations` (derived from the stops, grouped by name and place), the station field as an accessible combobox outside the fold of `/add` and the edit form, the coordinates part of the form's values (draft, retry) | API tests for grouping, spellings, places, deleted stops, other vehicles, roles, `q` with special characters and limits; browser tests: pick, narrow, change the name after picking, draft and retry with a picked station, edit; axe, 320 px and 200 % text |
+| 11c | Theme switch: System, Light, Dark in "More", saved in the account (`PATCH /me` with `color_mode`) and on the device, the dark tokens once in `:root[data-theme='dark']`, the theme set before the first paint by a hashed inline script, `theme-color` and `color-scheme` follow | API test of the values; unit tests of the tokens' contrast in both themes and of the script; browser tests on phone and desktop: all choices against both system settings, kept after reload and sign-in, no wrong first paint, save failure, keyboard, axe in forced light on a dark system and forced dark on a light one |
+| 11d | Fuel price links: `/prices` with services per country (`src/lib/prices/services.ts`, checked by hand before each release), the country on top without location and without any request, a cell in "More" and a row at the end of the dashboard, external links with `noopener noreferrer`; an administration switch (instance setting, on by default) comes last | Browser tests on phone and desktop: both entries, choosing and remembering a country, France as text with a copy button, no request to other hosts, no referrer; unit tests of the list and of the country rule |
+| 11e | 15 vehicle types with an icon each, chosen from pictures (`vehicle_kind` next to `vehicle_type`, `vehicles` migration), icons on a tinted square and plate badges in the list, the switcher and on the vehicle's page | Tests run statements of 0.2.0 on the new schema and `./dev upgrade-check` lets the image of 0.2.0 edit a vehicle with a new type; API tests for all types, unknown ones and a client of 0.2.0; browser tests of the picker by touch and keyboard, the plates, 320 px and 200 % text |
 | 12 | Release 0.3.0 | Shared vehicles work on the instance |
 
 **Release 0.4.0: background jobs, exchange rates, offline, export (end of M1)**
@@ -1325,6 +1493,7 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 Notes:
 
 - Units stay km and litres (section 4); `vehicles.distance_unit` and `volume_unit` are left out until other units come.
-- Vehicle photos (`vehicle_photos`) wait until after M1; the vehicle pages show the placeholder.
+- Vehicle photos (`vehicle_photos`) wait until after M1. They are added on the vehicle's own page and never replace the
+  icon (see [ux.md](ux.md)).
 - The JSON backup's round trip (export, wipe, import) needs the import, so its test comes with M4; step 15 fixes the
   format.

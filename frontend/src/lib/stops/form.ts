@@ -41,6 +41,12 @@ export interface StopValues {
 	/** The name of another fuel; sent only with `other`. */
 	fuel_type_other: string;
 	station_name: string;
+	/**
+	 * The station's coordinates as the API writes them, both or neither. They come from a picked station or from the
+	 * device's location; typing another name drops them (see `StationField`).
+	 */
+	station_lat: string;
+	station_lon: string;
 	/** Separated by commas. */
 	tags: string;
 	note: string;
@@ -83,6 +89,8 @@ export const emptyStop = (currency: string, now: Date): StopValues => ({
 	fuel_type: '',
 	fuel_type_other: '',
 	station_name: '',
+	station_lat: '',
+	station_lon: '',
 	tags: '',
 	note: ''
 });
@@ -108,6 +116,8 @@ export function valuesOfStop(stop: FuelStop): StopValues {
 		fuel_type: stop.fuel_type ?? '',
 		fuel_type_other: stop.fuel_type_other ?? '',
 		station_name: stop.station_name ?? '',
+		station_lat: stop.station_lat && stop.station_lon ? stop.station_lat : '',
+		station_lon: stop.station_lat && stop.station_lon ? stop.station_lon : '',
 		tags: stop.tags.join(', '),
 		note: stop.note ?? ''
 	};
@@ -197,9 +207,7 @@ const padTo = (value: Decimal, scale: number): Decimal =>
 	value.scale >= scale ? value : { units: value.units * 10n ** BigInt(scale - value.scale), scale };
 
 /** What a stop is created with; an edit takes the same fields and adds the version. */
-export type StopBody = Required<
-	Omit<CreateFuelStop, 'id' | 'station_lat' | 'station_lon' | 'currency'>
-> & { currency: string };
+export type StopBody = Required<Omit<CreateFuelStop, 'id' | 'currency'>> & { currency: string };
 
 export interface StopContext {
 	vehicleCurrency: string;
@@ -292,11 +300,25 @@ export function checkStop(values: StopValues, context: StopContext): CheckedStop
 			fuel_type: (values.fuel_type || null) as FuelType | null,
 			fuel_type_other: (values.fuel_type === 'other' && values.fuel_type_other.trim()) || null,
 			station_name: values.station_name.trim() || null,
+			// Both or neither, as typed before: a repeated send must be the same request.
+			...pinOf(values),
 			tags: tagsOf(values),
 			note: values.note.trim() || null
 		},
 		errors: null
 	};
+}
+
+/** The coordinates for the API: both, or none when one is missing. */
+export function pinOf(values: Pick<StopValues, 'station_lat' | 'station_lon'>): {
+	station_lat: string | null;
+	station_lon: string | null;
+} {
+	const lat = values.station_lat.trim();
+	const lon = values.station_lon.trim();
+	return lat && lon
+		? { station_lat: lat, station_lon: lon }
+		: { station_lat: null, station_lon: null };
 }
 
 /** A rejected derived price is shown at the price that was typed. */
@@ -307,7 +329,7 @@ export function visibleField(field: string, values: StopValues): string {
 	return field;
 }
 
-/** The fields below "more details": a rejected or filled one opens them. */
+/** The fields below "more details": a rejected or filled one opens them. The station is not among them. */
 export const moreFields: readonly StopField[] = [
 	'currency',
 	'fx_rate',
@@ -316,7 +338,6 @@ export const moreFields: readonly StopField[] = [
 	'missed_previous',
 	'fuel_type',
 	'fuel_type_other',
-	'station_name',
 	'tags',
 	'note'
 ];

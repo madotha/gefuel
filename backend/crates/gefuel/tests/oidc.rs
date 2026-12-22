@@ -2157,3 +2157,38 @@ async fn has_password(pool: &PgPool, user: Uuid) -> bool {
         .await
         .unwrap()
 }
+
+/// An invitation to a vehicle makes no account, whatever `invite_new_users` says.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_vehicle_invitation_signs_nobody_up_through_the_provider(pool: PgPool) {
+    let (app, _provider) = setup(&pool).await;
+    let owner = create_user(&pool, "owner", PASSWORD, NewUser::default()).await;
+    let session = login(&app, "owner", PASSWORD).await;
+    let vehicle: Uuid = sqlx::query_scalar(
+        "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+         VALUES ($1, 'Golf', 'petrol', 'CHF') RETURNING id",
+    )
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE instance_settings SET invite_new_users = 'everyone'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let created = call(
+        Method::POST,
+        &format!("/api/v1/vehicles/{vehicle}/invitations"),
+    )
+    .token(&session)
+    .json(&json!({ "role": "member" }))
+    .send(&app)
+    .await;
+    created.assert(StatusCode::CREATED);
+    let token = created.json["link"].as_str().unwrap();
+    let token = token.split_once('#').unwrap().1;
+    let refused = accept_with_provider(token, "sam").send(&app).await;
+    refused.assert(StatusCode::NOT_FOUND);
+    assert_eq!(refused.code(), "invitation_invalid");
+    assert_eq!(user_count(&pool).await, 1);
+}

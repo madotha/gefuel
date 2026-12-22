@@ -21,6 +21,7 @@
 	import { fuelName, fuelTypes } from '#lib/vehicles/vehicles.ts';
 	import { warningText } from './answers.ts';
 	import { couponStart, currencyOf, preview, type StopValues } from './form.ts';
+	import StationField from './StationField.svelte';
 	import { odometerHint, type StopWarning } from './warnings.ts';
 
 	interface Props {
@@ -28,12 +29,12 @@
 		/** Field to text, see answers.ts. */
 		errors: Record<string, string>;
 		warnings: StopWarning[];
-		vehicle: Pick<Vehicle, 'currency' | 'fuel_type' | 'fuel_type_other'>;
+		vehicle: Pick<Vehicle, 'id' | 'currency' | 'fuel_type' | 'fuel_type_other'>;
 		/** For the hints; the form works without it. */
 		summary: VehicleSummary | null;
 		/** The optional fields are unfolded. */
 		moreOpen: boolean;
-		/** Cells below the station's name. */
+		/** Cells below the station's name (editing: its coordinates). */
 		station?: Snippet;
 	}
 
@@ -139,6 +140,21 @@
 {#each warnings as warning (warning.kind)}
 	<Notice tone="warning">{warningText(warning)}</Notice>
 {/each}
+
+<!-- Outside the fold: the stations used before are one tap away, and the field does not push the save button. -->
+<ListGroup>
+	<Cell>
+		<StationField
+			vehicleId={vehicle.id}
+			bind:name={values.station_name}
+			bind:lat={values.station_lat}
+			bind:lon={values.station_lon}
+			own={station !== undefined}
+			error={errors.station_name}
+		/>
+	</Cell>
+	{@render station?.()}
+</ListGroup>
 
 <ListGroup>
 	<Cell>
@@ -249,17 +265,6 @@
 				/>
 			</Cell>
 		{/if}
-		<Cell>
-			<TextField
-				label={m.stop_station()}
-				bind:value={values.station_name}
-				maxlength={100}
-				autocomplete="off"
-				enterkeyhint="done"
-				error={errors.station_name}
-			/>
-		</Cell>
-		{@render station?.()}
 		<Cell>
 			<TextField
 				label={m.stop_tags()}

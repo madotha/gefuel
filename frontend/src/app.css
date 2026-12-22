@@ -1,6 +1,11 @@
 /*
  * Design tokens and the few shared surfaces. Components use only these custom properties.
  *
+ * The theme: the attribute data-theme="light" or "dark" on <html> picks the values. It is set at
+ * the very start of every page (the script in src/app.html) and by src/lib/appearance, which
+ * resolves "system" to the one or the other and follows the system while it is chosen. So the dark
+ * values stand once, in the block below, and no media query repeats them.
+ *
  * Everything teal derives from --accent, so a custom accent colour later sets that one token.
  * The look ("finish": glass, gradients, shadows, background wash) is only in the block
  * "Finish" and its dark counterpart: a calmer finish is another set of values there, not a
@@ -8,7 +13,8 @@
  * every text and surface pair, also over glass (rules: concept/architecture.md, section 8).
  */
 :root {
-	color-scheme: light dark;
+	/* Native pickers, date fields, scrollbars and form controls follow the theme. */
+	color-scheme: light;
 
 	/* Accent: one token; the ones below it are derived. */
 	--accent: #007a7a;
@@ -35,6 +41,9 @@
 	/* Text fields: filled, with a border of at least 3:1 against both the field and the card. */
 	--field-bg: #f2f2f7;
 	--field-border: #7c7c80;
+	/* Licence plate badge: the same in both modes, like a real plate. */
+	--plate-bg: #ffffff;
+	--plate-text: #111113;
 	--brand-heart: #f2644a; /* the logo's heart, never an interface colour */
 
 	/* ---- Finish (light) ---------------------------------------------------------------- */
@@ -65,6 +74,7 @@
 	--hero-sheen: rgb(255 255 255 / 0.14);
 	--hero-edge: rgb(255 255 255 / 0.22);
 	--hero-divider: rgb(255 255 255 / 0.16);
+	--hero-slot: rgb(255 255 255 / 0.16); /* the square behind a vehicle's icon */
 	--on-hero: #ffffff;
 	--on-hero-secondary: color-mix(in srgb, var(--accent) 15%, white);
 	--on-hero-button: color-mix(in srgb, var(--hero-to) 90%, black); /* text of the white button */
@@ -106,12 +116,15 @@
 		inset 0 1px 0 rgb(255 255 255 / 0.18),
 		0 -12px 32px color-mix(in srgb, var(--hero-from) 28%, transparent);
 	--shadow-control: 0 1px 2px rgb(0 0 0 / 0.12);
+	--shadow-plate: 0 1px 2px rgb(0 0 0 / 0.25);
 	/* ---- End of the finish (light) ------------------------------------------------------ */
 
 	--font:
 		system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif,
 		'Apple Color Emoji', 'Segoe UI Emoji';
 	--font-number: ui-rounded, 'SF Pro Rounded', var(--font);
+	/* A narrow face the device has already, as on a plate; else the system font. */
+	--font-plate: 'Arial Narrow', 'Helvetica Neue Condensed', 'Roboto Condensed', var(--font);
 	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
 	/* Type scale */
@@ -169,75 +182,75 @@
 	}
 }
 
-@media (prefers-color-scheme: dark) {
-	:root {
-		--accent: #3fd0cb;
-		--on-accent: color-mix(in srgb, var(--accent) 14%, black);
-		--accent-text: var(--accent);
-		--accent-text-glass: var(--accent);
-		--tint: color-mix(in srgb, var(--accent) 16%, #1c1c1e);
+:root[data-theme='dark'] {
+	color-scheme: dark;
 
-		--bg: #000000;
-		--surface: #1c1c1e;
-		--text: #ffffff;
-		--text-secondary: #a8a8ad;
-		--separator: #48484a;
-		--outline: #7c7c80;
-		--danger: #ff8078;
-		--warning-bg: #3a2e0a;
-		--warning-text: #ffd97a;
-		--control-track: #2c2c2e;
-		--control-thumb: #636366;
-		--switch-off: #7c7c80;
-		--field-bg: #000000;
-		--field-border: #8e8e93;
+	--accent: #3fd0cb;
+	--on-accent: color-mix(in srgb, var(--accent) 14%, black);
+	--accent-text: var(--accent);
+	--accent-text-glass: var(--accent);
+	--tint: color-mix(in srgb, var(--accent) 16%, #1c1c1e);
 
-		/* ---- Finish (dark) ----------------------------------------------------------- */
-		--glass-bar: rgb(28 28 30 / 0.64);
-		--glass-bar-solid: #1c1c1e;
-		--glass-sheet: rgb(28 28 30 / 0.74);
-		--glass-sheet-solid: #1c1c1e;
-		--glass-footer: linear-gradient(
-			180deg,
-			color-mix(in srgb, color-mix(in srgb, var(--accent) 24%, black) 88%, transparent),
-			color-mix(in srgb, color-mix(in srgb, var(--accent) 16%, black) 88%, transparent)
-		);
-		--on-glass: #f1f1f3;
-		--scrim: rgb(0 0 0 / 0.6);
-		--tab-active: color-mix(in srgb, color-mix(in srgb, var(--accent) 20%, black) 72%, transparent);
-		--edge-bar: rgb(255 255 255 / 0.2);
-		--edge-sheet: rgb(255 255 255 / 0.22);
-		--edge-footer: rgb(255 255 255 / 0.2);
-		--card: rgb(44 44 46 / 0.72);
-		--card-sheet: rgb(58 58 60 / 0.78);
-		--hero-from: color-mix(in srgb, var(--accent) 38%, black);
-		--hero-to: color-mix(in srgb, var(--accent-2) 18%, black);
-		--hero-sheen: rgb(255 255 255 / 0.09);
-		--hero-edge: rgb(255 255 255 / 0.16);
-		--hero-divider: rgb(255 255 255 / 0.14);
-		--on-hero-secondary: color-mix(in srgb, var(--accent) 40%, white);
-		--action-from: color-mix(in srgb, var(--accent) 82%, white);
-		--action-to: color-mix(in srgb, var(--accent) 82%, black);
-		--button-from: var(--action-from);
-		--add-ring: rgb(28 28 30 / 0.9);
-		--wash-1: color-mix(in srgb, var(--accent) 16%, transparent);
-		--wash-2: color-mix(in srgb, var(--accent-2) 13%, transparent);
-		--shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 8px 24px rgb(0 0 0 / 0.5);
-		--shadow-hero:
-			inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 rgb(0 0 0 / 0.3),
-			0 10px 24px rgb(0 0 0 / 0.6), 0 0 32px color-mix(in srgb, var(--accent) 10%, transparent);
-		--shadow-add:
-			inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -2px 0 rgb(0 0 0 / 0.15),
-			0 6px 20px rgb(0 0 0 / 0.7), 0 0 28px color-mix(in srgb, var(--accent) 28%, transparent);
-		--shadow-button:
-			inset 0 1px 0 rgb(255 255 255 / 0.4), inset 0 -1px 0 rgb(0 0 0 / 0.15),
-			0 6px 14px rgb(0 0 0 / 0.5);
-		--shadow-tabbar: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -10px 30px rgb(0 0 0 / 0.5);
-		--shadow-topbar: 0 10px 30px rgb(0 0 0 / 0.5);
-		--shadow-sheet: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -12px 40px rgb(0 0 0 / 0.6);
-		--shadow-footer: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 -12px 32px rgb(0 0 0 / 0.6);
-		/* ---- End of the finish (dark) ------------------------------------------------- */
-	}
+	--bg: #000000;
+	--surface: #1c1c1e;
+	--text: #ffffff;
+	--text-secondary: #a8a8ad;
+	--separator: #48484a;
+	--outline: #7c7c80;
+	--danger: #ff8078;
+	--warning-bg: #3a2e0a;
+	--warning-text: #ffd97a;
+	--control-track: #2c2c2e;
+	--control-thumb: #636366;
+	--switch-off: #7c7c80;
+	--field-bg: #000000;
+	--field-border: #8e8e93;
+
+	/* ---- Finish (dark) ----------------------------------------------------------- */
+	--glass-bar: rgb(28 28 30 / 0.64);
+	--glass-bar-solid: #1c1c1e;
+	--glass-sheet: rgb(28 28 30 / 0.74);
+	--glass-sheet-solid: #1c1c1e;
+	--glass-footer: linear-gradient(
+		180deg,
+		color-mix(in srgb, color-mix(in srgb, var(--accent) 24%, black) 88%, transparent),
+		color-mix(in srgb, color-mix(in srgb, var(--accent) 16%, black) 88%, transparent)
+	);
+	--on-glass: #f1f1f3;
+	--scrim: rgb(0 0 0 / 0.6);
+	--tab-active: color-mix(in srgb, color-mix(in srgb, var(--accent) 20%, black) 72%, transparent);
+	--edge-bar: rgb(255 255 255 / 0.2);
+	--edge-sheet: rgb(255 255 255 / 0.22);
+	--edge-footer: rgb(255 255 255 / 0.2);
+	--card: rgb(44 44 46 / 0.72);
+	--card-sheet: rgb(58 58 60 / 0.78);
+	--hero-from: color-mix(in srgb, var(--accent) 38%, black);
+	--hero-to: color-mix(in srgb, var(--accent-2) 18%, black);
+	--hero-sheen: rgb(255 255 255 / 0.09);
+	--hero-edge: rgb(255 255 255 / 0.16);
+	--hero-divider: rgb(255 255 255 / 0.14);
+	--on-hero-secondary: color-mix(in srgb, var(--accent) 40%, white);
+	--action-from: color-mix(in srgb, var(--accent) 82%, white);
+	--action-to: color-mix(in srgb, var(--accent) 82%, black);
+	--button-from: var(--action-from);
+	--add-ring: rgb(28 28 30 / 0.9);
+	--wash-1: color-mix(in srgb, var(--accent) 16%, transparent);
+	--wash-2: color-mix(in srgb, var(--accent-2) 13%, transparent);
+	--shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 8px 24px rgb(0 0 0 / 0.5);
+	--shadow-hero:
+		inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 rgb(0 0 0 / 0.3),
+		0 10px 24px rgb(0 0 0 / 0.6), 0 0 32px color-mix(in srgb, var(--accent) 10%, transparent);
+	--shadow-add:
+		inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -2px 0 rgb(0 0 0 / 0.15),
+		0 6px 20px rgb(0 0 0 / 0.7), 0 0 28px color-mix(in srgb, var(--accent) 28%, transparent);
+	--shadow-button:
+		inset 0 1px 0 rgb(255 255 255 / 0.4), inset 0 -1px 0 rgb(0 0 0 / 0.15),
+		0 6px 14px rgb(0 0 0 / 0.5);
+	--shadow-tabbar: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -10px 30px rgb(0 0 0 / 0.5);
+	--shadow-topbar: 0 10px 30px rgb(0 0 0 / 0.5);
+	--shadow-sheet: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -12px 40px rgb(0 0 0 / 0.6);
+	--shadow-footer: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 -12px 32px rgb(0 0 0 / 0.6);
+	/* ---- End of the finish (dark) ------------------------------------------------- */
 }
 
 *,
@@ -334,7 +347,8 @@ input {
 	}
 }
 @media (prefers-reduced-transparency: reduce) {
-	:root {
+	/* :root:root, to outweigh the dark block above. */
+	:root:root {
 		--card: var(--surface);
 		--card-sheet: var(--surface);
 	}

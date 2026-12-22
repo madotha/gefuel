@@ -25,7 +25,7 @@ describe('checkVehicle', () => {
 		});
 		expect(checkVehicle(values()).body).toEqual({
 			name: 'Kombi',
-			vehicle_type: 'car',
+			vehicle_kind: 'car',
 			fuel_type: 'petrol',
 			fuel_type_other: null,
 			currency: 'CHF',
@@ -102,11 +102,11 @@ describe('mergeVehicle', () => {
 	});
 
 	it('the vehicle type is merged like the rest', () => {
-		const current = { ...base, vehicle_type: 'van' };
+		const current = { ...base, vehicle_kind: 'van' };
 		expect(mergeVehicle(base, base, current)).toEqual({
 			values: current,
 			kept: [],
-			taken: ['vehicle_type']
+			taken: ['vehicle_kind']
 		});
 	});
 
@@ -124,6 +124,7 @@ describe('a stored vehicle', () => {
 	const vehicle: Vehicle = {
 		id: 'a',
 		name: 'Kombi',
+		vehicle_kind: 'motorbike',
 		vehicle_type: 'motorbike',
 		fuel_type: 'petrol',
 		currency: 'CHF',
@@ -138,7 +139,7 @@ describe('a stored vehicle', () => {
 	};
 
 	it('shows its type, and another fuel by its typed name', () => {
-		expect(shownValue(vehicle, 'vehicle_type')).toBe('Motorrad');
+		expect(shownValue(vehicle, 'vehicle_kind')).toBe('Motorrad');
 		const other = { ...vehicle, fuel_type: 'other', fuel_type_other: 'E85' } as const;
 		expect(shownValue(other, 'fuel_type')).toBe('E85');
 		expect(valuesOf(other).fuel_type_other).toBe('E85');

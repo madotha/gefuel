@@ -14,16 +14,18 @@
 		name?: string;
 		/** Shown below the options and announced with the group. */
 		error?: string;
+		/** The name is for screen readers only: what is around the control says it already. */
+		quiet?: boolean;
 	}
 
-	let { label, options, value = $bindable(''), name, error }: Props = $props();
+	let { label, options, value = $bindable(''), name, error, quiet = false }: Props = $props();
 
 	const id = $props.id();
 </script>
 
 <!-- Native radio buttons: keyboard and screen readers work without extra code. -->
 <fieldset aria-describedby={error ? `${id}-error` : undefined}>
-	<legend>{label}</legend>
+	<legend class={{ 'visually-hidden': quiet }}>{label}</legend>
 	<div class="segments">
 		{#each options as option (option.value)}
 			<label lang={option.lang}>

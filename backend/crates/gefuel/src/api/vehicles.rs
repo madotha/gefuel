@@ -52,12 +52,11 @@ pub const TANK_MAX_L: Decimal = Decimal::from_parts(1000, 0, 0, false, 0);
 /// Odometer readings are below this (`NUMERIC(8,1)`).
 pub const ODOMETER_LIMIT_KM: Decimal = Decimal::from_parts(10_000_000, 0, 0, false, 0);
 
-/// The kind of vehicle. It only chooses the icon and never affects a
-/// calculation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// The coarse type of a vehicle, for clients up to 0.2.0, which know only these
+/// values. Newer clients use [`VehicleKind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VehicleType {
-    #[default]
     Car,
     Motorbike,
     /// Mopeds and scooters.
@@ -69,22 +68,137 @@ pub enum VehicleType {
 impl VehicleType {
     #[must_use]
     pub fn as_str(self) -> &'static str {
+        VehicleKind::from(self).as_str()
+    }
+}
+
+/// The kind of vehicle. It only chooses the icon and never affects a
+/// calculation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VehicleKind {
+    #[default]
+    Car,
+    Compact,
+    Sedan,
+    Estate,
+    Suv,
+    /// Convertibles and sports cars.
+    Convertible,
+    /// Minivans and minibuses.
+    Minivan,
+    Pickup,
+    Van,
+    Camper,
+    Truck,
+    Tractor,
+    Motorbike,
+    /// Mopeds and scooters.
+    Moped,
+    Other,
+}
+
+impl VehicleKind {
+    pub const ALL: [Self; 15] = [
+        Self::Car,
+        Self::Compact,
+        Self::Sedan,
+        Self::Estate,
+        Self::Suv,
+        Self::Convertible,
+        Self::Minivan,
+        Self::Pickup,
+        Self::Van,
+        Self::Camper,
+        Self::Truck,
+        Self::Tractor,
+        Self::Motorbike,
+        Self::Moped,
+        Self::Other,
+    ];
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Car => "car",
+            Self::Compact => "compact",
+            Self::Sedan => "sedan",
+            Self::Estate => "estate",
+            Self::Suv => "suv",
+            Self::Convertible => "convertible",
+            Self::Minivan => "minivan",
+            Self::Pickup => "pickup",
+            Self::Van => "van",
+            Self::Camper => "camper",
+            Self::Truck => "truck",
+            Self::Tractor => "tractor",
             Self::Motorbike => "motorbike",
             Self::Moped => "moped",
-            Self::Van => "van",
             Self::Other => "other",
         }
     }
 
     fn parse(stored: &str) -> Self {
-        match stored {
-            "car" => Self::Car,
-            "motorbike" => Self::Motorbike,
-            "moped" => Self::Moped,
-            "van" => Self::Van,
-            _ => Self::Other,
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == stored)
+            .unwrap_or(Self::Other)
+    }
+
+    /// The coarse type it belongs to (the database checks the same pairs).
+    #[must_use]
+    pub fn vehicle_type(self) -> VehicleType {
+        match self {
+            Self::Car
+            | Self::Compact
+            | Self::Sedan
+            | Self::Estate
+            | Self::Suv
+            | Self::Convertible
+            | Self::Minivan
+            | Self::Pickup => VehicleType::Car,
+            Self::Van | Self::Camper => VehicleType::Van,
+            Self::Motorbike => VehicleType::Motorbike,
+            Self::Moped => VehicleType::Moped,
+            Self::Truck | Self::Tractor | Self::Other => VehicleType::Other,
+        }
+    }
+
+    /// Writes the two columns: the coarse type release 0.2.0 knows, and the kind
+    /// only where the type does not say it already.
+    fn store(self, fields: &mut VehicleFields) {
+        let coarse = self.vehicle_type();
+        fields.vehicle_type = coarse.as_str();
+        fields.vehicle_kind = (Self::from(coarse) != self).then(|| self.as_str());
+    }
+
+    /// What a request asks for: the kind, or the coarse type from a client that
+    /// does not know kinds. Such a client sends back the type it was shown, so a
+    /// type that still fits keeps the finer kind of `current`; only another type
+    /// replaces it. `None`: the request names neither.
+    fn requested(
+        kind: Option<Self>,
+        coarse: Option<VehicleType>,
+        current: Option<Self>,
+    ) -> Option<Self> {
+        kind.or_else(|| {
+            coarse.map(|coarse| {
+                current
+                    .filter(|current| current.vehicle_type() == coarse)
+                    .unwrap_or_else(|| coarse.into())
+            })
+        })
+    }
+}
+
+impl From<VehicleType> for VehicleKind {
+    fn from(coarse: VehicleType) -> Self {
+        match coarse {
+            VehicleType::Car => Self::Car,
+            VehicleType::Motorbike => Self::Motorbike,
+            VehicleType::Moped => Self::Moped,
+            VehicleType::Van => Self::Van,
+            VehicleType::Other => Self::Other,
         }
     }
 }
@@ -150,6 +264,9 @@ impl From<Plate> for PlateResponse {
 pub struct VehicleResponse {
     pub id: Uuid,
     pub name: String,
+    pub vehicle_kind: VehicleKind,
+    /// Deprecated: the coarse type `vehicle_kind` belongs to, for clients up to
+    /// 0.2.0.
     pub vehicle_type: VehicleType,
     pub fuel_type: FuelType,
     /// The name of the fuel as typed (`E85`); only with `fuel_type` `other`.
@@ -178,14 +295,16 @@ pub struct VehicleResponse {
 }
 
 impl VehicleResponse {
-    fn new(vehicle: Vehicle, plates: Vec<Plate>) -> Result<Self, ApiError> {
+    pub(super) fn new(vehicle: Vehicle, plates: Vec<Plate>) -> Result<Self, ApiError> {
         let role = VehicleRole::parse(&vehicle.role).ok_or_else(|| {
             ApiError::Internal(format!("unknown vehicle role {}", vehicle.role).into())
         })?;
+        let vehicle_kind = VehicleKind::parse(&vehicle.vehicle_kind);
         Ok(Self {
             id: vehicle.id,
             name: vehicle.name,
-            vehicle_type: VehicleType::parse(&vehicle.vehicle_type),
+            vehicle_kind,
+            vehicle_type: vehicle_kind.vehicle_type(),
             fuel_type: FuelType::parse(&vehicle.fuel_type),
             fuel_type_other: vehicle.fuel_type_other,
             tank_capacity_l: vehicle.tank_capacity_l.map(decimal_text),
@@ -211,7 +330,10 @@ pub struct CreateVehicle {
     pub name: String,
     /// Left out: `car`.
     #[serde(default)]
-    pub vehicle_type: VehicleType,
+    pub vehicle_kind: Option<VehicleKind>,
+    /// Deprecated: for clients up to 0.2.0; ignored when `vehicle_kind` is there.
+    #[serde(default)]
+    pub vehicle_type: Option<VehicleType>,
     pub fuel_type: FuelType,
     /// The name of the fuel, only with `fuel_type` `other` (else
     /// `not_allowed`): up to 50 characters, no control or invisible format
@@ -244,7 +366,15 @@ pub struct UpdateVehicle {
     pub version: i32,
     /// Same rules as at creation.
     pub name: String,
-    pub vehicle_type: VehicleType,
+    /// Needed (else `required`), unless a client up to 0.2.0 sends
+    /// `vehicle_type`.
+    #[serde(default)]
+    pub vehicle_kind: Option<VehicleKind>,
+    /// Deprecated: for clients up to 0.2.0; ignored when `vehicle_kind` is
+    /// there. The type the vehicle has already changes nothing, another one
+    /// replaces its kind.
+    #[serde(default)]
+    pub vehicle_type: Option<VehicleType>,
     pub fuel_type: FuelType,
     #[serde(default)]
     pub fuel_type_other: Option<String>,
@@ -263,7 +393,6 @@ pub struct UpdateVehicle {
 /// The fields as typed, before they are checked.
 struct Typed<'a> {
     name: &'a str,
-    vehicle_type: VehicleType,
     fuel_type: FuelType,
     fuel_type_other: Option<&'a str>,
     tank_capacity_l: Option<&'a str>,
@@ -273,8 +402,8 @@ struct Typed<'a> {
 }
 
 impl Typed<'_> {
-    /// The checked fields, or every rejected field at once. `currency` `None`
-    /// is filled in by the caller.
+    /// The checked fields, or every rejected field at once. The caller fills in
+    /// the kind ([`VehicleKind::store`]) and the currency (`None`: left out).
     fn check(&self, today: Date) -> Result<(VehicleFields, Option<String>), ApiError> {
         let mut errors = Vec::new();
         let name = self.name.trim();
@@ -335,7 +464,8 @@ impl Typed<'_> {
         Ok((
             VehicleFields {
                 name: name.to_owned(),
-                vehicle_type: self.vehicle_type.as_str(),
+                vehicle_type: "",
+                vehicle_kind: None,
                 fuel_type: self.fuel_type.as_str(),
                 fuel_type_other,
                 tank_capacity_l: tank,
@@ -440,8 +570,8 @@ fn changed_fields(before: &Vehicle, after: &VehicleFields) -> Vec<&'static str> 
     if before.name != after.name {
         changed.push("name");
     }
-    if before.vehicle_type != after.vehicle_type {
-        changed.push("vehicle_type");
+    if before.vehicle_kind != after.vehicle_kind.unwrap_or(after.vehicle_type) {
+        changed.push("vehicle_kind");
     }
     if before.fuel_type != after.fuel_type {
         changed.push("fuel_type");
@@ -524,7 +654,6 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<VehicleResponse>), ApiError> {
     let (mut fields, currency) = Typed {
         name: &body.name,
-        vehicle_type: body.vehicle_type,
         fuel_type: body.fuel_type,
         fuel_type_other: body.fuel_type_other.as_deref(),
         tank_capacity_l: body.tank_capacity_l.as_deref(),
@@ -533,6 +662,9 @@ pub async fn create(
         purchase_odometer_km: body.purchase_odometer_km.as_deref(),
     }
     .check(today())?;
+    VehicleKind::requested(body.vehicle_kind, body.vehicle_type, None)
+        .unwrap_or_default()
+        .store(&mut fields);
     let mut tx = state.pool.begin().await?;
     fields.currency = match currency {
         Some(code) => code,
@@ -591,7 +723,7 @@ pub async fn show(
         (status = 403, description = "`forbidden`: only the owner edits the vehicle", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 409, description = "`version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `currency_locked`: the vehicle has fuel stops", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "As at creation; `currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "As at creation; `vehicle_kind`: `required`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -599,9 +731,11 @@ pub async fn update(
     access: VehicleAccess<Own>,
     ApiJson(body): ApiJson<UpdateVehicle>,
 ) -> Result<Json<VehicleResponse>, ApiError> {
+    if body.vehicle_kind.is_none() && body.vehicle_type.is_none() {
+        return Err(ApiError::field("vehicle_kind", "required"));
+    }
     let (mut fields, currency) = Typed {
         name: &body.name,
-        vehicle_type: body.vehicle_type,
         fuel_type: body.fuel_type,
         fuel_type_other: body.fuel_type_other.as_deref(),
         tank_capacity_l: body.tank_capacity_l.as_deref(),
@@ -626,6 +760,10 @@ pub async fn update(
     }
     let stops = db::vehicles::stop_count(&mut *tx, &access).await?;
     check_currency_change(&before.currency, &fields.currency, stops)?;
+    let current = VehicleKind::parse(&before.vehicle_kind);
+    VehicleKind::requested(body.vehicle_kind, body.vehicle_type, Some(current))
+        .unwrap_or(current)
+        .store(&mut fields);
     let changed = changed_fields(&before, &fields);
     if !changed.is_empty() {
         db::vehicles::update(&mut *tx, &access, &fields).await?;
@@ -667,6 +805,10 @@ pub async fn remove(
     access: VehicleAccess<Own>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
+    if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
+        return Err(ApiError::NotFound);
+    }
+    db::members::lock_people(&mut *tx, &access).await?;
     if !db::vehicles::soft_delete(&mut *tx, &access).await? {
         return Err(ApiError::NotFound);
     }
@@ -915,6 +1057,8 @@ pub async fn delete_plate(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     #[test]
@@ -932,6 +1076,38 @@ mod tests {
         assert_eq!(parse("1.234", 2), Err("too_many_decimals"));
         assert_eq!(parse("1.25", 1), Err("too_many_decimals"));
         assert_eq!(parse_decimal(None, 2), Ok(None));
+    }
+
+    #[test]
+    fn a_coarse_type_keeps_the_finer_kind_it_fits() {
+        use VehicleKind as Kind;
+        use VehicleType as Type;
+        for kind in Kind::ALL {
+            assert_eq!(Kind::parse(kind.as_str()), kind);
+            assert_eq!(
+                serde_json::to_value(kind).unwrap(),
+                Value::from(kind.as_str())
+            );
+            // Sent back as shown.
+            let coarse = Some(kind.vehicle_type());
+            assert_eq!(Kind::requested(None, coarse, Some(kind)), Some(kind));
+        }
+        let requested = Kind::requested;
+        assert_eq!(
+            requested(None, Some(Type::Moped), Some(Kind::Estate)),
+            Some(Kind::Moped)
+        );
+        assert_eq!(
+            requested(None, Some(Type::Van), None),
+            Some(Kind::Van),
+            "a new vehicle"
+        );
+        assert_eq!(
+            requested(Some(Kind::Suv), Some(Type::Van), Some(Kind::Camper)),
+            Some(Kind::Suv),
+            "the kind counts"
+        );
+        assert_eq!(requested(None, None, Some(Kind::Suv)), None);
     }
 
     #[test]

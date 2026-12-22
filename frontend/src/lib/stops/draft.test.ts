@@ -62,6 +62,30 @@ describe('drafts', () => {
 		expect(() => writeDraft('mia', 'kombi', draft)).not.toThrow();
 	});
 
+	it('restores a draft of an older version of the app, which knew no coordinates, without any', () => {
+		const empty = emptyStop('CHF', now);
+		const old = { volume_l: '42', station_name: 'Alpha Fuel' };
+		expect(restoreValues(empty, { ...draft, values: old })).toEqual({
+			...empty,
+			...old,
+			station_lat: '',
+			station_lon: ''
+		});
+	});
+
+	it('keeps the picked station and its place through the device', () => {
+		const empty = emptyStop('CHF', now);
+		const values = typed({
+			station_name: 'Alpha Fuel',
+			station_lat: '47.002',
+			station_lon: '8.0005',
+			occurred_at: '2026-12-01T08:00'
+		});
+		writeDraft('mia', 'kombi', { ...draft, sentAt: '2026-12-01T08:00:00+01:00', values });
+		const read = readDraft('mia', 'kombi');
+		expect(read && restoreValues(empty, read)).toEqual(values);
+	});
+
 	it('restores only known fields of the right kind; the time is now unless it was kept', () => {
 		const empty = emptyStop('CHF', now);
 		const values = { volume_l: '42', is_full: 'no', old: 'x' } as never;

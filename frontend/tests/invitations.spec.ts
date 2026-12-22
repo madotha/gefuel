@@ -74,6 +74,9 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expect(page.getByText(`lädt dich zu`, { exact: false })).toBeVisible();
 	await expect(page).toHaveURL(/\/invite$/);
 	expect(await page.evaluate(() => window.location.hash)).toBe('');
+	expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(
+		link.hash.slice(1)
+	);
 	await checkPage(page);
 	await page.getByLabel('Benutzername', { exact: true }).fill('mia');
 	await page.getByLabel('Anzeigename (optional)', { exact: true }).fill('Mia');
@@ -83,7 +86,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await page.getByRole('button', { name: 'Konto anlegen', exact: true }).click();
 	await expectHome(page);
 	await openMore(page);
-	await expect(page.getByText('mia', { exact: true })).toBeVisible();
+	await expect(page.getByText('@mia', { exact: true })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Verwaltung', exact: true })).toHaveCount(0);
 	await checkPage(page);
 
@@ -119,14 +122,14 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expectHome(page);
 	await openFromMore(page, 'Verwaltung');
 	// Every row of the user list starts at the same left edge, and so do the dividers.
-	const rows = page.getByRole('button', { name: /^\S+ (Admin|Mitglied)/ });
+	const rows = page.getByRole('button', { name: / @\S+ · (Admin|Mitglied)/ });
 	await expect(rows.nth(1)).toBeVisible();
 	const lefts = await rows.evaluateAll((buttons) =>
 		buttons.map((button) => Math.round(button.getBoundingClientRect().left))
 	);
 	expect(lefts.length).toBeGreaterThan(1);
 	expect(new Set(lefts).size).toBe(1);
-	await page.getByRole('button', { name: /^mia Mitglied/ }).click();
+	await page.getByRole('button', { name: /^Mia Example @mia · Mitglied/ }).click();
 	await expect(page.getByText('Passwort, Zwei-Faktor', { exact: true })).toBeVisible();
 	await checkPage(page);
 
@@ -172,7 +175,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await checkPage(page);
 
 	// "Back" goes up one level: to the list, then to the tab it was opened from; the back gesture does the same.
-	const mia = page.getByRole('button', { name: /^mia Mitglied/ });
+	const mia = page.getByRole('button', { name: /^Mia Example @mia · Mitglied/ });
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
 	await expect(mia).toBeVisible();
 	await mia.click();

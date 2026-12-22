@@ -5,6 +5,7 @@
 	import { api, failureOf, fieldErrors, needsSecondFactor, type Me } from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { gate } from '#lib/gate.ts';
+	import { pendingInvitation } from '#lib/invitations/pending.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { providerName } from '#lib/sso/name.ts';
@@ -38,6 +39,8 @@
 	// Break-glass: the password form is for admins; it opens on request.
 	const breakGlass = $derived(sso && data.instance?.password_login === 'break_glass');
 	let showPassword = $state(false);
+	// Came from a link to a vehicle, which opens again after the sign-in.
+	const invited = pendingInvitation.peek() !== null;
 
 	async function signInWithProvider() {
 		busy = true;
@@ -134,6 +137,7 @@
 		<p class="page-intro">
 			{m.login_intro({ instance: data.instance?.instance_name ?? m.app_name() })}
 		</p>
+		{#if invited}<Notice tone="info">{m.login_invited()}</Notice>{/if}
 
 		{#if sso}
 			<div class="actions">

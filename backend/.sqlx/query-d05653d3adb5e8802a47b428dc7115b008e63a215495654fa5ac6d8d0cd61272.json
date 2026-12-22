@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE invitations SET revoked_at = now()\n         WHERE id IN (SELECT id FROM invitations\n                      WHERE vehicle_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL\n                      ORDER BY id FOR UPDATE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d05653d3adb5e8802a47b428dc7115b008e63a215495654fa5ac6d8d0cd61272"
+}

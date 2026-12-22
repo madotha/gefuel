@@ -7,6 +7,7 @@
 	import { Button, Notice } from '#lib/ui/index.ts';
 	import { goToProvider } from './provider.ts';
 	import Reauthenticate from './Reauthenticate.svelte';
+	import { resume } from './resume.ts';
 
 	interface Props {
 		/** The provider's name for the button. */
@@ -27,6 +28,7 @@
 		message = '';
 		try {
 			const { authorization_url } = await api.oidcLink(returnTo);
+			resume.drop();
 			// To the provider; it sends the browser back to the callback, which returns here.
 			if (!goToProvider(authorization_url)) message = m.error_provider_address();
 		} catch (caught) {

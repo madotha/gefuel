@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import type { IconName } from './icons.ts';
+	import type { PlateSummary } from './PlateBadge.svelte';
 
 	export interface VehicleChoice {
 		id: string;
@@ -8,6 +9,8 @@
 		icon: IconName;
 		/** Second line: fuel type, whose vehicle, default. */
 		detail: string;
+		/** Its first plate; a vehicle without one has no such line. */
+		plate?: PlateSummary;
 		/** The role on a shared vehicle. */
 		badge?: string;
 	}
@@ -15,7 +18,9 @@
 
 <script lang="ts">
 	import Icon from './Icon.svelte';
+	import IconSlot from './IconSlot.svelte';
 	import Notice from './Notice.svelte';
+	import PlateBadge from './PlateBadge.svelte';
 	import Sheet from './Sheet.svelte';
 	import StatusPill from './StatusPill.svelte';
 
@@ -64,10 +69,15 @@
 				if (!busy) onpick(vehicle.id);
 			}}
 		>
-			<span class="icon"><Icon name={vehicle.icon} size={28} weight={2.2} /></span>
+			<IconSlot name={vehicle.icon} onHero={vehicle.id === activeId} />
 			<span class="text">
 				<span class="name">{vehicle.name}</span>
 				<span class="detail">{vehicle.detail}</span>
+				{#if vehicle.plate}
+					<span class="plate">
+						<PlateBadge {...vehicle.plate} onHero={vehicle.id === activeId} />
+					</span>
+				{/if}
 			</span>
 			{#if vehicle.id === activeId}
 				<Icon name="check" size={26} weight={3} />
@@ -105,7 +115,9 @@
 		-webkit-tap-highlight-color: transparent;
 	}
 	.vehicle {
+		gap: var(--space-3);
 		min-height: 4.5rem;
+		padding: 0.625rem var(--space-4);
 	}
 	.card {
 		border: 0;
@@ -118,12 +130,6 @@
 	/* White on the accent surface, so inside it. */
 	.hero:focus-visible {
 		outline-offset: -6px;
-	}
-	.card .icon {
-		color: var(--accent-text);
-	}
-	.icon {
-		display: flex;
 	}
 	.text {
 		display: flex;
@@ -143,6 +149,11 @@
 	.hero .detail {
 		color: var(--on-hero-secondary);
 		font-weight: 600;
+	}
+	.plate {
+		display: flex;
+		min-width: 0;
+		margin-top: 0.3125rem;
 	}
 	.none {
 		color: var(--text);

@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Vehicle } from '#lib/api/client.ts';
-import { activeVehicle, canLog, vehicleChoice, vehicleIcon, vehicleTypes } from './vehicles.ts';
+import {
+	activeVehicle,
+	canLog,
+	plateSummary,
+	vehicleChoice,
+	vehicleIcon,
+	vehicleKindName,
+	vehicleKinds
+} from './vehicles.ts';
 
 const vehicle = (overrides: Partial<Vehicle> = {}): Vehicle => ({
 	id: 'a',
 	name: 'Kombi',
+	vehicle_kind: 'car',
 	vehicle_type: 'car',
 	fuel_type: 'petrol',
 	currency: 'CHF',
@@ -48,8 +57,8 @@ describe('vehicleChoice', () => {
 		expect(vehicleChoice(vehicle({ role: 'member' }), null).detail).toContain('Alex');
 	});
 
-	it('shows the type as an icon and another fuel by its typed name', () => {
-		expect(vehicleChoice(vehicle({ vehicle_type: 'motorbike' }), null).icon).toBe('motorbike');
+	it('shows the kind as an icon and another fuel by its typed name', () => {
+		expect(vehicleChoice(vehicle({ vehicle_kind: 'motorbike' }), null).icon).toBe('motorbike');
 		const other = vehicle({ fuel_type: 'other', fuel_type_other: 'E85' });
 		expect(vehicleChoice(other, null).detail).toMatch(/^E85 · /);
 	});
@@ -61,10 +70,33 @@ describe('vehicleChoice', () => {
 	});
 });
 
-describe('vehicleIcon', () => {
-	it('tells every type apart, and is neutral without a vehicle', () => {
-		expect(new Set(vehicleTypes.map(vehicleIcon)).size).toBe(vehicleTypes.length);
+describe('the kinds of vehicles', () => {
+	it('are 15, a car first, each with its own icon and name', () => {
+		expect(vehicleKinds).toHaveLength(15);
+		expect(vehicleKinds[0]).toBe('car');
+		expect(new Set(vehicleKinds.map(vehicleIcon)).size).toBe(15);
+		expect(new Set(vehicleKinds.map(vehicleKindName)).size).toBe(15);
+	});
+
+	it('are neutral without a vehicle, and for a kind of a newer server', () => {
 		expect(vehicleIcon(undefined)).toBe('vehicle');
-		expect(vehicleIcon('tractor')).toBe('vehicle');
+		expect(vehicleIcon('spaceship')).toBe('vehicle');
+		expect(vehicleKindName('spaceship')).toBe(vehicleKindName('other'));
+	});
+});
+
+describe('plateSummary', () => {
+	const plates = (count: number) =>
+		Array.from({ length: count }, (_, index) => ({ plate: `ZH ${index + 1}` }));
+
+	it('is the first plate and the number of the others, said in one sentence', () => {
+		expect(plateSummary([])).toBeUndefined();
+		expect(plateSummary(plates(1))).toEqual({ plate: 'ZH 1', more: 0, label: 'Kennzeichen ZH 1' });
+		expect(plateSummary(plates(2))?.label).toBe('Kennzeichen ZH 1, 1 weiteres');
+		expect(plateSummary(plates(3))).toEqual({
+			plate: 'ZH 1',
+			more: 2,
+			label: 'Kennzeichen ZH 1, 2 weitere'
+		});
 	});
 });

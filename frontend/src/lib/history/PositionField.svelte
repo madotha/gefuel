@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, Cell } from '#lib/ui/index.ts';
-	import { shownPosition, type Position } from './edit.ts';
+	import { shownPosition } from './edit.ts';
 	import { locate } from './position.ts';
 
 	interface Props {
-		position: Position | null;
+		/** Decimal strings of the API; both set or both empty. */
+		lat: string;
+		lon: string;
 	}
 
-	let { position = $bindable() }: Props = $props();
+	let { lat = $bindable(), lon = $bindable() }: Props = $props();
+	const position = $derived(lat && lon ? { lat, lon } : null);
 
 	let searching = $state(false);
 	let problem = $state('');
@@ -21,11 +24,15 @@
 		searching = false;
 		if (answer === 'denied') problem = m.location_denied();
 		else if (answer === 'unavailable') problem = m.location_unavailable();
-		else position = answer;
+		else {
+			lat = answer.lat;
+			lon = answer.lon;
+		}
 	}
 
 	function remove() {
-		position = null;
+		lat = '';
+		lon = '';
 		problem = '';
 	}
 </script>

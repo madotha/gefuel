@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import type { Plate } from '#lib/api/client.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Button, Cell, Icon, ListGroup } from '#lib/ui/index.ts';
+	import { Button, Cell, Icon, ListGroup, PlateBadge } from '#lib/ui/index.ts';
 
 	interface Props {
 		plates: Plate[];
@@ -51,7 +51,7 @@
 						})}
 						onclick={() => onopen(plate.id)}
 					>
-						<span class="text">{plate.plate}</span>
+						<PlateBadge plate={plate.plate} large whole />
 						{#if plate.note}<span class="note">{plate.note}</span>{/if}
 					</button>
 					{#if plates.length > 1}
@@ -78,7 +78,12 @@
 					{/if}
 				</Cell>
 			{:else}
-				<Cell label={plate.plate} hint={plate.note ?? undefined} />
+				<Cell>
+					<span class="plate">
+						<PlateBadge plate={plate.plate} large whole />
+						{#if plate.note}<span class="note">{plate.note}</span>{/if}
+					</span>
+				</Cell>
 			{/if}
 		{:else}
 			<Cell label={m.vehicle_plates_none()} />
@@ -105,15 +110,14 @@
 		display: flex;
 		flex: 1 1 6rem;
 		flex-direction: column;
+		align-items: flex-start;
 		justify-content: center;
+		gap: var(--space-1);
 		min-width: 0;
 		min-height: var(--tap);
 		padding: 0;
 		text-align: start;
 		overflow-wrap: anywhere;
-	}
-	.text {
-		font-weight: 600;
 	}
 	.note {
 		font-size: var(--text-footnote);

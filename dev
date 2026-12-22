@@ -285,7 +285,9 @@ e2e_all() {
   {
     echo "GEFUEL_IMAGE=gefuel:dev"
     # Not the default subnet, so the check also runs next to a real install.
-    echo "GEFUEL_SUBNET=10.213.99.0/24" # repo-check: allow
+    # Below the dev networks' ranges (10.213.96 and up).
+    echo "GEFUEL_SUBNET=10.213.92.0/24" # repo-check: allow
+    echo "GEFUEL_INTERNAL_SUBNET=10.213.93.0/24" # repo-check: allow
   } > "$envfile"
   E2E_COMPOSE=(docker compose --progress quiet -p "$project" --project-directory "$E2E_DIR" --env-file "$envfile" -f "$ROOT/deploy/compose.yaml" -f "$ROOT/deploy/compose.e2e.yaml")
   local e2e=("${E2E_COMPOSE[@]}")
@@ -339,7 +341,8 @@ quickstart_all() {
   dir="$(install_dir)"
   cp deploy/compose.yaml "$dir/compose.yaml"
   local qs=(env "GEFUEL_IMAGE=$image" "GEFUEL_PORT=${QUICKSTART_PORT:-18080}"
-    "GEFUEL_SUBNET=10.213.98.0/24" # repo-check: allow
+    "GEFUEL_SUBNET=10.213.94.0/24" # repo-check: allow
+    "GEFUEL_INTERNAL_SUBNET=10.213.95.0/24" # repo-check: allow
     docker compose --progress quiet -p "$project" --project-directory "$dir" -f "$dir/compose.yaml")
   QUICKSTART_CLEANUP=("$dir" "${qs[@]}")
   trap 'install_remove "${QUICKSTART_CLEANUP[@]}"' EXIT INT TERM

@@ -698,16 +698,31 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await button(page, 'Löschen').click();
 	await expect(rows(page)).toHaveCount(2);
 
-	// Read-only: the same pages without anything to change.
-	await page.route('**/api/v1/vehicles', async (route) => {
-		if (route.request().method() !== 'GET') return route.continue();
-		const response = await route.fetch();
-		const vehicles = (await response.json()) as object[];
-		await route.fulfill({
-			response,
-			json: vehicles.map((other) => ({ ...other, role: 'read_only', owner_display_name: 'Alex' }))
-		});
+	// Read-only: the same pages without anything to change, for someone the vehicle is shared with.
+	const borrowed = await call(page, 'POST', '/vehicles', {
+		name: 'Leihwagen',
+		fuel_type: 'petrol'
 	});
+	expect(borrowed.status).toBe(201);
+	const tokenOf = async (path: string, body: object) =>
+		new URL((await call(page, 'POST', path, body)).json.link).hash.slice(1);
+	const account = await tokenOf('/invitations', { note: null });
+	const links = [
+		await tokenOf(`/vehicles/${vehicle}/invitations`, { role: 'read_only' }),
+		await tokenOf(`/vehicles/${borrowed.json.id}/invitations`, { role: 'read_only' })
+	];
+	const owner = await page.context().cookies();
+	await page.context().clearCookies();
+	await page.goto('/login');
+	await expect(pageTitle(page, 'Anmelden')).toBeVisible();
+	const reader = { username: 'reader', password: 'a long sentence for the reader' };
+	expect(
+		(await call(page, 'POST', '/invitations/accept', { token: account, ...reader })).status
+	).toBe(200);
+	for (const token of links) {
+		expect((await call(page, 'POST', '/invitations/join', { token })).status).toBe(200);
+	}
+	await useVehicle(page, vehicle);
 	await page.goto('/history');
 	await expect(rows(page)).toHaveCount(2);
 	await expect(tab(page, 'Tankstopp erfassen')).toHaveAttribute('aria-disabled', 'true');
@@ -716,14 +731,13 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await expect(button(page, 'Bearbeiten')).toHaveCount(0);
 	await expect(button(page, 'Löschen')).toHaveCount(0);
 	await checkPage(page);
-	const empty = await useNewVehicle(page, 'Leihwagen');
-	expect(empty).not.toBe('');
+	await useVehicle(page, borrowed.json.id);
 	await page.goto('/history');
 	await expect(page.getByText(/Du kannst dieses Fahrzeug nur ansehen\.$/)).toBeVisible();
 	await expect(
 		page.getByRole('main').getByRole('link', { name: 'Tankstopp erfassen' })
 	).toHaveCount(0);
-	await page.unroute('**/api/v1/vehicles');
+	await page.context().addCookies(owner);
 
 	// In English.
 	await useVehicle(page, vehicle);

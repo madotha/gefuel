@@ -68,7 +68,8 @@ test('the manifest is linked, valid, and its icons exist', async ({ page, reques
 		expect(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`, icon.src).toBe(icon.sizes);
 	}
 
-	// The icons of the page itself, and a theme colour for light and dark.
+	// The icons of the page itself (the favicon follows the browser's own theme, so two files), and the one theme
+	// colour, which the script at the top of the page sets to the chosen theme.
 	const linked = await page.evaluate(() =>
 		[
 			...document.querySelectorAll<HTMLLinkElement>(
@@ -78,7 +79,7 @@ test('the manifest is linked, valid, and its icons exist', async ({ page, reques
 	);
 	expect(linked.sort()).toEqual(['/apple-touch-icon.png', '/favicon-dark.svg', '/favicon.svg']);
 	for (const path of linked) expect((await request.get(path)).status(), path).toBe(200);
-	await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
+	await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
 });
 
 test('the service worker registers, is served as the rules say, and clears no-store', async ({

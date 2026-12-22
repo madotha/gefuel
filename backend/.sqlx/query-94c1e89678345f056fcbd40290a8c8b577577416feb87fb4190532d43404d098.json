@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.vehicle_id AS \"vehicle_id!\", a.role AS \"role!\"\n           FROM invitations i\n           JOIN vehicle_access a ON a.vehicle_id = i.vehicle_id AND a.user_id = i.accepted_by\n           WHERE i.token_hash = $1 AND i.kind = 'vehicle' AND i.accepted_by = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "vehicle_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicle_access",
+            "name": "vehicle_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicle_access",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "94c1e89678345f056fcbd40290a8c8b577577416feb87fb4190532d43404d098"
+}

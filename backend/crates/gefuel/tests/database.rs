@@ -478,6 +478,150 @@ async fn release_0_1_3_works_on_the_new_schema(pool: PgPool) {
     assert_eq!(revoked.rows_affected(), 2);
 }
 
+/// The newest migration of release 0.2.0, the last one without `vehicle_kind`.
+const RELEASE_0_2_0: i64 = 20_261_226_000_000;
+
+/// The vehicle list of release 0.2.0, reduced to what the kinds touch.
+const LIST_0_2_0: &str = "SELECT c.name, c.vehicle_type, c.version
+           FROM vehicle_access a
+           JOIN vehicles c ON c.id = a.vehicle_id
+           JOIN users o ON o.id = c.owner_id
+           WHERE a.user_id = $1
+           ORDER BY lower(c.name), c.id";
+
+/// The previous release must stay startable: vehicles made by 0.2.0 keep their
+/// type, and on the new schema its own statements (copied from its code) read
+/// and write every vehicle, whatever kind it got meanwhile.
+#[sqlx::test(migrations = false)]
+async fn release_0_2_0_works_with_vehicle_kinds(pool: PgPool) {
+    let released: Vec<_> = gefuel::db::MIGRATOR
+        .iter()
+        .filter(|migration| migration.version <= RELEASE_0_2_0)
+        .cloned()
+        .collect();
+    assert_eq!(released.len(), 9, "the migrations of 0.2.0");
+    sqlx::migrate::Migrator::with_migrations(released)
+        .run(&pool)
+        .await
+        .unwrap();
+    let owner: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO users (username, display_name) VALUES ('mia', 'Mia') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let create = "WITH c AS (
+               INSERT INTO vehicles (owner_id, name, vehicle_type, fuel_type, fuel_type_other,
+                                     tank_capacity_l, currency, purchase_date, purchase_odometer_km)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+               RETURNING *)
+           SELECT c.id FROM c JOIN users o ON o.id = c.owner_id";
+    let add = |name: &'static str, coarse: &'static str| {
+        sqlx::query_scalar::<_, uuid::Uuid>(create)
+            .bind(owner)
+            .bind(name)
+            .bind(coarse)
+            .bind("petrol")
+            .bind(None::<String>)
+            .bind(None::<rust_decimal::Decimal>)
+            .bind("CHF")
+            .bind(None::<time::Date>)
+            .bind(None::<rust_decimal::Decimal>)
+            .fetch_one(&pool)
+    };
+    for coarse in ["car", "moped", "motorbike", "other", "van"] {
+        add(coarse, coarse).await.unwrap();
+    }
+    let before: Vec<String> =
+        sqlx::query_scalar("SELECT to_jsonb(v)::text FROM vehicles v ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+    gefuel::db::migrate(&pool).await.unwrap();
+    let after: Vec<String> = sqlx::query_scalar(
+        "SELECT (to_jsonb(v) - 'vehicle_kind')::text FROM vehicles v ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(after, before, "every vehicle is as it was");
+    let kind = |id: uuid::Uuid| {
+        sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT vehicle_type, vehicle_kind FROM vehicles WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+    };
+
+    // 0.2.0 creates on the new schema; then the new release chooses finer kinds.
+    let family = add("family", "car").await.unwrap();
+    assert_eq!(kind(family).await.unwrap(), ("car".to_owned(), None));
+    sqlx::query("UPDATE vehicles SET vehicle_kind = 'estate', version = 2 WHERE id = $1")
+        .bind(family)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE vehicles SET vehicle_kind = 'tractor' WHERE name = 'other'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Back on 0.2.0: it finds only types it knows.
+    let listed: Vec<(String, String, i32)> = sqlx::query_as(LIST_0_2_0)
+        .bind(owner)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let types: Vec<&str> = listed.iter().map(|vehicle| vehicle.1.as_str()).collect();
+    assert_eq!(types, ["car", "car", "moped", "motorbike", "other", "van"]);
+
+    let edit = |name: &'static str, coarse: &'static str| {
+        sqlx::query(
+            "UPDATE vehicles SET name = $3, vehicle_type = $4, fuel_type = $5, fuel_type_other = $6,
+                             tank_capacity_l = $7, currency = $8, purchase_date = $9,
+                             purchase_odometer_km = $10, version = version + 1
+         WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(family)
+        .bind(owner)
+        .bind(name)
+        .bind(coarse)
+        .bind("diesel")
+        .bind(None::<String>)
+        .bind(None::<rust_decimal::Decimal>)
+        .bind("CHF")
+        .bind(None::<time::Date>)
+        .bind(None::<rust_decimal::Decimal>)
+        .execute(&pool)
+    };
+    // It edits another field and writes the type it was shown: the kind stays.
+    assert_eq!(edit("renamed", "car").await.unwrap().rows_affected(), 1);
+    assert_eq!(
+        kind(family).await.unwrap(),
+        ("car".to_owned(), Some("estate".to_owned()))
+    );
+    // It chooses another type: the old kind does not come back later.
+    assert_eq!(edit("renamed", "moped").await.unwrap().rows_affected(), 1);
+    assert_eq!(kind(family).await.unwrap(), ("moped".to_owned(), None));
+    assert_eq!(edit("renamed", "car").await.unwrap().rows_affected(), 1);
+    assert_eq!(kind(family).await.unwrap(), ("car".to_owned(), None));
+    // The new release changes type and kind together, also to another pair.
+    for (coarse, finer) in [("van", "camper"), ("other", "truck"), ("car", "suv")] {
+        sqlx::query("UPDATE vehicles SET vehicle_type = $2, vehicle_kind = $3 WHERE id = $1")
+            .bind(family)
+            .bind(coarse)
+            .bind(finer)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            kind(family).await.unwrap(),
+            (coarse.to_owned(), Some(finer.to_owned()))
+        );
+    }
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn a_database_with_newer_migrations_is_accepted(pool: PgPool) {
     gefuel::db::migrate(&pool).await.unwrap();

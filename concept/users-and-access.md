@@ -8,15 +8,28 @@
   vehicle is deleted, left or no longer shared, the only remaining vehicle takes its place, else none is chosen.
 - Vehicles can be shared between users. Each vehicle has one owner.
 - Per-vehicle roles: **owner** (everything, incl. sharing and deleting), **member** (log and edit stops), **read-only** (view).
+- The owner changes roles, removes members and can hand the vehicle to a member; the old owner then stays as
+  a member until the new one changes that. Members can leave; the owner only after handing the vehicle over. Everyone
+  with access sees who else has it (names and roles).
 - **Instance admin** is a separate role: manages users and invitations, not automatically a member of every vehicle.
 
 ## Invitations and sign-up
 
-- Access to someone else's vehicle only by explicit invitation; deny by default.
+- Access to someone else's vehicle only when its owner shares it; deny by default.
 - Sign-up: by invitation or via OIDC at first. Open sign-up comes later, together with the legal pages (privacy policy, imprint).
 - An invitation is a single-use link with a one-time token (valid 7 days), shared by the inviter; no email. Admins
   invite, or every user if the instance allows it. Open invitations end for good when their creator is disabled,
-  gets a password or TOTP reset by an admin, or loses the admin role while only admins may invite.
+  gets a password or TOTP reset by an admin, or loses the admin role while only admins may invite
+  (then only invitations to the instance).
+- An account always comes first: a new person is invited to the instance, then gets the vehicle. Nothing that shares a
+  vehicle creates an account.
+- The owner shares a vehicle in one of two ways, for a member or a read-only member. An admin switches each on or off for
+  the instance, so it suits a private household as well as a public host:
+  - **From the list** (off by default): search the people with an account by name and add one; they have access at once.
+    The list shows names only (the username just where two have the same name).
+  - **By link** (on by default): send a link; whoever opens it sees the vehicle's name, the inviter and the role, nothing
+    else, and accepts signed in. A link never changes the role of someone who has access already. Open links end for
+    good when the vehicle is deleted or gets another owner, or an admin switches links off.
 - New usernames: a few official-sounding names (`admin`, `root`, `support`, `gefuel`, …) are reserved. Display
   names and notes may not contain control or invisible format characters (bidi overrides, zero-width characters).
 

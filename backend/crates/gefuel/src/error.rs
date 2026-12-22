@@ -97,6 +97,10 @@ pub enum ApiError {
     /// wrong, used, revoked or expired one.
     #[error("invitation invalid")]
     InvitationInvalid,
+    /// The instance does not allow this way of sharing a vehicle; the code says
+    /// which (`sharing_from_list_off`, `sharing_by_link_off`).
+    #[error("sharing is off: {0}")]
+    SharingOff(&'static str),
     #[error("method not allowed")]
     MethodNotAllowed,
     #[error("payload too large")]
@@ -154,6 +158,7 @@ impl ApiError {
             }
             Self::Forbidden
             | Self::PasswordLoginDisabled
+            | Self::SharingOff(_)
             | Self::CrossSite
             | Self::PasswordChangeRequired
             | Self::ReauthenticationRequired => StatusCode::FORBIDDEN,
@@ -184,7 +189,7 @@ impl ApiError {
             Self::Forbidden => "forbidden",
             Self::PasswordLoginDisabled => "password_login_disabled",
             Self::ReauthenticationRequired => "reauthentication_required",
-            Self::Conflict(code) | Self::SignInAgain(code) => code,
+            Self::Conflict(code) | Self::SignInAgain(code) | Self::SharingOff(code) => code,
             Self::VersionConflict(_) => "version_conflict",
             Self::OdometerOutOfOrder(_) => "odometer_out_of_order",
             Self::UsersWithoutSingleSignOn { .. } => "users_without_single_sign_on",
@@ -326,6 +331,7 @@ mod tests {
             ApiError::CrossSite,
             ApiError::NotFound,
             ApiError::InvitationInvalid,
+            ApiError::SharingOff("sharing_by_link_off"),
             ApiError::MethodNotAllowed,
             ApiError::PayloadTooLarge,
             ApiError::UnsupportedMediaType,
@@ -359,6 +365,7 @@ mod tests {
                 "cross_site",
                 "not_found",
                 "invitation_invalid",
+                "sharing_by_link_off",
                 "method_not_allowed",
                 "payload_too_large",
                 "unsupported_media_type",

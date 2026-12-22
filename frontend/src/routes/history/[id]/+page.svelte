@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { beforeNavigate, goto, invalidateAll, pushState } from '$app/navigation';
+	import { beforeNavigate, goto, invalidateAll, pushState, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { failureOf, redirectFor, type Failure, type FuelStop } from '#lib/api/client.ts';
@@ -160,6 +160,12 @@
 			const target = redirectFor(problem);
 			if (target) {
 				await goto(resolve(target), { invalidateAll: true });
+				return;
+			}
+			if (problem.kind === 'problem' && problem.code === 'forbidden') {
+				// May only read now: the page is drawn anew without the buttons.
+				message = m.detail_no_access();
+				await refreshAll();
 				return;
 			}
 			if (problem.kind !== 'problem' || problem.code !== 'not_found') {

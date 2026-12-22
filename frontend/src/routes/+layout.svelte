@@ -1,12 +1,15 @@
 <script lang="ts">
 	import '../app.css';
+	import { untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { redirectFor } from '#lib/api/client.ts';
+	import { adoptAccount, followSystem } from '#lib/appearance/appearance.svelte.ts';
+	import { redirectFor, type Vehicle } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
 	import VehiclePicker from '#lib/vehicles/VehiclePicker.svelte';
+	import { accessChanges, ownChange } from '#lib/vehicles/access.ts';
 	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -55,6 +58,34 @@
 	// Signed out: nothing of the account stays in memory.
 	$effect(() => {
 		if (data.me === null) stopHistory.clear();
+	});
+
+	// Access can change while the app is open: whoever loses it is told, instead of seeing a vehicle vanish. Not on the
+	// pages that say it themselves.
+	let known: { user: string; vehicles: Vehicle[] } | null = null;
+	$effect(() => {
+		const [user, vehicles] = [userId, data.vehicles];
+		if (user === undefined) known = null;
+		if (user === undefined || vehicles === null) return;
+		const before = known?.user === user ? known.vehicles : [];
+		known = { user, vehicles };
+		untrack(() => {
+			const news = accessChanges(before, vehicles).filter(({ id }) => !ownChange.take(id));
+			const gone = (id: string) => !vehicles.some((vehicle) => vehicle.id === id);
+			const told = news.find(
+				({ id }) =>
+					!gone(id) || (path !== resolve('/add') && path !== resolve('/vehicles/[id]', { id }))
+			);
+			if (told) toast.show({ text: told.text, ms: 12_000 });
+		});
+	});
+
+	// The system's theme changes while "System" is chosen; the account's theme once it is loaded.
+	$effect(followSystem);
+	$effect(() => {
+		const me = data.me;
+		// Only a new account load counts, not the later choices that are read inside.
+		if (me) untrack(() => adoptAccount(me.id, me.color_mode));
 	});
 
 	$effect(() => {

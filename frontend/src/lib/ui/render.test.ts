@@ -6,6 +6,8 @@ import {
 	HeroCard,
 	MonthHeader,
 	NumberInput,
+	PictureChoice,
+	PlateBadge,
 	SparklineTile,
 	StatTile,
 	StopRow,
@@ -81,6 +83,35 @@ describe('components for the later steps', () => {
 			}
 		}).body;
 		expect(text(footer)).toBe('A 1 B');
+	});
+});
+
+describe('the plate badge', () => {
+	it('is read once: as its label, or as the plate itself', () => {
+		const labelled = render(PlateBadge, { props: { plate: 'ZH 1', more: 2, label: 'Plate ZH 1' } });
+		expect(text(labelled.body)).toBe('Plate ZH 1 ZH 1 +2');
+		expect(labelled.body.match(/aria-hidden="true"/g)).toHaveLength(2);
+		const plain = render(PlateBadge, { props: { plate: 'ZH 1' } }).body;
+		expect(text(plain)).toBe('ZH 1');
+		expect(plain).not.toContain('aria-hidden');
+	});
+});
+
+describe('the picture choice', () => {
+	it('is a group of radio buttons with one stop for the Tab key: the chosen one', () => {
+		const options = (['car', 'van', 'suv'] as const).map((icon) => ({
+			value: icon,
+			label: icon,
+			icon
+		}));
+		const { body } = render(PictureChoice, {
+			props: { label: 'L', options, value: 'van', onpick: () => undefined }
+		});
+		expect(body).toContain('role="radiogroup"');
+		expect(body.match(/role="radio"/g)).toHaveLength(3);
+		expect(body.match(/aria-checked="true"/g)).toHaveLength(1);
+		expect(body).toMatch(/aria-checked="true" tabindex="0"/);
+		expect(body.match(/tabindex="0"/g)).toHaveLength(1);
 	});
 });
 

@@ -32,6 +32,11 @@ export interface paths {
             cookie?: never;
         };
         get: operations["instance_settings"];
+        /**
+         * Saves the settings. Changing how vehicles can be shared (`share_from_list`,
+         *     `share_by_link`) needs the step-up; people who have access to a vehicle
+         *     keep it. Switching the links off revokes the open ones for good.
+         */
         put: operations["update_instance_settings"];
         post?: never;
         delete?: never;
@@ -384,8 +389,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Open invitations, newest first: all of them for admins, one's own for
-         *     everyone else. The links are not shown again.
+         * Open invitations to the instance, newest first: all of them for admins,
+         *     one's own for everyone else. The links are not shown again. Invitations to
+         *     a vehicle are only in the list of its owner
+         *     (`GET /vehicles/{vehicle_id}/invitations`).
          */
         get: operations["list"];
         put?: never;
@@ -394,7 +401,7 @@ export interface paths {
          *     invite, other users only while `invite_new_users` is `everyone` (else
          *     `403 forbidden`). Needs the step-up (password typed, or a sign-in at the
          *     provider, within the last 10 minutes). Valid for 7 days, single use. At
-         *     most 20 open invitations per user.
+         *     most 20 open invitations per user (those to vehicles count too).
          */
         post: operations["create"];
         delete?: never;
@@ -415,7 +422,8 @@ export interface paths {
         /**
          * Accepts an invitation with a username and password: creates the account
          *     (no admin), uses up the invitation and signs the new user in (new
-         *     session; a session the browser had before ends). Refused with `403
+         *     session; a session the browser had before ends). An invitation to a vehicle
+         *     makes no account and is refused like a wrong token. Refused with `403
          *     password_login_disabled` while the password form is limited to admins
          *     (break-glass): such an account could not sign in; use
          *     `POST /invitations/accept/oidc`.
@@ -443,7 +451,9 @@ export interface paths {
          *     creates the account (no password) with that username, links the identity,
          *     uses up the invitation and signs the new user in (redirect to `/`); errors
          *     return to `/invite?oidc_error=<code>`. An identity that has an account
-         *     already is refused (`already_linked`).
+         *     already is refused (`already_linked`; the invitation stays open: sign in
+         *     with that account). An invitation to a vehicle makes no account and is
+         *     refused like a wrong token.
          */
         post: operations["accept_with_provider"];
         delete?: never;
@@ -461,8 +471,38 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The invitation page asks whether its link works, and by whom it is. */
+        /**
+         * The invitation page asks whether its link works, by whom it is and what it
+         *     is for. Works signed in and signed out.
+         */
         post: operations["check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accepts an invitation to a vehicle with the signed-in account. The link is
+         *     used up. Sending the same
+         *     request again (the answer got lost) gives the same answer while the user
+         *     still sees the vehicle.
+         * @description Refused, with the invitation left open for whom it is meant: the user owns
+         *     the vehicle (`409 own_vehicle`), has a role already (`409 already_member`;
+         *     a link never changes a role, the owner does that in the member list), or
+         *     the link is for a new account and not for a vehicle
+         *     (`409 instance_invitation`).
+         */
+        post: operations["join"];
         delete?: never;
         options?: never;
         head?: never;
@@ -480,7 +520,7 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Revokes an open invitation: one's own, or (admins) anyone's. Another
+         * Revokes an open invitation to the instance: one's own, or (admins) anyone's. Another
          *     user's invitation, and one that is used, revoked or expired, gives 404.
          */
         delete: operations["revoke"];
@@ -504,8 +544,9 @@ export interface paths {
         head?: never;
         /**
          * Changes the signed-in user's display name (the username stays), default
-         *     vehicle and default currency; fields left out stay. Needs no step-up: it only
-         *     changes how the name is shown and what the app opens with.
+         *     vehicle, default currency and theme; fields left out stay. Needs no step-up:
+         *     it only changes how the name is shown and how the app looks and what it opens
+         *     with. Not audited: it is a display preference.
          */
         patch: operations["update"];
         trace?: never;
@@ -941,6 +982,147 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The open invitations to the vehicle, newest first (owner only). The links
+         *     are not shown again.
+         */
+        get: operations["vehicle_invitations"];
+        put?: never;
+        /**
+         * Invites someone to the vehicle (owner only) and returns the link, once.
+         *     Needs the step-up. Valid for 7 days, single use; ends when the vehicle is
+         *     deleted or changes owner. At most 20 open invitations per user, those to
+         *     the instance included. Only for people who have an account
+         *     (`POST /invitations/join`). An admin can switch links off
+         *     (`403 sharing_by_link_off`; open ones end then).
+         */
+        post: operations["invite_to_vehicle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revokes an open invitation to the vehicle (owner only). One that is used,
+         *     revoked or expired, or belongs to another vehicle, gives 404.
+         */
+        delete: operations["revoke_vehicle_invitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gives up one's own access to a shared vehicle. The owner cannot leave
+         *     (`409 owner_cannot_leave`): transfer or delete the vehicle.
+         */
+        post: operations["leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/member-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The accounts the vehicle can be shared with (owner only): enabled ones
+         *     without access to it. Only while an admin allows sharing from the list, else
+         *     `403 sharing_from_list_off`. At most 60 searches per minute and user.
+         */
+        get: operations["member_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people the vehicle is shared with, by display name, for everyone who has
+         *     access. The owner is not in the list (see `owner_display_name` of the
+         *     vehicle).
+         */
+        get: operations["members"];
+        put?: never;
+        /**
+         * Shares the vehicle with an account from the list (owner only): that person
+         *     is a member at once, without accepting, and can leave at any time. Needs the
+         *     step-up. Only while an admin allows sharing from the list, else
+         *     `403 sharing_from_list_off`.
+         */
+        post: operations["add_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Changes a member's role (owner only), from their next request on. The same
+         *     role again changes nothing. Ownership moves only with
+         *     `POST /vehicles/{vehicle_id}/transfer`.
+         */
+        put: operations["set_member_role"];
+        post?: never;
+        /**
+         * Takes a member's access away (owner only), at once. The stops they logged
+         *     stay. They come back only when the owner shares it again.
+         */
+        delete: operations["remove_member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/plates": {
         parameters: {
             query?: never;
@@ -976,6 +1158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The vehicle's stations, the most visited first, then the most recent. */
+        get: operations["list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/summary": {
         parameters: {
             query?: never;
@@ -987,6 +1186,28 @@ export interface paths {
         get: operations["summary"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hands the vehicle to one of its members (owner only). Needs the step-up:
+         *     only the new owner can give it back. The old owner stays as a member
+         *     (the new owner can change that, the old one can leave), open invitations to
+         *     the vehicle end, and everyone's default vehicle stays.
+         */
+        post: operations["transfer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1022,6 +1243,14 @@ export interface components {
             token: string;
             /** @description The same rules as for `POST /invitations/accept`. */
             username: string;
+        };
+        AddMember: {
+            role: components["schemas"]["MemberRole"];
+            /**
+             * Format: uuid
+             * @description From `GET /vehicles/{vehicle_id}/member-candidates`.
+             */
+            user_id: string;
         };
         /** @description An account as admins see it. Never the contents of anyone's vehicles. */
         AdminUserInfo: {
@@ -1244,8 +1473,16 @@ export interface components {
              *     decimals.
              */
             tank_capacity_l?: string | null;
-            /** @description Left out: `car`. */
-            vehicle_type?: components["schemas"]["VehicleType"];
+            vehicle_kind?: components["schemas"]["VehicleKind"] | null;
+            vehicle_type?: components["schemas"]["VehicleType"] | null;
+        };
+        CreateVehicleInvitation: {
+            /**
+             * @description Who it is for (1 to 100 characters, no control characters), so the
+             *     list can be told apart. Only the owner sees it.
+             */
+            note?: string | null;
+            role: components["schemas"]["MemberRole"];
         };
         /**
          * @description A new invitation. The link is shown this once: only a hash of its token
@@ -1259,6 +1496,20 @@ export interface components {
             /** @description `PUBLIC_URL` + `/invite#` + the token. Share it with the person. */
             link: string;
             note?: string | null;
+        };
+        /**
+         * @description A new invitation to a vehicle. The link is shown this once: only a hash of
+         *     its token is kept.
+         */
+        CreatedVehicleInvitation: {
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description `PUBLIC_URL` + `/invite#` + the token. Share it with the person. */
+            link: string;
+            note?: string | null;
+            role: components["schemas"]["MemberRole"];
         };
         DisableTotp: {
             /** @description A TOTP code or a recovery code. */
@@ -1385,6 +1636,8 @@ export interface components {
             default_currency: string;
             /** @description Language for people who have not picked one (`de` or `en`). */
             default_language: string;
+            /** @description The page with links to fuel price services is on for everyone. */
+            fuel_price_links: boolean;
             instance_name: string;
             /** @description `admins` or `everyone`: who may invite people without an account. */
             invite_new_users: string;
@@ -1395,6 +1648,13 @@ export interface components {
              * @description When the first-run setup was finished; `null` while it is not.
              */
             setup_completed_at?: string | null;
+            /** @description Owners may share a vehicle with a link. */
+            share_by_link: boolean;
+            /**
+             * @description Owners may share a vehicle by picking a person from the accounts of this
+             *     instance.
+             */
+            share_from_list: boolean;
         };
         /** @description An open invitation in the list. */
         InvitationInfo: {
@@ -1410,12 +1670,24 @@ export interface components {
             id: string;
             note?: string | null;
         };
-        /** @description What the invitation page shows. */
+        /**
+         * @description What an invitation is for.
+         * @enum {string}
+         */
+        InvitationKind: "instance" | "vehicle";
+        /**
+         * @description What the invitation page shows. About a vehicle only its name and the
+         *     role: everything else is for those who accepted.
+         */
         InvitationPreview: {
             /** Format: date-time */
             expires_at: string;
             /** @description The display name of the person who sent the invitation. */
             invited_by: string;
+            kind: components["schemas"]["InvitationKind"];
+            role?: components["schemas"]["MemberRole"] | null;
+            /** @description Only for `vehicle`. */
+            vehicle_name?: string | null;
         };
         InvitationToken: {
             /** @description The token from the link's fragment. */
@@ -1426,6 +1698,13 @@ export interface components {
          * @enum {string}
          */
         InviteNewUsers: "admins" | "everyone";
+        /** @description The vehicle the user has access to now. */
+        JoinedVehicle: {
+            /** @description The signed-in user's role for it. */
+            role: components["schemas"]["VehicleRole"];
+            /** Format: uuid */
+            vehicle_id: string;
+        };
         /** @description The newest stop with a known odometer. */
         LastOdometer: {
             /**
@@ -1474,6 +1753,7 @@ export interface components {
              *     anyone while the instance lets everyone invite.
              */
             can_invite: boolean;
+            /** @description The theme: `system`, `light` or `dark`. */
             color_mode: string;
             /** @description The currency new vehicles get (ISO 4217). `None`: the instance's default. */
             default_currency?: string | null;
@@ -1488,6 +1768,11 @@ export interface components {
              */
             default_vehicle_id?: string | null;
             display_name: string;
+            /**
+             * @description Whether the page with links to fuel price services is on (an admin's
+             *     setting): the app shows neither entry when it is off.
+             */
+            fuel_price_links: boolean;
             /** Format: uuid */
             id: string;
             /**
@@ -1504,8 +1789,45 @@ export interface components {
              *     shows the setup wizard.
              */
             setup_pending: boolean;
+            /** @description Whether owners may share a vehicle with a link (an admin's setting). */
+            share_by_link: boolean;
+            /**
+             * @description Whether owners may share a vehicle by picking a person from the accounts
+             *     of this instance (an admin's setting).
+             */
+            share_from_list: boolean;
             username: string;
         };
+        /** @description An account the vehicle can be shared with. */
+        MemberCandidate: {
+            display_name: string;
+            /** Format: uuid */
+            user_id: string;
+            /**
+             * @description Only when another account has the same display name, to tell them
+             *     apart; else `null`.
+             */
+            username?: string | null;
+        };
+        MemberCandidates: {
+            /** @description There are more: search for a longer part of the name. */
+            more: boolean;
+            /** @description By display name, at most 50. */
+            users: components["schemas"]["MemberCandidate"][];
+        };
+        /** @description Someone the vehicle is shared with. */
+        MemberInfo: {
+            display_name: string;
+            role: components["schemas"]["MemberRole"];
+            /** Format: uuid */
+            user_id: string;
+        };
+        /**
+         * @description The role of someone a vehicle is shared with. The owner is no member: that
+         *     changes only with a transfer.
+         * @enum {string}
+         */
+        MemberRole: "read_only" | "member";
         /** @description The stops of one calendar month (dates as entered). */
         MonthResponse: {
             /**
@@ -1652,6 +1974,9 @@ export interface components {
         SetDisabled: {
             disabled: boolean;
         };
+        SetMemberRole: {
+            role: components["schemas"]["MemberRole"];
+        };
         /** @description Single sign-on as the signed-in user sees it. */
         SingleSignOn: {
             /** @description Whether single sign-on is configured on this instance. */
@@ -1669,6 +1994,21 @@ export interface components {
         StartLink: {
             /** @description Default `settings`. */
             return_to?: components["schemas"]["LinkReturn"];
+        };
+        /** @description A station of the vehicle. */
+        StationResponse: {
+            /**
+             * Format: date
+             * @description The date as entered on the newest stop.
+             */
+            last_visit: string;
+            /** @description Degrees of the newest stop that has coordinates; `null` when none has. */
+            lat?: string | null;
+            lon?: string | null;
+            /** @description As written on the newest stop. */
+            name: string;
+            /** @description Stops of the group, not deleted ones. */
+            visits: number;
         };
         /** @description A vehicle at a glance. Decimals are strings. */
         SummaryResponse: {
@@ -1729,6 +2069,13 @@ export interface components {
              */
             recovery_codes_left: number;
         };
+        TransferVehicle: {
+            /**
+             * Format: uuid
+             * @description The member who becomes the owner.
+             */
+            user_id: string;
+        };
         /**
          * @description All editable fields of a fuel stop, and the version they replace. Same
          *     rules as at creation; an optional field left out is emptied, except
@@ -1766,14 +2113,31 @@ export interface components {
             version: number;
             volume_l: string;
         };
-        /** @description The basic settings (setup wizard step 2, later the admin settings). */
+        /** @description The settings of the setup wizard (step 2) and the administration. */
         UpdateInstanceSettings: {
             /** @description ISO 4217 code in capitals, e.g. `CHF`. */
             default_currency: string;
             /** @description One of the languages in `GET /instance` (`de`, `en`). */
             default_language: string;
+            /**
+             * @description The page with links to fuel price services (`/prices`, with its entries
+             *     in the app) is on for everyone. Left out: stays. No step-up: it only
+             *     hides links.
+             */
+            fuel_price_links?: boolean | null;
             /** @description 1 to 100 characters (surrounding spaces are removed), no control characters. */
             instance_name: string;
+            /**
+             * @description Owners may share a vehicle with a link. Switched off, the open links to
+             *     vehicles end for good. Left out: stays. A change needs the step-up.
+             */
+            share_by_link?: boolean | null;
+            /**
+             * @description Owners may share a vehicle by picking a person from the accounts of this
+             *     instance: every owner then sees the display names of all accounts. Left
+             *     out: stays. A change needs the step-up.
+             */
+            share_from_list?: boolean | null;
         };
         UpdateInviteNewUsers: {
             invite_new_users: components["schemas"]["InviteNewUsers"];
@@ -1798,6 +2162,8 @@ export interface components {
         };
         /** @description The fields to change; a field left out stays as it is. */
         UpdateProfile: {
+            /** @description The theme: `system` (follow the device), `light` or `dark`. */
+            color_mode?: string | null;
             /** @description ISO 4217 code in capitals, for new vehicles. `null`: the instance's default. */
             default_currency?: string | null;
             /**
@@ -1827,7 +2193,8 @@ export interface components {
             purchase_date?: string | null;
             purchase_odometer_km?: string | null;
             tank_capacity_l?: string | null;
-            vehicle_type: components["schemas"]["VehicleType"];
+            vehicle_kind?: components["schemas"]["VehicleKind"] | null;
+            vehicle_type?: components["schemas"]["VehicleType"] | null;
             /**
              * Format: int32
              * @description The `version` of the vehicle as read.
@@ -1840,6 +2207,23 @@ export interface components {
             /** @description In username order. */
             users: components["schemas"]["AdminUserInfo"][];
         };
+        /** @description An open invitation to a vehicle. */
+        VehicleInvitationInfo: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            note?: string | null;
+            role: components["schemas"]["MemberRole"];
+        };
+        /**
+         * @description The kind of vehicle. It only chooses the icon and never affects a
+         *     calculation.
+         * @enum {string}
+         */
+        VehicleKind: "car" | "compact" | "sedan" | "estate" | "suv" | "convertible" | "minivan" | "pickup" | "van" | "camper" | "truck" | "tractor" | "motorbike" | "moped" | "other";
         /** @description A vehicle as the signed-in user sees it. */
         VehicleResponse: {
             /** Format: date-time */
@@ -1871,6 +2255,11 @@ export interface components {
             tank_capacity_l?: string | null;
             /** Format: date-time */
             updated_at: string;
+            vehicle_kind: components["schemas"]["VehicleKind"];
+            /**
+             * @description Deprecated: the coarse type `vehicle_kind` belongs to, for clients up to
+             *     0.2.0.
+             */
             vehicle_type: components["schemas"]["VehicleType"];
             /**
              * Format: int32
@@ -1885,8 +2274,8 @@ export interface components {
          */
         VehicleRole: "read_only" | "member" | "owner";
         /**
-         * @description The kind of vehicle. It only chooses the icon and never affects a
-         *     calculation.
+         * @description The coarse type of a vehicle, for clients up to 0.2.0, which know only these
+         *     values. Newer clients use [`VehicleKind`].
          * @enum {string}
          */
         VehicleType: "car" | "motorbike" | "moped" | "van" | "other";
@@ -2009,7 +2398,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `forbidden`: not an instance admin */
+            /** @description `forbidden`: not an instance admin; `reauthentication_required`: to change how vehicles are shared, type the password again first */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2892,7 +3281,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `invitation_invalid`: wrong, used, revoked or expired */
+            /** @description `invitation_invalid`: see `POST /invitations/check` */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2952,7 +3341,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuthorizationRedirect"];
                 };
             };
-            /** @description `invitation_invalid`: wrong, used, revoked or expired; `not_found`: single sign-on is not configured */
+            /** @description `invitation_invalid`: see `POST /invitations/check`; `not_found`: single sign-on is not configured */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3012,8 +3401,68 @@ export interface operations {
                     "application/json": components["schemas"]["InvitationPreview"];
                 };
             };
-            /** @description `invitation_invalid`: wrong, used, revoked or expired (the same answer for all) */
+            /** @description `invitation_invalid`: wrong, used, revoked or expired, or the vehicle was deleted or changed owner, or links to vehicles were switched off (the same answer for all) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationToken"];
+            };
+        };
+        responses: {
+            /** @description The vehicle is shared with the user now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinedVehicle"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `invitation_invalid`: see `POST /invitations/check` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `own_vehicle`, `already_member`, `instance_invitation`; the invitation stays open */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3149,7 +3598,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency` */
+            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4051,7 +4500,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description As at creation; `currency`: `unknown_currency` */
+            /** @description As at creation; `vehicle_kind`: `required` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4513,6 +4962,528 @@ export interface operations {
             };
         };
     };
+    vehicle_invitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open invitations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleInvitationInfo"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only for the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    invite_to_vehicle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVehicleInvitation"];
+            };
+        };
+        responses: {
+            /** @description Created; `link` is shown only now */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedVehicleInvitation"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner shares the vehicle; `sharing_by_link_off`; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_open_invitations`: revoke one first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `note`: `too_long`, `invalid`; `body`: `invalid` (also another role than `member` or `read_only`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revoke_vehicle_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description Invitation ID from the list */
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked: the link no longer works */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only for the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Left; only the owner can share it again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `owner_cannot_leave` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    member_candidates: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Part of the display name, up to 100 characters; case and accents do not
+                 *     matter. Left out or empty: everyone.
+                 */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accounts found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberCandidates"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only for the owner; `sharing_from_list_off` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `search`: `too_long`, `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    members: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberInfo"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddMember"];
+            };
+        };
+        responses: {
+            /** @description The new member */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberInfo"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only for the owner; `sharing_from_list_off`; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `own_vehicle`: that is the owner; `already_member`: the role stays, change it with `PUT` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `user_id`: `unknown` (no such account, or a disabled one: the same answer); `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_member_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The member's user ID, from the list */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMemberRole"];
+            };
+        };
+        responses: {
+            /** @description The member as they are now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberInfo"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only for the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, or this user is no member of it (the owner is none) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `body`: `invalid` (also another role than `member` or `read_only`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The member's user ID, from the list */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only for the owner (to give up one's own access: `POST /vehicles/{vehicle_id}/leave`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, or this user is no member of it (the owner is none) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     plates: {
         parameters: {
             query?: never;
@@ -4741,6 +5712,64 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A part of the name, ignoring case and repeated spaces; `%`, `_` and every
+                 *     other character stand for themselves. Up to 100 characters.
+                 */
+                q?: string;
+                /** @description 1 to 20, default 5. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stations; the same name at places more than about 500 m apart is several */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationResponse"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `q`: `too_long`; `limit`: `invalid`, `out_of_range` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     summary: {
         parameters: {
             query: {
@@ -4784,6 +5813,78 @@ export interface operations {
                 };
             };
             /** @description `today`: `required`, `invalid`, `out_of_range` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    transfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferVehicle"];
+            };
+        };
+        responses: {
+            /** @description The vehicle as the old owner sees it now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner; `reauthentication_required`: type the password again first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `user_disabled`: the member's account is disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `user_id`: `not_a_member`; `body`: `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -4,7 +4,7 @@
 
 - iOS-native look, simple, modern, natural; reference: the Apple Health app.
 - Default colour: bright teal. Custom colours after the MVP, later perhaps more of the app's look (not only colours).
-- Light and dark mode, following the system by default.
+- Light and dark mode, following the system by default; a switch in "More" (see "Theme" below).
 - Chosen on 2026-12-21 from mock-ups: a balanced phone layout with the rich finish. The finish may become calmer later;
   its values are therefore kept in one place (see [architecture.md](architecture.md) section 8, design system).
   - Bold and calm at once: large titles (34 px), key numbers in rounded, heavy digits (60 px on the hero card, 30 px on
@@ -20,11 +20,39 @@
   button in the tab bar is enough.
 - The app shows real data only: an empty state says what is missing and what to do, never sample numbers.
 
+## Theme
+
+- **Switch**: "Appearance" (German "Darstellung") with three options, System, Light, Dark (German: System, Hell, Dunkel),
+  a segmented control in the tab "More" above the language, so it is two taps away. It is the only place for it. It
+  applies at once, with no save button and no reload; arrow keys change it like any radio group.
+- **Saved in the account** (`users.color_mode`, `PATCH /me` with `color_mode`: `system`, `light` or `dark`; anything else
+  is `422`; no audit entry, as it is a display preference), so it follows the person to other devices. It is also kept
+  on the device, so the first paint is right and so is a start without a connection.
+- **Which value counts**: until the account is loaded and on the pages without an account (login, setup, invitation),
+  the device's. Once the account is loaded, the account's, and the device takes it over. The one exception is a choice
+  that could not be saved yet (no connection, server error): the page says "The appearance applies to this device only:
+  it could not be saved to your account.", the theme stays, and the choice is saved again at the next load, as long as
+  the same account is signed in. *Why: the newest choice is the person's.*
+- **Signed out, and another account on the same device**: the login page shows the device's last choice, nothing of the
+  account is readable (the device keeps only the bare word `system`, `light` or `dark`, and the id of an account whose
+  choice is unsaved). Someone else signing in gets their own account's choice at once.
+- **Status bar** (`theme-color`) and `color-scheme` follow the chosen theme, also while "System" is chosen and the
+  system changes. The favicon stays tied to the browser's own theme (its tab bar does not follow the page).
+
 ## Form for a fuel stop
 
-- Order: litres, total price or price per litre (a switch above the field), price, odometer; then full tank, coupon, date
-  and time; then "More details", folded: currency and exchange rate, amount paid if the receipt differs, odometer
-  unknown, missing stop before this one, fuel type, station, tags, note. What is filled in or rejected there unfolds it.
+- Order: litres, total price or price per litre (a switch above the field), price, odometer; then the station; then
+  full tank, coupon, date and time; then "More details", folded: currency and exchange rate, amount paid if the receipt
+  differs, odometer unknown, missing stop before this one, fuel type, tags, note. What is filled in or rejected there
+  unfolds it.
+- The station stands outside the fold, in a group of its own after the numbers: the stations used before must be one tap
+  away, and the field (one row, the list only while it is used) does not push the save button, which stands in the
+  footer.
+- The station field is a combobox. Reaching it opens a flat list of the most visited stations (up to 5) right below the
+  field, scrolled into view above the footer: name and "Visited 3 times, last on 15 Nov 2025" on each row, rows of at
+  least 44 px, a solid surface without blur. Typing narrows it, a tap or Enter takes a station over (name and place),
+  Escape or leaving the field closes it. Stations of the same name are told apart by the date. A small note says that
+  the place is saved too. Without a list (no answer, no stations yet) it is an ordinary text field.
 - The footer shows the calculated price per litre (or total) and the amount paid while typing, and the save button. It
   stands on the keyboard of the phone, then on one line, and never covers the field that is being typed in.
   With very large text on a small phone it would hide the form: then it stands at the end of the form instead.
@@ -69,24 +97,37 @@
 ## Vehicles in the app shell
 
 - The vehicle switcher at the top opens a sheet with the user's vehicles (with the icon of its type, the fuel type,
-  whose vehicle it is, the role on a shared vehicle); a tap makes one the default vehicle. From there also: add a
-  vehicle, manage all vehicles.
+  whose vehicle it is, the first plate, the role on a shared vehicle); a tap makes one the default vehicle. From there
+  also: add a vehicle, manage all vehicles.
 - Without a vehicle the dashboard offers "Add your own vehicle", which leads straight to the form, and says that a
-  shared vehicle appears by itself (until sharing is released: that it arrives with an update); the app looks again
-  whenever it comes back to the foreground. The add button is dimmed.
+  shared vehicle appears by itself once its owner shares it; the app looks again whenever it comes back to the
+  foreground. The add button is dimmed.
 
 ## Vehicle pages
 
-- The list shows every vehicle the user sees: the icon of its type, fuel type, whose vehicle it is, the plates, the role
-  on a shared vehicle and which one is the default.
+- The list shows every vehicle the user sees: the icon of its type, fuel type, whose vehicle it is, the first plate, the
+  role on a shared vehicle and which one is the default.
 - Adding a vehicle asks for the name, the vehicle type (starts as "Car"), the fuel type (never preselected) and the
-  currency (prefilled). Vehicle type and fuel type are native pickers, so an iPhone shows its own roller. "Other fuel"
-  opens a text field right below to name it (optional); the text is dropped when another fuel is saved, but comes back
-  when "Other fuel" is chosen again before that. Everything else is folded away as "More details (optional)", with room
+  currency (prefilled). The fuel type is a native picker, so an iPhone shows its own roller. "Other fuel" opens a text
+  field right below to name it (optional); the text is dropped when another fuel is saved, but comes back when
+  "Other fuel" is chosen again before that. Everything else is folded away as "More details (optional)", with room
   for one plate; more plates are added on the vehicle's page. Saving or cancelling leads back to where "add" was tapped.
   A second vehicle does not become the default by itself; a switch in the form does that.
-- The vehicle type only chooses the icon: car, motorbike, moped or scooter and van have one each; other vehicles and "no
-  vehicle" get a neutral one (a steering wheel).
+- The vehicle type is chosen from pictures (approved mock-up, 2026-12-22): its row shows icon and name and opens a sheet
+  with the 15 types in three columns, fewer when the names need the room. One tap chooses and closes; the chosen type is
+  also marked by a check mark and bold text. "Car" is preselected, so nobody has to open the sheet to add a vehicle.
+  With a keyboard the arrow keys move between the pictures, Enter or Space chooses.
+- The vehicle type only chooses the icon (and allows motorbikes and mopeds a lower consumption before the form asks);
+  every type has its own. "Other" and "no vehicle" get a neutral one (a steering wheel).
+- In the list and in the switcher the icon stands on a small tinted square, always in the same teal: no colours per
+  vehicle.
+- Photos come after M1. A photo is only added on the vehicle's own page and never replaces the icon: the list and the
+  switcher always show the icon.
+- Plates look like plates: a white badge with dark narrow text, a white rim and a dark line inside it, the same in light
+  and dark mode; no coats of arms, flags or country strips. The list, the switcher and the teal card show the first
+  plate and "+2" for the others; without a plate there is no empty line. A plate that is too long is cut with an
+  ellipsis there, never in the plates section of the vehicle's page. Screen readers hear it once, as a sentence
+  ("Plate ZH 123 456, 2 more").
 - A vehicle's page shows its details to everyone; only the owner has the controls: edit, plates (add, change, order with
   arrow buttons, remove), delete. Everyone can make it their default vehicle. Members read who can change it.
 - Deleting asks first and says that the vehicle disappears for everyone it is shared with and that this cannot be
@@ -94,10 +135,32 @@
 - When a vehicle changed on another device while its form was open, nothing is saved yet: the form keeps what was typed,
   takes the current value where nothing was typed, and names every field that differs. The user saves again or takes
   the current values. A fuel and its typed name count as one field.
-- A vehicle that is gone (deleted, or no longer shared) says so on its page and leads to the list.
+- A vehicle that is gone (deleted, or no longer shared) says so on its page and leads to the list. Anywhere else a short
+  message names the vehicle and says that it is gone, or that the role is another one now.
+
+## Sharing a vehicle
+
+Chosen on 2026-12-22 from mock-ups.
+
+- "Shared with" on the vehicle's page: one card with everyone who has access, a circle with the initials, the name, "(you)"
+  at one's own, and the role as a pill (owner filled, member tinted, read-only outlined). Everyone sees it; the owner's
+  rows open a sheet. Below it for the owner "Add a person" and "Create a link", each only while its way is on, or a note
+  that an admin has switched sharing off; for members "Leave the vehicle".
+- Sheet "Add a person": search field, the list right away (it scrolls by itself, so role and button stay in view), role with
+  one line that explains it, a button with the person's name. Nobody is chosen in advance. The username stands only under
+  people with the same name. The keyboard does not open by itself; when it is open, the sheet stands on it.
+- Sheet "Link to share": QR code (always dark on white), until when it works, the address, copy and share (where the phone
+  has a share sheet), and the open links with "Revoke".
+- Sheet "Change access": the role counts as soon as it is tapped; removing asks in the same sheet; handing over is a block
+  of its own below a line and asks once more.
+- The page of a link to a vehicle: who shares which vehicle, the role with its explanation, one button.
+- Administration, "Sharing vehicles": two switches that count at once, with what they mean for the names of all users.
+  Switching links off asks first, because the open ones end.
 
 ## Settings and invitations
 
+- People appear with their display name first. Where the account matters (tab "More", user list of the administration,
+  accepting an invitation), the username stands small below or behind it as `@username`, unless both are the same.
 - Settings start with a "Profile" section: the username (read-only) and the display name, which the person can change at
   any time (`PATCH /me`; the same rules as at sign-up; empty means the username; no step-up, audit
   `display_name_changed`). Then the password: a change asks for the current one; an account that signs in through single
@@ -109,6 +172,31 @@
   the provider's name is used when it is left empty), then the provider button as the main action, then "Or
   with a password:" and the password fields with their own "Create account" button. Under `break_glass` only
   the provider button is shown.
+
+## Fuel price links
+
+- A page "Fuel prices" (`/prices`) lists services that show current prices, per country, with links to their websites.
+  Gefuel itself fetches, embeds, copies and sends nothing: no logos, no previews, no frames, and no data of the person
+  (location, stops) goes along. Links open in a new tab with `rel="noopener noreferrer"`; the app sends
+  `Referrer-Policy: same-origin`, so nothing about the visit leaves in any way. The accessible name of a link says that
+  it opens the provider's website in the browser. A short note on the page says all this, and a second line that Gefuel
+  is not connected to the providers and that the prices are theirs.
+- The page starts with a teal card naming the country and why it was picked, then its services: name as plain text,
+  the operator, a small label for the kind (official, motoring club, community, private, official list), a short note,
+  the address's host and the month of the last check. Below, the other countries; tapping one puts it on top and the
+  device remembers it (on the device only, not per account). A country without a known service says so.
+- The country needs no location and no request: what was picked on the device; else the active vehicle's currency
+  (CHF is Switzerland, GBP the United Kingdom); for the euro, and without a vehicle, the region of the browser's
+  languages, then the device's time zone; else none, and the page asks to choose. The page says which of these it used.
+- A provider that asks to be asked before it is linked (France) is shown as text with a button to copy the address,
+  never as a link, not even a hidden one.
+- Ways in: a cell "Fuel prices nearby" in the tab "More" that names the country, and a row at the end of the dashboard.
+  The row has the same size whatever it opens and is there from the first frame, under every state of the dashboard,
+  also without a vehicle or a stop. With exactly one linkable service for the country (Switzerland, Austria, Italy, Spain,
+  Portugal, United Kingdom) the row opens that service directly, with an arrow that says it leaves the app; otherwise it
+  opens the page. Not in the fuel-stop form: the person is paying there.
+- An instance setting switches the page off for everyone (on by default); then neither entry is shown and `/prices`
+  leads back to "More".
 
 ## Help
 

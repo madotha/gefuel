@@ -8,6 +8,79 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.3.0] - 2026-12-22
+
+### Added
+
+- Pages for sharing: "Shared with" on a vehicle's page lists everyone with access and their role. The owner adds a person
+  from the list of accounts (search, member or read-only), makes a link with QR code to copy, share or revoke, changes a
+  role, removes someone or hands the vehicle over; members can leave. A link opens a page that shows who shares which
+  vehicle; it is accepted with one tap, after signing in if needed. Admins find both ways to share as switches in the
+  administration.
+- Whoever loses access to a vehicle, or gets another role, while the app is open is told so in a short message.
+- Sharing a vehicle with people who have an account (API), as a member or read-only member, in two
+  ways: the owner adds someone from a searchable list of accounts (`/vehicles/{vehicle_id}/member-candidates`,
+  `POST /members`), or sends a link (`/invitations`; single use, 7 days, revocable) that the other one accepts signed in
+  (`POST /invitations/join`). Everyone with access sees the members; the owner changes roles, removes members and hands
+  the vehicle to one of them (`/transfer`), staying as a member. Members can leave (`/leave`). Open links end when the
+  vehicle is deleted or changes owner.
+- Instance settings for both ways, for admins: `share_from_list` (off by default: owners would see the display names of
+  all accounts) and `share_by_link` (on by default; switching it off ends the open links). `GET /me` tells the app which
+  ways are on.
+- `POST /invitations/check` also returns `kind`, `vehicle_name` and `role`.
+- 15 vehicle types instead of 5 (new: small car, saloon, estate car, SUV, convertible or sports car, minivan or minibus,
+  pickup, motorhome, lorry and tractor), each with its own icon. They are chosen from a sheet of pictures; "Car" stays
+  preselected. The vehicle list and the vehicle switcher show the icon on a small tinted square.
+- Plates look like plates in the vehicle list, the vehicle switcher and on the vehicle's page: the first one as a badge,
+  with "+2" for the others. The switcher did not show plates before.
+- API: `vehicle_kind` in vehicles and in the requests to create and edit them.
+- The tab "More" and the user list of the administration show the display name, with the username small below it.
+- Theme switch: "Appearance" (System, Light, Dark) in the tab "More". It applies at once, is saved in the account
+  (`PATCH /me` with `color_mode`: `system`, `light` or `dark`; anything else is refused with `422`) so it follows the
+  person to other devices, and is kept on the device so the first paint is right, also without a connection. If saving
+  fails, the theme stays on the device, a message says so, and the choice is saved at the next load. The status bar
+  colour and the native form controls follow the chosen theme, and "System" follows the system while the app is open.
+- Fuel price links (`/prices`, "Fuel prices"): a page with services that show current prices, per country (Switzerland,
+  Germany, Austria, France, Italy, Spain, Portugal, United Kingdom; Liechtenstein has none yet), each with its operator,
+  its kind (official, motoring club, community, private) and the month it was last checked. Gefuel only links: it
+  fetches, embeds, copies and sends nothing, and no referrer leaves. A service whose provider asks to be asked before it
+  is linked (France) shows its address as text with a button to copy it. The country on top is the one picked on the
+  device, else follows the vehicle's currency (CHF, GBP), for the euro the browser's language and then the time zone;
+  tapping another country puts it on top and the device remembers it. Entries: a cell in "More" and a row at the end of
+  the dashboard, which opens the service directly when the country has exactly one.
+  An admin switches the page off for the instance (setting `fuel_price_links`, on by default, in the administration under
+  "Fuel prices"); `GET /me` tells the app, which then shows neither entry.
+- Frequently used stations: `GET /api/v1/vehicles/{vehicle_id}/stations?q=&limit=` lists the stations the vehicle's
+  stops name, the most visited first, then the most recent (name as last written, coordinates of the newest stop that
+  has some, number of visits, date of the last one). Nothing is stored: the list comes from the stops that are not
+  deleted, so everyone a vehicle is shared with sees the same one. The same name is one station whatever its case or
+  spacing, and several stations where the places are more than about 500 m apart; a stop without coordinates joins the
+  nearest in time. `q` finds part of a name (`%` and `_` are ordinary characters); `limit` is 1 to 20, default 5.
+- The station field of the fuel stop form (adding and editing) shows the most visited stations as suggestions as soon
+  as it is reached, typing narrows them down, and one tap takes over the name and the saved coordinates. Stations of
+  the same name show the date of their last visit. Another name afterwards, or an empty field, drops the coordinates.
+  The field is a combobox for keyboard and screen readers (arrow keys, Enter, Escape) and a plain text field when the
+  list cannot be loaded. A draft keeps the picked station with its coordinates, also over a reload and a retry after a
+  lost answer.
+
+### Changed
+
+- The limit of 20 open invitations per user counts links to vehicles too.
+- API: `vehicle_type` is deprecated. It keeps its five values for clients up to 0.2.0; an edit that sends only
+  `vehicle_type` keeps the finer `vehicle_kind` unless it names another type.
+- Database: new column `vehicles.vehicle_kind`. Release 0.2.0 still runs on the updated database: it shows such a vehicle
+  with the closest type it knows (e.g. an estate car as a car) and keeps the finer type unless another one is chosen.
+- The dark colours stand once in `:root[data-theme='dark']` instead of a media query. A small script in `index.html`
+  (allowed by its hash in the Content-Security-Policy) sets the theme before the first paint.
+- The station is no longer in "More details" of the fuel stop form: it stands below the odometer, so the suggestions
+  are at hand. Its coordinates are part of the form's values; a draft written by version 0.2.0 has none and still opens.
+
+### Fixed
+
+- The token of an opened invitation link no longer stays in the state of the browser's history entry; before, only the
+  address was cleaned.
+- A sheet that was opened again the moment it closed could close by itself.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

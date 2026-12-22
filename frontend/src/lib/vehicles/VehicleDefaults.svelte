@@ -43,7 +43,7 @@
 					: `${vehicle.name} (${m.vehicle_shared_by({ name: vehicle.owner_display_name })})`
 		}))
 	]);
-	const icon = $derived(vehicleIcon(activeVehicle(vehicles, vehicleId)?.vehicle_type));
+	const icon = $derived(vehicleIcon(activeVehicle(vehicles, vehicleId)?.vehicle_kind));
 	const choice = $derived((vehicles?.length ?? 0) > 1);
 
 	async function save(event: SubmitEvent) {
@@ -93,7 +93,7 @@
 			</Cell>
 		{:else}
 			<Cell
-				icon={vehicleIcon(vehicles?.[0]?.vehicle_type)}
+				icon={vehicleIcon(vehicles?.[0]?.vehicle_kind)}
 				label={m.defaults_vehicle()}
 				value={vehicles === null
 					? m.defaults_vehicle_unknown()

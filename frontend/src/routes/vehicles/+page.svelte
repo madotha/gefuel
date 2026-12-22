@@ -6,22 +6,24 @@
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo } from '#lib/nav.ts';
-	import { Button, Cell, Icon, ListGroup, Notice, StatusPill, TopBar } from '#lib/ui/index.ts';
+	import {
+		Button,
+		Cell,
+		Icon,
+		ListGroup,
+		Notice,
+		PlateBadge,
+		StatusPill,
+		TopBar
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
 	const back = backTo('/more');
 	const notice = vehicleNotice.take();
-	// A plate stays on one line.
-	const NBSP = '\u00a0';
 
 	const defaultId = $derived(data.me?.default_vehicle_id);
-	const rows = $derived(
-		(data.vehicles ?? []).map((vehicle) => ({
-			...vehicleChoice(vehicle, defaultId),
-			plates: vehicle.plates.map((plate) => plate.plate.replaceAll(' ', NBSP)).join(', ')
-		}))
-	);
+	const rows = $derived((data.vehicles ?? []).map((vehicle) => vehicleChoice(vehicle, defaultId)));
 	const undecided = $derived(
 		(data.vehicles?.length ?? 0) > 1 && !activeVehicle(data.vehicles, defaultId)
 	);
@@ -41,11 +43,13 @@
 		{:else}
 			<ListGroup footer={undecided ? m.vehicles_no_default() : undefined}>
 				{#each rows as vehicle (vehicle.id)}
+					{#snippet badge()}{#if vehicle.plate}<PlateBadge {...vehicle.plate} />{/if}{/snippet}
 					<Cell
 						icon={vehicle.icon}
+						slot
 						label={vehicle.name}
 						hint={vehicle.detail}
-						note={vehicle.plates || undefined}
+						below={vehicle.plate ? badge : undefined}
 						href={resolve('/vehicles/[id]', { id: vehicle.id })}
 					>
 						{#if vehicle.badge}<StatusPill kind="value">{vehicle.badge}</StatusPill>{/if}

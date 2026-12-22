@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
+	import { currentViewport, keyboardInset } from './keyboard.ts';
 
 	interface Props {
 		open: boolean;
@@ -35,6 +36,29 @@
 		}
 	});
 
+	// The sheet stands on the on-screen keyboard, in the part of the window that is left. `--room`: its largest height,
+	// for a long list inside that scrolls by itself.
+	$effect(() => {
+		if (!open) return;
+		const visual = window.visualViewport;
+		const follow = () => {
+			const viewport = currentViewport();
+			const inset = keyboardInset(viewport);
+			const room = inset > 0 ? viewport.visualHeight - 8 : viewport.visualHeight * 0.88;
+			dialog.style.setProperty('--room', `${room}px`);
+			dialog.style.marginBottom = inset > 0 ? `${inset}px` : '';
+			dialog.classList.toggle('on-keyboard', inset > 0);
+		};
+		follow();
+		visual?.addEventListener('resize', follow);
+		visual?.addEventListener('scroll', follow);
+		return () => {
+			visual?.removeEventListener('resize', follow);
+			visual?.removeEventListener('scroll', follow);
+			dialog.style.marginBottom = '';
+		};
+	});
+
 	/** Tab stays inside the sheet instead of going on to the browser's own controls. */
 	function keepFocus(event: KeyboardEvent) {
 		if (event.key !== 'Tab') return;
@@ -42,7 +66,7 @@
 			...dialog.querySelectorAll<HTMLElement>(
 				'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled)'
 			)
-		];
+		].filter((stop) => stop.tabIndex >= 0);
 		const first = stops[0];
 		const last = stops.at(-1);
 		if (!first || !last) return;
@@ -69,7 +93,8 @@
 		onclose();
 	}}
 	onclose={() => {
-		if (open) onclose();
+		// The event comes late: when the sheet has been opened again meanwhile, it is about the time before.
+		if (open && !dialog.open) onclose();
 	}}
 	onclick={(event) => {
 		if (event.target === dialog) onclose();
@@ -103,6 +128,9 @@
 		box-shadow: var(--shadow-sheet);
 		overflow-y: auto;
 		overscroll-behavior: contain;
+	}
+	dialog:global(.on-keyboard) {
+		max-height: var(--room);
 	}
 	dialog[open] {
 		animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);

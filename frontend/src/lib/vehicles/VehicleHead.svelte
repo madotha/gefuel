@@ -1,21 +1,23 @@
 <script lang="ts">
-	import { Icon, type IconName } from '#lib/ui/index.ts';
+	import { Icon, PlateBadge, type IconName, type PlateSummary } from '#lib/ui/index.ts';
 
 	interface Props {
 		/** The kind of vehicle. */
 		icon: IconName;
 		/** Fuel type, whose vehicle, default. */
 		detail: string;
+		plate?: PlateSummary;
 		/** The role on a shared vehicle. */
 		badge?: string;
 	}
 
-	let { icon, detail, badge }: Props = $props();
+	let { icon, detail, plate, badge }: Props = $props();
 </script>
 
-<!-- The place of the vehicle's photo, which comes later. The page's title is the vehicle's name. -->
+<!-- The page's title is the vehicle's name. A photo, which comes later, is added on this page and never replaces the icon. -->
 <div class="hero">
-	<Icon name={icon} size={72} weight={1.5} />
+	<Icon name={icon} size={72} />
+	{#if plate}<PlateBadge {...plate} large onHero />{/if}
 	<p>{detail}</p>
 	{#if badge}<p class="badge">{badge}</p>{/if}
 </div>

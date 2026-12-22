@@ -106,6 +106,7 @@
         "tags": [
           "admin"
         ],
+        "summary": "Saves the settings. Changing how vehicles can be shared (`share_from_list`,\n`share_by_link`) needs the step-up; people who have access to a vehicle\nkeep it. Switching the links off revokes the open ones for good.",
         "operationId": "update_instance_settings",
         "requestBody": {
           "content": {
@@ -139,7 +140,7 @@
             }
           },
           "403": {
-            "description": "`forbidden`: not an instance admin",
+            "description": "`forbidden`: not an instance admin; `reauthentication_required`: to change how vehicles are shared, type the password again first",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1052,7 +1053,7 @@
         "tags": [
           "invitations"
         ],
-        "summary": "Open invitations, newest first: all of them for admins, one's own for\neveryone else. The links are not shown again.",
+        "summary": "Open invitations to the instance, newest first: all of them for admins,\none's own for everyone else. The links are not shown again. Invitations to\na vehicle are only in the list of its owner\n(`GET /vehicles/{vehicle_id}/invitations`).",
         "operationId": "list",
         "responses": {
           "200": {
@@ -1084,7 +1085,7 @@
         "tags": [
           "invitations"
         ],
-        "summary": "Creates an invitation and returns its link, once. Admins may always\ninvite, other users only while `invite_new_users` is `everyone` (else\n`403 forbidden`). Needs the step-up (password typed, or a sign-in at the\nprovider, within the last 10 minutes). Valid for 7 days, single use. At\nmost 20 open invitations per user.",
+        "summary": "Creates an invitation and returns its link, once. Admins may always\ninvite, other users only while `invite_new_users` is `everyone` (else\n`403 forbidden`). Needs the step-up (password typed, or a sign-in at the\nprovider, within the last 10 minutes). Valid for 7 days, single use. At\nmost 20 open invitations per user (those to vehicles count too).",
         "operationId": "create",
         "requestBody": {
           "content": {
@@ -1155,7 +1156,7 @@
         "tags": [
           "invitations"
         ],
-        "summary": "Accepts an invitation with a username and password: creates the account\n(no admin), uses up the invitation and signs the new user in (new\nsession; a session the browser had before ends). Refused with `403\npassword_login_disabled` while the password form is limited to admins\n(break-glass): such an account could not sign in; use\n`POST /invitations/accept/oidc`.",
+        "summary": "Accepts an invitation with a username and password: creates the account\n(no admin), uses up the invitation and signs the new user in (new\nsession; a session the browser had before ends). An invitation to a vehicle\nmakes no account and is refused like a wrong token. Refused with `403\npassword_login_disabled` while the password form is limited to admins\n(break-glass): such an account could not sign in; use\n`POST /invitations/accept/oidc`.",
         "operationId": "accept",
         "requestBody": {
           "content": {
@@ -1189,7 +1190,7 @@
             }
           },
           "404": {
-            "description": "`invitation_invalid`: wrong, used, revoked or expired",
+            "description": "`invitation_invalid`: see `POST /invitations/check`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1236,7 +1237,7 @@
         "tags": [
           "invitations"
         ],
-        "summary": "Accepts an invitation through the identity provider: checks the\ninvitation and the username, then answers with the provider's sign-in\npage (and the flow cookie). After a new sign-in there, the callback\ncreates the account (no password) with that username, links the identity,\nuses up the invitation and signs the new user in (redirect to `/`); errors\nreturn to `/invite?oidc_error=<code>`. An identity that has an account\nalready is refused (`already_linked`).",
+        "summary": "Accepts an invitation through the identity provider: checks the\ninvitation and the username, then answers with the provider's sign-in\npage (and the flow cookie). After a new sign-in there, the callback\ncreates the account (no password) with that username, links the identity,\nuses up the invitation and signs the new user in (redirect to `/`); errors\nreturn to `/invite?oidc_error=<code>`. An identity that has an account\nalready is refused (`already_linked`; the invitation stays open: sign in\nwith that account). An invitation to a vehicle makes no account and is\nrefused like a wrong token.",
         "operationId": "accept_with_provider",
         "requestBody": {
           "content": {
@@ -1260,7 +1261,7 @@
             }
           },
           "404": {
-            "description": "`invitation_invalid`: wrong, used, revoked or expired; `not_found`: single sign-on is not configured",
+            "description": "`invitation_invalid`: see `POST /invitations/check`; `not_found`: single sign-on is not configured",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1307,7 +1308,7 @@
         "tags": [
           "invitations"
         ],
-        "summary": "The invitation page asks whether its link works, and by whom it is.",
+        "summary": "The invitation page asks whether its link works, by whom it is and what it\nis for. Works signed in and signed out.",
         "operationId": "check",
         "requestBody": {
           "content": {
@@ -1331,7 +1332,79 @@
             }
           },
           "404": {
-            "description": "`invitation_invalid`: wrong, used, revoked or expired (the same answer for all)",
+            "description": "`invitation_invalid`: wrong, used, revoked or expired, or the vehicle was deleted or changed owner, or links to vehicles were switched off (the same answer for all)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invitations/join": {
+      "post": {
+        "tags": [
+          "invitations"
+        ],
+        "summary": "Accepts an invitation to a vehicle with the signed-in account. The link is\nused up. Sending the same\nrequest again (the answer got lost) gives the same answer while the user\nstill sees the vehicle.",
+        "description": "Refused, with the invitation left open for whom it is meant: the user owns\nthe vehicle (`409 own_vehicle`), has a role already (`409 already_member`;\na link never changes a role, the owner does that in the member list), or\nthe link is for a new account and not for a vehicle\n(`409 instance_invitation`).",
+        "operationId": "join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The vehicle is shared with the user now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinedVehicle"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invitation_invalid`: see `POST /invitations/check`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`own_vehicle`, `already_member`, `instance_invitation`; the invitation stays open",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1358,7 +1431,7 @@
         "tags": [
           "invitations"
         ],
-        "summary": "Revokes an open invitation: one's own, or (admins) anyone's. Another\nuser's invitation, and one that is used, revoked or expired, gives 404.",
+        "summary": "Revokes an open invitation to the instance: one's own, or (admins) anyone's. Another\nuser's invitation, and one that is used, revoked or expired, gives 404.",
         "operationId": "revoke",
         "parameters": [
           {
@@ -1442,7 +1515,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle and default currency; fields left out stay. Needs no step-up: it only\nchanges how the name is shown and what the app opens with.",
+        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency and theme; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
         "operationId": "update",
         "requestBody": {
           "content": {
@@ -1486,7 +1559,7 @@
             }
           },
           "422": {
-            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`",
+            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2521,7 +2594,7 @@
             }
           },
           "422": {
-            "description": "As at creation; `currency`: `unknown_currency`",
+            "description": "As at creation; `vehicle_kind`: `required`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3128,6 +3201,681 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/invitations": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "The open invitations to the vehicle, newest first (owner only). The links\nare not shown again.",
+        "operationId": "vehicle_invitations",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open invitations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleInvitationInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only for the owner",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Invites someone to the vehicle (owner only) and returns the link, once.\nNeeds the step-up. Valid for 7 days, single use; ends when the vehicle is\ndeleted or changes owner. At most 20 open invitations per user, those to\nthe instance included. Only for people who have an account\n(`POST /invitations/join`). An admin can switch links off\n(`403 sharing_by_link_off`; open ones end then).",
+        "operationId": "invite_to_vehicle",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVehicleInvitation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created; `link` is shown only now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedVehicleInvitation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner shares the vehicle; `sharing_by_link_off`; `reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_open_invitations`: revoke one first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`note`: `too_long`, `invalid`; `body`: `invalid` (also another role than `member` or `read_only`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/invitations/{invitation_id}": {
+      "delete": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Revokes an open invitation to the vehicle (owner only). One that is used,\nrevoked or expired, or belongs to another vehicle, gives 404.",
+        "operationId": "revoke_vehicle_invitation",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invitation_id",
+            "in": "path",
+            "description": "Invitation ID from the list",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked: the link no longer works"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only for the owner",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/leave": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Gives up one's own access to a shared vehicle. The owner cannot leave\n(`409 owner_cannot_leave`): transfer or delete the vehicle.",
+        "operationId": "leave",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Left; only the owner can share it again"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`owner_cannot_leave`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/member-candidates": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "The accounts the vehicle can be shared with (owner only): enabled ones\nwithout access to it. Only while an admin allows sharing from the list, else\n`403 sharing_from_list_off`. At most 60 searches per minute and user.",
+        "operationId": "member_candidates",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the display name, up to 100 characters; case and accents do not\nmatter. Left out or empty: everyone.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The accounts found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberCandidates"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only for the owner; `sharing_from_list_off`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`search`: `too_long`, `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/members": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "The people the vehicle is shared with, by display name, for everyone who has\naccess. The owner is not in the list (see `owner_display_name` of the\nvehicle).",
+        "operationId": "members",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MemberInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Shares the vehicle with an account from the list (owner only): that person\nis a member at once, without accepting, and can leave at any time. Needs the\nstep-up. Only while an admin allows sharing from the list, else\n`403 sharing_from_list_off`.",
+        "operationId": "add_member",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only for the owner; `sharing_from_list_off`; `reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`own_vehicle`: that is the owner; `already_member`: the role stays, change it with `PUT`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`user_id`: `unknown` (no such account, or a disabled one: the same answer); `body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/members/{user_id}": {
+      "put": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Changes a member's role (owner only), from their next request on. The same\nrole again changes nothing. Ownership moves only with\n`POST /vehicles/{vehicle_id}/transfer`.",
+        "operationId": "set_member_role",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The member's user ID, from the list",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMemberRole"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The member as they are now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only for the owner",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, or this user is no member of it (the owner is none)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`body`: `invalid` (also another role than `member` or `read_only`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Takes a member's access away (owner only), at once. The stops they logged\nstay. They come back only when the owner shares it again.",
+        "operationId": "remove_member",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The member's user ID, from the list",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only for the owner (to give up one's own access: `POST /vehicles/{vehicle_id}/leave`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, or this user is no member of it (the owner is none)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/plates": {
       "get": {
         "tags": [
@@ -3431,6 +4179,93 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/stations": {
+      "get": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "The vehicle's stations, the most visited first, then the most recent.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "A part of the name, ignoring case and repeated spaces; `%`, `_` and every\nother character stand for themselves. Up to 100 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 20, default 5.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 20,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stations; the same name at places more than about 500 m apart is several",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StationResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`q`: `too_long`; `limit`: `invalid`, `out_of_range`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/summary": {
       "get": {
         "tags": [
@@ -3503,6 +4338,99 @@
           }
         }
       }
+    },
+    "/api/v1/vehicles/{vehicle_id}/transfer": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Hands the vehicle to one of its members (owner only). Needs the step-up:\nonly the new owner can give it back. The old owner stays as a member\n(the new owner can change that, the old one can leave), open invitations to\nthe vehicle end, and everyone's default vehicle stays.",
+        "operationId": "transfer",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferVehicle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The vehicle as the old owner sees it now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner; `reauthentication_required`: type the password again first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`user_disabled`: the member's account is disabled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`user_id`: `not_a_member`; `body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3556,6 +4484,24 @@
           "username": {
             "type": "string",
             "description": "The same rules as for `POST /invitations/accept`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AddMember": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "From `GET /vehicles/{vehicle_id}/member-candidates`."
           }
         },
         "additionalProperties": false
@@ -4042,9 +4988,46 @@
             ],
             "description": "Litres as a decimal string, more than 0 and at most 1000, up to 2\ndecimals."
           },
+          "vehicle_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VehicleKind",
+                "description": "Left out: `car`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "vehicle_type": {
-            "$ref": "#/components/schemas/VehicleType",
-            "description": "Left out: `car`."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VehicleType",
+                "description": "Deprecated: for clients up to 0.2.0; ignored when `vehicle_kind` is there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateVehicleInvitation": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who it is for (1 to 100 characters, no control characters), so the\nlist can be told apart. Only the owner sees it."
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
           }
         },
         "additionalProperties": false
@@ -4075,6 +5058,39 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "CreatedVehicleInvitation": {
+        "type": "object",
+        "description": "A new invitation to a vehicle. The link is shown this once: only a hash of\nits token is kept.",
+        "required": [
+          "id",
+          "link",
+          "role",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "link": {
+            "type": "string",
+            "description": "`PUBLIC_URL` + `/invite#` + the token. Share it with the person."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
           }
         }
       },
@@ -4389,7 +5405,10 @@
           "default_language",
           "default_currency",
           "password_login",
-          "invite_new_users"
+          "invite_new_users",
+          "share_from_list",
+          "share_by_link",
+          "fuel_price_links"
         ],
         "properties": {
           "default_currency": {
@@ -4399,6 +5418,10 @@
           "default_language": {
             "type": "string",
             "description": "Language for people who have not picked one (`de` or `en`)."
+          },
+          "fuel_price_links": {
+            "type": "boolean",
+            "description": "The page with links to fuel price services is on for everyone."
           },
           "instance_name": {
             "type": "string"
@@ -4418,6 +5441,14 @@
             ],
             "format": "date-time",
             "description": "When the first-run setup was finished; `null` while it is not."
+          },
+          "share_by_link": {
+            "type": "boolean",
+            "description": "Owners may share a vehicle with a link."
+          },
+          "share_from_list": {
+            "type": "boolean",
+            "description": "Owners may share a vehicle by picking a person from the accounts of this\ninstance."
           }
         }
       },
@@ -4460,10 +5491,19 @@
           }
         }
       },
+      "InvitationKind": {
+        "type": "string",
+        "description": "What an invitation is for.",
+        "enum": [
+          "instance",
+          "vehicle"
+        ]
+      },
       "InvitationPreview": {
         "type": "object",
-        "description": "What the invitation page shows.",
+        "description": "What the invitation page shows. About a vehicle only its name and the\nrole: everything else is for those who accepted.",
         "required": [
+          "kind",
           "invited_by",
           "expires_at"
         ],
@@ -4475,6 +5515,27 @@
           "invited_by": {
             "type": "string",
             "description": "The display name of the person who sent the invitation."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InvitationKind"
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberRole",
+                "description": "Only for `vehicle`: the role the link gives."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vehicle_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for `vehicle`."
           }
         }
       },
@@ -4498,6 +5559,24 @@
           "admins",
           "everyone"
         ]
+      },
+      "JoinedVehicle": {
+        "type": "object",
+        "description": "The vehicle the user has access to now.",
+        "required": [
+          "vehicle_id",
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/VehicleRole",
+            "description": "The signed-in user's role for it."
+          },
+          "vehicle_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "LastOdometer": {
         "type": "object",
@@ -4596,6 +5675,9 @@
           "color_mode",
           "setup_pending",
           "can_invite",
+          "share_from_list",
+          "share_by_link",
+          "fuel_price_links",
           "instance_currency",
           "app_version"
         ],
@@ -4609,7 +5691,8 @@
             "description": "May create invitations (`POST /invitations`): an instance admin, or\nanyone while the instance lets everyone invite."
           },
           "color_mode": {
-            "type": "string"
+            "type": "string",
+            "description": "The theme: `system`, `light` or `dark`."
           },
           "default_currency": {
             "type": [
@@ -4628,6 +5711,10 @@
           },
           "display_name": {
             "type": "string"
+          },
+          "fuel_price_links": {
+            "type": "boolean",
+            "description": "Whether the page with links to fuel price services is on (an admin's\nsetting): the app shows neither entry when it is off."
           },
           "id": {
             "type": "string",
@@ -4654,10 +5741,91 @@
             "type": "boolean",
             "description": "An instance admin, and the first-run setup is not finished: the app\nshows the setup wizard."
           },
+          "share_by_link": {
+            "type": "boolean",
+            "description": "Whether owners may share a vehicle with a link (an admin's setting)."
+          },
+          "share_from_list": {
+            "type": "boolean",
+            "description": "Whether owners may share a vehicle by picking a person from the accounts\nof this instance (an admin's setting)."
+          },
           "username": {
             "type": "string"
           }
         }
+      },
+      "MemberCandidate": {
+        "type": "object",
+        "description": "An account the vehicle can be shared with.",
+        "required": [
+          "user_id",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only when another account has the same display name, to tell them\napart; else `null`."
+          }
+        }
+      },
+      "MemberCandidates": {
+        "type": "object",
+        "required": [
+          "users",
+          "more"
+        ],
+        "properties": {
+          "more": {
+            "type": "boolean",
+            "description": "There are more: search for a longer part of the name."
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberCandidate"
+            },
+            "description": "By display name, at most 50."
+          }
+        }
+      },
+      "MemberInfo": {
+        "type": "object",
+        "description": "Someone the vehicle is shared with.",
+        "required": [
+          "user_id",
+          "display_name",
+          "role"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MemberRole": {
+        "type": "string",
+        "description": "The role of someone a vehicle is shared with. The owner is no member: that\nchanges only with a transfer.",
+        "enum": [
+          "read_only",
+          "member"
+        ]
       },
       "MonthResponse": {
         "type": "object",
@@ -5017,6 +6185,18 @@
         },
         "additionalProperties": false
       },
+      "SetMemberRole": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          }
+        },
+        "additionalProperties": false
+      },
       "SingleSignOn": {
         "type": "object",
         "description": "Single sign-on as the signed-in user sees it.",
@@ -5059,6 +6239,44 @@
           }
         },
         "additionalProperties": false
+      },
+      "StationResponse": {
+        "type": "object",
+        "description": "A station of the vehicle.",
+        "required": [
+          "name",
+          "visits",
+          "last_visit"
+        ],
+        "properties": {
+          "last_visit": {
+            "type": "string",
+            "format": "date",
+            "description": "The date as entered on the newest stop."
+          },
+          "lat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Degrees of the newest stop that has coordinates; `null` when none has."
+          },
+          "lon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "As written on the newest stop."
+          },
+          "visits": {
+            "type": "integer",
+            "description": "Stops of the group, not deleted ones.",
+            "minimum": 0
+          }
+        }
       },
       "SummaryResponse": {
         "type": "object",
@@ -5209,6 +6427,20 @@
           }
         }
       },
+      "TransferVehicle": {
+        "type": "object",
+        "required": [
+          "user_id"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The member who becomes the owner."
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateFuelStop": {
         "type": "object",
         "description": "All editable fields of a fuel stop, and the version they replace. Same\nrules as at creation; an optional field left out is emptied, except\n`fx_rate`.",
@@ -5339,7 +6571,7 @@
       },
       "UpdateInstanceSettings": {
         "type": "object",
-        "description": "The basic settings (setup wizard step 2, later the admin settings).",
+        "description": "The settings of the setup wizard (step 2) and the administration.",
         "required": [
           "instance_name",
           "default_language",
@@ -5354,9 +6586,30 @@
             "type": "string",
             "description": "One of the languages in `GET /instance` (`de`, `en`)."
           },
+          "fuel_price_links": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The page with links to fuel price services (`/prices`, with its entries\nin the app) is on for everyone. Left out: stays. No step-up: it only\nhides links."
+          },
           "instance_name": {
             "type": "string",
             "description": "1 to 100 characters (surrounding spaces are removed), no control characters."
+          },
+          "share_by_link": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Owners may share a vehicle with a link. Switched off, the open links to\nvehicles end for good. Left out: stays. A change needs the step-up."
+          },
+          "share_from_list": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Owners may share a vehicle by picking a person from the accounts of this\ninstance: every owner then sees the display names of all accounts. Left\nout: stays. A change needs the step-up."
           }
         },
         "additionalProperties": false
@@ -5421,6 +6674,13 @@
         "type": "object",
         "description": "The fields to change; a field left out stays as it is.",
         "properties": {
+          "color_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The theme: `system` (follow the device), `light` or `dark`."
+          },
           "default_currency": {
             "type": [
               "string",
@@ -5452,7 +6712,6 @@
         "required": [
           "version",
           "name",
-          "vehicle_type",
           "fuel_type",
           "currency"
         ],
@@ -5493,8 +6752,27 @@
               "null"
             ]
           },
+          "vehicle_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VehicleKind",
+                "description": "Needed (else `required`), unless a client up to 0.2.0 sends\n`vehicle_type`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "vehicle_type": {
-            "$ref": "#/components/schemas/VehicleType"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VehicleType",
+                "description": "Deprecated: for clients up to 0.2.0; ignored when `vehicle_kind` is\nthere. The type the vehicle has already changes nothing, another one\nreplaces its kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "type": "integer",
@@ -5526,12 +6804,67 @@
           }
         }
       },
+      "VehicleInvitationInfo": {
+        "type": "object",
+        "description": "An open invitation to a vehicle.",
+        "required": [
+          "id",
+          "role",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          }
+        }
+      },
+      "VehicleKind": {
+        "type": "string",
+        "description": "The kind of vehicle. It only chooses the icon and never affects a\ncalculation.",
+        "enum": [
+          "car",
+          "compact",
+          "sedan",
+          "estate",
+          "suv",
+          "convertible",
+          "minivan",
+          "pickup",
+          "van",
+          "camper",
+          "truck",
+          "tractor",
+          "motorbike",
+          "moped",
+          "other"
+        ]
+      },
       "VehicleResponse": {
         "type": "object",
         "description": "A vehicle as the signed-in user sees it.",
         "required": [
           "id",
           "name",
+          "vehicle_kind",
           "vehicle_type",
           "fuel_type",
           "currency",
@@ -5608,8 +6941,12 @@
             "type": "string",
             "format": "date-time"
           },
+          "vehicle_kind": {
+            "$ref": "#/components/schemas/VehicleKind"
+          },
           "vehicle_type": {
-            "$ref": "#/components/schemas/VehicleType"
+            "$ref": "#/components/schemas/VehicleType",
+            "description": "Deprecated: the coarse type `vehicle_kind` belongs to, for clients up to\n0.2.0."
           },
           "version": {
             "type": "integer",
@@ -5629,7 +6966,7 @@
       },
       "VehicleType": {
         "type": "string",
-        "description": "The kind of vehicle. It only chooses the icon and never affects a\ncalculation.",
+        "description": "The coarse type of a vehicle, for clients up to 0.2.0, which know only these\nvalues. Newer clients use [`VehicleKind`].",
         "enum": [
           "car",
           "motorbike",
@@ -5655,7 +6992,7 @@
     },
     {
       "name": "invitations",
-      "description": "Invitation links that let a new person create an account"
+      "description": "Invitation links: to the instance (a new person creates an account) or to a vehicle"
     },
     {
       "name": "vehicles",

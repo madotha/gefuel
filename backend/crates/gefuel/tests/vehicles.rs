@@ -1,6 +1,7 @@
 //! Vehicles, plates and the default vehicle (architecture, sections 4 and 7).
 //!
-//! Members are seeded directly in the database; the sharing API comes later.
+//! Members are seeded directly in the database; the sharing API itself is tested
+//! in `tests/sharing.rs`.
 //! The access matrix walks every route below `/vehicles/{vehicle_id}` of the `OpenAPI`
 //! document, so a new vehicle route must be added to [`VEHICLE_ROUTES`].
 
@@ -26,6 +27,8 @@ enum Need {
     Read,
     Write,
     Own,
+    /// Leaving: every role but the owner (`409`: transfer it first).
+    Leave,
 }
 
 /// A user's role for the vehicle in the matrix.
@@ -39,7 +42,7 @@ enum Role {
 impl Role {
     fn allows(self, need: Need) -> bool {
         match need {
-            Need::Read => true,
+            Need::Read | Need::Leave => true,
             Need::Write => self >= Role::Member,
             Need::Own => self == Role::Owner,
         }
@@ -99,11 +102,68 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         Need::Read,
     ),
     ("GET", "/api/v1/vehicles/{vehicle_id}/summary", Need::Read),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/invitations",
+        Need::Own,
+    ),
+    (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/invitations",
+        Need::Own,
+    ),
+    (
+        "DELETE",
+        "/api/v1/vehicles/{vehicle_id}/invitations/{invitation_id}",
+        Need::Own,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/member-candidates",
+        Need::Own,
+    ),
+    ("GET", "/api/v1/vehicles/{vehicle_id}/members", Need::Read),
+    ("POST", "/api/v1/vehicles/{vehicle_id}/members", Need::Own),
+    (
+        "PUT",
+        "/api/v1/vehicles/{vehicle_id}/members/{user_id}",
+        Need::Own,
+    ),
+    (
+        "DELETE",
+        "/api/v1/vehicles/{vehicle_id}/members/{user_id}",
+        Need::Own,
+    ),
+    ("POST", "/api/v1/vehicles/{vehicle_id}/leave", Need::Leave),
+    ("POST", "/api/v1/vehicles/{vehicle_id}/transfer", Need::Own),
+    ("GET", "/api/v1/vehicles/{vehicle_id}/stations", Need::Read),
 ];
 
+/// The IDs a vehicle route may name.
+struct Ids {
+    vehicle: Uuid,
+    plate: Uuid,
+    stop: Uuid,
+    /// A member of the vehicle.
+    member: Uuid,
+    /// An account without access to it.
+    candidate: Uuid,
+    invitation: Uuid,
+}
+
 /// A valid body for each route, so an allowed call succeeds.
-fn body_for(method: &str, path: &str) -> Option<Value> {
+fn body_for(method: &str, path: &str, ids: &Ids) -> Option<Value> {
     match (method, path) {
+        ("POST", "/api/v1/vehicles/{vehicle_id}/invitations") => Some(json!({ "role": "member" })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/members") => {
+            Some(json!({ "user_id": ids.candidate, "role": "member" }))
+        }
+        ("PUT", "/api/v1/vehicles/{vehicle_id}/members/{user_id}") => {
+            Some(json!({ "role": "read_only" }))
+        }
+        ("POST", "/api/v1/vehicles/{vehicle_id}/transfer") => {
+            Some(json!({ "user_id": ids.member }))
+        }
         ("PUT", "/api/v1/vehicles/{vehicle_id}") => Some(json!({
             "version": 1, "name": "Renamed", "vehicle_type": "van", "fuel_type": "diesel",
             "currency": "CHF"
@@ -140,17 +200,16 @@ fn vehicle_routes_in_document() -> BTreeSet<(String, String)> {
     found
 }
 
-fn fill_ids(template: &str, vehicle: Uuid, plate: Uuid, stop: Uuid) -> String {
-    template
-        .replace("{vehicle_id}", &vehicle.to_string())
-        .replace("{plate_id}", &plate.to_string())
-        .replace("{stop_id}", &stop.to_string())
-}
-
 /// The path of a call that succeeds with enough rights: IDs filled in, and the
 /// query a route needs.
-fn fill(template: &str, vehicle: Uuid, plate: Uuid, stop: Uuid) -> String {
-    let path = fill_ids(template, vehicle, plate, stop);
+fn fill(template: &str, ids: &Ids) -> String {
+    let path = template
+        .replace("{vehicle_id}", &ids.vehicle.to_string())
+        .replace("{plate_id}", &ids.plate.to_string())
+        .replace("{stop_id}", &ids.stop.to_string())
+        .replace("{user_id}", &ids.member.to_string())
+        .replace("{invitation_id}", &ids.invitation.to_string());
+    assert!(!path.contains('{'), "an ID is missing: {path}");
     if template.ends_with("/summary") {
         path + "?today=2026-03-08"
     } else {
@@ -230,6 +289,21 @@ async fn seed_stop(pool: &PgPool, vehicle: Uuid) -> Uuid {
     .unwrap()
 }
 
+/// An open invitation to the vehicle, by its owner.
+async fn seed_invitation(pool: &PgPool, vehicle: Uuid, owner: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO invitations (token_hash, kind, vehicle_id, role, created_by, expires_at)
+         VALUES (sha256(uuid_send(gen_random_uuid())), 'vehicle', $1, 'member', $2,
+                 now() + interval '7 days')
+         RETURNING id",
+    )
+    .bind(vehicle)
+    .bind(owner)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 async fn default_vehicle(pool: &PgPool, user: Uuid) -> Option<Uuid> {
     sqlx::query_scalar("SELECT default_vehicle_id FROM users WHERE id = $1")
         .bind(user)
@@ -294,6 +368,13 @@ async fn the_access_matrix(pool: PgPool) {
     let member = user(&pool, "member").await;
     let reader = user(&pool, "reader").await;
     user(&pool, "stranger").await;
+    let candidate = user(&pool, "candidate").await;
+    // Both ways of sharing are on; what happens when they are off is tested in
+    // `tests/sharing.rs`.
+    sqlx::query("UPDATE instance_settings SET share_from_list = true")
+        .execute(&pool)
+        .await
+        .unwrap();
     create_user(
         &pool,
         "admin",
@@ -319,14 +400,27 @@ async fn the_access_matrix(pool: PgPool) {
 
     for (method, template, need) in VEHICLE_ROUTES {
         for (name, role, token) in &tokens {
+            // At most 20 open invitations per user.
+            sqlx::query("DELETE FROM invitations")
+                .execute(&pool)
+                .await
+                .unwrap();
             // A fresh vehicle for every call: a delete must not change the next one.
             let vehicle = seed_vehicle(&pool, owner, "Matrix").await;
             seed_member(&pool, vehicle, member, "member").await;
             seed_member(&pool, vehicle, reader, "read_only").await;
             let plate = seed_plate(&pool, vehicle, "ZH 1", 0).await;
             let stop = seed_stop(&pool, vehicle).await;
-            let path = fill(template, vehicle, plate, stop);
-            let reply = send(&app, method, &path, token, body_for(method, template)).await;
+            let ids = Ids {
+                vehicle,
+                plate,
+                stop,
+                member,
+                candidate,
+                invitation: seed_invitation(&pool, vehicle, owner).await,
+            };
+            let body = body_for(method, template, &ids);
+            let reply = send(&app, method, &fill(template, &ids), token, body).await;
             let what = format!("{method} {template} as {name}");
             match role {
                 None => {
@@ -347,6 +441,10 @@ async fn the_access_matrix(pool: PgPool) {
                     );
                     assert_eq!(reply.code(), "forbidden", "{what}");
                 }
+                Some(Role::Owner) if *need == Need::Leave => {
+                    assert_eq!(reply.status, StatusCode::CONFLICT, "{what}");
+                    assert_eq!(reply.code(), "owner_cannot_leave", "{what}");
+                }
                 Some(_) => assert!(
                     reply.status.is_success(),
                     "{what}: {} {}",
@@ -359,8 +457,14 @@ async fn the_access_matrix(pool: PgPool) {
             let gone = seed_vehicle(&pool, owner, "Gone").await;
             seed_member(&pool, gone, member, "member").await;
             seed_member(&pool, gone, reader, "read_only").await;
-            let gone_plate = seed_plate(&pool, gone, "ZH 2", 0).await;
-            let gone_stop = seed_stop(&pool, gone).await;
+            let gone_ids = Ids {
+                vehicle: gone,
+                plate: seed_plate(&pool, gone, "ZH 2", 0).await,
+                stop: seed_stop(&pool, gone).await,
+                member,
+                candidate,
+                invitation: seed_invitation(&pool, gone, owner).await,
+            };
             sqlx::query("UPDATE vehicles SET deleted_at = now() WHERE id = $1")
                 .bind(gone)
                 .execute(&pool)
@@ -369,9 +473,9 @@ async fn the_access_matrix(pool: PgPool) {
             let reply = send(
                 &app,
                 method,
-                &fill(template, gone, gone_plate, gone_stop),
+                &fill(template, &gone_ids),
                 token,
-                body_for(method, template),
+                body_for(method, template, &gone_ids),
             )
             .await;
             assert_eq!(
@@ -399,6 +503,37 @@ async fn child_ids_of_another_vehicle_are_not_found(pool: PgPool) {
     let plate_of_b = seed_plate(&pool, b, "B 1", 0).await;
     let app = app(pool.clone());
     let token = login(&app, "owner", PASSWORD).await;
+    // An invitation to B and a member of B are nothing to A.
+    let member = user(&pool, "member").await;
+    seed_member(&pool, b, member, "member").await;
+    let invitation = seed_invitation(&pool, b, owner).await;
+    for (method, path, body) in [
+        ("DELETE", format!("invitations/{invitation}"), None),
+        ("DELETE", format!("members/{member}"), None),
+        (
+            "PUT",
+            format!("members/{member}"),
+            Some(json!({ "role": "read_only" })),
+        ),
+    ] {
+        send(
+            &app,
+            method,
+            &format!("/api/v1/vehicles/{a}/{path}"),
+            &token,
+            body,
+        )
+        .await
+        .assert(StatusCode::NOT_FOUND);
+    }
+    let kept: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM vehicle_members WHERE role = 'member'),
+                (SELECT count(*) FROM invitations WHERE revoked_at IS NULL)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, (1, 1));
     let path = format!("/api/v1/vehicles/{a}/plates/{plate_of_b}");
     let reply = send(&app, "PUT", &path, &token, Some(json!({ "plate": "X" }))).await;
     reply.assert(StatusCode::NOT_FOUND);
@@ -617,6 +752,7 @@ async fn vehicle_fields_are_checked(pool: PgPool) {
     // An unknown fuel type or field is refused as a whole.
     for body in [
         json!({ "name": "A", "fuel_type": "electric" }),
+        json!({ "name": "A", "fuel_type": "petrol", "vehicle_kind": "spaceship" }),
         json!({ "name": "A", "fuel_type": "petrol", "vehicle_type": "tractor" }),
         json!({ "name": "A", "fuel_type": "petrol", "owner_id": Uuid::now_v7() }),
     ] {
@@ -640,7 +776,7 @@ async fn an_edit_needs_the_current_version(pool: PgPool) {
     let path = format!("/api/v1/vehicles/{vehicle}");
     let edit = |version: i64, name: &str| {
         json!({
-            "version": version, "name": name, "vehicle_type": "motorbike", "fuel_type": "diesel",
+            "version": version, "name": name, "vehicle_kind": "motorbike", "fuel_type": "diesel",
             "currency": "CHF",
             "tank_capacity_l": "50", "purchase_date": null
         })
@@ -675,38 +811,128 @@ async fn an_edit_needs_the_current_version(pool: PgPool) {
     .unwrap();
     assert_eq!(
         details,
-        [json!({ "fields": ["name", "vehicle_type", "fuel_type", "tank_capacity_l"] })]
+        [json!({ "fields": ["name", "vehicle_kind", "fuel_type", "tank_capacity_l"] })]
     );
 }
 
+/// Every kind and the coarse type a client of 0.2.0 is shown for it.
+const KINDS: [(&str, &str); 15] = [
+    ("car", "car"),
+    ("compact", "car"),
+    ("sedan", "car"),
+    ("estate", "car"),
+    ("suv", "car"),
+    ("convertible", "car"),
+    ("minivan", "car"),
+    ("pickup", "car"),
+    ("van", "van"),
+    ("camper", "van"),
+    ("truck", "other"),
+    ("tractor", "other"),
+    ("motorbike", "motorbike"),
+    ("moped", "moped"),
+    ("other", "other"),
+];
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
-async fn a_vehicle_has_a_type(pool: PgPool) {
+async fn a_vehicle_has_a_kind(pool: PgPool) {
     user(&pool, "driver").await;
     let app = app(pool.clone());
     let token = login(&app, "driver", PASSWORD).await;
     let reply = create_vehicle(&app, &token, json!({ "name": "A", "fuel_type": "petrol" })).await;
     reply.assert(StatusCode::CREATED);
-    assert_eq!(reply.json["vehicle_type"], "car", "left out: a car");
-    for kind in ["car", "motorbike", "moped", "van", "other"] {
+    assert_eq!(reply.json["vehicle_kind"], "car", "left out: a car");
+    for (kind, coarse) in KINDS {
         let reply = create_vehicle(
             &app,
             &token,
-            json!({ "name": kind, "fuel_type": "petrol", "vehicle_type": kind }),
+            json!({ "name": kind, "fuel_type": "petrol", "vehicle_kind": kind }),
         )
         .await;
         reply.assert(StatusCode::CREATED);
-        assert_eq!(reply.json["vehicle_type"], kind);
+        let created = &reply.json;
+        assert_eq!(created["vehicle_kind"], kind);
+        assert_eq!(created["vehicle_type"], coarse, "{kind}");
         let path = format!("/api/v1/vehicles/{}", id_of(&reply));
-        assert_eq!(
-            get_as(&path, &token).send(&app).await.json["vehicle_type"],
-            kind
-        );
-        // An edit must say it, so an old client cannot reset it unnoticed.
+        let shown = get_as(&path, &token).send(&app).await;
+        assert_eq!(shown.json["vehicle_kind"], kind);
+        assert_eq!(shown.json["vehicle_type"], coarse, "{kind}");
+        // An edit must say it, so nothing resets it unnoticed.
         let edit = json!({ "version": 1, "name": kind, "fuel_type": "petrol", "currency": "EUR" });
-        send(&app, "PUT", &path, &token, Some(edit))
-            .await
-            .assert(StatusCode::UNPROCESSABLE_ENTITY);
+        let reply = send(&app, "PUT", &path, &token, Some(edit)).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            field_codes(&reply),
+            BTreeSet::from([("vehicle_kind".into(), "required".into())])
+        );
     }
+    let list = get_as("/api/v1/vehicles", &token).send(&app).await;
+    let listed: BTreeSet<_> = list
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|vehicle| vehicle["vehicle_kind"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(listed.len(), KINDS.len());
+}
+
+/// The app of 0.2.0 may still be open or cached on a phone after the update. It
+/// sends `vehicle_type` and knows its five values only.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_client_of_0_2_0_keeps_a_kind_it_does_not_know(pool: PgPool) {
+    user(&pool, "driver").await;
+    let app = app(pool.clone());
+    let token = login(&app, "driver", PASSWORD).await;
+    for coarse in ["car", "motorbike", "moped", "van", "other"] {
+        let body = json!({ "name": coarse, "fuel_type": "petrol", "vehicle_type": coarse });
+        let reply = create_vehicle(&app, &token, body).await;
+        reply.assert(StatusCode::CREATED);
+        assert_eq!(reply.json["vehicle_kind"], coarse);
+    }
+
+    let body = json!({ "name": "A", "fuel_type": "petrol", "vehicle_kind": "camper" });
+    let reply = create_vehicle(&app, &token, body).await;
+    reply.assert(StatusCode::CREATED);
+    let path = format!("/api/v1/vehicles/{}", id_of(&reply));
+    let currency = reply.json["currency"].clone();
+    let old_edit = |version: i64, name: &str, coarse: &str| {
+        json!({
+            "version": version, "name": name, "vehicle_type": coarse, "fuel_type": "petrol",
+            "currency": currency
+        })
+    };
+    // Another field: the type goes back as it was shown, the kind stays.
+    let reply = send(&app, "PUT", &path, &token, Some(old_edit(1, "B", "van"))).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["name"], "B");
+    assert_eq!(reply.json["vehicle_kind"], "camper");
+    // Another type was chosen there: that counts.
+    let reply = send(&app, "PUT", &path, &token, Some(old_edit(2, "B", "moped"))).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["vehicle_kind"], "moped");
+    // Both fields: the kind counts.
+    let mut both = old_edit(3, "B", "moped");
+    both["vehicle_kind"] = json!("tractor");
+    let reply = send(&app, "PUT", &path, &token, Some(both)).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["vehicle_kind"], "tractor");
+    assert_eq!(reply.json["vehicle_type"], "other");
+
+    let details: Vec<Value> = sqlx::query_scalar(
+        "SELECT detail FROM audit_log WHERE action = 'vehicle_updated' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        details,
+        [
+            json!({ "fields": ["name"] }),
+            json!({ "fields": ["vehicle_kind"] }),
+            json!({ "fields": ["vehicle_kind"] })
+        ]
+    );
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
@@ -812,6 +1038,10 @@ async fn another_fuel_can_have_a_name(pool: PgPool) {
         "fuel_type = 'other', fuel_type_other = repeat('x', 51)",
         "vehicle_type = 'tractor'",
         "vehicle_type = NULL",
+        "vehicle_kind = 'spaceship'",
+        "vehicle_kind = 'car'",
+        "vehicle_kind = 'camper'",
+        "vehicle_type = 'moped', vehicle_kind = 'estate'",
     ] {
         let refused = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE vehicles SET {change} WHERE id = $1"

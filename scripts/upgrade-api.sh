@@ -42,6 +42,9 @@ invite() {
   [ -s "$state/$1" ] || { fail "no token in the invitation link"; return 1; }
 }
 
+# field <name>: the first value of a text or number field in the last answer.
+field() { sed -n "s/^[^{]*{[^{}]*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p" "$state/body" | head -n 1; }
+
 case "$mode" in
   setup)
     random > "$state/admin.pw"
@@ -56,6 +59,16 @@ case "$mode" in
     expect "second user accepts the invitation" 200 user POST /invitations/accept \
       "{\"token\":\"$(get used.token)\",\"username\":\"upgrade-user\",\"display_name\":\"Upgrade User\",\"password\":\"$(get user.pw)\"}" || exit 1
     invite open.token "open invitation" || exit 1
+    # Vehicles and fuel stops exist from 0.2.0 on; its app knows vehicle_type only.
+    if [ "$(call user GET /vehicles)" = 200 ]; then
+      expect "vehicle created" 201 user POST /vehicles '{"name":"Upgrade Vehicle","vehicle_type":"car","fuel_type":"petrol","currency":"CHF"}' || exit 1
+      sed -n 's/^{"id":"\([^"]*\)".*/\1/p' "$state/body" > "$state/vehicle.id"
+      [ -s "$state/vehicle.id" ] || { fail "no ID in the new vehicle"; exit 1; }
+      expect "fuel stop created" 201 user POST "/vehicles/$(get vehicle.id)/fuel-stops" \
+        '{"occurred_at":"2026-03-09T08:00:00+01:00","odometer_km":"10500","volume_l":"40","price_entry":"total","pump_total":"80"}' || exit 1
+    else
+      echo "  note this release has no vehicles"
+    fi
     ;;
   verify)
     expect "health answers" 200 none GET /health || true
@@ -80,6 +93,23 @@ case "$mode" in
     fi
     expect "open invitation still works" 200 none POST /invitations/check "{\"token\":\"$(get open.token)\"}" || true
     expect "used invitation is refused" 404 none POST /invitations/check "{\"token\":\"$(get used.token)\"}" || true
+    if [ -s "$state/vehicle.id" ]; then
+      if expect "the vehicle is still there" 200 user GET "/vehicles/$(get vehicle.id)"; then
+        has "vehicle name kept" '"name":"Upgrade Vehicle"'
+      fi
+      if expect "its fuel stops are still there" 200 user GET "/vehicles/$(get vehicle.id)/fuel-stops"; then
+        has "fuel stop kept" '"paid_total":"80.00"'
+      fi
+    fi
+    # The new release gives the vehicle a kind the previous one does not know; then that one edits it.
+    if [ -s "$state/vehicle.id" ] && expect "the vehicle is there" 200 user GET "/vehicles/$(get vehicle.id)"; then
+      has "its type is one 0.2.0 knows" '"vehicle_type":"car"'
+      kind='"vehicle_type":"car"'
+      if grep -qF '"vehicle_kind":' "$state/body"; then kind='"vehicle_kind":"estate"'; fi
+      expect "the vehicle can be edited ($kind)" 200 user PUT "/vehicles/$(get vehicle.id)" \
+        "{\"version\":$(field version),\"name\":\"Upgrade Vehicle\",$kind,\"fuel_type\":\"diesel\",\"currency\":\"CHF\"}" || true
+      has "the edit is saved" "$kind"
+    fi
     ;;
   *) echo "unknown mode: $mode" >&2; exit 2 ;;
 esac

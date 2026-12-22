@@ -31,7 +31,7 @@ const ENOUGH_SEGMENTS = 3;
 
 /** L/100 km below this is unusual; motorbikes and mopeds use less. */
 function lowest(vehicle: Vehicle): Decimal {
-	return dec(['motorbike', 'moped'].includes(vehicle.vehicle_type) ? '1' : '2');
+	return dec(['motorbike', 'moped'].includes(vehicle.vehicle_kind) ? '1' : '2');
 }
 
 export interface OdometerHint {

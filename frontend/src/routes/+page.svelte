@@ -4,6 +4,8 @@
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
+	import PricesRow from '#lib/prices/PricesRow.svelte';
+	import { pricesEnabled } from '#lib/prices/enabled.ts';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -54,6 +56,10 @@
 			{:else}
 				{#key vehicle.id}<Dashboard {vehicle} />{/key}
 			{/if}
+			<!-- Under every state, also without a vehicle or a stop: it needs neither, and it is there from the first frame. -->
+			{#if data.vehicles !== null && pricesEnabled(data.me)}<PricesRow
+					currency={vehicle?.currency}
+				/>{/if}
 		</div>
 	</main>
 {/if}

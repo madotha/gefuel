@@ -15,7 +15,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { backTo } from '#lib/nav.ts';
+	import { handle } from '#lib/person.ts';
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
+	import PriceSwitch from '#lib/prices/PriceSwitch.svelte';
+	import SharingSwitches from '#lib/sharing/SharingSwitches.svelte';
 	import { Button, Cell, ListGroup, Notice, SegmentedControl, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
@@ -206,8 +209,8 @@
 	<TopBar title={m.admin_title()} onback={back} backLabel={m.action_back()} />
 
 	{#if selected}
-		<ListGroup header={selected.username}>
-			<Cell label={m.admin_display_name()} value={selected.display_name} />
+		<ListGroup header={selected.display_name}>
+			<Cell label={m.profile_username()} value={selected.username} />
 			<Cell label={m.admin_role()} value={summary(selected)} />
 			<Cell label={m.admin_methods()} value={methods(selected)} />
 			<Cell
@@ -281,11 +284,12 @@
 	{:else}
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 		{#if message}<Notice>{message}</Notice>{/if}
+		{#if data.me}<SharingSwitches me={data.me} />{/if}
 		<ListGroup header={m.admin_users_section()}>
 			{#each users as user (user.id)}
 				<Cell
-					label={user.username}
-					hint="{summary(user)} · {methods(user)}"
+					label={user.display_name}
+					hint={[handle(user), summary(user), methods(user)].filter(Boolean).join(' · ')}
 					onclick={() => select(user.id)}
 				/>
 			{/each}
@@ -322,6 +326,8 @@
 		{#if pending?.section === 'settings'}
 			<Reauthenticate returnTo="admin" ondone={pending.retry} oncancel={() => (pending = null)} />
 		{/if}
+
+		<PriceSwitch />
 
 		<Invitations returnTo="admin" showCreator />
 	{/if}

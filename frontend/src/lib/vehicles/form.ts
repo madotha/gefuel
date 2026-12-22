@@ -3,16 +3,16 @@ import type {
 	FuelType,
 	UpdateVehicle,
 	Vehicle,
-	VehicleType
+	VehicleKind
 } from '#lib/api/client.ts';
 import { decimalText, editableNumber, formatDate, formatNumber } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { fuelName, fuelTypes, vehicleTypeName } from './vehicles.ts';
+import { fuelName, fuelTypes, vehicleKindName } from './vehicles.ts';
 
 /** The fields of a vehicle as typed. */
 export interface VehicleValues {
 	name: string;
-	vehicle_type: string;
+	vehicle_kind: string;
 	fuel_type: string;
 	/** The name of another fuel. Kept while a different fuel is chosen, and sent only with `other`. */
 	fuel_type_other: string;
@@ -26,7 +26,7 @@ export type VehicleField = Exclude<keyof VehicleValues, 'fuel_type_other'>;
 
 export const vehicleFields: readonly VehicleField[] = [
 	'name',
-	'vehicle_type',
+	'vehicle_kind',
 	'fuel_type',
 	'currency',
 	'tank_capacity_l',
@@ -38,7 +38,7 @@ const numbers: readonly VehicleField[] = ['tank_capacity_l', 'purchase_odometer_
 
 export const emptyVehicle = (currency: string): VehicleValues => ({
 	name: '',
-	vehicle_type: 'car',
+	vehicle_kind: 'car',
 	fuel_type: '',
 	fuel_type_other: '',
 	currency,
@@ -49,7 +49,7 @@ export const emptyVehicle = (currency: string): VehicleValues => ({
 
 export const valuesOf = (vehicle: Vehicle): VehicleValues => ({
 	name: vehicle.name,
-	vehicle_type: vehicle.vehicle_type,
+	vehicle_kind: vehicle.vehicle_kind,
 	fuel_type: vehicle.fuel_type,
 	fuel_type_other: vehicle.fuel_type_other ?? '',
 	currency: vehicle.currency,
@@ -100,7 +100,7 @@ export function checkVehicle(values: VehicleValues): Checked {
 	return {
 		body: {
 			name: values.name.trim(),
-			vehicle_type: values.vehicle_type as VehicleType,
+			vehicle_kind: values.vehicle_kind as VehicleKind,
 			fuel_type: values.fuel_type as FuelType,
 			fuel_type_other: otherFuel(values),
 			currency: canonical('currency', values),
@@ -146,7 +146,7 @@ export function mergeVehicle(
 
 export const fieldLabel: Record<VehicleField, () => string> = {
 	name: m.vehicle_name,
-	vehicle_type: m.vehicle_type,
+	vehicle_kind: m.vehicle_type,
 	fuel_type: m.vehicle_fuel_type,
 	currency: m.vehicle_currency,
 	tank_capacity_l: m.vehicle_tank_size,
@@ -157,8 +157,8 @@ export const fieldLabel: Record<VehicleField, () => string> = {
 /** A field of a stored vehicle for the screen; null when it is empty. */
 export function shownValue(vehicle: Vehicle, field: VehicleField): string | null {
 	switch (field) {
-		case 'vehicle_type':
-			return vehicleTypeName(vehicle.vehicle_type);
+		case 'vehicle_kind':
+			return vehicleKindName(vehicle.vehicle_kind);
 		case 'fuel_type':
 			return fuelName(vehicle.fuel_type, vehicle.fuel_type_other);
 		case 'tank_capacity_l':

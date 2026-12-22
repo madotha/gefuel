@@ -1297,6 +1297,74 @@ async fn a_rehash_never_overwrites_a_changed_password(pool: PgPool) {
     );
 }
 
+// ------------------------------------------------------------- theme
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_user_changes_their_theme(pool: PgPool) {
+    create_user(&pool, "alex", PASSWORD, NewUser::default()).await;
+    create_user(&pool, "sam", PASSWORD, NewUser::default()).await;
+    let app = app(pool.clone());
+    let token = login(&app, "alex", PASSWORD).await;
+    let patch =
+        |body: serde_json::Value| call(Method::PATCH, "/api/v1/me").token(&token).json(&body);
+    assert_eq!(me(&app, &token).await.json["color_mode"], "system");
+
+    for mode in ["dark", "light", "system"] {
+        let reply = patch(json!({ "color_mode": mode })).send(&app).await;
+        reply.assert(StatusCode::OK);
+        assert_eq!(reply.json["color_mode"], mode);
+        assert_eq!(me(&app, &token).await.json["color_mode"], mode);
+    }
+
+    // Other fields stay, and the theme stays when the others change.
+    patch(json!({ "color_mode": "dark", "display_name": "Alex Example" }))
+        .send(&app)
+        .await
+        .assert(StatusCode::OK);
+    let reply = patch(json!({ "default_currency": "CHF" })).send(&app).await;
+    assert_eq!(reply.json["color_mode"], "dark");
+    assert_eq!(reply.json["display_name"], "Alex Example");
+    let reply = patch(json!({ "color_mode": "light" })).send(&app).await;
+    assert_eq!(reply.json["display_name"], "Alex Example");
+    assert_eq!(reply.json["default_currency"], "CHF");
+
+    // Anything else is refused, and nothing changes (not even the other fields).
+    for wrong in [
+        json!("auto"),
+        json!("Dark"),
+        json!(""),
+        json!(1),
+        json!(true),
+    ] {
+        let reply = patch(json!({ "color_mode": wrong, "display_name": "Nobody" }))
+            .send(&app)
+            .await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let reply = patch(json!({ "color_mode": "auto" })).send(&app).await;
+    assert_eq!(
+        reply.json["errors"],
+        json!([{ "field": "color_mode", "code": "unknown" }])
+    );
+    // `null` is a field left out, as for the display name.
+    let reply = patch(json!({ "color_mode": null })).send(&app).await;
+    reply.assert(StatusCode::OK);
+    let now = me(&app, &token).await.json;
+    assert_eq!(now["color_mode"], "light");
+    assert_eq!(now["display_name"], "Alex Example");
+
+    // Per account, and no audit entry: a display preference.
+    let other = login(&app, "sam", PASSWORD).await;
+    assert_eq!(me(&app, &other).await.json["color_mode"], "system");
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT action FROM audit_log WHERE action <> 'login_succeeded' ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(actions, ["display_name_changed"]);
+}
+
 // ------------------------------------------------------------- display name
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

@@ -31,6 +31,8 @@ mod instance;
 mod invitations;
 pub mod me;
 mod oidc;
+mod sharing;
+mod stations;
 mod summary;
 pub mod totp;
 mod users;
@@ -52,7 +54,7 @@ mod vehicles;
         (name = "instance", description = "Public information about this instance"),
         (name = "auth", description = "Login (password, then TOTP if it is on; or single sign-on) and logout"),
         (name = "me", description = "The signed-in user's account, sessions, second factor and single sign-on links"),
-        (name = "invitations", description = "Invitation links that let a new person create an account"),
+        (name = "invitations", description = "Invitation links: to the instance (a new person creates an account) or to a vehicle"),
         (name = "vehicles", description = "The user's vehicles (owned or shared) and their plates; access per vehicle role"),
         (name = "fuel-stops", description = "The fuel stops of a vehicle, with the consumption each full stop closes"),
         (name = "admin", description = "Instance administration (instance admins only)"),
@@ -102,11 +104,22 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(oidc::unlink))
         .routes(routes!(invitations::create, invitations::list))
         .routes(routes!(invitations::revoke))
+        .routes(routes!(invitations::join))
         // Vehicle routes: `VehicleAccess` decides per vehicle (no role 404, too low 403).
         .routes(routes!(vehicles::list, vehicles::create))
         .routes(routes!(vehicles::show, vehicles::update, vehicles::remove))
         .routes(routes!(vehicles::plates, vehicles::add_plate))
         .routes(routes!(vehicles::update_plate, vehicles::delete_plate))
+        .routes(routes!(
+            sharing::invite_to_vehicle,
+            sharing::vehicle_invitations
+        ))
+        .routes(routes!(sharing::revoke_vehicle_invitation))
+        .routes(routes!(sharing::member_candidates))
+        .routes(routes!(sharing::members, sharing::add_member))
+        .routes(routes!(sharing::set_member_role, sharing::remove_member))
+        .routes(routes!(sharing::leave))
+        .routes(routes!(sharing::transfer))
         .routes(routes!(fuel_stops::list, fuel_stops::create))
         .routes(routes!(
             fuel_stops::show,
@@ -115,6 +128,7 @@ fn authenticated() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(fuel_stops::restore))
         .routes(routes!(summary::months))
+        .routes(routes!(stations::list))
         .routes(routes!(summary::summary))
 }
 

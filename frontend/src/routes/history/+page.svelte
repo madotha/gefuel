@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { afterNavigate, goto, invalidateAll } from '$app/navigation';
+	import { afterNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { redirectFor } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
@@ -43,6 +43,9 @@
 	$effect(() => {
 		const target = stopHistory.failure && redirectFor(stopHistory.failure);
 		if (target) void goto(resolve(target), { invalidateAll: true });
+		// Deleted, or no longer shared: ask which vehicles there are now.
+		const failure = stopHistory.failure;
+		if (failure?.kind === 'problem' && failure.status === 404) void refreshAll();
 	});
 
 	/** Loads the next page shortly before its place scrolls into view. After a failure only the button does. */

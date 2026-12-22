@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE invitations SET revoked_at = now()\n         WHERE id IN (SELECT id FROM invitations\n                      WHERE created_by = $1 AND kind = 'instance' AND accepted_at IS NULL\n                        AND revoked_at IS NULL\n                      ORDER BY id FOR UPDATE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e5f3ce124eb4f2d3ae2cfee3d02e404937421707348c8a930a9471cb6aad95ee"
+}

@@ -37,7 +37,7 @@ const everything: Partial<FuelStop> = {
 function bodyOf(stored: FuelStop, change: (values: EditValues) => void = () => undefined) {
 	const values = editOf(stored);
 	change(values);
-	const checked = checkStop(values.form, {
+	const checked = checkStop(values, {
 		vehicleCurrency: 'CHF',
 		now,
 		exactAt: stored.occurred_at
@@ -49,7 +49,7 @@ function bodyOf(stored: FuelStop, change: (values: EditValues) => void = () => u
 describe('the body of an edit', () => {
 	it('keeps every stored value that nobody touched', () => {
 		const stored = stop(everything);
-		expect(bodyOf(stored, ({ form }) => (form.note = 'changed'))).toEqual({
+		expect(bodyOf(stored, (form) => (form.note = 'changed'))).toEqual({
 			version: 7,
 			occurred_at: '2026-12-12T08:10:25+01:00',
 			odometer_km: '48215',
@@ -78,14 +78,14 @@ describe('the body of an edit', () => {
 		for (const fx_source of ['manual', 'ecb'] as const) {
 			const stored = stop({ ...everything, fx_source });
 			expect(bodyOf(stored)).not.toHaveProperty('fx_rate');
-			expect(bodyOf(stored, ({ form }) => (form.fx_rate = '0,95')).fx_rate).toBe('0.95');
-			const other = bodyOf(stored, ({ form }) => {
+			expect(bodyOf(stored, (form) => (form.fx_rate = '0,95')).fx_rate).toBe('0.95');
+			const other = bodyOf(stored, (form) => {
 				form.currency = 'usd';
 				form.fx_rate = '0.94';
 			});
 			expect([other.currency, other.fx_rate]).toEqual(['USD', '0.94']);
 		}
-		expect(bodyOf(stop(everything), ({ form }) => (form.fx_rate = '0,940'))).not.toHaveProperty(
+		expect(bodyOf(stop(everything), (form) => (form.fx_rate = '0,940'))).not.toHaveProperty(
 			'fx_rate'
 		);
 	});
@@ -94,18 +94,27 @@ describe('the body of an edit', () => {
 		const stored = stop(everything);
 		const values = editOf(stored);
 		expect(rateMissing(values, stored, 'CHF')).toBe(false);
-		values.form.fx_rate = ' ';
+		values.fx_rate = ' ';
 		expect(rateMissing(values, stored, 'CHF')).toBe(true);
 		expect(rateMissing(editOf(stop()), stop(), 'CHF')).toBe(false);
 	});
 
 	it('takes new coordinates, their removal and typed tags', () => {
 		const stored = stop(everything);
-		const moved = bodyOf(stored, (values) => (values.position = { lat: '3', lon: '4' }));
+		const moved = bodyOf(stored, (values) => {
+			values.station_lat = '3';
+			values.station_lon = '4';
+		});
 		expect([moved.station_lat, moved.station_lon]).toEqual(['3', '4']);
-		const removed = bodyOf(stored, (values) => (values.position = null));
+		const removed = bodyOf(stored, (values) => {
+			values.station_lat = '';
+			values.station_lon = '';
+		});
 		expect([removed.station_lat, removed.station_lon]).toEqual([null, null]);
-		expect(bodyOf(stored, ({ form }) => (form.tags = 'c, d')).tags).toEqual(['c', 'd']);
+		// Never half a position.
+		const half = bodyOf(stored, (values) => (values.station_lon = ''));
+		expect([half.station_lat, half.station_lon]).toEqual([null, null]);
+		expect(bodyOf(stored, (form) => (form.tags = 'c, d')).tags).toEqual(['c', 'd']);
 	});
 });
 
@@ -113,17 +122,14 @@ describe('unsaved changes', () => {
 	it('counts the coordinates too', () => {
 		const start = editOf(stop(everything));
 		expect(isEdited(editOf(stop(everything)), start)).toBe(false);
-		expect(isEdited({ ...start, position: null }, start)).toBe(true);
-		expect(isEdited({ ...start, form: { ...start.form, note: 'x' } }, start)).toBe(true);
+		expect(isEdited({ ...start, station_lat: '', station_lon: '' }, start)).toBe(true);
+		expect(isEdited({ ...start, note: 'x' }, start)).toBe(true);
 	});
 });
 
 describe('after a version conflict', () => {
 	const base = editOf(stop());
-	const typed = (form: Partial<EditValues['form']>, position = base.position): EditValues => ({
-		form: { ...base.form, ...form },
-		position
-	});
+	const typed = (form: Partial<EditValues>): EditValues => ({ ...base, ...form });
 
 	it('keeps what was typed, takes the rest and names both', () => {
 		const current = editOf(
@@ -140,10 +146,8 @@ describe('after a version conflict', () => {
 		const merged = mergeEdit(base, typed({ volume_l: '42', note: 'mine' }), current);
 		expect(merged.kept).toEqual(['volume_l']);
 		expect(merged.taken).toEqual(['price', 'odometer', 'station_name', 'position']);
-		expect(merged.values).toEqual({
-			form: { ...current.form, volume_l: '42', note: 'mine' },
-			position: { lat: '1', lon: '2' }
-		});
+		expect(merged.values).toEqual({ ...current, volume_l: '42', note: 'mine' });
+		expect([merged.values.station_lat, merged.values.station_lon]).toEqual(['1', '2']);
 		expect(merged.same).toBe(false);
 	});
 
@@ -154,7 +158,7 @@ describe('after a version conflict', () => {
 			editOf(stop({ fuel_type: 'other', fuel_type_other: 'E10' }))
 		);
 		expect(merged.kept).toEqual(['fuel_type']);
-		expect(merged.values.form.fuel_type_other).toBe('HVO100');
+		expect(merged.values.fuel_type_other).toBe('HVO100');
 	});
 
 	it('recognises an edit that arrived without its answer', () => {

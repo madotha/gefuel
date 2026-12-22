@@ -28,6 +28,10 @@ pub struct Settings {
     pub default_currency: String,
     pub password_login: String,
     pub invite_new_users: String,
+    pub share_from_list: bool,
+    pub share_by_link: bool,
+    /// The page with links to fuel price services is on.
+    pub fuel_price_links: bool,
     pub setup_completed_at: Option<OffsetDateTime>,
 }
 
@@ -35,29 +39,86 @@ pub async fn settings(executor: impl PgExecutor<'_>) -> Result<Settings, sqlx::E
     sqlx::query_as!(
         Settings,
         r#"SELECT instance_name, default_language, default_currency AS "default_currency!",
-                  password_login, invite_new_users, setup_completed_at
+                  password_login, invite_new_users, share_from_list,
+                  share_by_link, fuel_price_links, setup_completed_at
            FROM instance_settings"#
     )
     .fetch_one(executor)
     .await
 }
 
-/// The basic settings the setup wizard asks for (already validated).
+/// Which ways of sharing a vehicle the instance allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sharing {
+    /// The owner picks a person from the accounts of the instance.
+    pub from_list: bool,
+    /// The owner makes a link.
+    pub by_link: bool,
+}
+
+pub async fn sharing(executor: impl PgExecutor<'_>) -> Result<Sharing, sqlx::Error> {
+    sqlx::query_as!(
+        Sharing,
+        "SELECT share_from_list AS from_list, share_by_link AS by_link FROM instance_settings"
+    )
+    .fetch_one(executor)
+    .await
+}
+
+/// The same with the settings row shared until the transaction ends: switching
+/// a way off waits until this use of it is done, or was before it.
+pub async fn sharing_for_share(executor: impl PgExecutor<'_>) -> Result<Sharing, sqlx::Error> {
+    sqlx::query_as!(
+        Sharing,
+        "SELECT share_from_list AS from_list, share_by_link AS by_link FROM instance_settings
+         FOR SHARE"
+    )
+    .fetch_one(executor)
+    .await
+}
+
+/// The same with the settings row locked, to change it.
+pub async fn sharing_for_update(executor: impl PgExecutor<'_>) -> Result<Sharing, sqlx::Error> {
+    sqlx::query_as!(
+        Sharing,
+        "SELECT share_from_list AS from_list, share_by_link AS by_link FROM instance_settings
+         FOR UPDATE"
+    )
+    .fetch_one(executor)
+    .await
+}
+
+/// Whether the page with links to fuel price services is on, with the settings row
+/// locked: read inside the transaction that may change it.
+pub async fn fuel_price_links(executor: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!("SELECT fuel_price_links FROM instance_settings FOR UPDATE")
+        .fetch_one(executor)
+        .await
+}
+
+/// The settings an admin edits together (already validated).
 pub async fn update_basics(
     executor: impl PgExecutor<'_>,
     instance_name: &str,
     default_language: &str,
     default_currency: &str,
+    sharing: Sharing,
+    fuel_price_links: bool,
 ) -> Result<Settings, sqlx::Error> {
     sqlx::query_as!(
         Settings,
         r#"UPDATE instance_settings
-           SET instance_name = $1, default_language = $2, default_currency = $3
+           SET instance_name = $1, default_language = $2, default_currency = $3,
+               share_from_list = $4, share_by_link = $5, fuel_price_links = $6
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
-                     password_login, invite_new_users, setup_completed_at"#,
+                     password_login, invite_new_users, share_from_list, share_by_link,
+                     fuel_price_links, setup_completed_at"#,
         instance_name,
         default_language,
         default_currency,
+        sharing.from_list,
+        sharing.by_link,
+        fuel_price_links,
     )
     .fetch_one(executor)
     .await
@@ -106,7 +167,8 @@ pub async fn set_password_login(
         Settings,
         r#"UPDATE instance_settings SET password_login = $1
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
-                     password_login, invite_new_users, setup_completed_at"#,
+                     password_login, invite_new_users, share_from_list,
+                     share_by_link, fuel_price_links, setup_completed_at"#,
         mode,
     )
     .fetch_one(executor)
@@ -133,7 +195,8 @@ pub async fn set_invite_new_users(
         Settings,
         r#"UPDATE instance_settings SET invite_new_users = $1
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
-                     password_login, invite_new_users, setup_completed_at"#,
+                     password_login, invite_new_users, share_from_list,
+                     share_by_link, fuel_price_links, setup_completed_at"#,
         value,
     )
     .fetch_one(executor)

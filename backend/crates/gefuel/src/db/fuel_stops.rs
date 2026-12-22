@@ -10,11 +10,14 @@
 
 use gefuel_calc::ConsumptionStop;
 use rust_decimal::Decimal;
-use sqlx::PgExecutor;
+use sqlx::{PgConnection, PgExecutor};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::access::vehicle::{Requirement, VehicleAccess, Write};
+use crate::{
+    access::vehicle::{Requirement, VehicleAccess, VehicleRole, Write},
+    stations::StationStop,
+};
 
 /// What the calculations need of a stop.
 pub type TimelineStop = ConsumptionStop<Uuid>;
@@ -89,25 +92,29 @@ pub struct StopFields {
     pub note: Option<String>,
 }
 
-/// Locks the vehicle's row until the transaction ends and returns its currency.
-/// `None` when the vehicle is gone or the user may no longer write (checked again
-/// on the locked row).
+/// Locks the vehicle's row until the transaction ends; returns its currency and
+/// the user's role as it is now. `None` when the vehicle is gone or the user may
+/// no longer see it.
+///
+/// The role is read by a second statement, after the lock was granted: a
+/// statement that waited for the lock still sees the memberships of before
+/// the wait, and a removal or a role change that held it would be missed.
 pub async fn lock_vehicle(
-    executor: impl PgExecutor<'_>,
+    conn: &mut PgConnection,
     access: &VehicleAccess<Write>,
-) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT c.currency AS "currency!" FROM vehicles c
-           WHERE c.id = $1 AND c.deleted_at IS NULL
-             AND (c.owner_id = $2
-                  OR EXISTS (SELECT 1 FROM vehicle_members m
-                             WHERE m.vehicle_id = c.id AND m.user_id = $2 AND m.role = 'member'))
-           FOR UPDATE"#,
+) -> Result<Option<(String, VehicleRole)>, sqlx::Error> {
+    let currency = sqlx::query_scalar!(
+        r#"SELECT currency AS "currency!" FROM vehicles
+           WHERE id = $1 AND deleted_at IS NULL FOR UPDATE"#,
         access.vehicle_id(),
-        access.user_id(),
     )
-    .fetch_optional(executor)
-    .await
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(currency) = currency else {
+        return Ok(None);
+    };
+    let role = super::vehicles::role(conn, access.vehicle_id(), access.user_id()).await?;
+    Ok(role.map(|role| (currency, role)))
 }
 
 /// The vehicle's stops (not deleted) as the calculations need them, in no
@@ -159,6 +166,23 @@ pub async fn facts<R: Requirement>(
         StopFacts,
         r#"SELECT id, utc_offset_minutes, currency AS "currency!", pump_price_per_l, coupon_per_l
            FROM fuel_stops WHERE vehicle_id = $1 AND deleted_at IS NULL"#,
+        access.vehicle_id(),
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// The stops of the vehicle (not deleted) that name a station, for the list of stations.
+pub async fn station_stops<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<R>,
+) -> Result<Vec<StationStop>, sqlx::Error> {
+    sqlx::query_as!(
+        StationStop,
+        r#"SELECT id, station_name AS "name!", occurred_at, local_date, station_lat AS lat,
+                  station_lon AS lon
+           FROM fuel_stops
+           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL"#,
         access.vehicle_id(),
     )
     .fetch_all(executor)

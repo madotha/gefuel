@@ -1,34 +1,54 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
+	import IconSlot from './IconSlot.svelte';
 	import type { IconName } from './icons.ts';
 
 	interface Props {
 		label?: string;
 		/** Small text below the label. */
 		hint?: string;
-		/** A second small line. */
-		note?: string;
+		/** Below the small text, e.g. a badge. */
+		below?: Snippet;
 		/** Right-aligned value; use `children` for richer content such as an input. */
 		value?: string;
 		icon?: IconName;
+		/** The icon stands on a tinted square, as in the lists of vehicles. */
+		slot?: boolean;
 		/** The whole row is a link (with a chevron). The caller passes a resolved address. */
 		href?: string;
 		/** The whole row is a button: with its value in the accent colour, else with a chevron. */
-		onclick?: (event: MouseEvent) => void;
+		onclick?: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
+		/** The button opens a dialog. */
+		popup?: boolean;
 		children?: Snippet;
 	}
 
-	let { label, hint, note, value, icon, href, onclick, children }: Props = $props();
+	let {
+		label,
+		hint,
+		below,
+		value,
+		icon,
+		slot = false,
+		href,
+		onclick,
+		popup = false,
+		children
+	}: Props = $props();
 </script>
 
 {#snippet content()}
-	{#if icon}<span class="icon"><Icon name={icon} size={22} /></span>{/if}
+	{#if icon}
+		<span class="icon">
+			{#if slot}<IconSlot name={icon} />{:else}<Icon name={icon} size={22} />{/if}
+		</span>
+	{/if}
 	{#if label}
 		<span class="label">
 			<span>{label}</span>
 			{#if hint}<span class="hint">{hint}</span>{/if}
-			{#if note}<span class="hint">{note}</span>{/if}
+			{#if below}<span class="below">{@render below()}</span>{/if}
 		</span>
 	{/if}
 	{#if children}
@@ -46,7 +66,7 @@
 			<span class="chevron"><Icon name="right" size={16} weight={2.4} /></span>
 		</a>
 	{:else if onclick}
-		<button type="button" class="row" {onclick}>
+		<button type="button" class="row" aria-haspopup={popup ? 'dialog' : undefined} {onclick}>
 			{@render content()}
 			{#if value === undefined && !children}
 				<span class="chevron"><Icon name="right" size={16} weight={2.4} /></span>
@@ -118,6 +138,11 @@
 	.hint {
 		font-size: var(--text-footnote);
 		color: var(--text-secondary);
+	}
+	.below {
+		display: flex;
+		min-width: 0;
+		margin-top: 0.3125rem;
 	}
 	.value {
 		min-width: 0;

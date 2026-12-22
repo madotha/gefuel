@@ -19,6 +19,9 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | Service and repair records | MVP (M2) |
 | Reminders by date or km, web push | MVP (M2) |
 | Statistics charts and periods, stations and map | Later (M3) |
+| Station prices from all users of the instance, on a map | Later (M3) |
+| Page with links to fuel price services per country (e.g. the TCS radar) | Being worked out |
+| Official prices for DE, FR and IT fetched by the server | Optional, later |
 | API with scoped tokens, dashboard widget | Later (M3) |
 | Attachments: receipt photos | Later |
 | CSV import from other apps | Later (M4) |
@@ -36,5 +39,5 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | M0 Foundation | Concept in repo, stack, layout, dev containers, CI, multi-arch image, password + optional OIDC login, first-run wizard, empty PWA | The empty app runs behind its public address with OIDC |
 | M1 Fuel log | Several vehicles, default vehicle, sharing with roles, fuel stops incl. currency/coupon/full/missed, consumption, basic fixed dashboard, offline entry, CSV/JSON export | Real stops are logged for two weeks |
 | M2 Vehicle costs | Other costs, service/repair records, reminders with web push | Costs and reminders replace other notes |
-| M3 Statistics | Charts and periods, stations and map, read-only API + dashboard widget | Stats are trusted and checked monthly |
+| M3 Statistics | Charts and periods, stations and map, station prices, read-only API + dashboard widget | Stats are trusted and checked monthly |
 | M4 Import and public release | Imports, legal pages, sign-up, wiki | v1.0.0 released |

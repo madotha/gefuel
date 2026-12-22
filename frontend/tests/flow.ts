@@ -146,9 +146,9 @@ export async function firstRun(page: Page, t: Words): Promise<void> {
 	await expect(page.getByRole('heading', { level: 2, name: t.noVehicle })).toBeVisible();
 	await checkPage(page);
 
-	// The tab "More": signed in as the new username.
+	// The tab "More": signed in, display name and new username.
 	await openMore(page, t);
-	await expect(page.getByText(newUsername, { exact: true })).toBeVisible();
+	await expect(page.getByText(`@${newUsername}`, { exact: true })).toBeVisible();
 	await expect(page.getByText(t.signedInAs, { exact: true })).toBeVisible();
 	await checkPage(page);
 
@@ -163,7 +163,7 @@ export async function firstRun(page: Page, t: Words): Promise<void> {
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('heading', { level: 1, name: t.homeTitle })).toBeVisible();
 	await openMore(page, t);
-	await expect(page.getByText(newUsername, { exact: true })).toBeVisible();
+	await expect(page.getByText(`@${newUsername}`, { exact: true })).toBeVisible();
 }
 
 async function openMore(page: Page, t: Words): Promise<void> {

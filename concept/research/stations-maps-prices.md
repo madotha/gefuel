@@ -57,6 +57,12 @@ Items marked **UNVERIFIED** could not be confirmed from an official page.
 | IT | MIMIT Osservaprezzi https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti | IODL 2.0, CSV, daily. Separator changed on 2026-02-10. Station master data and prices are separate files. | Doable. Parse carefully. |
 | CH | **None official.** | The Energy Dashboard only has an index (CPI-based, base Dec 2020), not station prices https://dashboardenergia.admin.ch/preise/treibstoff , https://opendata.swiss/en/dataset/energiedashboard-ch-energiepreise/resource/6ad04e2a-e582-4dc0-b72e-8f71d60b5feb . No public live feed. Practical sources are apps (TCS, comparis) https://travelinformation.eu/switzerland/fuel-prices/ . Paid aggregators exist (TankBillig databroker, TomTom), with low CH coverage and sales-gated access. | Treat as "no free source". Prices in CH come from the user's own logs only. |
 
+**TCS fuel price radar (Switzerland, checked 2026-12-22)**
+- Prices come from registered users; no API, data licence or partner programme found.
+- The radar's own terms (February 2024) do not mention automated reading or reuse. The general terms of www.tcs.ch allow use "ausschliesslich zu privaten Zwecken"; any other copying needs prior written consent. https://benzin.tcs.ch/downloads/Nutzungsbedingungen_TCS%20Benzinpreis-Radar_2024_02.pdf , https://www.tcs.ch/de/benutzungsbedingungen.php
+- Reporting a price needs a personal TCS account and being within about 200 m of the station; accounts can be blocked for misuse. So no automatic reports from another app.
+- Way forward, if ever: ask the TCS (www.tcs.ch/kontakt). Until then only a link to the radar.
+
 Never scrape apps whose terms forbid it. Only the 4 official feeds above are in scope.
 
 ## 4. Recommendation

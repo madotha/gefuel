@@ -33,7 +33,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::{Uuid, Variant};
 
 use crate::{
-    access::vehicle::{Read, Requirement, VehicleAccess, Write},
+    access::vehicle::{Read, Requirement, VehicleAccess, VehicleRole, Write},
     api::{
         extract::{ApiJson, ApiPath},
         vehicles::{
@@ -1015,6 +1015,20 @@ pub(super) fn consumptions(timeline: &[TimelineStop]) -> HashMap<Uuid, StopConsu
         .collect()
 }
 
+/// Locks the vehicle for a write and returns its currency. The role is checked
+/// again under that lock: removed since the request began gives 404, read-only
+/// by now 403.
+async fn lock_for_write(
+    conn: &mut PgConnection,
+    access: &VehicleAccess<Write>,
+) -> Result<String, ApiError> {
+    match db::fuel_stops::lock_vehicle(conn, access).await? {
+        None => Err(ApiError::NotFound),
+        Some((_, role)) if role < VehicleRole::Member => Err(ApiError::Forbidden),
+        Some((currency, _)) => Ok(currency),
+    }
+}
+
 /// The stop as it is now, with its consumption.
 async fn load<R: Requirement>(
     connection: &mut PgConnection,
@@ -1207,9 +1221,7 @@ pub async fn create(
         Some(_) => return Err(ApiError::field("id", "invalid")),
     };
     let mut tx = state.pool.begin().await?;
-    let vehicle_currency = db::fuel_stops::lock_vehicle(&mut *tx, &access)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let vehicle_currency = lock_for_write(&mut tx, &access).await?;
     let draft = Typed::from(body).check(&vehicle_currency, OffsetDateTime::now_utc())?;
     let hash = draft.hash();
     // Before the rules that depend on other rows: a repeat must succeed even
@@ -1292,9 +1304,7 @@ pub async fn update(
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let version = body.version;
     let mut tx = state.pool.begin().await?;
-    let vehicle_currency = db::fuel_stops::lock_vehicle(&mut *tx, &access)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let vehicle_currency = lock_for_write(&mut tx, &access).await?;
     let before = db::fuel_stops::get(&mut *tx, &access, stop_id)
         .await?
         .ok_or(ApiError::NotFound)?;
@@ -1358,9 +1368,7 @@ pub async fn remove(
     ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
-    db::fuel_stops::lock_vehicle(&mut *tx, &access)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    lock_for_write(&mut tx, &access).await?;
     if !db::fuel_stops::soft_delete(&mut *tx, &access, stop_id).await? {
         return Err(ApiError::NotFound);
     }
@@ -1394,9 +1402,7 @@ pub async fn restore(
     ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let mut tx = state.pool.begin().await?;
-    db::fuel_stops::lock_vehicle(&mut *tx, &access)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    lock_for_write(&mut tx, &access).await?;
     let restored = db::fuel_stops::restore(&mut *tx, &access, stop_id).await?;
     let stop = db::fuel_stops::get(&mut *tx, &access, stop_id)
         .await?

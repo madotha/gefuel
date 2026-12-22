@@ -32,7 +32,7 @@
 	// Saved, but its plate or the choice as default vehicle was not: never create the vehicle twice.
 	let added = $state<Vehicle | null>(null);
 
-	const mainFields = ['name', 'vehicle_type', 'fuel_type', 'fuel_type_other', 'currency'];
+	const mainFields = ['name', 'vehicle_kind', 'fuel_type', 'fuel_type_other', 'currency'];
 
 	function show(found: Record<string, string>) {
 		errors = found;

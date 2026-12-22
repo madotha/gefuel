@@ -44,7 +44,7 @@ use crate::{
     api::{
         auth_routes::open_session,
         extract::{ApiJson, ApiPath},
-        invitations::check_display_name,
+        invitations::{check_display_name, use_up},
     },
     auth::username,
     auth::{
@@ -618,15 +618,7 @@ async fn sign_up(
         drop(tx);
         return refused(state, None, fail(Refused::AlreadyLinked)).await;
     }
-    db::invitations::mark_accepted(&mut *tx, invitation.id, user_id).await?;
-    db::audit::record(
-        &mut *tx,
-        Some(user_id),
-        Action::InvitationAccepted,
-        Some(("invitation", invitation.id)),
-        json!({ "via": "oidc", "invited_by": invitation.created_by }),
-    )
-    .await?;
+    use_up(&mut tx, &invitation, user_id, "oidc").await?;
     let token = new_oidc_session(state, &mut tx, client, headers, verified, user_id).await?;
     tx.commit().await?;
     tracing::info!(%user_id, "sign-up with an invitation (single sign-on)");

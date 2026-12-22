@@ -1,4 +1,9 @@
-//! `/invitations`: links that let a new person create an account.
+//! `/invitations`: links that let a new person create an account, and the page
+//! that accepts any invitation. Invitations to a vehicle are made, listed and
+//! revoked by its owner below `/vehicles/{vehicle_id}` (see `sharing`); here
+//! they are looked at ([`check`]) and accepted by a signed-in user ([`join`]).
+//! A link to a vehicle never creates an account: that comes first, with an
+//! invitation to the instance.
 //!
 //! - No email: the creator gets the link once (`POST /invitations`) and shares
 //!   it. The token (32 random bytes) is in the link's fragment
@@ -10,7 +15,8 @@
 //!   way in, so a borrowed unlocked phone must not make one.
 //! - The public routes (`check`, `accept`, `accept/oidc`) are strictly rate
 //!   limited and answer every token that leads to no open invitation (wrong,
-//!   used, revoked, expired) the same way: `404 invitation_invalid`.
+//!   used, revoked, expired, vehicle deleted or handed over) the same way:
+//!   `404 invitation_invalid`. So does `join`.
 
 use axum::{
     Json,
@@ -20,12 +26,16 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    access::CurrentUser,
+    access::{
+        CurrentUser,
+        vehicle::{MemberRole, VehicleRole},
+    },
     api::{
         auth_routes::open_session,
         extract::{ApiJson, ApiPath},
@@ -45,7 +55,7 @@ use crate::{
     web::AppState,
 };
 
-/// Open invitations one user may have at a time.
+/// Open invitations one user may have at a time, of both kinds together.
 pub const MAX_OPEN_PER_USER: i64 = 20;
 /// Longest note, in characters.
 pub const NOTE_MAX: usize = 100;
@@ -88,7 +98,7 @@ pub struct InvitationInfo {
 }
 
 /// The note, trimmed; empty means none.
-fn parse_note(note: Option<&str>) -> Result<Option<String>, ApiError> {
+pub(super) fn parse_note(note: Option<&str>) -> Result<Option<String>, ApiError> {
     let Some(note) = note.map(str::trim).filter(|note| !note.is_empty()) else {
         return Ok(None);
     };
@@ -105,7 +115,7 @@ fn parse_note(note: Option<&str>) -> Result<Option<String>, ApiError> {
 /// invite, other users only while `invite_new_users` is `everyone` (else
 /// `403 forbidden`). Needs the step-up (password typed, or a sign-in at the
 /// provider, within the last 10 minutes). Valid for 7 days, single use. At
-/// most 20 open invitations per user.
+/// most 20 open invitations per user (those to vehicles count too).
 #[utoipa::path(
     post,
     path = "/invitations",
@@ -164,8 +174,10 @@ pub async fn create(
         .into_response())
 }
 
-/// Open invitations, newest first: all of them for admins, one's own for
-/// everyone else. The links are not shown again.
+/// Open invitations to the instance, newest first: all of them for admins,
+/// one's own for everyone else. The links are not shown again. Invitations to
+/// a vehicle are only in the list of its owner
+/// (`GET /vehicles/{vehicle_id}/invitations`).
 #[utoipa::path(
     get,
     path = "/invitations",
@@ -199,7 +211,7 @@ pub async fn list(
     ))
 }
 
-/// Revokes an open invitation: one's own, or (admins) anyone's. Another
+/// Revokes an open invitation to the instance: one's own, or (admins) anyone's. Another
 /// user's invitation, and one that is used, revoked or expired, gives 404.
 #[utoipa::path(
     delete,
@@ -247,13 +259,50 @@ pub struct InvitationToken {
     pub token: String,
 }
 
-/// What the invitation page shows.
+/// What an invitation is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InvitationKind {
+    /// An account on this instance.
+    Instance,
+    /// Access to one vehicle, for someone who has an account: sign in, then
+    /// `POST /invitations/join`.
+    Vehicle,
+}
+
+/// What the invitation page shows. About a vehicle only its name and the
+/// role: everything else is for those who accepted.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InvitationPreview {
+    pub kind: InvitationKind,
     /// The display name of the person who sent the invitation.
     pub invited_by: String,
+    /// Only for `vehicle`.
+    pub vehicle_name: Option<String>,
+    /// Only for `vehicle`: the role the link gives.
+    pub role: Option<MemberRole>,
     #[serde(with = "time::serde::rfc3339")]
     pub expires_at: OffsetDateTime,
+}
+
+impl From<Open> for InvitationPreview {
+    fn from(open: Open) -> Self {
+        let (kind, vehicle_name, role) = match open.vehicle {
+            None => (InvitationKind::Instance, None, None),
+            Some(vehicle) => (
+                InvitationKind::Vehicle,
+                Some(vehicle.name),
+                Some(vehicle.role),
+            ),
+        };
+        Self {
+            kind,
+            invited_by: open.invited_by,
+            vehicle_name,
+            role,
+            expires_at: open.expires_at,
+        }
+    }
 }
 
 /// The open invitation for a typed token. A token of the wrong shape, and one
@@ -271,9 +320,15 @@ async fn open_invitation(
         }
         None => None,
     };
-    if let Some(open) = found {
-        return Ok(open);
+    match found {
+        Some(open) => Ok(open),
+        None => Err(refuse(state, client).await?),
     }
+}
+
+/// Logs and audits a refused token (at most once a minute per client network,
+/// never the token) and gives the one answer for all of them.
+async fn refuse(state: &AppState, client: ClientIp) -> Result<ApiError, ApiError> {
     let network = client.network().to_string();
     if state
         .auth
@@ -290,10 +345,50 @@ async fn open_invitation(
         )
         .await?;
     }
-    Err(ApiError::InvitationInvalid)
+    Ok(ApiError::InvitationInvalid)
 }
 
-/// The invitation page asks whether its link works, and by whom it is.
+/// The open invitation for a sign-up: one to the instance. A link to a vehicle
+/// is refused like a wrong token.
+async fn open_for_sign_up(
+    state: &AppState,
+    client: ClientIp,
+    typed: &str,
+) -> Result<Open, ApiError> {
+    let open = open_invitation(state, client, typed).await?;
+    if open.vehicle.is_some() {
+        return Err(refuse(state, client).await?);
+    }
+    Ok(open)
+}
+
+/// Marks the invitation as used and records who accepted it, and how
+/// (`password`, `oidc`: a sign-up; `signed_in`: a vehicle).
+pub(crate) async fn use_up(
+    conn: &mut PgConnection,
+    open: &Open,
+    user_id: Uuid,
+    via: &str,
+) -> Result<(), ApiError> {
+    db::invitations::mark_accepted(&mut *conn, open.id, user_id).await?;
+    let mut detail = json!({ "via": via, "invited_by": open.created_by });
+    if let Some(vehicle) = &open.vehicle {
+        detail["vehicle_id"] = json!(vehicle.id);
+        detail["role"] = json!(vehicle.role);
+    }
+    db::audit::record(
+        &mut *conn,
+        Some(user_id),
+        Action::InvitationAccepted,
+        Some(("invitation", open.id)),
+        detail,
+    )
+    .await?;
+    Ok(())
+}
+
+/// The invitation page asks whether its link works, by whom it is and what it
+/// is for. Works signed in and signed out.
 #[utoipa::path(
     post,
     path = "/invitations/check",
@@ -301,7 +396,7 @@ async fn open_invitation(
     request_body = InvitationToken,
     responses(
         (status = 200, description = "The invitation is open", body = InvitationPreview),
-        (status = 404, description = "`invitation_invalid`: wrong, used, revoked or expired (the same answer for all)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`invitation_invalid`: wrong, used, revoked or expired, or the vehicle was deleted or changed owner, or links to vehicles were switched off (the same answer for all)", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "Rate limit; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -312,10 +407,7 @@ pub async fn check(
 ) -> Result<Json<InvitationPreview>, ApiError> {
     attempt::limit(&state, client, Kind::Invitation).await?;
     let open = open_invitation(&state, client, &body.token).await?;
-    Ok(Json(InvitationPreview {
-        invited_by: open.invited_by,
-        expires_at: open.expires_at,
-    }))
+    Ok(Json(open.into()))
 }
 
 /// A typed display name, checked: trimmed, at most [`DISPLAY_NAME_MAX`]
@@ -419,7 +511,8 @@ pub struct AcceptInvitation {
 
 /// Accepts an invitation with a username and password: creates the account
 /// (no admin), uses up the invitation and signs the new user in (new
-/// session; a session the browser had before ends). Refused with `403
+/// session; a session the browser had before ends). An invitation to a vehicle
+/// makes no account and is refused like a wrong token. Refused with `403
 /// password_login_disabled` while the password form is limited to admins
 /// (break-glass): such an account could not sign in; use
 /// `POST /invitations/accept/oidc`.
@@ -431,7 +524,7 @@ pub struct AcceptInvitation {
     responses(
         (status = 200, description = "Account created and signed in; sets the session cookie", body = MeResponse),
         (status = 403, description = "`password_login_disabled`: sign up with single sign-on instead", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 404, description = "`invitation_invalid`: wrong, used, revoked or expired", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`invitation_invalid`: see `POST /invitations/check`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`username`: `required`, `invalid`, `reserved` (e.g. `admin`, `support`), `taken`; `display_name`: `too_long`, `invalid`; `password`: `too_short`, `too_long`, `too_common`, `same_as_username`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "Rate limit; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 503, description = "`busy`: too many password checks at once; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
@@ -444,7 +537,7 @@ pub async fn accept(
     ApiJson(body): ApiJson<AcceptInvitation>,
 ) -> Result<Response, ApiError> {
     attempt::limit(&state, client, Kind::Invitation).await?;
-    open_invitation(&state, client, &body.token).await?;
+    open_for_sign_up(&state, client, &body.token).await?;
     let mode = db::instance::password_login(&state.pool).await?;
     if PasswordLogin::effective(&mode, state.oidc.is_some()) == PasswordLogin::BreakGlass {
         return Err(ApiError::PasswordLoginDisabled);
@@ -463,7 +556,7 @@ pub async fn accept(
     let mut tx = state.pool.begin().await?;
     // Checked again under a lock: two accepts at once make one account.
     let Some(invitation) =
-        db::invitations::lock_open_by_token(&mut tx, &token_value.hash()).await?
+        db::invitations::lock_open_by_token(&mut tx, &token_value.hash(), None).await?
     else {
         return Err(ApiError::InvitationInvalid);
     };
@@ -477,15 +570,7 @@ pub async fn accept(
     else {
         return Err(ApiError::field("username", "taken"));
     };
-    db::invitations::mark_accepted(&mut *tx, invitation.id, user_id).await?;
-    db::audit::record(
-        &mut *tx,
-        Some(user_id),
-        Action::InvitationAccepted,
-        Some(("invitation", invitation.id)),
-        json!({ "via": "password", "invited_by": invitation.created_by }),
-    )
-    .await?;
+    use_up(&mut tx, &invitation, user_id, "password").await?;
     if let Some(previous) = state.auth.cookie.read(&headers) {
         db::sessions::delete_by_token(&mut *tx, &previous.hash()).await?;
     }
@@ -523,7 +608,9 @@ pub struct AcceptWithProvider {
 /// creates the account (no password) with that username, links the identity,
 /// uses up the invitation and signs the new user in (redirect to `/`); errors
 /// return to `/invite?oidc_error=<code>`. An identity that has an account
-/// already is refused (`already_linked`).
+/// already is refused (`already_linked`; the invitation stays open: sign in
+/// with that account). An invitation to a vehicle makes no account and is
+/// refused like a wrong token.
 #[utoipa::path(
     post,
     path = "/invitations/accept/oidc",
@@ -531,7 +618,7 @@ pub struct AcceptWithProvider {
     request_body = AcceptWithProvider,
     responses(
         (status = 200, description = "Go to `authorization_url`; sets the flow cookie", body = AuthorizationRedirect),
-        (status = 404, description = "`invitation_invalid`: wrong, used, revoked or expired; `not_found`: single sign-on is not configured", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`invitation_invalid`: see `POST /invitations/check`; `not_found`: single sign-on is not configured", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`username`: `required`, `invalid`, `reserved` (e.g. `admin`, `support`), `taken`; `display_name`: `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "Rate limit; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 503, description = "`oidc_unavailable`: the identity provider cannot be reached", body = ProblemDoc, content_type = "application/problem+json"),
@@ -546,7 +633,7 @@ pub async fn accept_with_provider(
         return Err(ApiError::NotFound);
     }
     attempt::limit(&state, client, Kind::Invitation).await?;
-    let invitation = open_invitation(&state, client, &body.token).await?;
+    let invitation = open_for_sign_up(&state, client, &body.token).await?;
     let account = NewAccount::parse(&body.username, body.display_name.as_deref())?;
     account.check_free(&state).await?;
     begin_signup(
@@ -556,6 +643,85 @@ pub async fn accept_with_provider(
         account.typed_display_name.as_deref(),
     )
     .await
+}
+
+// --- Signed in: joining a vehicle -------------------------------------------
+
+/// The vehicle the user has access to now.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct JoinedVehicle {
+    pub vehicle_id: Uuid,
+    /// The signed-in user's role for it.
+    pub role: VehicleRole,
+}
+
+/// Accepts an invitation to a vehicle with the signed-in account. The link is
+/// used up. Sending the same
+/// request again (the answer got lost) gives the same answer while the user
+/// still sees the vehicle.
+///
+/// Refused, with the invitation left open for whom it is meant: the user owns
+/// the vehicle (`409 own_vehicle`), has a role already (`409 already_member`;
+/// a link never changes a role, the owner does that in the member list), or
+/// the link is for a new account and not for a vehicle
+/// (`409 instance_invitation`).
+#[utoipa::path(
+    post,
+    path = "/invitations/join",
+    tag = "invitations",
+    request_body = InvitationToken,
+    responses(
+        (status = 200, description = "The vehicle is shared with the user now", body = JoinedVehicle),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`invitation_invalid`: see `POST /invitations/check`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`own_vehicle`, `already_member`, `instance_invitation`; the invitation stays open", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 429, description = "Rate limit; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn join(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    client: ClientIp,
+    ApiJson(body): ApiJson<InvitationToken>,
+) -> Result<Json<JoinedVehicle>, ApiError> {
+    attempt::limit(&state, client, Kind::Invitation).await?;
+    let Some(token) = Token::parse(body.token.trim()) else {
+        return Err(refuse(&state, client).await?);
+    };
+    let mut tx = state.pool.begin().await?;
+    let Some(open) =
+        db::invitations::lock_open_by_token(&mut tx, &token.hash(), Some(user.id())).await?
+    else {
+        let repeated = db::invitations::joined_with(&mut *tx, &token.hash(), user.id()).await?;
+        drop(tx);
+        return match repeated {
+            Some((vehicle_id, role)) => Ok(Json(JoinedVehicle { vehicle_id, role })),
+            None => Err(refuse(&state, client).await?),
+        };
+    };
+    let Some(vehicle) = &open.vehicle else {
+        return Err(ApiError::Conflict("instance_invitation"));
+    };
+    match db::vehicles::role(&mut *tx, vehicle.id, user.id()).await? {
+        Some(VehicleRole::Owner) => return Err(ApiError::Conflict("own_vehicle")),
+        Some(_) => return Err(ApiError::Conflict("already_member")),
+        None => {}
+    }
+    db::members::add(
+        &mut *tx,
+        vehicle.id,
+        user.id(),
+        vehicle.role,
+        open.created_by,
+    )
+    .await?;
+    use_up(&mut tx, &open, user.id(), "signed_in").await?;
+    let joined = JoinedVehicle {
+        vehicle_id: vehicle.id,
+        role: vehicle.role.into(),
+    };
+    tx.commit().await?;
+    Ok(Json(joined))
 }
 
 #[cfg(test)]

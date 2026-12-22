@@ -20,7 +20,7 @@ use crate::{
     },
     auth::{PasswordLogin, throttle::totp_hash},
     currency,
-    db::{self, audit::Action},
+    db::{self, audit::Action, instance::Sharing},
     error::{ApiError, FieldError, ProblemDoc},
     web::AppState,
 };
@@ -114,6 +114,13 @@ pub struct InstanceSettings {
     pub password_login: String,
     /// `admins` or `everyone`: who may invite people without an account.
     pub invite_new_users: String,
+    /// Owners may share a vehicle by picking a person from the accounts of this
+    /// instance.
+    pub share_from_list: bool,
+    /// Owners may share a vehicle with a link.
+    pub share_by_link: bool,
+    /// The page with links to fuel price services is on for everyone.
+    pub fuel_price_links: bool,
     /// When the first-run setup was finished; `null` while it is not.
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(value_type = Option<String>, format = DateTime)]
@@ -128,6 +135,9 @@ impl From<db::instance::Settings> for InstanceSettings {
             default_currency: settings.default_currency,
             password_login: settings.password_login,
             invite_new_users: settings.invite_new_users,
+            share_from_list: settings.share_from_list,
+            share_by_link: settings.share_by_link,
+            fuel_price_links: settings.fuel_price_links,
             setup_completed_at: settings.setup_completed_at,
         }
     }
@@ -150,7 +160,7 @@ pub async fn instance_settings(
     Ok(Json(db::instance::settings(&state.pool).await?.into()))
 }
 
-/// The basic settings (setup wizard step 2, later the admin settings).
+/// The settings of the setup wizard (step 2) and the administration.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateInstanceSettings {
@@ -160,6 +170,20 @@ pub struct UpdateInstanceSettings {
     pub default_language: String,
     /// ISO 4217 code in capitals, e.g. `CHF`.
     pub default_currency: String,
+    /// Owners may share a vehicle by picking a person from the accounts of this
+    /// instance: every owner then sees the display names of all accounts. Left
+    /// out: stays. A change needs the step-up.
+    #[serde(default)]
+    pub share_from_list: Option<bool>,
+    /// Owners may share a vehicle with a link. Switched off, the open links to
+    /// vehicles end for good. Left out: stays. A change needs the step-up.
+    #[serde(default)]
+    pub share_by_link: Option<bool>,
+    /// The page with links to fuel price services (`/prices`, with its entries
+    /// in the app) is on for everyone. Left out: stays. No step-up: it only
+    /// hides links.
+    #[serde(default)]
+    pub fuel_price_links: Option<bool>,
 }
 
 /// Longest instance name, in characters.
@@ -195,6 +219,9 @@ impl UpdateInstanceSettings {
     }
 }
 
+/// Saves the settings. Changing how vehicles can be shared (`share_from_list`,
+/// `share_by_link`) needs the step-up; people who have access to a vehicle
+/// keep it. Switching the links off revokes the open ones for good.
 #[utoipa::path(
     put,
     path = "/instance",
@@ -203,7 +230,7 @@ impl UpdateInstanceSettings {
     responses(
         (status = 200, description = "Saved; the settings now", body = InstanceSettings),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 403, description = "`forbidden`: not an instance admin", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: not an instance admin; `reauthentication_required`: to change how vehicles are shared, type the password again first", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -214,17 +241,47 @@ pub async fn update_instance_settings(
 ) -> Result<Json<InstanceSettings>, ApiError> {
     let (name, language, currency) = body.validate()?;
     let mut tx = state.pool.begin().await?;
-    let settings = db::instance::update_basics(&mut *tx, &name, language, currency).await?;
+    let before = db::instance::sharing_for_update(&mut *tx).await?;
+    let before_links = db::instance::fuel_price_links(&mut *tx).await?;
+    let sharing = Sharing {
+        from_list: body.share_from_list.unwrap_or(before.from_list),
+        by_link: body.share_by_link.unwrap_or(before.by_link),
+    };
+    if sharing != before && !admin.0.0.recently_authenticated() {
+        return Err(ApiError::ReauthenticationRequired);
+    }
+    let fuel_price_links = body.fuel_price_links.unwrap_or(before_links);
+    let settings = db::instance::update_basics(
+        &mut *tx,
+        &name,
+        language,
+        currency,
+        sharing,
+        fuel_price_links,
+    )
+    .await?;
+    let mut detail = json!({
+        "instance_name": settings.instance_name,
+        "default_language": settings.default_language,
+        "default_currency": settings.default_currency,
+    });
+    if sharing != before {
+        detail["share_from_list"] = json!(sharing.from_list);
+        detail["share_by_link"] = json!(sharing.by_link);
+    }
+    if fuel_price_links != before_links {
+        detail["fuel_price_links"] = json!(fuel_price_links);
+    }
+    if before.by_link && !sharing.by_link {
+        let revoked = db::invitations::revoke_all_to_vehicles(&mut *tx).await?;
+        detail["invitations_revoked"] = json!(revoked);
+    }
     db::audit::record(
         &mut *tx,
         Some(admin.0.id()),
         Action::InstanceSettingsChanged,
         None,
-        json!({
-            "instance_name": settings.instance_name,
-            "default_language": settings.default_language,
-            "default_currency": settings.default_currency,
-        }),
+        detail,
     )
     .await?;
     tx.commit().await?;

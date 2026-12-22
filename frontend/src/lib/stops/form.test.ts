@@ -4,6 +4,7 @@ import {
 	couponStart,
 	emptyStop,
 	isTouched,
+	pinOf,
 	preview,
 	valuesOfStop,
 	withOffset
@@ -41,6 +42,8 @@ describe('checkStop', () => {
 			fuel_type: null,
 			fuel_type_other: null,
 			station_name: null,
+			station_lat: null,
+			station_lon: null,
 			tags: [],
 			note: null
 		});
@@ -54,6 +57,40 @@ describe('checkStop', () => {
 			pump_total: null,
 			pump_price_per_l: '1.859'
 		});
+	});
+
+	it('sends the picked station with its place, both or neither', () => {
+		const picked = typed({
+			station_name: 'Alpha Fuel',
+			station_lat: '47.002',
+			station_lon: '8.0005'
+		});
+		expect(checkStop(picked, context).body).toMatchObject({
+			station_name: 'Alpha Fuel',
+			station_lat: '47.002',
+			station_lon: '8.0005'
+		});
+		// A place without its other half is no place.
+		const half = checkStop(typed({ station_name: 'Alpha', station_lat: '47.002' }), context).body;
+		expect([half?.station_lat, half?.station_lon]).toEqual([null, null]);
+		expect(pinOf(typed({ station_lat: ' ', station_lon: '8' }))).toEqual({
+			station_lat: null,
+			station_lon: null
+		});
+	});
+
+	it('sends the same request again for the same form, the way a retry needs it', () => {
+		const picked = typed({
+			station_name: 'Alpha Fuel',
+			station_lat: '47.002',
+			station_lon: '8.0005'
+		});
+		const first = checkStop(picked, { ...context, exactAt: '2026-12-22T17:42:30+01:00' });
+		const again = checkStop(JSON.parse(JSON.stringify(picked)) as typeof picked, {
+			...context,
+			exactAt: '2026-12-22T17:42:30+01:00'
+		});
+		expect(again).toEqual(first);
 	});
 
 	it('sends the optional details, trimmed', () => {
@@ -191,12 +228,20 @@ describe('valuesOfStop', () => {
 		expect(Number(body?.pump_total)).toBe(74.1);
 		expect(valuesOfStop(stop({ odometer_km: null })).odometer_unknown).toBe(true);
 	});
+
+	it('carries the station and its place', () => {
+		const at = valuesOfStop(stop({ station_name: 'Alpha', station_lat: '47.5', station_lon: '8' }));
+		expect([at.station_lat, at.station_lon]).toEqual(['47.5', '8']);
+		const without = valuesOfStop(stop({ station_name: 'Alpha' }));
+		expect([without.station_lat, without.station_lon]).toEqual(['', '']);
+	});
 });
 
 it('the form is touched by any change, and not by opening it', () => {
 	const start = emptyStop('CHF', now);
 	expect(isTouched({ ...start }, start)).toBe(false);
 	expect(isTouched({ ...start, is_full: false }, start)).toBe(true);
+	expect(isTouched({ ...start, station_lat: '1', station_lon: '2' }, start)).toBe(true);
 });
 
 it('a coupon starts with the last one in the same currency, else with 0.05', () => {

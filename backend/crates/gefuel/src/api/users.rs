@@ -302,10 +302,10 @@ pub async fn set_admin(
         Action::AdminGranted
     } else {
         keep_an_admin(&mut tx, &mode, &target).await?;
-        // While only admins may invite, their invitations end with the role
+        // While only admins may invite, their invitations to the instance end with the role
         // (for good: granting it again does not bring them back).
         if db::instance::invite_new_users(&mut *tx).await? == "admins" {
-            let revoked = db::invitations::revoke_all_of(&mut *tx, id).await?;
+            let revoked = db::invitations::revoke_instance_of(&mut *tx, id).await?;
             detail = json!({ "invitations_revoked": revoked });
         }
         Action::AdminRevoked

@@ -13,6 +13,12 @@ import { expect, test as base, type Page } from '@playwright/test';
 const KNOWN_STYLE_VIOLATION =
 	/^(Applying inline style violates the following Content Security Policy|CSP violation: style-src-attr blocked inline)/;
 
+// WebKit: a test that opens the next page while SvelteKit still loads a style sheet or a script
+// cancels that load, and WebKit reports it as failed, in the console or as an uncaught exception.
+// A file that is really missing still counts: as "Failed to load resource".
+const CANCELLED_PRELOAD =
+	/^(Error: Unable to preload CSS for |TypeError: Importing a module script failed\.)/;
+
 export class Guard {
 	readonly problems: string[] = [];
 	private readonly allowedLoads: RegExp[] = [];
@@ -40,16 +46,7 @@ export class Guard {
 				/^(Refused to apply a stylesheet|CSP violation: style-src-elem blocked inline)/.test(text)
 			)
 				return;
-			// WebKit: a test that opens the next page while SvelteKit still preloads a style sheet
-			// or a script cancels that load, and WebKit reports it as failed. A file that is really
-			// missing still counts: as "Failed to load resource" below.
-			if (
-				browserName === 'webkit' &&
-				/^(Error: Unable to preload CSS for |TypeError: Importing a module script failed\.)/.test(
-					text
-				)
-			)
-				return;
+			if (browserName === 'webkit' && CANCELLED_PRELOAD.test(text)) return;
 			// The browser logs every failed HTTP request as an error, e.g. the 401 of /me while
 			// signed out. Only the requests a test names are expected.
 			if (/^Failed to load resource/.test(text)) {
@@ -58,7 +55,11 @@ export class Guard {
 			}
 			this.problems.push(`console error: ${text} (${message.location().url})`);
 		});
-		page.on('pageerror', (error) => this.problems.push(`uncaught exception: ${error.message}`));
+		page.on('pageerror', (error) => {
+			// The same cancelled load, when nothing in the page was waiting for it any more.
+			if (browserName === 'webkit' && CANCELLED_PRELOAD.test(error.message)) return;
+			this.problems.push(`uncaught exception: ${error.message}`);
+		});
 		// A CSP violation is also reported as a console error by the browser; the event
 		// makes it explicit and gives the directive.
 		void page.addInitScript(() => {

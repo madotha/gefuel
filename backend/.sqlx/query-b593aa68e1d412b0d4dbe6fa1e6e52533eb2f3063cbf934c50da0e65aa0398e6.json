@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT share_from_list AS from_list, share_by_link AS by_link FROM instance_settings\n         FOR SHARE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_list",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "share_from_list"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "by_link",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "share_by_link"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b593aa68e1d412b0d4dbe6fa1e6e52533eb2f3063cbf934c50da0e65aa0398e6"
+}

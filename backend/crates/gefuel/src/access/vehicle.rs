@@ -57,6 +57,45 @@ impl VehicleRole {
     }
 }
 
+/// The role of someone a vehicle is shared with. The owner is no member: that
+/// changes only with a transfer.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberRole {
+    /// Sees the vehicle, its stops and statistics.
+    ReadOnly,
+    /// Also adds, edits and deletes stops.
+    Member,
+}
+
+impl MemberRole {
+    /// As stored and sent by the API.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        VehicleRole::from(self).as_str()
+    }
+
+    #[must_use]
+    pub fn parse(stored: &str) -> Option<Self> {
+        match stored {
+            "read_only" => Some(Self::ReadOnly),
+            "member" => Some(Self::Member),
+            _ => None,
+        }
+    }
+}
+
+impl From<MemberRole> for VehicleRole {
+    fn from(role: MemberRole) -> Self {
+        match role {
+            MemberRole::ReadOnly => Self::ReadOnly,
+            MemberRole::Member => Self::Member,
+        }
+    }
+}
+
 /// What an endpoint needs; see the role table in the architecture (section 7).
 pub trait Requirement {
     const MINIMUM: VehicleRole;
@@ -175,5 +214,9 @@ mod tests {
             assert_eq!(VehicleRole::parse(role.as_str()), Some(role));
         }
         assert_eq!(VehicleRole::parse("admin"), None);
+        for role in [MemberRole::ReadOnly, MemberRole::Member] {
+            assert_eq!(MemberRole::parse(role.as_str()), Some(role));
+        }
+        assert_eq!(MemberRole::parse("owner"), None);
     }
 }

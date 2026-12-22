@@ -20,7 +20,7 @@
 
 <VehiclePill
 	{name}
-	icon={vehicleIcon(active?.vehicle_type)}
+	icon={vehicleIcon(active?.vehicle_kind)}
 	label={m.vehicle_switcher_label()}
 	onclick={(event) => vehicleSheet.show(event.currentTarget)}
 />

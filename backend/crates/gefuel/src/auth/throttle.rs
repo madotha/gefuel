@@ -42,6 +42,7 @@ const STRICT_PER_V6_48_PER_MINUTE: u32 = 30;
 const STRICT_GLOBAL_PER_MINUTE: u32 = 60;
 const NETWORK_PER_MINUTE: u32 = 600;
 const GENERAL_PER_MINUTE: u32 = 300;
+const SEARCH_PER_MINUTE: u32 = 60;
 /// Above this many tracked keys, old entries are dropped on the next check.
 const RETAIN_ABOVE: usize = 10_000;
 
@@ -133,6 +134,7 @@ pub struct Limiters {
     general: KeyedLimiter<Requester>,
     /// At most one audit entry per (action, key) and minute, so refused
     /// requests cannot flood the audit log.
+    search: KeyedLimiter<Uuid>,
     audit: KeyedLimiter<(&'static str, Vec<u8>)>,
 }
 
@@ -163,6 +165,7 @@ impl Limiters {
             ),
             network: keyed(per_minute(NETWORK_PER_MINUTE), clock),
             general: keyed(per_minute(GENERAL_PER_MINUTE), clock),
+            search: keyed(per_minute(SEARCH_PER_MINUTE), clock),
             audit: keyed(Quota::per_minute(NonZeroU32::MIN), clock),
         }
     }
@@ -191,6 +194,12 @@ impl Limiters {
     /// without a session.
     pub fn check_general(&self, requester: Requester) -> Result<(), ApiError> {
         check(&self.general, &requester)
+    }
+
+    /// Searching the accounts of the instance (to share a vehicle): 60 per
+    /// minute per user, enough to search while typing.
+    pub fn check_search(&self, user_id: Uuid) -> Result<(), ApiError> {
+        check(&self.search, &user_id)
     }
 
     /// Whether an audit entry for `action` and `key` may be written now.

@@ -16,6 +16,20 @@
 - Stations: check free services to find the nearest station from the stop's location (later).
 - All costs use the amount paid, in the vehicle's currency.
 
+## Station prices (M3)
+
+- Shows what fuel costs at stations, from the fuel stops of all users of the instance: price per litre at the pump
+  (without coupons), fuel type and age ("1.839, 2 days ago"). Never who filled up, for which vehicle or how much.
+- Needs the station search first, so that two people who fill up at the same place mean the same station.
+- An instance admin switches it on or off (off by default); each user can keep their own stops out of it. With few
+  users an old price says "usually cheap here", not "cheapest today": the age is always shown.
+- Map: stations with the newest price, and when it was logged. One price per station and fuel type, no list of visits.
+- Optional, not planned for M3: official prices where they are free to use, fetched by the server, each source switched
+  on by the admin and named in the app: Germany (Tankerkönig, free key per instance, on request only), France and Italy (open data files). Switzerland
+  has no official source; there only the instance's own prices count.
+- No data from the TCS fuel price radar: no interface or licence is published, and the site's terms allow private use
+  only. Gefuel only links to it (page with links to price services per country). Sources in [research](research/stations-maps-prices.md).
+
 ## Dashboard
 
 - First screen: add button, last stop's cost, last price per litre.

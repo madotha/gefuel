@@ -51,6 +51,12 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'version_conflict') return m.error_version_conflict();
 			if (failure.code === 'currency_locked') return m.error_currency_locked();
 			if (failure.code === 'too_many_plates') return m.error_too_many_plates();
+			if (failure.code === 'sharing_from_list_off') return m.error_sharing_from_list_off();
+			if (failure.code === 'sharing_by_link_off') return m.error_sharing_by_link_off();
+			if (failure.code === 'already_member') return m.error_already_member();
+			if (failure.code === 'own_vehicle') return m.error_own_vehicle();
+			if (failure.code === 'owner_cannot_leave') return m.error_owner_cannot_leave();
+			if (failure.code === 'instance_invitation') return m.error_instance_invitation();
 			if (failure.code === 'not_found') return m.error_not_found();
 			return failure.requestId === null
 				? m.error_unexpected()
@@ -126,6 +132,12 @@ export function fieldMessage(field: string, code: string): string {
 			return m.field_vehicle_unknown();
 		case 'fuel_type_other:too_long':
 			return m.field_fuel_too_long();
+		case 'user_id:unknown':
+			return m.field_user_unknown();
+		case 'user_id:not_a_member':
+			return m.field_user_not_a_member();
+		case 'search:invalid':
+			return m.field_text_invalid();
 		case 'plate:taken':
 			return m.field_plate_taken();
 		case 'plate:too_long':

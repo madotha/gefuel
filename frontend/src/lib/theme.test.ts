@@ -13,9 +13,9 @@ const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8').replace
 
 type Rgba = [r: number, g: number, b: number, a: number]; // channels 0..1
 
-/** The custom properties of the first `:root` block after `from`. */
-function tokensAfter(from: string): Record<string, string> {
-	const start = css.indexOf(':root {', css.indexOf(from));
+/** The custom properties of the first block of `selector` (default `:root`) after `from`. */
+function tokensAfter(from: string, selector = ':root'): Record<string, string> {
+	const start = css.indexOf(`${selector} {`, css.indexOf(from));
 	const block = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
 	return Object.fromEntries(
 		[...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].replace(/\s+/g, ' ')])
@@ -23,7 +23,9 @@ function tokensAfter(from: string): Record<string, string> {
 }
 
 const light = { ...tokensAfter(':root {'), ...tokensAfter('@supports (color: oklch') };
-const dark = { ...light, ...tokensAfter('@media (prefers-color-scheme: dark)') };
+const darkSelector = ":root[data-theme='dark']";
+const darkOnly = tokensAfter(darkSelector, darkSelector);
+const dark = { ...light, ...darkOnly };
 
 /** Splits at commas outside parentheses. */
 function split(text: string): string[] {
@@ -133,6 +135,12 @@ function pairs(tokens: Record<string, string>, isDark: boolean) {
 		.slice(1)
 		.map((stop) => over(colour(stop, tokens), white));
 	const heroSheen = over(c('hero-sheen'), c('hero-from'));
+	// The plate badge is seen by its white rim or by the dark line inside it, whichever differs more from what is
+	// below it.
+	const plateEdge = (surface: Rgba) =>
+		contrast(c('plate-bg'), surface) > contrast(c('plate-text'), surface)
+			? c('plate-bg')
+			: c('plate-text');
 
 	const AA = 4.5;
 	const AAA = 7;
@@ -167,6 +175,9 @@ function pairs(tokens: Record<string, string>, isDark: boolean) {
 		['sheet card, detail', c('text-secondary'), sheetCard, AA],
 		['sheet card, link', c('accent-text'), sheetCard, AA],
 		['sheet link, solid sheet', c('accent-text-glass'), c('glass-sheet-solid'), AA],
+		['sheet text next to controls', c('on-glass'), sheet, AA],
+		['sheet card, link that deletes', c('danger'), sheetCard, AA],
+		['owner pill', c('on-accent'), c('accent-text'), AA],
 		// Accent surfaces
 		['hero number', c('on-hero'), c('hero-from'), AAA],
 		['hero number at the end of the gradient', c('on-hero'), c('hero-to'), AAA],
@@ -190,7 +201,34 @@ function pairs(tokens: Record<string, string>, isDark: boolean) {
 		['border of an outlined pill', c('outline'), card, shape],
 		['focus ring on the wash', c('focus'), wash, shape],
 		['focus ring on a card', c('focus'), card, shape],
-		['line of the sparkline', c('accent'), card, shape]
+		['line of the sparkline', c('accent'), card, shape],
+		// Vehicles: the icon on its square, the plate badge on everything it stands on
+		['vehicle icon on its square', c('accent-text'), c('tint'), shape],
+		['vehicle icon on its square, chosen', c('on-hero'), over(c('hero-slot'), c('hero-from')), AA],
+		[
+			'vehicle icon on its square, in the sheen',
+			c('on-hero'),
+			over(c('hero-slot'), heroSheen),
+			shape
+		],
+		['plate', c('plate-text'), c('plate-bg'), AAA],
+		['line of the plate', c('plate-text'), c('plate-bg'), shape],
+		...(
+			[
+				['a card', card],
+				['a pressed row', c('tint')],
+				['a card of the sheet', sheetCard],
+				['the accent surface', c('hero-from')],
+				['the accent surface, end of the gradient', c('hero-to')],
+				['the accent surface, sheen', heroSheen]
+			] as [string, Rgba][]
+		).map(([name, surface]): [string, Rgba, Rgba, number] => [
+			`plate against ${name}`,
+			plateEdge(surface),
+			surface,
+			shape
+		]),
+		['more plates, on the accent surface', c('on-hero-secondary'), c('hero-from'), AA]
 	];
 	return list.map(([name, text, surface, minimum]) => ({
 		name,
@@ -205,6 +243,28 @@ describe.each([
 ] as const)('contrast of the tokens, %s', (_mode, tokens, isDark) => {
 	it.each(pairs(tokens, isDark))('$name: at least $minimum:1', ({ ratio, minimum }) => {
 		expect(ratio).toBeGreaterThanOrEqual(minimum);
+	});
+});
+
+describe('the theme', () => {
+	it('is picked by data-theme on <html> alone: no media query repeats the dark values', () => {
+		expect(css).not.toContain('prefers-color-scheme');
+		expect(Object.keys(darkOnly).length).toBeGreaterThan(30);
+	});
+
+	it('overrides only tokens the light block defines', () => {
+		for (const name of Object.keys(darkOnly)) expect(light, name).toHaveProperty([name]);
+	});
+
+	it('tells the browser the scheme, so native controls, pickers and scrollbars follow', () => {
+		expect(css).toMatch(/:root \{\s*(?:\/\*[^*]*\*\/\s*)?color-scheme: light;/);
+		expect(css).toMatch(/:root\[data-theme='dark'\] \{\s*color-scheme: dark;/);
+	});
+
+	it('keeps reduced transparency stronger than the dark block', () => {
+		expect(css).toMatch(
+			/prefers-reduced-transparency: reduce\) \{\s*(?:\/\*[^*]*\*\/\s*)?:root:root \{/
+		);
 	});
 });
 

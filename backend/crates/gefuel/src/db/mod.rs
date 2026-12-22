@@ -74,6 +74,7 @@ pub mod fuel_stops;
 pub mod instance;
 pub mod invitations;
 pub mod login_failures;
+pub mod members;
 pub mod oidc;
 pub mod sessions;
 pub mod totp;

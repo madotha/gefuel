@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.id, n.display_name,\n                  CASE WHEN n.namesakes > 1 THEN n.username END AS username\n           FROM (SELECT u.id, u.display_name, u.username, name_search_key(u.display_name) AS key,\n                        count(*) OVER (PARTITION BY name_search_key(u.display_name)) AS namesakes\n                 FROM users u WHERE u.disabled_at IS NULL) n\n           WHERE NOT EXISTS (SELECT 1 FROM vehicle_access a\n                             WHERE a.vehicle_id = $1 AND a.user_id = n.id)\n             AND strpos(n.key, name_search_key($2)) > 0\n           ORDER BY n.key, n.id\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "username",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b3cf022e95f646b7e3cd1b6757205b034f8cea86095002765bd55d822e28e24f"
+}

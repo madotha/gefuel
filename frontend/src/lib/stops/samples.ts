@@ -76,7 +76,7 @@ export const vehicle = (overrides: Partial<Vehicle> = {}): Vehicle =>
 	({
 		currency: 'CHF',
 		fuel_type: 'petrol',
-		vehicle_type: 'car',
+		vehicle_kind: 'car',
 		tank_capacity_l: null,
 		...overrides
 	}) as Vehicle;

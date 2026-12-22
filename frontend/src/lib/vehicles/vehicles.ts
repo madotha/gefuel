@@ -1,6 +1,7 @@
-import type { FuelType, Vehicle, VehicleType } from '#lib/api/client.ts';
+import type { FuelType, Plate, Vehicle, VehicleKind } from '#lib/api/client.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { IconName } from '#lib/ui/icons.ts';
+import type { PlateSummary } from '#lib/ui/PlateBadge.svelte';
 import type { VehicleChoice } from '#lib/ui/VehicleSheet.svelte';
 
 /**
@@ -31,18 +32,45 @@ export const fuelTypes = Object.keys(fuel) as FuelType[];
 export const fuelName = (type: FuelType, other?: string | null): string =>
 	type === 'other' && other ? other : fuel[type]();
 
-const kinds: Record<VehicleType, { name: () => string; icon: IconName }> = {
-	car: { name: m.vehicle_type_car, icon: 'car' },
-	motorbike: { name: m.vehicle_type_motorbike, icon: 'motorbike' },
-	moped: { name: m.vehicle_type_moped, icon: 'moped' },
-	van: { name: m.vehicle_type_van, icon: 'van' },
-	other: { name: m.vehicle_type_other, icon: 'vehicle' }
+/** In the order of the picker; "other" and no vehicle share the neutral icon. */
+const kinds: Record<VehicleKind, { name: () => string; icon: IconName }> = {
+	car: { name: m.vehicle_kind_car, icon: 'car' },
+	compact: { name: m.vehicle_kind_compact, icon: 'compact' },
+	sedan: { name: m.vehicle_kind_sedan, icon: 'sedan' },
+	estate: { name: m.vehicle_kind_estate, icon: 'estate' },
+	suv: { name: m.vehicle_kind_suv, icon: 'suv' },
+	convertible: { name: m.vehicle_kind_convertible, icon: 'convertible' },
+	minivan: { name: m.vehicle_kind_minivan, icon: 'minivan' },
+	pickup: { name: m.vehicle_kind_pickup, icon: 'pickup' },
+	van: { name: m.vehicle_kind_van, icon: 'van' },
+	camper: { name: m.vehicle_kind_camper, icon: 'camper' },
+	truck: { name: m.vehicle_kind_truck, icon: 'truck' },
+	tractor: { name: m.vehicle_kind_tractor, icon: 'tractor' },
+	motorbike: { name: m.vehicle_kind_motorbike, icon: 'motorbike' },
+	moped: { name: m.vehicle_kind_moped, icon: 'moped' },
+	other: { name: m.vehicle_kind_other, icon: 'vehicle' }
 };
-export const vehicleTypes = Object.keys(kinds) as VehicleType[];
-export const vehicleTypeName = (type: VehicleType): string => kinds[type].name();
-/** The icon of a vehicle's type; a neutral one for no vehicle (or a type this version does not know yet). */
-export const vehicleIcon = (type: string | undefined): IconName =>
-	kinds[type as VehicleType]?.icon ?? 'vehicle';
+export const vehicleKinds = Object.keys(kinds) as VehicleKind[];
+/** A kind this version does not know yet (a newer server) is "other", never an error. */
+export const vehicleKindName = (kind: string): string =>
+	(kinds[kind as VehicleKind] ?? kinds.other).name();
+/** The icon of a vehicle's kind; a neutral one for no vehicle (or a kind this version does not know yet). */
+export const vehicleIcon = (kind: string | undefined): IconName =>
+	kinds[kind as VehicleKind]?.icon ?? 'vehicle';
+
+/** The first plate and how many more there are; nothing without a plate. */
+export function plateSummary(plates: Pick<Plate, 'plate'>[]): PlateSummary | undefined {
+	if (plates.length === 0) return undefined;
+	const plate = plates[0].plate;
+	const more = plates.length - 1;
+	const label =
+		more === 0
+			? m.vehicle_plate_spoken({ plate })
+			: more === 1
+				? m.vehicle_plate_spoken_one_more({ plate })
+				: m.vehicle_plate_spoken_more({ plate, count: String(more) });
+	return { plate, more, label };
+}
 
 /** The role on a shared vehicle; nothing on one's own. */
 const roleName = (role: Vehicle['role']): string | undefined =>
@@ -67,8 +95,9 @@ export function vehicleChoice(
 	return {
 		id: vehicle.id,
 		name: vehicle.name,
-		icon: vehicleIcon(vehicle.vehicle_type),
+		icon: vehicleIcon(vehicle.vehicle_kind),
 		detail: parts.join(' · '),
+		plate: plateSummary(vehicle.plates),
 		badge: roleName(vehicle.role)
 	};
 }

@@ -25,24 +25,13 @@ export interface Position {
 	lon: string;
 }
 
-/** A stored stop as it is edited: the form's fields and the station's coordinates next to them. */
-export interface EditValues {
-	form: StopValues;
-	position: Position | null;
-}
+/** A stored stop as it is edited: the form's fields, the station's coordinates among them. */
+export type EditValues = StopValues;
 
-export const editOf = (stop: FuelStop): EditValues => ({
-	form: valuesOfStop(stop),
-	position:
-		stop.station_lat && stop.station_lon ? { lat: stop.station_lat, lon: stop.station_lon } : null
-});
-
-const positionText = (position: Position | null): string =>
-	position === null ? '' : `${position.lat} ${position.lon}`;
+export const editOf = (stop: FuelStop): EditValues => valuesOfStop(stop);
 
 export const isEdited = (values: EditValues, start: EditValues): boolean =>
-	isTouched(values.form, start.form) ||
-	positionText(values.position) !== positionText(start.position);
+	isTouched(values, start);
 
 const plain = (number: string): string =>
 	number.includes('.') ? number.replace(/\.?0+$/, '') : number;
@@ -65,14 +54,14 @@ export const editFields = {
 	missed_previous: ['missed_previous'],
 	fuel_type: ['fuel_type', 'fuel_type_other'],
 	station_name: ['station_name'],
-	position: [],
+	position: ['station_lat', 'station_lon'],
 	tags: ['tags'],
 	note: ['note']
 } as const satisfies Record<string, readonly StopField[]>;
 export type EditField = keyof typeof editFields;
 const allFields = Object.keys(editFields) as EditField[];
 
-function canonical(field: EditField, { form, position }: EditValues): string {
+function canonical(field: EditField, form: EditValues): string {
 	switch (field) {
 		case 'price':
 			return form.price_entry === 'total'
@@ -89,7 +78,7 @@ function canonical(field: EditField, { form, position }: EditValues): string {
 		case 'fuel_type':
 			return `${form.fuel_type} ${form.fuel_type === 'other' ? form.fuel_type_other.trim() : ''}`;
 		case 'position':
-			return positionText(position);
+			return `${form.station_lat} ${form.station_lon}`.trim();
 		case 'tags':
 			return tagsOf(form).join(',');
 		case 'volume_l':
@@ -116,7 +105,7 @@ export interface MergedEdit {
  * now. Nothing typed is dropped, and nothing changed elsewhere is overwritten without being named.
  */
 export function mergeEdit(base: EditValues, typed: EditValues, current: EditValues): MergedEdit {
-	const values: EditValues = { form: { ...typed.form }, position: typed.position };
+	const values: EditValues = { ...typed };
 	const merged: MergedEdit = { values, kept: [], taken: [], same: true };
 	for (const field of allFields) {
 		const now = canonical(field, current);
@@ -124,9 +113,8 @@ export function mergeEdit(base: EditValues, typed: EditValues, current: EditValu
 		if (mine === now) continue;
 		merged.same = false;
 		if (mine === canonical(field, base)) {
-			if (field === 'position') values.position = current.position;
-			const parts: Partial<Record<StopField, unknown>> = values.form;
-			for (const part of editFields[field]) parts[part] = current.form[part];
+			const parts: Partial<Record<StopField, unknown>> = values;
+			for (const part of editFields[field]) parts[part] = current[part];
 			merged.taken.push(field);
 		} else if (canonical(field, base) !== now) {
 			merged.kept.push(field);
@@ -143,15 +131,13 @@ export function editBody(body: StopBody, values: EditValues, stored: FuelStop): 
 	const { fx_rate, ...rest } = body;
 	const start = valuesOfStop(stored);
 	const rateKept =
-		body.currency === stored.currency && amount(values.form.fx_rate) === amount(start.fx_rate);
+		body.currency === stored.currency && amount(values.fx_rate) === amount(start.fx_rate);
 	return {
 		...rest,
 		// Left out, the stop keeps its rate and where it came from.
 		...(rateKept || fx_rate === null ? {} : { fx_rate }),
 		// A tag with a comma in it (from the API) is one tag as long as nobody touches the tags.
-		tags: values.form.tags === start.tags ? stored.tags : body.tags,
-		station_lat: values.position?.lat ?? null,
-		station_lon: values.position?.lon ?? null,
+		tags: values.tags === start.tags ? stored.tags : body.tags,
 		version: stored.version
 	};
 }
@@ -163,9 +149,9 @@ export const rateMissing = (
 	vehicleCurrency: string
 ): boolean =>
 	stored.fx_source === 'manual' &&
-	currencyOf(values.form) === stored.currency &&
+	currencyOf(values) === stored.currency &&
 	stored.currency !== vehicleCurrency &&
-	values.form.fx_rate.trim() === '';
+	values.fx_rate.trim() === '';
 
 export const editLabel: Record<EditField, () => string> = {
 	volume_l: m.stop_litres,
@@ -217,8 +203,8 @@ export function shownField(stop: FuelStop, field: EditField): string | null {
 		case 'fuel_type':
 			return stop.fuel_type ? fuelName(stop.fuel_type, stop.fuel_type_other) : null;
 		case 'position': {
-			const { position } = editOf(stop);
-			return position && shownPosition(position);
+			const { station_lat: lat, station_lon: lon } = valuesOfStop(stop);
+			return lat && lon ? shownPosition({ lat, lon }) : null;
 		}
 		case 'tags':
 			return stop.tags.join(', ') || null;

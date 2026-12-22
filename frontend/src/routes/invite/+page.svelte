@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { goto, replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, failureOf, fieldErrors, type InvitationPreview } from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
+	import JoinVehicle from '#lib/invitations/JoinVehicle.svelte';
+	import { pendingInvitation } from '#lib/invitations/pending.ts';
 	import { tokenFromHash } from '#lib/invitations/token.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -24,8 +26,9 @@
 	let { data } = $props();
 
 	// The token travels in the link's fragment (never sent to a server, never in a Referer).
-	// It is read once and taken out of the address bar and the history; only memory keeps it.
-	let token = '';
+	// It is read once and taken out of the address bar and the history; only memory keeps it. For a link to a vehicle
+	// the tab keeps it while the reader signs in (pending.ts), and it is taken from there just the same.
+	let token = $state('');
 	let preview = $state<InvitationPreview | null>(null);
 	let checking = $state(true);
 	let username = $state('');
@@ -47,9 +50,12 @@
 	const error = (field: string) => (errors[field] ? fieldMessage(field, errors[field]) : undefined);
 
 	onMount(async () => {
-		token = tokenFromHash(window.location.hash) ?? '';
+		const waiting = pendingInvitation.take();
+		token = tokenFromHash(window.location.hash) ?? waiting ?? '';
 		if (window.location.hash) {
-			replaceState(resolve('/invite'), page.state);
+			// The browser's own call: SvelteKit's replaceState would keep the address of the page, with the token, in the
+			// state of the history entry.
+			history.replaceState(history.state, '', resolve('/invite'));
 		}
 		if (!token) {
 			checking = false;
@@ -132,6 +138,18 @@
 
 	{#if checking}
 		<p class="page-intro">{m.invite_checking()}</p>
+	{:else if preview?.kind === 'vehicle'}
+		<JoinVehicle
+			{token}
+			{preview}
+			me={data.me}
+			vehicles={data.vehicles}
+			instance={data.instance?.instance_name ?? m.app_name()}
+			oninvalid={() => {
+				preview = null;
+				message = m.error_invitation_invalid();
+			}}
+		/>
 	{:else if preview}
 		<p class="page-intro">
 			{m.invite_intro({

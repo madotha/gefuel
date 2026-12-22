@@ -1,6 +1,6 @@
 //! `users`.
 
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -46,6 +46,11 @@ pub struct Profile {
     /// May create invitations: an admin, or anyone while `invite_new_users`
     /// is `everyone`.
     pub can_invite: bool,
+    /// The ways of sharing a vehicle this instance allows.
+    pub share_from_list: bool,
+    pub share_by_link: bool,
+    /// The page with links to fuel price services is on.
+    pub fuel_price_links: bool,
     /// The default vehicle, only while the user can see it.
     pub default_vehicle_id: Option<Uuid>,
     /// The user's own default currency; `None`: the instance's.
@@ -64,6 +69,7 @@ pub async fn profile(
                   u.color_mode, u.password_changed_at,
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
+                  s.share_from_list, s.share_by_link, s.fuel_price_links,
                   (SELECT a.vehicle_id FROM vehicle_access a
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency
@@ -327,6 +333,22 @@ pub async fn set_default_currency(
     Ok(())
 }
 
+/// Sets the user's theme (already checked: `system`, `light` or `dark`).
+pub async fn set_color_mode(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    color_mode: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET color_mode = $2 WHERE id = $1",
+        id,
+        color_mode,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
 /// Creates an account for someone who accepted an invitation (or signed up
 /// through the identity provider): no admin, no forced password change.
 /// `password_hash` `None`: single sign-on only. `None` when the username is
@@ -433,6 +455,23 @@ pub async fn is_enabled_admin_for_share(
     .fetch_optional(executor)
     .await?;
     Ok(found.unwrap_or(false))
+}
+
+/// Locks these users until the transaction ends, always in the order of their
+/// IDs, and returns the enabled ones.
+pub async fn lock_enabled(conn: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<Uuid>, sqlx::Error> {
+    let locked = sqlx::query!(
+        r#"SELECT id, disabled_at IS NULL AS "enabled!" FROM users
+           WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE"#,
+        ids,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(locked
+        .into_iter()
+        .filter(|user| user.enabled)
+        .map(|user| user.id)
+        .collect())
 }
 
 /// Disables or enables an account.

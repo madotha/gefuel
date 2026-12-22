@@ -14,6 +14,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, Cell, ListGroup, Notice, TextField } from '#lib/ui/index.ts';
 	import { goToProvider } from './provider.ts';
+	import { resume } from './resume.ts';
 
 	interface Props {
 		/** The password was confirmed (step-up): retry what needed it. */
@@ -24,9 +25,11 @@
 		 * (`?oidc=reauthenticated`); the action is then started again by hand.
 		 */
 		returnTo: LinkReturn;
+		/** Right before the browser leaves for the provider: keep what was chosen (see resume.ts). */
+		onprovider?: () => void;
 	}
 
-	let { ondone, oncancel, returnTo }: Props = $props();
+	let { ondone, oncancel, returnTo, onprovider }: Props = $props();
 
 	let password = $state('');
 	let busy = $state(false);
@@ -78,6 +81,9 @@
 		message = '';
 		try {
 			const { authorization_url } = await api.oidcReauthenticate(returnTo);
+			// What an earlier attempt kept belongs to that one.
+			resume.drop();
+			onprovider?.();
 			if (!goToProvider(authorization_url)) message = m.error_provider_address();
 		} catch (caught) {
 			await failed(caught);

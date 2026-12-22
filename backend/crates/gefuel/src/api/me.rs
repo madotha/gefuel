@@ -47,6 +47,7 @@ pub struct MeResponse {
     pub must_change_password: bool,
     /// `None`: the instance default.
     pub language: Option<String>,
+    /// The theme: `system`, `light` or `dark`.
     pub color_mode: String,
     /// An instance admin, and the first-run setup is not finished: the app
     /// shows the setup wizard.
@@ -54,6 +55,14 @@ pub struct MeResponse {
     /// May create invitations (`POST /invitations`): an instance admin, or
     /// anyone while the instance lets everyone invite.
     pub can_invite: bool,
+    /// Whether owners may share a vehicle by picking a person from the accounts
+    /// of this instance (an admin's setting).
+    pub share_from_list: bool,
+    /// Whether owners may share a vehicle with a link (an admin's setting).
+    pub share_by_link: bool,
+    /// Whether the page with links to fuel price services is on (an admin's
+    /// setting): the app shows neither entry when it is off.
+    pub fuel_price_links: bool,
     /// The vehicle the app opens with: any vehicle the user can see (owned or
     /// shared). `None`: no vehicle, or several and none chosen. Kept by the
     /// server: when the default vehicle is deleted, left or no longer shared with
@@ -83,6 +92,9 @@ impl From<Profile> for MeResponse {
             color_mode: profile.color_mode,
             setup_pending: profile.setup_pending,
             can_invite: profile.can_invite,
+            share_from_list: profile.share_from_list,
+            share_by_link: profile.share_by_link,
+            fuel_price_links: profile.fuel_price_links,
             default_vehicle_id: profile.default_vehicle_id,
             default_currency: profile.default_currency,
             instance_currency: profile.instance_currency,
@@ -137,11 +149,18 @@ pub struct UpdateProfile {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     pub default_currency: Option<Option<String>>,
+    /// The theme: `system` (follow the device), `light` or `dark`.
+    #[serde(default)]
+    pub color_mode: Option<String>,
 }
 
+/// The values `color_mode` takes (also the database's `CHECK`).
+const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
+
 /// Changes the signed-in user's display name (the username stays), default
-/// vehicle and default currency; fields left out stay. Needs no step-up: it only
-/// changes how the name is shown and what the app opens with.
+/// vehicle, default currency and theme; fields left out stay. Needs no step-up:
+/// it only changes how the name is shown and how the app looks and what it opens
+/// with. Not audited: it is a display preference.
 #[utoipa::path(
     patch,
     path = "/me",
@@ -151,7 +170,7 @@ pub struct UpdateProfile {
         (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -176,6 +195,11 @@ pub async fn update(
         && !currency::is_known(code)
     {
         errors.push(FieldError::new("default_currency", "unknown_currency"));
+    }
+    if let Some(mode) = &body.color_mode
+        && !COLOR_MODES.contains(&mode.as_str())
+    {
+        errors.push(FieldError::new("color_mode", "unknown"));
     }
     if !errors.is_empty() {
         return Err(ApiError::Validation(errors));
@@ -206,6 +230,9 @@ pub async fn update(
     }
     if let Some(currency) = &body.default_currency {
         db::users::set_default_currency(&mut *tx, user.id(), currency.as_deref()).await?;
+    }
+    if let Some(mode) = &body.color_mode {
+        db::users::set_color_mode(&mut *tx, user.id(), mode).await?;
     }
     if let Some(vehicle_id) = body.default_vehicle_id {
         db::users::set_default_vehicle(&mut *tx, user.id(), vehicle_id).await?;
