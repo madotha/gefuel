@@ -44,6 +44,7 @@ export type UpdateVehicle = Schemas['UpdateVehicle'];
 export type CreatePlate = Schemas['CreatePlate'];
 export type UpdatePlate = Schemas['UpdatePlate'];
 export type UpdateProfile = Schemas['UpdateProfile'];
+export type VehicleSummary = Schemas['SummaryResponse'];
 
 export type Failure =
 	/**
@@ -237,6 +238,9 @@ export const api = {
 		request<Vehicle>('PUT', vehiclePath(id), body),
 	/** For everyone who sees it. There is no way back in the app. */
 	deleteVehicle: (id: string) => request<void>('DELETE', vehiclePath(id)),
+	/** The dashboard's numbers. `today`: the user's local date, which the server cannot know. */
+	vehicleSummary: (vehicle: string, today: string) =>
+		request<VehicleSummary>('GET', `${vehiclePath(vehicle)}/summary?today=${today}`),
 	addPlate: (vehicle: string, body: CreatePlate) =>
 		request<Plate>('POST', `${vehiclePath(vehicle)}/plates`, body),
 	updatePlate: (vehicle: string, id: string, body: UpdatePlate) =>

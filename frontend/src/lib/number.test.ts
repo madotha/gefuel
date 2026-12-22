@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { decimalText, editableNumber, formatDate, formatNumber, regionLocale } from './number.ts';
+import {
+	decimalText,
+	editableNumber,
+	formatDate,
+	formatFixed,
+	formatNumber,
+	regionLocale
+} from './number.ts';
 
 describe('decimalText', () => {
 	it.each([
@@ -34,6 +41,16 @@ describe('decimalText', () => {
 				expect(decimalText(editableNumber(value, locale)), `${value} ${locale}`).toBe(value);
 			}
 		}
+	});
+});
+
+describe('formatFixed', () => {
+	it('keeps the decimals of the string, or rounds to the wanted ones', () => {
+		expect(formatFixed('71.20', undefined, 'de-CH')).toBe('71.20');
+		expect(formatFixed('1234.50', undefined, 'de-DE')).toBe('1.234,50');
+		expect(formatFixed('5224', undefined, 'en-GB')).toBe('5,224');
+		expect(formatFixed('7.00', 1, 'de-DE')).toBe('7,0');
+		expect(formatFixed('6.85', 1, 'en-GB')).toBe('6.9');
 	});
 });
 

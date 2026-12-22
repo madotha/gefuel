@@ -6,6 +6,8 @@
 		label: string;
 		value: string;
 		unit?: string;
+		/** Read instead of a value that says nothing aloud, e.g. a dash. */
+		spoken?: string;
 	}
 
 	interface Props {
@@ -33,7 +35,7 @@
 		</span>
 	</span>
 	<span class="main">
-		<span class="number value">{value}</span>
+		<span class={['number', 'value', value.length > 7 && 'long']}>{value}</span>
 		<span class="unit">{unit}</span>
 	</span>
 	{#if stats.length > 0}
@@ -42,7 +44,12 @@
 				<span class="stat">
 					<span class="stat-label">{stat.label}</span>
 					<span class="number stat-value">
-						{stat.value}
+						{#if stat.spoken}
+							<span aria-hidden="true">{stat.value}</span>
+							<span class="visually-hidden">{stat.spoken}</span>
+						{:else}
+							{stat.value}
+						{/if}
 						{#if stat.unit}<span class="stat-unit">{stat.unit}</span>{/if}
 					</span>
 				</span>
@@ -100,6 +107,10 @@
 		font-size: var(--number-hero);
 		line-height: 1.05;
 		letter-spacing: -0.03em;
+	}
+	/* "12'345.60": smaller instead of wider than the card. */
+	.long {
+		font-size: calc(var(--number-hero) * 0.72);
 	}
 	.unit {
 		font-size: var(--text-heading);

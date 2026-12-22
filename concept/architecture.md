@@ -533,7 +533,27 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `segments` | the vehicle's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_vehicle`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
 | `stop_consumptions` | the vehicle's stops | every stop in order with none, `void` or its L/100 km |
 | `check_odometer_order` | the vehicle's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
-| `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above |
+| `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above, with the number of measured segments |
+
+### Summary and month totals (API)
+
+Calculated for every answer from the vehicle's stops, all read in one snapshot; nothing derived is stored. Everyone with
+a role for the vehicle may read both. Periods go by the stops' `local_date`.
+
+- `GET /vehicles/{vehicle_id}/summary?today=YYYY-MM-DD`. The client sends the user's date, because the server does not know the
+  time zone; accepted from 1886 to tomorrow in UTC (`422` on `today`: `required`, `invalid`, `out_of_range`).
+  - `averages`: `period_summary` from the same day a year earlier (28 February for a leap day) to `today`, both
+    included. `full_period` is false while the first stop is later than that day; `from` is then the first stop's
+    date. `segment_count` 0 means no average.
+  - `last_30_days`: amount paid and stops of the 30 dates up to and including `today`.
+  - `last_stop` (the normal answer for a stop, in its own currency), `last_odometer` and `last_coupon_per_l` (with its
+    currency): the newest stop, the newest with a known reading, the newest with a coupon, also when they are older
+    than any period.
+  - `recent_prices`: pump prices of up to 6 of the newest stops in the currency of the last stop, oldest first, so a
+    line never mixes currencies.
+- `GET /vehicles/{vehicle_id}/fuel-stops/months`: stops and amount paid per calendar month, newest first. *Why from the
+  server: the history is paged, so the client cannot add up a month.*
+- Totals and averages are in the vehicle's currency and use the amount paid.
 
 ### Test tables
 
@@ -986,6 +1006,16 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   with `PATCH /me`. With several vehicles and no default the app asks and never guesses. *Why: a stop must not end up on
   the wrong vehicle.* Without an active vehicle, or on a vehicle the user may only read, the add button is dimmed
   (`aria-disabled`).
+
+### Dashboard
+
+- `src/lib/dashboard/`: `Dashboard.svelte` loads the summary, `view.ts` turns it into texts. The only thing calculated
+  in the browser is the number of days since the last stop.
+- Loaded when the page opens, after every refresh of the app's data and when the app comes back to the foreground. A late
+  answer to an older request is ignored; another vehicle starts from nothing, so numbers never stand under the wrong
+  name.
+- While loading, the same cards stand there without numbers, so nothing moves when they arrive. If a refresh fails, the
+  numbers stay with a hint that they may be out of date; if the first load fails, only the error with "try again" is shown.
 
 ### Languages
 

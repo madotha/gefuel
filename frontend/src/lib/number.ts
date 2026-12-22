@@ -41,6 +41,21 @@ export function formatNumber(value: string, locale: string = regionLocale()): st
 	return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(value as `${number}`);
 }
 
+/** With exactly `digits` decimals, rounded half away from zero ("6.80" with 1: "6.8"). */
+export function formatFixed(
+	value: string,
+	digits: number = decimalsOf(value),
+	locale: string = regionLocale()
+): string {
+	return new Intl.NumberFormat(locale, {
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits
+	}).format(value as `${number}`);
+}
+
+/** The decimals a decimal string is written with; the server writes money with its currency's. */
+export const decimalsOf = (value: string): number => (value.split('.')[1] ?? '').length;
+
 /** The same for an input: no grouping, so it can be edited easily. */
 export function editableNumber(value: string, locale: string = regionLocale()): string {
 	return new Intl.NumberFormat(locale, { maximumFractionDigits: 20, useGrouping: false }).format(

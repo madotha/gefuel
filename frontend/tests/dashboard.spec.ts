@@ -1,0 +1,281 @@
+import type { Page } from '@playwright/test';
+import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
+import {
+	expectHome,
+	firstRunToTotpStep,
+	newPassword,
+	newUsername,
+	skipVehicle
+} from './totp-flow.ts';
+
+/**
+ * The dashboard with stops made through the app's own API. The browser's date is fixed, so every number and text is
+ * known. The tests run in this order on one fresh database (./dev e2e recreates it before this file runs).
+ */
+
+const today = new Date('2026-03-20T12:00:00Z');
+const summaryPath = /^\/api\/v1\/vehicles\/[\w-]+\/summary$/;
+const summaryRoute = (url: URL) => summaryPath.test(url.pathname);
+
+async function post(page: Page, path: string, body: unknown): Promise<{ id: string }> {
+	const answer = await page.evaluate(
+		async ([url, json]) => {
+			const response = await fetch(`/api/v1${url}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(json)
+			});
+			return { status: response.status, json: await response.json() };
+		},
+		[path, body] as const
+	);
+	expect(answer.status, JSON.stringify(answer.json)).toBe(201);
+	return answer.json;
+}
+
+const addVehicle = async (page: Page, name: string, currency: string) =>
+	(await post(page, '/vehicles', { name, fuel_type: 'petrol', currency })).id;
+
+/** Litres for a total at the pump, on a date, at an odometer. */
+const addStop = async (
+	page: Page,
+	vehicle: string,
+	[date, km, litres, total]: [string, string | null, string, string],
+	more: Record<string, unknown> = {}
+) =>
+	(
+		await post(page, `/vehicles/${vehicle}/fuel-stops`, {
+			occurred_at: `${date}T10:00:00Z`,
+			odometer_km: km,
+			volume_l: litres,
+			price_entry: 'total',
+			pump_total: total,
+			...more
+		})
+	).id;
+
+const foreground = (page: Page) =>
+	page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+const hero = (page: Page) =>
+	page.getByRole('link', { name: /^(Letzter Tankstopp|Last fuel stop)/ });
+const tile = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
+/** What is on screen, without line breaks and the texts for screen readers. */
+const seen = async (page: Page, name: string) =>
+	(await tile(page, name).innerText()).replace(/\s+/g, ' ');
+const average = 'Durchschnittlicher Verbrauch';
+const cost = 'Durchschnittliche Kosten pro 100 km';
+const month = 'Kosten der letzten 30 Tage';
+const line = (page: Page) => page.getByRole('img', { name: /^(Preis pro Liter|Price per litre)/ });
+
+const boxes = (page: Page) =>
+	page
+		.getByRole('main')
+		.locator('.hero, .tile')
+		.evaluateAll((all) =>
+			all.map((element) => {
+				const { x, y, width, height } = element.getBoundingClientRect();
+				return [x, y, width, height].map(Math.round);
+			})
+		);
+
+test('the dashboard from no stop to many', async ({ page, guard }) => {
+	test.setTimeout(180_000);
+	await page.clock.setFixedTime(today);
+	await firstRunToTotpStep(page);
+	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
+	await skipVehicle(page);
+	await expectHome(page);
+	const vehicle = await addVehicle(page, 'Kombi', 'CHF');
+	await page.reload();
+
+	// No stop: the labelled button, no number anywhere.
+	const button = page.getByRole('main').getByRole('link', { name: 'Tankstopp erfassen' });
+	await expect(button).toBeVisible();
+	await expect(page.getByRole('main').locator('.tile')).toHaveCount(0);
+
+	// One stop, seen when the app comes back to the foreground: no averages, no line.
+	const first = await addStop(page, vehicle, ['2026-02-28', '10000', '40', '72.00']);
+	await foreground(page);
+	await expect(hero(page)).toHaveAttribute('href', `/history/${first}`);
+	await expect(hero(page)).toContainText('28. Feb.');
+	await expect(hero(page)).toContainText('72.00');
+	await expect(hero(page)).toHaveAccessibleName(
+		/Voll getankt 40\.00 L Literpreis 1\.800 CHF\/L Verbrauch kein Wert$/
+	);
+	await expect(button).toHaveCount(0);
+	await expect(tile(page, average)).toContainText('braucht zwei Volltankungen');
+	await expect(tile(page, average)).toContainText('kein Wert');
+	await expect(tile(page, cost)).toContainText('braucht zwei Volltankungen');
+	expect(await seen(page, 'Seit dem Tanken')).toBe('Seit dem Tanken 20 Tage');
+	expect(await seen(page, month)).toContain('72.00 CHF');
+	await expect(line(page)).toHaveCount(0);
+	await checkPage(page);
+
+	// A partial fill is not enough for an average either.
+	await addStop(page, vehicle, ['2026-03-03', '10200', '10', '18.10'], { is_full: false });
+	await page.reload();
+	await expect(hero(page)).toContainText('Teilfüllung');
+	await expect(tile(page, average)).toContainText('braucht zwei Volltankungen');
+	await expect(line(page)).toBeVisible();
+
+	// The second full tank: averages since the month of the first stop.
+	await addStop(page, vehicle, ['2026-03-11', '10500', '25', '46.25']);
+	await foreground(page);
+	await expect(hero(page)).toHaveAccessibleName(
+		/11\. März 46\.25 CHF Voll getankt 25\.00 L Literpreis 1\.850 CHF\/L Verbrauch 7\.0 L\/100\skm$/
+	);
+	expect(await seen(page, average)).toContain('7.0 L/100 km seit Februar 2026');
+	expect(await seen(page, cost)).toContain('12.87 CHF seit Februar 2026');
+	expect(await seen(page, 'Seit dem Tanken')).toBe('Seit dem Tanken 9 Tage');
+	expect(await seen(page, month)).toContain('136.35 CHF');
+	await expect(line(page)).toHaveAccessibleName(
+		'Preis pro Liter in CHF: 1.800 am 28. Feb., 1.810 am 3. März, 1.850 am 11. März'
+	);
+
+	// More than 12 months of data: the averages cover the last 12, 1500 km here.
+	await addStop(page, vehicle, ['2025-02-13', '9000', '50', '90.00']);
+	await foreground(page);
+	await expect(tile(page, average)).toContainText('letzte 12 Monate');
+	expect(await seen(page, average)).toContain('5.0 L/100 km');
+	expect(await seen(page, cost)).toContain('9.09 CHF');
+	await expect(hero(page)).toContainText('11. März');
+	await checkPage(page);
+
+	// While loading: the same cards in the same places, without numbers.
+	// (At 320 px longer or shorter numbers wrap differently, so this is about 375 px and more.)
+	const before = page.viewportSize();
+	if (before && before.width < 375) await page.setViewportSize({ width: 375, height: 667 });
+	const loaded = await boxes(page);
+	expect(loaded).toHaveLength(6);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(summaryRoute, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.reload();
+	await expect(page.getByRole('status')).toHaveText('Zahlen werden geladen');
+	await expect(hero(page)).toHaveCount(0);
+	expect(await page.getByRole('main').locator('.stack').first().innerText()).not.toContain('46.25');
+	expect(await boxes(page)).toEqual(loaded);
+	await expect(page.getByRole('main').locator('.loading')).toHaveCSS('opacity', '1');
+	await checkPage(page);
+	release();
+	await expect(hero(page)).toBeVisible();
+	expect(await boxes(page)).toEqual(loaded);
+	await page.unroute(summaryRoute);
+	if (before) await page.setViewportSize(before);
+
+	// The server fails: no numbers at the start, the old ones with a hint later; "try again" helps.
+	guard.allowFailedLoad(summaryPath);
+	const fail = () => page.route(summaryRoute, (route) => route.fulfill({ status: 500, body: '' }));
+	const retry = page.getByRole('button', { name: 'Erneut versuchen', exact: true });
+	await fail();
+	await page.reload();
+	await expect(page.getByRole('alert')).toContainText('Die Zahlen konnten nicht geladen werden.');
+	await expect(page.getByRole('main').locator('.hero, .tile')).toHaveCount(0);
+	await checkPage(page);
+	await page.unroute(summaryRoute);
+	await retry.click();
+	await expect(hero(page)).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await fail();
+	await foreground(page);
+	await expect(page.getByRole('alert')).toContainText('vielleicht nicht mehr aktuell');
+	await expect(hero(page)).toContainText('46.25');
+	await page.unroute(summaryRoute);
+	await retry.click();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+
+	// Abroad today: the card in euros, the tiles in francs, no line with a single euro price.
+	await addStop(page, vehicle, ['2026-03-20', '10900', '20', '35.80'], {
+		is_full: false,
+		currency: 'EUR',
+		fx_rate: '0.94'
+	});
+	await foreground(page);
+	await expect(hero(page)).toHaveAccessibleName(
+		/20\. März 35\.80 EUR Teilfüllung 20\.00 L Literpreis 1\.790 EUR\/L Verbrauch kein Wert$/
+	);
+	expect(await seen(page, 'Seit dem Tanken')).toBe('Seit dem Tanken heute');
+	expect(await seen(page, month)).toContain('170.00 CHF');
+	await expect(line(page)).toHaveCount(0);
+
+	// Another vehicle: its own numbers, or none.
+	const second = await addVehicle(page, 'Reisebus', 'CZK');
+	await page.reload();
+	await page.getByRole('button', { name: 'Kombi: Fahrzeug wechseln' }).click();
+	await page
+		.getByRole('dialog')
+		.getByRole('button', { name: /^Reisebus/ })
+		.click();
+	await expect(page.getByText('Erfasse den ersten Tankstopp für Reisebus.')).toBeVisible();
+	await expect(hero(page)).toHaveCount(0);
+
+	// Six of seven stops with large amounts, for the next test.
+	for (let i = 1; i <= 7; i += 1) {
+		await addStop(page, second, [
+			`2026-03-${String(2 * i).padStart(2, '0')}`,
+			String(100_000 + 700 * i),
+			'310.5',
+			`${12_000 + 150 * (i % 3)}.50`
+		]);
+	}
+	await foreground(page);
+	await expect(hero(page)).toContainText(/12['’]150\.50/);
+	await expect(page.getByText('letzte 6 Tankstopps in CZK', { exact: true })).toBeVisible();
+	expect(((await line(page).getAttribute('aria-label')) ?? '').split(' am ')).toHaveLength(7);
+});
+
+for (const [locale, texts] of Object.entries({
+	'de-CH': {
+		user: 'Benutzername',
+		password: 'Passwort',
+		button: 'Anmelden',
+		amount: /12['’]150\.50/
+	},
+	'en-GB': { user: 'Username', password: 'Password', button: 'Sign in', amount: /12,150\.50/ }
+})) {
+	test.describe(locale, () => {
+		test.use({ locale });
+
+		test('large amounts fit small windows and very large text', async ({ page }) => {
+			await page.clock.setFixedTime(today);
+			await page.goto('/login');
+			await page.getByLabel(texts.user, { exact: true }).fill(newUsername);
+			await page.getByLabel(texts.password, { exact: true }).fill(newPassword);
+			await page.getByRole('button', { name: texts.button, exact: true }).click();
+			await expect(hero(page)).toContainText(texts.amount);
+			if (locale === 'en-GB') {
+				await expect(tile(page, 'Average consumption')).toContainText('since March 2026');
+				await expect(tile(page, 'Average cost per 100 km')).toContainText('CZK');
+				await expect(tile(page, 'Since last fill-up')).toContainText('6 days');
+				await expect(tile(page, 'Cost of the last 30 days')).toBeVisible();
+				await expect(page.getByText('last 6 fuel stops in CZK', { exact: true })).toBeVisible();
+			}
+			for (const [width, height, text] of [
+				[320, 568, '100%'],
+				[375, 667, '100%'],
+				[390, 844, '200%'],
+				[320, 568, '200%']
+			] as const) {
+				await page.setViewportSize({ width, height });
+				await page.evaluate((size) => {
+					document.documentElement.style.fontSize = size;
+				}, text);
+				await expectNoOverflow(page, `dashboard at ${width}x${height}, text ${text}`);
+				// Nothing sticks out of its card or is cut off.
+				const out = await page.evaluate(() =>
+					[...document.querySelectorAll('main :is(.hero, .tile)')].flatMap((card) => {
+						const edge = card.getBoundingClientRect();
+						return [...card.querySelectorAll('span:not(.visually-hidden)')]
+							.filter((part) => part.getBoundingClientRect().right > edge.right - 8)
+							.map((part) => part.textContent);
+					})
+				);
+				expect(out, `cards at ${width}x${height}, text ${text}`).toEqual([]);
+				await checkPage(page);
+			}
+		});
+	});
+}

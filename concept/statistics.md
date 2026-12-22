@@ -18,8 +18,20 @@
 
 ## Dashboard
 
-- First screen: add button, last price per litre, last stop's cost.
-- MVP: fixed set of tiles. Later: editable.
+- First screen: add button, last stop's cost, last price per litre.
+- MVP: a fixed set of parts. Later: editable.
+
+| Part | Shows |
+|---|---|
+| Card "last fuel stop" | Amount paid, date, litres (full tank or partial fill), price per litre at the pump, consumption; all in the stop's currency. Leads to the stop |
+| Average consumption, cost per 100 km | Last 12 months, named on the tile; with less data everything since the first stop ("since September 2026") |
+| Since the last fill-up | Days, "today" on the same day |
+| Last 30 days | Amount paid, today included |
+| Price per litre | Line of the last 6 stops (pump price); only stops in the last stop's currency |
+
+- Consumption is shown with one decimal. Tiles use the vehicle's currency.
+- Never an invented number: without a stretch between two full tanks the averages show a dash and what is missing; the
+  line needs two prices; without a stop there are no tiles, only the button to log the first one.
 - Advanced statistics live in a separate tab.
 
 ## Dashboard widget API (M3)

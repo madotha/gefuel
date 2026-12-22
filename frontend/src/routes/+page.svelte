@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import Dashboard from '#lib/dashboard/Dashboard.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
-	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
+	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
-	import { Button, EmptyState, Icon, Notice, TopBar } from '#lib/ui/index.ts';
+	import { Button, EmptyState, Notice, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -51,25 +51,8 @@
 						</Button>
 					{/snippet}
 				</EmptyState>
-			{:else if canLog(vehicle)}
-				<!-- There is no API for fuel stops yet, so every vehicle is in this state. The labelled
-				     button belongs to it: with the first stop only the add button remains. -->
-				<EmptyState
-					title={m.home_first_stop_title()}
-					text={m.home_first_stop_text({ vehicle: vehicle.name })}
-				>
-					{#snippet action()}
-						<Button variant="light" size="large" href={resolve('/add')}>
-							<Icon name="plus" size={20} weight={2.6} />
-							{m.nav_add()}
-						</Button>
-					{/snippet}
-				</EmptyState>
 			{:else}
-				<EmptyState
-					title={m.home_first_stop_title()}
-					text={m.home_first_stop_read_only({ vehicle: vehicle.name })}
-				/>
+				{#key vehicle.id}<Dashboard {vehicle} />{/key}
 			{/if}
 		</div>
 	</main>

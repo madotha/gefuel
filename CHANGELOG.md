@@ -55,6 +55,11 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   the checks on GitHub.
 - `./dev migrate-check <dump>`: tries an update on a copy of a real backup in a throwaway database without network
   (health, row counts, constraints), without printing any contents.
+- Dashboard with real numbers: the last fuel stop (amount paid, litres, price per litre, consumption), average
+  consumption and cost per 100 km over the last 12 months (or since the first stop), days since the last stop, cost of
+  the last 30 days and a line of the last 6 prices per litre. It refreshes when the app comes back to the foreground.
+- Summary (API): `GET /vehicles/{vehicle_id}/summary?today=YYYY-MM-DD` with the dashboard's numbers, the last odometer reading
+  and the last coupon, and `GET /vehicles/{vehicle_id}/fuel-stops/months` with stops and amount paid per month.
 - New look and app shell: tab bar with the add button in the middle (side navigation from 1100 px), a top bar with the
   vehicle switcher, glass bars, gradients and shadows in light and dark, all teal derived from one accent token. Solid
   surfaces with "reduce transparency" or without browser support. The settings, administration, login, setup,
