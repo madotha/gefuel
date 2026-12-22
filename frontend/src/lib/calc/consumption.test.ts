@@ -81,6 +81,7 @@ function summary(stops: ConsumptionStop[], from: string | null, to: string | nul
 		stop_count: s.stopCount,
 		volume_l: formatDecimal(s.volumeL),
 		cost_vehicle: formatDecimal(s.costVehicle),
+		segment_count: s.segmentCount,
 		distance_km: formatDecimal(s.distanceKm),
 		segment_volume_l: formatDecimal(s.segmentVolumeL),
 		segment_cost_vehicle: formatDecimal(s.segmentCostVehicle),

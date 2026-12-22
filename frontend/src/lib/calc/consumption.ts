@@ -66,6 +66,8 @@ export interface PeriodSummary {
 	stopCount: number;
 	volumeL: Decimal;
 	costVehicle: Decimal;
+	/** Non-void segments ending in the range. */
+	segmentCount: number;
 	distanceKm: Decimal;
 	segmentVolumeL: Decimal;
 	segmentCostVehicle: Decimal;
@@ -187,11 +189,13 @@ export function periodSummary(
 		volumeL = add(volumeL, stop.volumeL);
 		costVehicle = add(costVehicle, stop.paidTotalVehicle);
 	}
+	let segmentCount = 0;
 	let distanceKm = ZERO;
 	let segmentVolumeL = ZERO;
 	let segmentCostVehicle = ZERO;
 	for (const segment of segments(stops)) {
 		if (segment.void || !inRange(segment.endLocalDate, from, to)) continue;
+		segmentCount += 1;
 		distanceKm = add(distanceKm, segment.distanceKm);
 		segmentVolumeL = add(segmentVolumeL, segment.volumeL);
 		segmentCostVehicle = add(segmentCostVehicle, segment.costVehicle);
@@ -200,6 +204,7 @@ export function periodSummary(
 		stopCount,
 		volumeL,
 		costVehicle,
+		segmentCount,
 		distanceKm,
 		segmentVolumeL,
 		segmentCostVehicle,

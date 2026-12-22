@@ -119,6 +119,7 @@ fn summary(stops: &[Stop], from: Option<Date>, to: Option<Date>) -> Value {
         "stop_count": s.stop_count,
         "volume_l": s.volume_l.to_string(),
         "cost_vehicle": s.cost_vehicle.to_string(),
+        "segment_count": s.segment_count,
         "distance_km": s.distance_km.to_string(),
         "segment_volume_l": s.segment_volume_l.to_string(),
         "segment_cost_vehicle": s.segment_cost_vehicle.to_string(),

@@ -93,6 +93,12 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         "/api/v1/vehicles/{vehicle_id}/fuel-stops/{stop_id}/restore",
         Need::Write,
     ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/fuel-stops/months",
+        Need::Read,
+    ),
+    ("GET", "/api/v1/vehicles/{vehicle_id}/summary", Need::Read),
 ];
 
 /// A valid body for each route, so an allowed call succeeds.
@@ -134,11 +140,22 @@ fn vehicle_routes_in_document() -> BTreeSet<(String, String)> {
     found
 }
 
-fn fill(template: &str, vehicle: Uuid, plate: Uuid, stop: Uuid) -> String {
+fn fill_ids(template: &str, vehicle: Uuid, plate: Uuid, stop: Uuid) -> String {
     template
         .replace("{vehicle_id}", &vehicle.to_string())
         .replace("{plate_id}", &plate.to_string())
         .replace("{stop_id}", &stop.to_string())
+}
+
+/// The path of a call that succeeds with enough rights: IDs filled in, and the
+/// query a route needs.
+fn fill(template: &str, vehicle: Uuid, plate: Uuid, stop: Uuid) -> String {
+    let path = fill_ids(template, vehicle, plate, stop);
+    if template.ends_with("/summary") {
+        path + "?today=2026-03-08"
+    } else {
+        path
+    }
 }
 
 async fn send(app: &Router, method: &str, path: &str, token: &str, body: Option<Value>) -> Reply {

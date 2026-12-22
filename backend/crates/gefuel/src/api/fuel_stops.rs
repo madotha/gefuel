@@ -214,19 +214,19 @@ pub struct FuelStopResponse {
 }
 
 /// Money with its currency's decimals.
-fn money(value: Decimal, code: &str) -> String {
+pub(super) fn money(value: Decimal, code: &str) -> String {
     let decimals = currency::decimals(code).unwrap_or(gefuel_calc::pricing::MAX_CURRENCY_DECIMALS);
     round_half_away(value, decimals).to_string()
 }
 
 /// An instant with the offset it was entered in.
-fn as_entered(at: OffsetDateTime, utc_offset_minutes: i16) -> OffsetDateTime {
+pub(super) fn as_entered(at: OffsetDateTime, utc_offset_minutes: i16) -> OffsetDateTime {
     UtcOffset::from_whole_seconds(i32::from(utc_offset_minutes) * 60)
         .map_or(at, |offset| at.to_offset(offset))
 }
 
 impl FuelStopResponse {
-    fn new(stop: FuelStop, consumption: StopConsumption) -> Self {
+    pub(super) fn new(stop: FuelStop, consumption: StopConsumption) -> Self {
         Self {
             id: stop.id,
             occurred_at: as_entered(stop.occurred_at, stop.utc_offset_minutes),
@@ -1008,7 +1008,7 @@ fn check_repeat(existing: &Existing, hash: &[u8]) -> Result<(), ApiError> {
 }
 
 /// The consumption of every stop.
-fn consumptions(timeline: &[TimelineStop]) -> HashMap<Uuid, StopConsumption> {
+pub(super) fn consumptions(timeline: &[TimelineStop]) -> HashMap<Uuid, StopConsumption> {
     stop_consumptions(timeline)
         .into_iter()
         .map(|result| (result.id, result.consumption))

@@ -112,6 +112,8 @@ pub struct PeriodSummary {
     pub stop_count: usize,
     pub volume_l: Decimal,
     pub cost_vehicle: Decimal,
+    /// Non-void segments ending in the range.
+    pub segment_count: usize,
     pub distance_km: Decimal,
     pub segment_volume_l: Decimal,
     pub segment_cost_vehicle: Decimal,
@@ -233,6 +235,7 @@ pub fn period_summary<Id: Ord + Clone>(
         stop_count: 0,
         volume_l: Decimal::ZERO,
         cost_vehicle: Decimal::ZERO,
+        segment_count: 0,
         distance_km: Decimal::ZERO,
         segment_volume_l: Decimal::ZERO,
         segment_cost_vehicle: Decimal::ZERO,
@@ -248,6 +251,7 @@ pub fn period_summary<Id: Ord + Clone>(
         .iter()
         .filter(|s| !s.void && in_range(s.end_local_date, from, to))
     {
+        summary.segment_count += 1;
         summary.distance_km += segment.distance_km;
         summary.segment_volume_l += segment.volume_l;
         summary.segment_cost_vehicle += segment.cost_vehicle;

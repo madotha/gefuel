@@ -127,6 +127,73 @@ pub async fn timeline<R: Requirement>(
     .await
 }
 
+/// The vehicle's currency; `None` when the vehicle is gone.
+pub async fn vehicle_currency<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<R>,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT currency AS "currency!" FROM vehicles WHERE id = $1 AND deleted_at IS NULL"#,
+        access.vehicle_id(),
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// What the summary shows of a stop besides its [`TimelineStop`].
+#[derive(Debug, Clone)]
+pub struct StopFacts {
+    pub id: Uuid,
+    pub utc_offset_minutes: i16,
+    pub currency: String,
+    pub pump_price_per_l: Decimal,
+    pub coupon_per_l: Option<Decimal>,
+}
+
+/// The facts of the vehicle's stops (not deleted), in no particular order.
+pub async fn facts<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<R>,
+) -> Result<Vec<StopFacts>, sqlx::Error> {
+    sqlx::query_as!(
+        StopFacts,
+        r#"SELECT id, utc_offset_minutes, currency AS "currency!", pump_price_per_l, coupon_per_l
+           FROM fuel_stops WHERE vehicle_id = $1 AND deleted_at IS NULL"#,
+        access.vehicle_id(),
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// The stops of one calendar month.
+#[derive(Debug, Clone)]
+pub struct MonthTotal {
+    /// `YYYY-MM`, by the dates as entered.
+    pub month: String,
+    pub stop_count: i64,
+    /// In `vehicle_currency`: an exact sum of the stored amounts.
+    pub paid_total: Decimal,
+    pub vehicle_currency: String,
+}
+
+/// Totals of every month with a stop (not deleted), newest first.
+pub async fn months<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<R>,
+) -> Result<Vec<MonthTotal>, sqlx::Error> {
+    sqlx::query_as!(
+        MonthTotal,
+        r#"SELECT to_char(s.local_date, 'YYYY-MM') AS "month!", count(*) AS "stop_count!",
+                  sum(s.paid_total_vehicle) AS "paid_total!", c.currency AS "vehicle_currency!"
+           FROM fuel_stops s JOIN vehicles c ON c.id = s.vehicle_id
+           WHERE s.vehicle_id = $1 AND s.deleted_at IS NULL AND c.deleted_at IS NULL
+           GROUP BY 1, c.currency ORDER BY 1 DESC"#,
+        access.vehicle_id(),
+    )
+    .fetch_all(executor)
+    .await
+}
+
 /// One stop of the vehicle for the position in the list, also when it was deleted
 /// since (a page's cursor must keep working).
 pub async fn cursor<R: Requirement>(

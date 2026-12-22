@@ -877,6 +877,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Number of stops and amount paid of every month with a stop, newest first. */
+        get: operations["months"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/fuel-stops/{stop_id}": {
         parameters: {
             query?: never;
@@ -954,6 +971,23 @@ export interface paths {
         post?: never;
         /** Removes a plate (owner only). A plate ID of another vehicle is not found. */
         delete: operations["delete_plate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The dashboard's numbers for one vehicle. */
+        get: operations["summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1042,6 +1076,33 @@ export interface components {
         /** @description Where to send the browser: the provider's sign-in page. */
         AuthorizationRedirect: {
             authorization_url: string;
+        };
+        /**
+         * @description Averages over the stretches between two full tanks that end in the period.
+         *     Stretches that cannot be measured are left out.
+         */
+        Averages: {
+            /** @description In the vehicle's currency, 2 decimals; `null` without a measured stretch. */
+            cost_per_100km?: string | null;
+            /** @description Of the measured stretches. */
+            distance_km: string;
+            /**
+             * Format: date
+             * @description 12 months before `to`, or the date of the first stop when that is later.
+             *     `null`: no stop up to `to`.
+             */
+            from?: string | null;
+            /** @description `false`: the stops do not reach back 12 months. */
+            full_period: boolean;
+            /** @description 2 decimals; `null` without a measured stretch. */
+            l_per_100km?: string | null;
+            /** @description Measured stretches in the period. */
+            segment_count: number;
+            /**
+             * Format: date
+             * @description `today` as sent. Both dates are included.
+             */
+            to: string;
         };
         ChangePassword: {
             /**
@@ -1365,6 +1426,17 @@ export interface components {
          * @enum {string}
          */
         InviteNewUsers: "admins" | "everyone";
+        /** @description The newest stop with a known odometer. */
+        LastOdometer: {
+            /**
+             * Format: date-time
+             * @description With the offset it was entered in.
+             */
+            occurred_at: string;
+            odometer_km: string;
+            /** Format: uuid */
+            stop_id: string;
+        };
         /**
          * @description Where the app continues after linking.
          * @enum {string}
@@ -1433,6 +1505,18 @@ export interface components {
              */
             setup_pending: boolean;
             username: string;
+        };
+        /** @description The stops of one calendar month (dates as entered). */
+        MonthResponse: {
+            /**
+             * @description `YYYY-MM`.
+             * @example 2026-12
+             */
+            month: string;
+            /** @description Amount paid, in the vehicle's currency. */
+            paid_total: string;
+            /** Format: int64 */
+            stop_count: number;
         };
         /** @description A stop next to one whose odometer does not fit. */
         OdometerNeighbour: {
@@ -1522,6 +1606,20 @@ export interface components {
         Reauthenticate: {
             password: string;
         };
+        RecentCost: {
+            /** @description Amount paid, in the vehicle's currency. */
+            paid_total: string;
+            stop_count: number;
+        };
+        RecentPrice: {
+            currency: string;
+            /** Format: date */
+            local_date: string;
+            /** @description The price at the pump, 3 decimals. */
+            price_per_l: string;
+            /** Format: uuid */
+            stop_id: string;
+        };
         /** @description The recovery codes, shown once. */
         RecoveryCodes: {
             /**
@@ -1571,6 +1669,26 @@ export interface components {
         StartLink: {
             /** @description Default `settings`. */
             return_to?: components["schemas"]["LinkReturn"];
+        };
+        /** @description A vehicle at a glance. Decimals are strings. */
+        SummaryResponse: {
+            averages: components["schemas"]["Averages"];
+            /** @description ISO 4217 code of the vehicle. */
+            currency: string;
+            /** @description The 30 days up to and including `today`. */
+            last_30_days: components["schemas"]["RecentCost"];
+            last_coupon_currency?: string | null;
+            /** @description The coupon of the newest stop that has one, in `last_coupon_currency`. */
+            last_coupon_per_l?: string | null;
+            last_odometer?: components["schemas"]["LastOdometer"] | null;
+            last_stop?: components["schemas"]["FuelStopResponse"] | null;
+            /**
+             * @description Up to 6 of the newest stops in the currency of the last stop, oldest
+             *     first.
+             */
+            recent_prices: components["schemas"]["RecentPrice"][];
+            /** @description All stops. */
+            stop_count: number;
         };
         /** @description A code from the authenticator app (6 digits) or one of the recovery codes. */
         TotpCode: {
@@ -4126,6 +4244,47 @@ export interface operations {
             };
         };
     };
+    months: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthResponse"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     show: {
         parameters: {
             query?: never;
@@ -4573,6 +4732,59 @@ export interface operations {
             };
             /** @description `not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    summary: {
+        parameters: {
+            query: {
+                /** @description The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC). */
+                today: string;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `today`: `required`, `invalid`, `out_of_range` */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

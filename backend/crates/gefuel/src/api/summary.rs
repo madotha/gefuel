@@ -1,0 +1,326 @@
+//! `/vehicles/{vehicle_id}/summary` and `/vehicles/{vehicle_id}/fuel-stops/months`:
+//! the numbers of the dashboard and the month headers of the history.
+//!
+//! - Nothing is stored: every answer is calculated from the vehicle's stops as
+//!   they are now (`gefuel-calc`).
+//! - Periods are local dates, as entered on the stops. Only the client knows the
+//!   user's date, so it sends `today`.
+
+use std::collections::HashMap;
+
+use axum::{
+    Json,
+    extract::{Query, State, rejection::QueryRejection},
+};
+use gefuel_calc::{StopConsumption, period_summary, sort_stops};
+use serde::{Deserialize, Serialize};
+use time::{Date, Duration, OffsetDateTime};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::{
+    access::vehicle::{Read, VehicleAccess},
+    api::{
+        fuel_stops::{FuelStopResponse, as_entered, consumptions, money},
+        vehicles::{date_text, decimal_text, earliest_date, parse_date},
+    },
+    db::{self, fuel_stops::StopFacts},
+    error::{ApiError, ProblemDoc},
+    web::AppState,
+};
+
+/// Stops in the price line.
+const RECENT_PRICES: usize = 6;
+/// Days of `last_30_days`, today included.
+const RECENT_DAYS: i64 = 30;
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SummaryQuery {
+    /// The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC).
+    #[param(required = true, value_type = String, format = Date)]
+    pub today: Option<String>,
+}
+
+/// The newest stop with a known odometer.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LastOdometer {
+    pub odometer_km: String,
+    /// With the offset it was entered in.
+    #[serde(with = "time::serde::rfc3339")]
+    pub occurred_at: OffsetDateTime,
+    pub stop_id: Uuid,
+}
+
+/// Averages over the stretches between two full tanks that end in the period.
+/// Stretches that cannot be measured are left out.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Averages {
+    /// 12 months before `to`, or the date of the first stop when that is later.
+    /// `null`: no stop up to `to`.
+    #[schema(format = Date)]
+    pub from: Option<String>,
+    /// `today` as sent. Both dates are included.
+    #[schema(format = Date)]
+    pub to: String,
+    /// `false`: the stops do not reach back 12 months.
+    pub full_period: bool,
+    /// Of the measured stretches.
+    pub distance_km: String,
+    /// Measured stretches in the period.
+    pub segment_count: usize,
+    /// 2 decimals; `null` without a measured stretch.
+    pub l_per_100km: Option<String>,
+    /// In the vehicle's currency, 2 decimals; `null` without a measured stretch.
+    pub cost_per_100km: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecentCost {
+    /// Amount paid, in the vehicle's currency.
+    pub paid_total: String,
+    pub stop_count: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecentPrice {
+    pub stop_id: Uuid,
+    #[schema(format = Date)]
+    pub local_date: String,
+    /// The price at the pump, 3 decimals.
+    pub price_per_l: String,
+    pub currency: String,
+}
+
+/// A vehicle at a glance. Decimals are strings.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SummaryResponse {
+    /// ISO 4217 code of the vehicle.
+    pub currency: String,
+    /// All stops.
+    pub stop_count: usize,
+    /// The newest stop by `occurred_at`.
+    pub last_stop: Option<FuelStopResponse>,
+    pub last_odometer: Option<LastOdometer>,
+    /// The coupon of the newest stop that has one, in `last_coupon_currency`.
+    pub last_coupon_per_l: Option<String>,
+    pub last_coupon_currency: Option<String>,
+    pub averages: Averages,
+    /// The 30 days up to and including `today`.
+    pub last_30_days: RecentCost,
+    /// Up to 6 of the newest stops in the currency of the last stop, oldest
+    /// first.
+    pub recent_prices: Vec<RecentPrice>,
+}
+
+/// The stops of one calendar month (dates as entered).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthResponse {
+    /// `YYYY-MM`.
+    #[schema(example = "2026-12")]
+    pub month: String,
+    pub stop_count: i64,
+    /// Amount paid, in the vehicle's currency.
+    pub paid_total: String,
+}
+
+/// The same day a year earlier; 28 February for a leap day.
+fn year_before(date: Date) -> Date {
+    date.replace_year(date.year() - 1)
+        .unwrap_or_else(|_| date.saturating_sub(Duration::days(366)))
+}
+
+fn parse_today(typed: Option<&str>, now: OffsetDateTime) -> Result<Date, &'static str> {
+    let today = parse_date(typed.ok_or("required")?).ok_or("invalid")?;
+    if today < earliest_date() || today > (now + Duration::DAY).date() {
+        return Err("out_of_range");
+    }
+    Ok(today)
+}
+
+/// The dashboard's numbers for one vehicle.
+#[utoipa::path(
+    get,
+    path = "/vehicles/{vehicle_id}/summary",
+    tag = "fuel-stops",
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle"), SummaryQuery),
+    responses(
+        (status = 200, description = "The summary", body = SummaryResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`today`: `required`, `invalid`, `out_of_range`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn summary(
+    State(state): State<AppState>,
+    access: VehicleAccess<Read>,
+    query: Result<Query<SummaryQuery>, QueryRejection>,
+) -> Result<Json<SummaryResponse>, ApiError> {
+    let Query(query) = query.map_err(|_| ApiError::field("today", "invalid"))?;
+    let today = parse_today(query.today.as_deref(), OffsetDateTime::now_utc())
+        .map_err(|code| ApiError::field("today", code))?;
+
+    // One snapshot for all queries, so the parts of the answer belong together.
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?;
+    let currency = db::fuel_stops::vehicle_currency(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+    let facts: HashMap<Uuid, StopFacts> = db::fuel_stops::facts(&mut *tx, &access)
+        .await?
+        .into_iter()
+        .map(|facts| (facts.id, facts))
+        .collect();
+    let mut newest_first = sort_stops(&timeline);
+    newest_first.reverse();
+    let last_stop = match newest_first.first() {
+        Some(stop) => db::fuel_stops::get(&mut *tx, &access, stop.id).await?,
+        None => None,
+    };
+    tx.commit().await?;
+
+    let last_odometer = newest_first.iter().find_map(|stop| {
+        Some(LastOdometer {
+            odometer_km: decimal_text(stop.odometer_km?),
+            occurred_at: as_entered(stop.occurred_at, facts.get(&stop.id)?.utc_offset_minutes),
+            stop_id: stop.id,
+        })
+    });
+    let last_coupon = newest_first.iter().find_map(|stop| {
+        let facts = facts.get(&stop.id)?;
+        Some((facts.coupon_per_l?, facts.currency.clone()))
+    });
+    let mut recent_prices: Vec<RecentPrice> = newest_first
+        .iter()
+        .filter_map(|stop| Some((stop, facts.get(&stop.id)?)))
+        .filter(|(_, facts)| {
+            last_stop
+                .as_ref()
+                .is_some_and(|last| last.currency == facts.currency)
+        })
+        .take(RECENT_PRICES)
+        .map(|(stop, facts)| RecentPrice {
+            stop_id: stop.id,
+            local_date: date_text(stop.local_date),
+            price_per_l: facts.pump_price_per_l.to_string(),
+            currency: facts.currency.clone(),
+        })
+        .collect();
+    recent_prices.reverse();
+
+    let year_ago = year_before(today);
+    let first = timeline
+        .iter()
+        .map(|stop| stop.local_date)
+        .min()
+        .filter(|first| *first <= today);
+    let averages = period_summary(&timeline, Some(year_ago), Some(today));
+    let recent = period_summary(
+        &timeline,
+        Some(today.saturating_sub(Duration::days(RECENT_DAYS - 1))),
+        Some(today),
+    );
+    let consumption = last_stop
+        .as_ref()
+        .and_then(|stop| consumptions(&timeline).remove(&stop.id))
+        .unwrap_or(StopConsumption::None);
+
+    Ok(Json(SummaryResponse {
+        stop_count: timeline.len(),
+        last_stop: last_stop.map(|stop| FuelStopResponse::new(stop, consumption)),
+        last_odometer,
+        last_coupon_per_l: last_coupon
+            .as_ref()
+            .map(|(coupon, _)| decimal_text(*coupon)),
+        last_coupon_currency: last_coupon.map(|(_, currency)| currency),
+        averages: Averages {
+            from: first.map(|first| date_text(first.max(year_ago))),
+            to: date_text(today),
+            full_period: first.is_some_and(|first| first <= year_ago),
+            distance_km: decimal_text(averages.distance_km),
+            segment_count: averages.segment_count,
+            l_per_100km: averages.l_per_100km.map(|value| value.to_string()),
+            cost_per_100km: averages.cost_per_100km.map(|value| value.to_string()),
+        },
+        last_30_days: RecentCost {
+            paid_total: money(recent.cost_vehicle, &currency),
+            stop_count: recent.stop_count,
+        },
+        recent_prices,
+        currency,
+    }))
+}
+
+/// Number of stops and amount paid of every month with a stop, newest first.
+#[utoipa::path(
+    get,
+    path = "/vehicles/{vehicle_id}/fuel-stops/months",
+    tag = "fuel-stops",
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
+    responses(
+        (status = 200, description = "The months", body = Vec<MonthResponse>),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn months(
+    State(state): State<AppState>,
+    access: VehicleAccess<Read>,
+) -> Result<Json<Vec<MonthResponse>>, ApiError> {
+    let months = db::fuel_stops::months(&state.pool, &access).await?;
+    Ok(Json(
+        months
+            .into_iter()
+            .map(|month| MonthResponse {
+                paid_total: money(month.paid_total, &month.vehicle_currency),
+                month: month.month,
+                stop_count: month.stop_count,
+            })
+            .collect(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use time::format_description::well_known::Rfc3339;
+
+    use super::*;
+
+    fn date(text: &str) -> Date {
+        parse_date(text).unwrap()
+    }
+
+    #[test]
+    fn a_year_before() {
+        for (day, before) in [
+            ("2026-12-22", "2025-12-22"),
+            ("2028-02-29", "2027-02-28"),
+            ("2029-02-28", "2028-02-28"),
+        ] {
+            assert_eq!(year_before(date(day)), date(before));
+        }
+    }
+
+    #[test]
+    fn today_is_a_date_until_tomorrow() {
+        let now = OffsetDateTime::parse("2026-03-08T23:00:00Z", &Rfc3339).unwrap();
+        let parse = |typed| parse_today(Some(typed), now);
+        assert_eq!(parse_today(None, now), Err("required"));
+        assert_eq!(parse("2026-03-09"), Ok(date("2026-03-09")));
+        assert_eq!(parse("2026-03-10"), Err("out_of_range"));
+        assert_eq!(parse("1885-12-31"), Err("out_of_range"));
+        for typed in [
+            "",
+            "2026-3-8",
+            "2026-02-30",
+            "08.03.2026",
+            "2026-03-08T00:00:00Z",
+        ] {
+            assert_eq!(parse(typed), Err("invalid"), "{typed}");
+        }
+    }
+}

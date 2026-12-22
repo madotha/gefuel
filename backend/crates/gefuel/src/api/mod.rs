@@ -31,6 +31,7 @@ mod instance;
 mod invitations;
 pub mod me;
 mod oidc;
+mod summary;
 pub mod totp;
 mod users;
 mod vehicles;
@@ -113,6 +114,8 @@ fn authenticated() -> OpenApiRouter<AppState> {
             fuel_stops::remove
         ))
         .routes(routes!(fuel_stops::restore))
+        .routes(routes!(summary::months))
+        .routes(routes!(summary::summary))
 }
 
 /// Routes for instance admins, all under `/admin`.

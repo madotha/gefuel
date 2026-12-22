@@ -18,7 +18,7 @@
 				]
 			},
 			"periods": [
-				{ "from": null, "to": null, "expected": { "stop_count": 2, "volume_l": "82.000", "cost_vehicle": "164.000", "distance_km": "600.0", "segment_volume_l": "42.000", "segment_cost_vehicle": "84.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } }
+				{ "from": null, "to": null, "expected": { "stop_count": 2, "volume_l": "82.000", "cost_vehicle": "164.000", "segment_count": 1, "distance_km": "600.0", "segment_volume_l": "42.000", "segment_cost_vehicle": "84.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } }
 			]
 		},
 		{
@@ -53,7 +53,7 @@
 				]
 			},
 			"periods": [
-				{ "from": null, "to": null, "expected": { "stop_count": 1, "volume_l": "40.000", "cost_vehicle": "80.000", "distance_km": "0", "segment_volume_l": "0", "segment_cost_vehicle": "0", "l_per_100km": null, "cost_per_100km": null } }
+				{ "from": null, "to": null, "expected": { "stop_count": 1, "volume_l": "40.000", "cost_vehicle": "80.000", "segment_count": 0, "distance_km": "0", "segment_volume_l": "0", "segment_cost_vehicle": "0", "l_per_100km": null, "cost_per_100km": null } }
 			]
 		},
 		{
@@ -177,7 +177,7 @@
 				]
 			},
 			"periods": [
-				{ "from": null, "to": null, "expected": { "stop_count": 3, "volume_l": "102.000", "cost_vehicle": "204.000", "distance_km": "600.0", "segment_volume_l": "42.000", "segment_cost_vehicle": "84.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } }
+				{ "from": null, "to": null, "expected": { "stop_count": 3, "volume_l": "102.000", "cost_vehicle": "204.000", "segment_count": 1, "distance_km": "600.0", "segment_volume_l": "42.000", "segment_cost_vehicle": "84.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } }
 			]
 		},
 		{
@@ -330,7 +330,7 @@
 				]
 			},
 			"periods": [
-				{ "from": null, "to": null, "expected": { "stop_count": 2, "volume_l": "45.000", "cost_vehicle": "90.000", "distance_km": "0", "segment_volume_l": "0", "segment_cost_vehicle": "0", "l_per_100km": null, "cost_per_100km": null } }
+				{ "from": null, "to": null, "expected": { "stop_count": 2, "volume_l": "45.000", "cost_vehicle": "90.000", "segment_count": 0, "distance_km": "0", "segment_volume_l": "0", "segment_cost_vehicle": "0", "l_per_100km": null, "cost_per_100km": null } }
 			]
 		},
 		{
@@ -370,7 +370,7 @@
 				]
 			},
 			"periods": [
-				{ "from": null, "to": null, "expected": { "stop_count": 3, "volume_l": "150.000", "cost_vehicle": "300.000", "distance_km": "1500.0", "segment_volume_l": "110.000", "segment_cost_vehicle": "220.000", "l_per_100km": "7.33", "cost_per_100km": "14.67" } }
+				{ "from": null, "to": null, "expected": { "stop_count": 3, "volume_l": "150.000", "cost_vehicle": "300.000", "segment_count": 2, "distance_km": "1500.0", "segment_volume_l": "110.000", "segment_cost_vehicle": "220.000", "l_per_100km": "7.33", "cost_per_100km": "14.67" } }
 			]
 		},
 		{
@@ -390,10 +390,10 @@
 				]
 			},
 			"periods": [
-				{ "from": "2026-01-01", "to": "2026-01-31", "expected": { "stop_count": 1, "volume_l": "40.000", "cost_vehicle": "80.000", "distance_km": "0", "segment_volume_l": "0", "segment_cost_vehicle": "0", "l_per_100km": null, "cost_per_100km": null } },
-				{ "from": "2026-02-01", "to": "2026-02-28", "expected": { "stop_count": 1, "volume_l": "42.000", "cost_vehicle": "84.000", "distance_km": "600.0", "segment_volume_l": "42.000", "segment_cost_vehicle": "84.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } },
-				{ "from": "2026-02-01", "to": null, "expected": { "stop_count": 1, "volume_l": "42.000", "cost_vehicle": "84.000", "distance_km": "600.0", "segment_volume_l": "42.000", "segment_cost_vehicle": "84.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } },
-				{ "from": null, "to": "2026-01-31", "expected": { "stop_count": 1, "volume_l": "40.000", "cost_vehicle": "80.000", "distance_km": "0", "segment_volume_l": "0", "segment_cost_vehicle": "0", "l_per_100km": null, "cost_per_100km": null } }
+				{ "from": "2026-01-01", "to": "2026-01-31", "expected": { "stop_count": 1, "volume_l": "40.000", "cost_vehicle": "80.000", "segment_count": 0, "distance_km": "0", "segment_volume_l": "0", "segment_cost_vehicle": "0", "l_per_100km": null, "cost_per_100km": null } },
+				{ "from": "2026-02-01", "to": "2026-02-28", "expected": { "stop_count": 1, "volume_l": "42.000", "cost_vehicle": "84.000", "segment_count": 1, "distance_km": "600.0", "segment_volume_l": "42.000", "segment_cost_vehicle": "84.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } },
+				{ "from": "2026-02-01", "to": null, "expected": { "stop_count": 1, "volume_l": "42.000", "cost_vehicle": "84.000", "segment_count": 1, "distance_km": "600.0", "segment_volume_l": "42.000", "segment_cost_vehicle": "84.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } },
+				{ "from": null, "to": "2026-01-31", "expected": { "stop_count": 1, "volume_l": "40.000", "cost_vehicle": "80.000", "segment_count": 0, "distance_km": "0", "segment_volume_l": "0", "segment_cost_vehicle": "0", "l_per_100km": null, "cost_per_100km": null } }
 			]
 		},
 		{
@@ -416,7 +416,7 @@
 				]
 			},
 			"periods": [
-				{ "from": "2026-01-01", "to": "2026-01-31", "expected": { "stop_count": 3, "volume_l": "115.000", "cost_vehicle": "230.000", "distance_km": "500.0", "segment_volume_l": "35.000", "segment_cost_vehicle": "70.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } }
+				{ "from": "2026-01-01", "to": "2026-01-31", "expected": { "stop_count": 3, "volume_l": "115.000", "cost_vehicle": "230.000", "segment_count": 1, "distance_km": "500.0", "segment_volume_l": "35.000", "segment_cost_vehicle": "70.000", "l_per_100km": "7.00", "cost_per_100km": "14.00" } }
 			]
 		},
 		{
@@ -497,7 +497,7 @@
 				]
 			},
 			"periods": [
-				{ "from": null, "to": null, "expected": { "stop_count": 2, "volume_l": "70.000", "cost_vehicle": "137.620", "distance_km": "500.0", "segment_volume_l": "30.000", "segment_cost_vehicle": "57.620", "l_per_100km": "6.00", "cost_per_100km": "11.52" } }
+				{ "from": null, "to": null, "expected": { "stop_count": 2, "volume_l": "70.000", "cost_vehicle": "137.620", "segment_count": 1, "distance_km": "500.0", "segment_volume_l": "30.000", "segment_cost_vehicle": "57.620", "l_per_100km": "6.00", "cost_per_100km": "11.52" } }
 			]
 		}
 	]

@@ -399,7 +399,7 @@ fn parse_decimal(typed: Option<&str>, scale: usize) -> Result<Option<Decimal>, &
 }
 
 /// `YYYY-MM-DD`, nothing else.
-fn parse_date(typed: &str) -> Option<Date> {
+pub(super) fn parse_date(typed: &str) -> Option<Date> {
     let bytes = typed.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return None;

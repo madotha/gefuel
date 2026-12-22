@@ -2762,6 +2762,62 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops/months": {
+      "get": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "Number of stops and amount paid of every month with a stop, newest first.",
+        "operationId": "months",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The months",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MonthResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/fuel-stops/{stop_id}": {
       "get": {
         "tags": [
@@ -3374,6 +3430,79 @@
           }
         }
       }
+    },
+    "/api/v1/vehicles/{vehicle_id}/summary": {
+      "get": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "The dashboard's numbers for one vehicle.",
+        "operationId": "summary",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "today",
+            "in": "query",
+            "description": "The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`today`: `required`, `invalid`, `out_of_range`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3572,6 +3701,58 @@
         "properties": {
           "authorization_url": {
             "type": "string"
+          }
+        }
+      },
+      "Averages": {
+        "type": "object",
+        "description": "Averages over the stretches between two full tanks that end in the period.\nStretches that cannot be measured are left out.",
+        "required": [
+          "to",
+          "full_period",
+          "distance_km",
+          "segment_count"
+        ],
+        "properties": {
+          "cost_per_100km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In the vehicle's currency, 2 decimals; `null` without a measured stretch."
+          },
+          "distance_km": {
+            "type": "string",
+            "description": "Of the measured stretches."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "12 months before `to`, or the date of the first stop when that is later.\n`null`: no stop up to `to`."
+          },
+          "full_period": {
+            "type": "boolean",
+            "description": "`false`: the stops do not reach back 12 months."
+          },
+          "l_per_100km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "2 decimals; `null` without a measured stretch."
+          },
+          "segment_count": {
+            "type": "integer",
+            "description": "Measured stretches in the period.",
+            "minimum": 0
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "`today` as sent. Both dates are included."
           }
         }
       },
@@ -4318,6 +4499,29 @@
           "everyone"
         ]
       },
+      "LastOdometer": {
+        "type": "object",
+        "description": "The newest stop with a known odometer.",
+        "required": [
+          "odometer_km",
+          "occurred_at",
+          "stop_id"
+        ],
+        "properties": {
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With the offset it was entered in."
+          },
+          "odometer_km": {
+            "type": "string"
+          },
+          "stop_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "LinkReturn": {
         "type": "string",
         "description": "Where the app continues after linking.",
@@ -4452,6 +4656,30 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "MonthResponse": {
+        "type": "object",
+        "description": "The stops of one calendar month (dates as entered).",
+        "required": [
+          "month",
+          "stop_count",
+          "paid_total"
+        ],
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`.",
+            "example": "2026-12"
+          },
+          "paid_total": {
+            "type": "string",
+            "description": "Amount paid, in the vehicle's currency."
+          },
+          "stop_count": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -4655,6 +4883,49 @@
         },
         "additionalProperties": false
       },
+      "RecentCost": {
+        "type": "object",
+        "required": [
+          "paid_total",
+          "stop_count"
+        ],
+        "properties": {
+          "paid_total": {
+            "type": "string",
+            "description": "Amount paid, in the vehicle's currency."
+          },
+          "stop_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RecentPrice": {
+        "type": "object",
+        "required": [
+          "stop_id",
+          "local_date",
+          "price_per_l",
+          "currency"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "local_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "price_per_l": {
+            "type": "string",
+            "description": "The price at the pump, 3 decimals."
+          },
+          "stop_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "RecoveryCodes": {
         "type": "object",
         "description": "The recovery codes, shown once.",
@@ -4788,6 +5059,76 @@
           }
         },
         "additionalProperties": false
+      },
+      "SummaryResponse": {
+        "type": "object",
+        "description": "A vehicle at a glance. Decimals are strings.",
+        "required": [
+          "currency",
+          "stop_count",
+          "averages",
+          "last_30_days",
+          "recent_prices"
+        ],
+        "properties": {
+          "averages": {
+            "$ref": "#/components/schemas/Averages"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of the vehicle."
+          },
+          "last_30_days": {
+            "$ref": "#/components/schemas/RecentCost",
+            "description": "The 30 days up to and including `today`."
+          },
+          "last_coupon_currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_coupon_per_l": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The coupon of the newest stop that has one, in `last_coupon_currency`."
+          },
+          "last_odometer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastOdometer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_stop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FuelStopResponse",
+                "description": "The newest stop by `occurred_at`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recent_prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentPrice"
+            },
+            "description": "Up to 6 of the newest stops in the currency of the last stop, oldest\nfirst."
+          },
+          "stop_count": {
+            "type": "integer",
+            "description": "All stops.",
+            "minimum": 0
+          }
+        }
       },
       "TotpCode": {
         "type": "object",

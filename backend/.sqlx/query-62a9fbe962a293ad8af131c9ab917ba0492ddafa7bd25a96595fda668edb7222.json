@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT to_char(s.local_date, 'YYYY-MM') AS \"month!\", count(*) AS \"stop_count!\",\n                  sum(s.paid_total_vehicle) AS \"paid_total!\", c.currency AS \"vehicle_currency!\"\n           FROM fuel_stops s JOIN vehicles c ON c.id = s.vehicle_id\n           WHERE s.vehicle_id = $1 AND s.deleted_at IS NULL AND c.deleted_at IS NULL\n           GROUP BY 1, c.currency ORDER BY 1 DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "month!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "stop_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "paid_total!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "vehicle_currency!",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "currency"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "62a9fbe962a293ad8af131c9ab917ba0492ddafa7bd25a96595fda668edb7222"
+}
