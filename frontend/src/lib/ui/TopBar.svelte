@@ -92,6 +92,14 @@
 	/* Very large text on a narrow phone: the arrow alone, so what stands at the end keeps its room. The name
 	   stays for screen readers. */
 	@container (max-width: 15rem) {
+		.back:not(:last-child) {
+			justify-content: center;
+			width: var(--tap);
+			padding: 0;
+		}
+		.back ~ :global(button > svg:first-child) {
+			display: none;
+		}
 		.back:not(:last-child) span {
 			position: absolute;
 			width: 1px;

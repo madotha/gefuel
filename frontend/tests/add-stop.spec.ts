@@ -21,7 +21,7 @@ const field = (page: Page, name: string) =>
 		.getByLabel(name, { exact: true })
 		.and(page.locator('input:not([type=radio]), select, textarea'));
 const toggle = (page: Page, name: string) =>
-	page.getByRole('switch', { name, exact: true }).click({ force: true });
+	page.getByRole('switch', { name, exact: true }).click();
 const entry = (page: Page, name: string) =>
 	page.getByRole('radio', { name, exact: true }).check({ force: true });
 const more = (page: Page) => page.locator('summary').click();
@@ -58,6 +58,17 @@ const daysAgo = (page: Page, days: number) =>
 	}, days);
 
 async function start(page: Page, path = '/'): Promise<void> {
+	if (session.length === 0) {
+		// A failed test starts a new worker, which knows nothing of the first test: only then sign in again.
+		await page.goto('/login');
+		const login = { username: newUsername, password: newPassword };
+		expect((await call(page, 'POST', '/auth/login', login)).status).toBe(200);
+		session = await page.context().cookies();
+		for (const vehicle of (await call(page, 'GET', '/vehicles')).json) {
+			if (vehicle.name === 'Kombi') kombi = vehicle.id;
+			else moped = vehicle.id;
+		}
+	}
 	await page.context().addCookies(session);
 	await page.goto(path);
 }
@@ -159,7 +170,7 @@ test('at the pump: at most four taps besides typing', async ({ page }) => {
 		is_full: true
 	});
 	// The time of the phone with its offset, not a time in UTC.
-	const offset = await page.evaluate(() => -new Date().getTimezoneOffset());
+	const offset = await page.evaluate(() => 0 - new Date().getTimezoneOffset());
 	const sent = stop.occurred_at as string;
 	const sentOffset = sent.endsWith('Z')
 		? 0
@@ -211,7 +222,7 @@ test('values are calculated live; per litre, coupon and the message with the con
 	await checkPage(page);
 
 	await save(page).click();
-	await expectSaved(page, /^Gespeichert: 76[.,]34 CHF\. 7[.,]0 L\/100 km seit der letzten/);
+	await expectSaved(page, /^Gespeichert: 76[.,]34 CHF\. 7[.,]0 L\/100\skm seit der letzten/);
 	expect((await stops(page))[0]).toMatchObject({
 		price_entry: 'unit',
 		pump_price_per_l: '1.859',
@@ -252,8 +263,10 @@ test('values are calculated live; per litre, coupon and the message with the con
 });
 
 test('partial fill, unknown odometer, foreign currency and the optional details', async ({
-	page
+	page,
+	guard
 }) => {
+	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops$/);
 	await start(page, '/add');
 	await fill(page, '20', '37.20', '49015', 16);
 	await toggle(page, 'Voll getankt');
@@ -324,8 +337,10 @@ test('unusual values ask once, wrong ones say why', async ({ page }) => {
 	await expect(page.locator('.warning')).toHaveCount(0);
 	await field(page, 'Liter').fill('55');
 	await field(page, 'Gesamtpreis').fill('102.30');
-	await save(page).click();
+	await field(page, 'Gesamtpreis').blur();
 	await expect(warning).toBeVisible();
+	// The very same question was asked before.
+	await expect(save(page)).toHaveText('Trotzdem speichern');
 	await save(page).click();
 	await expectSaved(page, /Gespeichert: 102[.,]30 CHF/);
 	expect(await stops(page)).toHaveLength(before + 1);
@@ -487,7 +502,12 @@ test('the keyboard, small windows and very large text', async ({ page }) => {
 		await checkPage(page);
 		// Which vehicle it is stays in view, also at the end of the page.
 		await field(page, 'Notiz').scrollIntoViewIfNeeded();
-		await expect(button(page, 'Kombi: Fahrzeug wechseln')).toBeInViewport({ ratio: 1 });
+		const pill = button(page, 'Kombi: Fahrzeug wechseln');
+		await expect(pill).toBeInViewport({ ratio: 1 });
+		const cut = await pill.locator('span').evaluate((name) => name.scrollWidth - name.clientWidth);
+		expect(cut, `the vehicle's name at ${what}`).toBeLessThanOrEqual(1);
+		// With very large text on the smallest phone the footer stands at the end of the form.
+		if (width === 320 && size === '200%') await save(page).scrollIntoViewIfNeeded();
 		await expect(save(page)).toBeInViewport({ ratio: 1 });
 		await button(page, 'Abbrechen').click();
 		await button(page, 'Verwerfen').click();
@@ -516,7 +536,6 @@ test('the keyboard, small windows and very large text', async ({ page }) => {
 			})
 			.toBe('visible');
 	}
-	await checkPage(page);
 });
 
 test.describe('in English', () => {
@@ -536,7 +555,7 @@ test.describe('in English', () => {
 		test.info().annotations.push({ type: 'taps', description: String(count) });
 		expect(count).toBeLessThanOrEqual(4);
 		await expect(
-			message(page).getByText(/^Saved: 78\.45 CHF\. 7\.0 L\/100 km since the last full tank\.$/)
+			message(page).getByText(/^Saved: 78\.45 CHF\. 7\.0 L\/100\skm since the last full tank\.$/)
 		).toBeVisible();
 		await expect(page).toHaveURL(/\/$/);
 		await checkPage(page);

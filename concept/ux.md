@@ -27,6 +27,7 @@
   unknown, missing stop before this one, fuel type, station, tags, note. What is filled in or rejected there unfolds it.
 - The footer shows the calculated price per litre (or total) and the amount paid while typing, and the save button. It
   stands on the keyboard of the phone, then on one line, and never covers the field that is being typed in.
+  With very large text on a small phone it would hide the form: then it stands at the end of the form instead.
 - Hints and warnings appear when a field is left, not at every key. Errors stand at their fields, the first one gets the
   focus; an odometer that does not fit names the stops before and after it with date and reading.
 - The vehicle stays in the top bar while scrolling.

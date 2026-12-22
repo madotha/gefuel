@@ -124,6 +124,11 @@
 		text-align: end;
 		font-size: var(--number-field);
 	}
+	/* Inside: it covers neither the unit nor the text below. */
+	input:focus-visible {
+		outline-width: 2px;
+		outline-offset: -2px;
+	}
 	input[aria-invalid='true'] {
 		color: var(--danger);
 	}

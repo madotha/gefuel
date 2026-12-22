@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, tick, type Snippet } from 'svelte';
 	import { currentViewport, keyboardInset, keyboardOpen } from './keyboard.ts';
 
 	interface Computed {
@@ -19,9 +19,15 @@
 
 	let { main, side, children }: Props = $props();
 
+	const LOW_WINDOW = 500;
+	/** The largest part of the visible window the footer may take. */
+	const MOST = 0.45;
+
 	let footer: HTMLElement;
-	/** The on-screen keyboard is open: less room, so everything stands on one line. */
+	/** Little room (the keyboard is open, the phone lies on its side): everything stands on one line. */
 	let compact = $state(false);
+	/** Very large text on a small phone: a fixed footer would hide the form, so it stands at its end. */
+	let loose = $state(false);
 
 	/** The focused field never lies under the footer. */
 	function reveal() {
@@ -44,16 +50,21 @@
 		const follow = () => {
 			const viewport = currentViewport();
 			const opened = keyboardOpen(viewport) && !compact;
-			compact = keyboardOpen(viewport);
+			compact = keyboardOpen(viewport) || viewport.visualHeight < LOW_WINDOW;
 			footer.style.bottom = `${keyboardInset(viewport)}px`;
 			if (opened) later();
+			void tick().then(() => (loose = footer.offsetHeight > viewport.visualHeight * MOST));
 		};
 		follow();
+		// Also when the text gets larger.
+		const size = new ResizeObserver(follow);
+		size.observe(footer);
 		visual?.addEventListener('resize', follow);
 		visual?.addEventListener('scroll', follow);
 		document.addEventListener('focusin', later);
 		return () => {
 			cancelAnimationFrame(frame);
+			size.disconnect();
 			visual?.removeEventListener('resize', follow);
 			visual?.removeEventListener('scroll', follow);
 			document.removeEventListener('focusin', later);
@@ -63,7 +74,10 @@
 
 <!-- Stays at the bottom of the window, above the on-screen keyboard. The footer is sticky and
      comes last in the form, so it never covers the end of the page. -->
-<div bind:this={footer} class={['glass glass-footer footer', compact && 'compact']}>
+<div
+	bind:this={footer}
+	class={['glass glass-footer footer', compact && 'compact', loose && 'loose']}
+>
 	<div class="inner">
 		<div class="values" role="status">
 			<div>
@@ -108,6 +122,12 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.875rem;
+	}
+	.loose {
+		position: static;
+	}
+	.inner > :global(button) {
+		padding-inline: var(--space-3);
 	}
 	/* With the keyboard: one line, the values small next to the button. */
 	.compact {

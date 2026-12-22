@@ -5,10 +5,12 @@
 export function moveOnEnter(event: KeyboardEvent & { currentTarget: HTMLFormElement }): void {
 	const field = event.target;
 	if (event.key !== 'Enter' || event.isComposing || !(field instanceof HTMLInputElement)) return;
-	if (field.enterKeyHint === 'send') return;
+	// The attribute, not the property: some WebKit builds do not have that.
+	const hint = field.getAttribute('enterkeyhint');
+	if (hint === 'send') return;
 	event.preventDefault();
-	if (field.enterKeyHint !== 'next') {
-		if (field.enterKeyHint === 'done') field.blur();
+	if (hint !== 'next') {
+		if (hint === 'done') field.blur();
 		return;
 	}
 	const fields = [...event.currentTarget.querySelectorAll<HTMLInputElement>('input[enterkeyhint]')];
