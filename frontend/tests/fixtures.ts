@@ -41,9 +41,15 @@ export class Guard {
 			)
 				return;
 			// WebKit: a test that opens the next page while SvelteKit still preloads a style sheet
-			// cancels that load, and WebKit reports it as failed. A style sheet that is really
+			// or a script cancels that load, and WebKit reports it as failed. A file that is really
 			// missing still counts: as "Failed to load resource" below.
-			if (browserName === 'webkit' && /^Error: Unable to preload CSS for /.test(text)) return;
+			if (
+				browserName === 'webkit' &&
+				/^(Error: Unable to preload CSS for |TypeError: Importing a module script failed\.)/.test(
+					text
+				)
+			)
+				return;
 			// The browser logs every failed HTTP request as an error, e.g. the 401 of /me while
 			// signed out. Only the requests a test names are expected.
 			if (/^Failed to load resource/.test(text)) {
@@ -139,6 +145,11 @@ export async function expectTapTargets(page: Page): Promise<void> {
 
 /** axe on the current page: no serious or critical findings. */
 export async function expectAccessible(page: Page): Promise<void> {
+	// While something fades in, its colours are not the ones people read: wait until it stands.
+	// An animation that never ends would be a reason to look, so it runs into the test's timeout.
+	await page.evaluate(() =>
+		Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
+	);
 	const results = await new AxeBuilder({ page })
 		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
 		.analyze();
