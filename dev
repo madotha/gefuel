@@ -97,6 +97,8 @@ Checks
                   code) and the TypeScript types made from it
                   (frontend/src/lib/api/schema.d.ts); commit both
 
+  queue           Who has the build lock and who waits, since when (exit code 1: someone
+                  waits longer than DEV_QUEUE_WARN_MIN, default 30 minutes)
   clean           Remove this checkout's Rust build cache (frees disk; the next build is slower)
 
   help            Show this help
@@ -845,7 +847,7 @@ heavy_turn() {
   local other pid
   for other in "$HEAVY_QUEUE"/*; do
     [[ "$other" != "$1" ]] || return 0
-    pid="$(cat "$other" 2>/dev/null || true)"
+    pid="$(head -n 1 "$other" 2>/dev/null || true)"
     # No PID yet (just being written) or alive: it was here first.
     if [[ -e "$other" ]] && { [[ -z "$pid" ]] || kill -0 "$pid" 2>/dev/null; }; then return 1; fi
     rm -f "$other"
@@ -860,7 +862,7 @@ heavy_lock() {
   # First come, first served: a ticket per waiting command, named by its time.
   mkdir -p "$HEAVY_QUEUE"
   ticket="$HEAVY_QUEUE/$(printf '%011d-%08d' "$(date +%s)" "$$")"
-  echo "$$" >"$ticket"
+  printf '%s\n' "$$" "$1 ($ROOT)" >"$ticket"
   until heavy_turn "$ticket" && mkdir "$HEAVY_LOCK" 2>/dev/null; do
     holder="$(cat "$HEAVY_LOCK/pid" 2>/dev/null || true)"
     if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null && heavy_turn "$ticket"; then
@@ -897,6 +899,30 @@ check_disk() {
     exit 1
   fi
 }
+# ./dev queue: who has the build lock, who waits and since when. Exit code 1 when a
+# command has waited longer than DEV_QUEUE_WARN_MIN (default 30) minutes.
+heavy_status() {
+  local now other pid since minutes late=0 max
+  max="$(env_value DEV_QUEUE_WARN_MIN 30)"
+  now="$(date +%s)"
+  if [[ -d "$HEAVY_LOCK" ]]; then
+    pid="$(cat "$HEAVY_LOCK/pid" 2>/dev/null || true)"
+    echo "running: $(cat "$HEAVY_LOCK/label" 2>/dev/null || echo '?'), for $(ps -o etime= -p "${pid:-0}" 2>/dev/null | tr -d ' ' || true) (including its wait)"
+  else
+    echo "running: nothing"
+  fi
+  for other in "$HEAVY_QUEUE"/*; do
+    pid="$(head -n 1 "$other" 2>/dev/null || true)"
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null || continue
+    since="$(basename "$other")"
+    since="$((10#${since%%-*}))"
+    minutes=$(((now - since) / 60))
+    echo "waiting: $(sed -n 2p "$other"), ${minutes} min$( ((minutes < max)) || echo '  <-- TOO LONG')"
+    ((minutes < max)) || late=1
+  done
+  return "$late"
+}
+
 heavy_unlock() {
   [[ "$(cat "$HEAVY_LOCK/pid" 2>/dev/null)" == "$$" ]] && rm -rf "$HEAVY_LOCK"
   return 0
@@ -935,6 +961,7 @@ case "$cmd" in
     tty=(); [[ -t 0 && -t 1 ]] || tty=(-T)
     "${COMPOSE[@]}" exec ${tty[@]+"${tty[@]}"} db sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@"
     ;;
+  queue)  heavy_status ;;
   test)   test_all "$@" ;;
   check)  check_all ;;
   audit)  audit_all ;;
