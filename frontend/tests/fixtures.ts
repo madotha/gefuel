@@ -40,6 +40,10 @@ export class Guard {
 				/^(Refused to apply a stylesheet|CSP violation: style-src-elem blocked inline)/.test(text)
 			)
 				return;
+			// WebKit: a test that opens the next page while SvelteKit still preloads a style sheet
+			// cancels that load, and WebKit reports it as failed. A style sheet that is really
+			// missing still counts: as "Failed to load resource" below.
+			if (browserName === 'webkit' && /^Error: Unable to preload CSS for /.test(text)) return;
 			// The browser logs every failed HTTP request as an error, e.g. the 401 of /me while
 			// signed out. Only the requests a test names are expected.
 			if (/^Failed to load resource/.test(text)) {

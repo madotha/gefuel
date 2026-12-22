@@ -154,7 +154,10 @@ test('the dashboard from no stop to many', async ({ page, guard }) => {
 		await route.continue();
 	});
 	await page.reload();
-	await expect(page.getByRole('status')).toHaveText('Zahlen werden geladen');
+	// Not by role alone: the area for short messages is a status too.
+	await expect(page.getByRole('status').filter({ hasText: /^Zahlen werden geladen$/ })).toHaveCount(
+		1
+	);
 	await expect(hero(page)).toHaveCount(0);
 	expect(await page.getByRole('main').locator('.stack').first().innerText()).not.toContain('46.25');
 	expect(await boxes(page)).toEqual(loaded);
