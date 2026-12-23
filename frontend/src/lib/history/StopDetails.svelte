@@ -2,6 +2,7 @@
 	import type { FuelStop, Vehicle } from '#lib/api/client.ts';
 	import { formatDate, formatNumber, formatWallTime } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { WaitingStop } from '#lib/offline/provisional.ts';
 	import { localDate } from '#lib/stops/form.ts';
 	import { Cell, HeroCard, InfoCard, ListGroup } from '#lib/ui/index.ts';
 	import { fuelName } from '#lib/vehicles/vehicles.ts';
@@ -15,12 +16,22 @@
 
 	interface Props {
 		stop: FuelStop;
-		vehicle: Vehicle;
+		vehicle: Pick<Vehicle, 'name' | 'currency'>;
+		/** The stop waits on this device: what the numbers of this device can say. */
+		waiting?: WaitingStop;
 	}
 
-	let { stop, vehicle }: Props = $props();
+	let { stop, vehicle, waiting }: Props = $props();
 
-	const reason = $derived(noConsumption(stop));
+	const reason = $derived(
+		// What a refused stop holds may be wrong: no conclusions from it.
+		waiting?.entry.state === 'refused'
+			? null
+			: waiting && !waiting.measured && stop.is_full && stop.odometer_km
+				? { text: m.waiting_consumption_later() }
+				: noConsumption(stop)
+	);
+	const consumptionHint = $derived(waiting ? m.waiting_provisional() : m.detail_calculated());
 	const foreign = $derived(stop.currency !== vehicle.currency);
 	const money = (value: string) => `${formatExact(value)} ${stop.currency}`;
 	const calculated = (yes: boolean) => (yes ? m.detail_calculated() : undefined);
@@ -50,7 +61,7 @@
 		...(stop.consumption.l_per_100km
 			? [
 					{
-						label: m.detail_consumption(),
+						label: waiting ? m.waiting_consumption() : m.detail_consumption(),
 						value: formatConsumption(stop.consumption.l_per_100km),
 						unit: 'L/100'
 					}
@@ -79,7 +90,7 @@
 	{#if stop.consumption.l_per_100km}
 		<Cell
 			label={m.detail_consumption()}
-			hint={m.detail_calculated()}
+			hint={consumptionHint}
 			value={`${formatConsumption(stop.consumption.l_per_100km)} L/100 km`}
 		/>
 	{/if}
@@ -117,7 +128,9 @@
 			value={money(stop.paid_price_per_l)}
 		/>
 	{/if}
-	{#if foreign}
+	{#if foreign && waiting && !waiting.rated}
+		<Cell label={m.detail_rate()} value={m.waiting_rate_later()} />
+	{:else if foreign}
 		<Cell
 			label={m.detail_rate()}
 			hint={stop.fx_source === 'ecb' && stop.fx_rate_date

@@ -169,11 +169,28 @@ test('the dashboard from no stop to many', async ({ page, guard }) => {
 	await page.unroute(summaryRoute);
 	if (before) await page.setViewportSize(before);
 
-	// The server fails: no numbers at the start, the old ones with a hint later; "try again" helps.
+	// The server fails: the numbers of the last time with a hint, none if the device has none; "try again" helps.
 	guard.allowFailedLoad(summaryPath);
 	const fail = () => page.route(summaryRoute, (route) => route.fulfill({ status: 500, body: '' }));
 	const retry = page.getByRole('button', { name: 'Erneut versuchen', exact: true });
 	await fail();
+	await page.reload();
+	await expect(page.getByRole('alert')).toContainText('vielleicht nicht mehr aktuell');
+	await expect(hero(page)).toContainText('46.25');
+	await page.evaluate(
+		() =>
+			new Promise<void>((done) => {
+				const open = indexedDB.open('gefuel');
+				open.onsuccess = () => {
+					const clearing = open.result.transaction('cache', 'readwrite');
+					clearing.objectStore('cache').clear();
+					clearing.oncomplete = () => {
+						open.result.close();
+						done();
+					};
+				};
+			})
+	);
 	await page.reload();
 	await expect(page.getByRole('alert')).toContainText('Die Zahlen konnten nicht geladen werden.');
 	await expect(page.getByRole('main').locator('.hero, .tile')).toHaveCount(0);

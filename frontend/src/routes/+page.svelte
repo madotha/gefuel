@@ -5,6 +5,7 @@
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
 	import PricesRow from '#lib/prices/PricesRow.svelte';
+	import WaitingCard from '#lib/offline/WaitingCard.svelte';
 	import { pricesEnabled } from '#lib/prices/enabled.ts';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
@@ -36,6 +37,7 @@
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 
 		<div class="stack">
+			<WaitingCard />
 			{#if data.vehicles === null}
 				<Notice>{m.vehicles_load_failed()}</Notice>
 				<div><Button onclick={() => invalidateAll()}>{m.action_retry()}</Button></div>

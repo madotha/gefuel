@@ -1,13 +1,17 @@
 <script lang="ts">
 	import '../app.css';
 	import { untrack } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
+	import { invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { adoptAccount, followSystem } from '#lib/appearance/appearance.svelte.ts';
 	import { redirectFor, type Vehicle } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
+	import { stockUp } from '#lib/offline/cache.ts';
+	import { outbox } from '#lib/offline/outbox.svelte.ts';
+	import { reportText } from '#lib/offline/texts.ts';
+	import type { Report } from '#lib/offline/sync.ts';
 	import VehiclePicker from '#lib/vehicles/VehiclePicker.svelte';
 	import { accessChanges, ownChange } from '#lib/vehicles/access.ts';
 	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
@@ -55,6 +59,41 @@
 		if (userId !== undefined) dropDrafts(userId);
 	});
 
+	// The stops that wait on this device: sent for the account they belong to, and only while it is signed in.
+	$effect(() => {
+		const user = userId;
+		if (user !== undefined) return untrack(() => outbox.start(user, sent));
+	});
+
+	async function sent({ confirmed, refused, pause }: Report) {
+		const text = reportText(confirmed.length, refused.length);
+		if (text !== null) toast.show({ text, ms: 12_000 });
+		// Someone else is signed in by now: this tab must not go on as the old account.
+		if (pause === 'other-account') return refreshAll();
+		if (confirmed.length === 0) return;
+		void stopHistory.refresh();
+		// Not under an open form for a stored stop; the page loads again when it is left.
+		if (page.state.stop === undefined) await refreshAll();
+	}
+
+	// The copies for the next pump without reception.
+	$effect(() => {
+		const [user, vehicles, offline] = [userId, data.vehicles, data.offline];
+		if (user === undefined || vehicles === null || offline) return;
+		untrack(
+			() =>
+				void stockUp(
+					user,
+					vehicles.filter(canLog).map(({ id }) => id)
+				)
+		);
+	});
+
+	/** The app runs on what is stored: look whether the server can be reached again. */
+	function reconnect() {
+		if (data.offline && document.visibilityState === 'visible') void refreshAll();
+	}
+
 	// Signed out: nothing of the account stays in memory.
 	$effect(() => {
 		if (data.me === null) stopHistory.clear();
@@ -93,6 +132,9 @@
 		document.title = data.instance?.instance_name ?? m.app_name();
 	});
 </script>
+
+<svelte:window ononline={reconnect} />
+<svelte:document onvisibilitychange={reconnect} />
 
 <div class={{ 'with-nav': navigation }}>
 	{#if problem}

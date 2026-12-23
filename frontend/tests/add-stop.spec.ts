@@ -293,6 +293,23 @@ test('partial fill, unknown odometer, foreign currency and the optional details'
 	await field(page, 'Welcher Treibstoff? (optional)').fill('E85');
 	await checkPage(page);
 
+	// Which rate counts: these tests run with FX_PROVIDER=none (never a request to the ECB), so the answer with a rate
+	// is made up here. What the server answers is tested in backend/crates/gefuel/tests/exchange_rates.rs.
+	const currency = field(page, 'Währung');
+	const rates = '**/api/v1/exchange-rates?*';
+	await expect(page.getByText(/^Bitte gib den Kurs ein/)).toBeVisible();
+	await page.route(rates, (route) =>
+		route.fulfill({ json: { rate: '0.9412', rate_date: '2026-03-13', reason: null } })
+	);
+	await currency.fill('chf');
+	await currency.fill('eur');
+	await expect(page.getByText(/gilt der Kurs der EZB vom .*2026: 0[.,]9412\.$/)).toBeVisible();
+	await expect(page.getByText(/^Bezahlt: 28[.,]24 CHF$/)).toBeVisible();
+	await page.unroute(rates);
+	await currency.fill('chf');
+	await currency.fill('eur');
+	await expect(page.getByText(/^Bitte gib den Kurs ein/)).toBeVisible();
+
 	// Without a rate the server says so: at the field, which gets the focus.
 	await page.locator('summary').click();
 	await save(page).click();
@@ -376,7 +393,12 @@ test('an odometer that does not fit names the stops next to it', async ({ page, 
 	await expectHome(page);
 });
 
-test('a lost answer, then trying again: exactly one stop', async ({ page, guard }) => {
+// With storage the stop waits in the outbox instead (offline.spec.ts and src/lib/offline/sync.test.ts).
+test('a lost answer on a device without IndexedDB, then trying again: exactly one stop', async ({
+	page,
+	guard
+}) => {
+	await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops(\/[\w-]+)?$/);
 	await start(page, '/add');
 	const before = (await stops(page)).length;

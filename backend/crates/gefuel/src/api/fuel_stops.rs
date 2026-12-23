@@ -116,7 +116,7 @@ impl PaidEntryKind {
 pub enum FxSourceKind {
     /// The stop is in the vehicle's currency; the rate is 1.
     Same,
-    /// The ECB's euro reference rates (not available yet).
+    /// The ECB's euro reference rates, published on `fx_rate_date`.
     Ecb,
     /// Typed by the user.
     Manual,
@@ -347,7 +347,8 @@ pub struct CreateFuelStop {
     #[serde(default)]
     pub currency: Option<String>,
     /// Units of the vehicle's currency for 1 unit of `currency`, up to 8
-    /// decimals. Ignored when both are the same.
+    /// decimals. Ignored when both are the same. Left out: the ECB rate of the
+    /// stop's date (see `/exchange-rates`), if there is one.
     #[serde(default)]
     pub fx_rate: Option<String>,
     /// Only when it differs from the vehicle's.
@@ -407,6 +408,10 @@ pub struct UpdateFuelStop {
     /// where it came from.
     #[serde(default)]
     pub fx_rate: Option<String>,
+    /// Gives up the stored rate, also a typed one, for the ECB rate of the stop's
+    /// date. Not together with `fx_rate`. Left out: `false`.
+    #[serde(default)]
+    pub refresh_fx_rate: bool,
     #[serde(default)]
     pub fuel_type: Option<FuelType>,
     #[serde(default)]
@@ -883,12 +888,13 @@ impl Draft {
     }
 
     /// Adds the exchange rate: `kept` (an edit that leaves the rate alone),
-    /// else by the order of `resolve_fx`.
-    fn finish(self, vehicle_currency: &str, kept: Option<Fx>) -> Result<StopFields, ApiError> {
-        // The stored ECB rates join with the job that fetches them (M1 step
-        // 13); until then a foreign currency without a typed rate is answered
-        // with `fx_rate_required`.
-        let rates: &[EurRate] = &[];
+    /// else by the order of `resolve_fx` from the stored ECB `rates`.
+    fn finish(
+        self,
+        vehicle_currency: &str,
+        kept: Option<Fx>,
+        rates: &[EurRate],
+    ) -> Result<StopFields, ApiError> {
         let fx = match kept {
             Some(fx) => fx,
             None => resolve_fx(
@@ -940,6 +946,27 @@ impl Draft {
             note: self.note,
         })
     }
+}
+
+/// Has the ECB rates for a stop fetched if they are missing. Before the vehicle is
+/// locked, because it can take seconds; nothing is decided here, and a field that is
+/// wrong is reported later.
+async fn ensure_rates<R: Requirement>(
+    state: &AppState,
+    access: &VehicleAccess<R>,
+    currency: &str,
+    occurred_at: &str,
+) -> Result<(), ApiError> {
+    let Ok(at) = parse_occurred_at(occurred_at, OffsetDateTime::now_utc()) else {
+        return Ok(());
+    };
+    let vehicle_currency = db::fuel_stops::vehicle_currency(&state.pool, access).await?;
+    if currency::decimals(currency).is_some()
+        && vehicle_currency.is_some_and(|vehicle| vehicle != currency)
+    {
+        state.rates.ensure(&state.pool, at.date()).await?;
+    }
+    Ok(())
 }
 
 /// The names of the fields that differ (for the audit log; never values).
@@ -1125,6 +1152,7 @@ pub struct FuelStopQuery {
 #[utoipa::path(
     get,
     path = "/vehicles/{vehicle_id}/fuel-stops",
+    operation_id = "list_fuel_stops",
     tag = "fuel-stops",
     params(("vehicle_id" = Uuid, Path, description = "The vehicle"), FuelStopQuery),
     responses(
@@ -1197,6 +1225,7 @@ pub async fn list(
 #[utoipa::path(
     post,
     path = "/vehicles/{vehicle_id}/fuel-stops",
+    operation_id = "create_fuel_stop",
     tag = "fuel-stops",
     params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
     request_body = CreateFuelStop,
@@ -1220,6 +1249,9 @@ pub async fn create(
         Some(id) if id.get_version_num() == 7 && id.get_variant() == Variant::RFC4122 => id,
         Some(_) => return Err(ApiError::field("id", "invalid")),
     };
+    if let (None, Some(currency)) = (&body.fx_rate, &body.currency) {
+        ensure_rates(&state, &access, currency, &body.occurred_at).await?;
+    }
     let mut tx = state.pool.begin().await?;
     let vehicle_currency = lock_for_write(&mut tx, &access).await?;
     let draft = Typed::from(body).check(&vehicle_currency, OffsetDateTime::now_utc())?;
@@ -1231,7 +1263,15 @@ pub async fn create(
         let stop = load(&mut tx, &access, stop_id).await?;
         return Ok((StatusCode::OK, Json(stop)));
     }
-    let fields = draft.finish(&vehicle_currency, None)?;
+    let rates = state
+        .rates
+        .stored(
+            &mut tx,
+            [&draft.currency, &vehicle_currency],
+            draft.local_date(),
+        )
+        .await?;
+    let fields = draft.finish(&vehicle_currency, None, &rates)?;
     check_order(
         &mut tx,
         &access,
@@ -1254,6 +1294,7 @@ pub async fn create(
 #[utoipa::path(
     get,
     path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}",
+    operation_id = "show_fuel_stop",
     tag = "fuel-stops",
     params(
         ("vehicle_id" = Uuid, Path, description = "The vehicle"),
@@ -1277,10 +1318,12 @@ pub async fn show(
 /// Replaces the stop's fields (members and the owner, also stops others
 /// logged). The `version` must be the current one, else `409
 /// version_conflict` with the current stop in `current`. The exchange rate
-/// stays as it is unless another one is typed or the currency changes.
+/// stays as it is, also when the date changes, unless another one is typed,
+/// `refresh_fx_rate` is set or the currency changes.
 #[utoipa::path(
     put,
     path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}",
+    operation_id = "update_fuel_stop",
     tag = "fuel-stops",
     params(
         ("vehicle_id" = Uuid, Path, description = "The vehicle"),
@@ -1293,7 +1336,7 @@ pub async fn show(
         (status = 403, description = "`forbidden`: read-only members edit no stops", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such stop on this vehicle, or deleted", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 409, description = "`version_conflict`: changed in the meantime (`current` holds the stop as it is now); `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "As at creation", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "As at creation; `refresh_fx_rate`: `not_allowed` (together with `fx_rate`)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -1303,6 +1346,16 @@ pub async fn update(
     ApiJson(body): ApiJson<UpdateFuelStop>,
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let version = body.version;
+    let refresh = body.refresh_fx_rate;
+    if refresh && body.fx_rate.is_some() {
+        return Err(ApiError::field("refresh_fx_rate", "not_allowed"));
+    }
+    if body.fx_rate.is_none() {
+        let stored = db::fuel_stops::get(&state.pool, &access, stop_id).await?;
+        if stored.is_some_and(|stop| refresh || stop.currency != body.currency) {
+            ensure_rates(&state, &access, &body.currency, &body.occurred_at).await?;
+        }
+    }
     let mut tx = state.pool.begin().await?;
     let vehicle_currency = lock_for_write(&mut tx, &access).await?;
     let before = db::fuel_stops::get(&mut *tx, &access, stop_id)
@@ -1314,12 +1367,21 @@ pub async fn update(
         let current = serde_json::to_value(current).map_err(ApiError::internal)?;
         return Err(ApiError::VersionConflict(Box::new(current)));
     }
-    let kept = (draft.typed_rate.is_none() && draft.currency == before.currency).then(|| Fx {
-        rate: before.fx_rate,
-        source: fx_source(&before.fx_source),
-        rate_date: before.fx_rate_date,
-    });
-    let fields = draft.finish(&vehicle_currency, kept)?;
+    let kept =
+        (!refresh && draft.typed_rate.is_none() && draft.currency == before.currency).then(|| Fx {
+            rate: before.fx_rate,
+            source: fx_source(&before.fx_source),
+            rate_date: before.fx_rate_date,
+        });
+    let rates = state
+        .rates
+        .stored(
+            &mut tx,
+            [&draft.currency, &vehicle_currency],
+            draft.local_date(),
+        )
+        .await?;
+    let fields = draft.finish(&vehicle_currency, kept, &rates)?;
     let changed = changed_fields(&before, &fields);
     if !changed.is_empty() {
         check_order(
@@ -1350,6 +1412,7 @@ pub async fn update(
 #[utoipa::path(
     delete,
     path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}",
+    operation_id = "remove_fuel_stop",
     tag = "fuel-stops",
     params(
         ("vehicle_id" = Uuid, Path, description = "The vehicle"),

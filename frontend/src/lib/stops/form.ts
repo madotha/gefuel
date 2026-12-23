@@ -32,7 +32,10 @@ export interface StopValues {
 	/** `YYYY-MM-DDTHH:mm`, the clock on the wall. */
 	occurred_at: string;
 	currency: string;
+	/** Empty: the server finds it. */
 	fx_rate: string;
+	/** Editing: gives up the stored rate for the ECB's of the stop's date. */
+	fx_refresh: boolean;
 	/** Empty: calculated. */
 	paid_total: string;
 	missed_previous: boolean;
@@ -84,6 +87,7 @@ export const emptyStop = (currency: string, now: Date): StopValues => ({
 	occurred_at: localTime(now),
 	currency,
 	fx_rate: '',
+	fx_refresh: false,
 	paid_total: '',
 	missed_previous: false,
 	fuel_type: '',
@@ -95,8 +99,34 @@ export const emptyStop = (currency: string, now: Date): StopValues => ({
 	note: ''
 });
 
-/** A stored stop in the form (its time as it was entered). */
-export function valuesOfStop(stop: FuelStop): StopValues {
+/** What a stop and the request for one have in common. */
+type Typed = Pick<
+	FuelStop,
+	| 'volume_l'
+	| 'price_entry'
+	| 'is_full'
+	| 'occurred_at'
+	| 'missed_previous'
+	| 'fuel_type'
+	| 'fuel_type_other'
+	| 'station_name'
+	| 'station_lat'
+	| 'station_lon'
+	| 'tags'
+	| 'note'
+	| 'odometer_km'
+	| 'coupon_per_l'
+	| 'currency'
+> & {
+	pump_total?: string | null;
+	pump_price_per_l?: string | null;
+	/** Only a typed one. */
+	paid_total?: string | null;
+	/** Only a typed one. */
+	fx_rate?: string | null;
+};
+
+function valuesOf(stop: Typed): StopValues {
 	const number = (value: string | null | undefined) => (value ? editableNumber(value) : '');
 	return {
 		volume_l: number(stop.volume_l),
@@ -110,8 +140,9 @@ export function valuesOfStop(stop: FuelStop): StopValues {
 		coupon_per_l: number(stop.coupon_per_l),
 		occurred_at: stop.occurred_at.slice(0, 16),
 		currency: stop.currency,
-		fx_rate: stop.fx_source === 'manual' ? number(stop.fx_rate) : '',
-		paid_total: stop.paid_entry === 'typed' ? number(stop.paid_total) : '',
+		fx_rate: number(stop.fx_rate),
+		fx_refresh: false,
+		paid_total: number(stop.paid_total),
 		missed_previous: stop.missed_previous,
 		fuel_type: stop.fuel_type ?? '',
 		fuel_type_other: stop.fuel_type_other ?? '',
@@ -122,6 +153,24 @@ export function valuesOfStop(stop: FuelStop): StopValues {
 		note: stop.note ?? ''
 	};
 }
+
+/** A stored stop in the form (its time as it was entered). */
+export const valuesOfStop = (stop: FuelStop): StopValues =>
+	valuesOf({
+		...stop,
+		fx_rate: stop.fx_source === 'manual' ? stop.fx_rate : null,
+		paid_total: stop.paid_entry === 'typed' ? stop.paid_total : null
+	});
+
+/** The request for a stop, back in the form: saved again without a change it is the same request. */
+export const valuesOfBody = (body: CreateFuelStop, vehicleCurrency: string): StopValues =>
+	valuesOf({
+		...body,
+		currency: body.currency ?? vehicleCurrency,
+		is_full: body.is_full ?? true,
+		missed_previous: body.missed_previous ?? false,
+		tags: body.tags ?? []
+	});
 
 /** Whether anything differs from what the form started with. */
 export const isTouched = (values: StopValues, start: StopValues): boolean =>
@@ -152,7 +201,7 @@ export interface Preview {
 	pricePerL: string;
 	/** Null while the coupon or the typed amount cannot be used. */
 	paid: string | null;
-	/** `paid` in the vehicle's currency; only for another currency with a typed rate. */
+	/** `paid` in the vehicle's currency; only for another currency with a rate in the form. */
 	paidVehicle: string | null;
 }
 

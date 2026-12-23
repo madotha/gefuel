@@ -6,7 +6,7 @@
 use std::{str::FromStr, sync::LazyLock, time::Duration};
 
 use sqlx::{
-    PgPool,
+    PgConnection, PgPool,
     migrate::Migrator,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
@@ -69,13 +69,57 @@ pub async fn ping(pool: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Jobs that never run twice at once, however many instances of the app share the
+/// database. The numbers are the keys of PostgreSQL advisory locks: never reuse one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobLock {
+    Purge = 1,
+    ExchangeRates = 2,
+}
+
+/// First half of the advisory lock keys of the jobs ("GFUL"), apart from sqlx's own lock.
+const JOB_LOCKS: i32 = 0x4746_554C;
+
+/// Takes the job's lock until the transaction ends, however it ends. False: another
+/// instance has it.
+pub async fn try_job_lock(conn: &mut PgConnection, lock: JobLock) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT pg_try_advisory_xact_lock($1, $2) AS "taken!""#,
+        JOB_LOCKS,
+        lock as i32,
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// A database error for the log, without anything of a row: the message of
+/// PostgreSQL can quote values, its code and the constraint's name cannot.
+#[must_use]
+pub fn error_for_log(error: &sqlx::Error) -> String {
+    match error {
+        sqlx::Error::Database(error) => format!(
+            "database error {} {}",
+            error.code().unwrap_or_default(),
+            error.constraint().unwrap_or_default()
+        )
+        .trim_end()
+        .to_owned(),
+        sqlx::Error::PoolTimedOut => "no database connection was free in time".to_owned(),
+        sqlx::Error::Io(error) => format!("database connection: {}", error.kind()),
+        _ => "database error".to_owned(),
+    }
+}
+
 pub mod audit;
+pub mod exchange_rates;
+pub mod export;
 pub mod fuel_stops;
 pub mod instance;
 pub mod invitations;
 pub mod login_failures;
 pub mod members;
 pub mod oidc;
+pub mod purge;
 pub mod sessions;
 pub mod totp;
 pub mod users;

@@ -24,6 +24,8 @@ use crate::{
 
 mod admin;
 mod auth_routes;
+mod exchange_rates;
+mod export;
 pub mod extract;
 mod fuel_stops;
 mod health;
@@ -57,6 +59,7 @@ mod vehicles;
         (name = "invitations", description = "Invitation links: to the instance (a new person creates an account) or to a vehicle"),
         (name = "vehicles", description = "The user's vehicles (owned or shared) and their plates; access per vehicle role"),
         (name = "fuel-stops", description = "The fuel stops of a vehicle, with the consumption each full stop closes"),
+        (name = "export", description = "Downloads: the CSV of one vehicle and the JSON backup of the signed-in user (no-store, as attachments)"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
 )]
@@ -127,9 +130,12 @@ fn authenticated() -> OpenApiRouter<AppState> {
             fuel_stops::remove
         ))
         .routes(routes!(fuel_stops::restore))
+        .routes(routes!(exchange_rates::show))
         .routes(routes!(summary::months))
         .routes(routes!(stations::list))
         .routes(routes!(summary::summary))
+        .routes(routes!(export::vehicle_csv))
+        .routes(routes!(export::backup))
 }
 
 /// Routes for instance admins, all under `/admin`.

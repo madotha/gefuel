@@ -30,7 +30,7 @@ export default defineConfig({
 		baseURL,
 		// German is the default language; the browser asks for it.
 		locale: 'de-CH',
-		// A service worker hides requests from page.route(); only tests/pwa.spec.ts allows it.
+		// A service worker hides requests from page.route(); only pwa and offline allow it.
 		serviceWorkers: 'block',
 		trace: 'retain-on-failure',
 		screenshot: 'only-on-failure'

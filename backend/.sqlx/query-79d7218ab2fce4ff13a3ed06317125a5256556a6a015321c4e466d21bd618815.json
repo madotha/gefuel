@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO exchange_rates AS known (rate_date, currency, eur_rate)\n         SELECT * FROM unnest($1::date[], $2::text[], $3::numeric[])\n         ON CONFLICT (rate_date, currency) DO UPDATE\n             SET eur_rate = EXCLUDED.eur_rate, fetched_at = now()\n             WHERE known.eur_rate <> EXCLUDED.eur_rate",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "DateArray",
+        "TextArray",
+        "NumericArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "79d7218ab2fce4ff13a3ed06317125a5256556a6a015321c4e466d21bd618815"
+}

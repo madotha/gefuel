@@ -5,6 +5,8 @@
 	import { page } from '$app/state';
 	import { api, failureOf, redirectFor, type Plate } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
+	import ExportRow from '#lib/export/ExportRow.svelte';
+	import { csvPath } from '#lib/export/download.ts';
 	import Sharing from '#lib/sharing/Sharing.svelte';
 	import { ownChange } from '#lib/vehicles/access.ts';
 	import VehicleEditor from '#lib/vehicles/VehicleEditor.svelte';
@@ -234,6 +236,15 @@
 			{/if}
 
 			<Sharing {vehicle} me={data.me} onleft={leaveFor} />
+
+			<ListGroup header={m.export_section()} footer={m.export_csv_footer()}>
+				<ExportRow
+					label={m.export_csv_label()}
+					hint={m.export_csv_hint()}
+					path={csvPath(vehicle.id)}
+					fallbackName="gefuel-vehicle.csv"
+				/>
+			</ListGroup>
 
 			<div class="end">
 				{#if !isDefault}

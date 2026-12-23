@@ -880,6 +880,7 @@ test('members and read-only members see a shared vehicle without the owner’s c
 		await expect(page.getByRole('main').getByRole('button')).toHaveText([
 			'Zurück',
 			'Fahrzeug verlassen',
+			/^\s*Tankstopps als CSV exportieren/,
 			'Als Standardfahrzeug verwenden'
 		]);
 		await checkPage(page);

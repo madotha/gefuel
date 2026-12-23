@@ -882,6 +882,7 @@ pub struct SingleSignOn {
 #[utoipa::path(
     get,
     path = "/me/oidc",
+    operation_id = "me_oidc_status",
     tag = "me",
     responses(
         (status = 200, description = "Single sign-on of the account", body = SingleSignOn),

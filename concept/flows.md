@@ -13,15 +13,21 @@
   reached, the most visited first, so a frequent one is two taps (the field, the station). Typing narrows the list; one
   tap takes over the name and the place saved with it. On a shared vehicle everyone sees the same stations, because
   they come from all the stops of the vehicle.
+- "Nearby" (from 0.4.0) stands first in that list: one tap asks for the location, once, and the vehicle's own stations come
+  sorted by distance. For a new station the name is typed and the place is saved with the stop, so the station is known
+  the next time.
 - Everything else is optional and folded away as "More details".
+- Another currency than the vehicle's: the exchange rate may stay empty. The form says which ECB rate of which day will be
+  used and what was paid in the vehicle's currency; a typed rate always counts instead. Without a rate (none published,
+  the ECB cannot be reached, switched off) the form says why and asks for one.
 - Something unusual (more than the tank holds, a price far from the last one, a large jump of the odometer, an unlikely
   consumption) is said in the form; saving asks once and never refuses because of it.
 - Save: the dashboard with the new stop, and a short message with the consumption since the last full tank, or why there
   is none yet.
 - Target: as fast as possible, taps are counted and minimised: at most 4 besides typing (add, two times "next", save);
   a station from the list takes two more.
-- No connection, or no answer: what was typed stays in the form and on the device, also when the app is closed. Trying
-  again never saves the stop twice. A form left with the back gesture is there again next time, with a note and
+- No connection, or no answer within 10 seconds: the stop is saved on the device and synced later (see "Offline"); it is
+  never saved twice. A form left with the back gesture is there again next time, with a note and
   "Discard"; "Cancel" asks before it discards. Signing out removes it.
 
 ## Edit or delete a stop
@@ -35,6 +41,8 @@
 - Editing shows every field, also the date, "odometer unknown" and "missed previous stop". The station can be picked
   from the list as when logging; "Use my location" adds the station's coordinates; the app asks for the location only
   on that tap. Leaving with unsaved changes asks first.
+- The exchange rate stays as saved, also when the date changes; then a button offers the rate of the new date. Emptying a
+  typed rate takes the ECB rate instead.
 - Deleting asks nothing: the history opens with a message that offers "Undo" for 10 seconds. If the stop no longer fits
   between its neighbours, the message says so and names them; the stop stays deleted.
 - Members edit and delete every stop of a shared vehicle, not only their own.
@@ -73,5 +81,15 @@
 
 ## Offline
 
-- Without network a stop can still be entered.
-- It shows as "not synced yet" (icon in history and detail view) and is synced at the next online session in the app.
+- The app opens without a network as the person who used it last, with the numbers and stops of the last time. A stop can be
+  entered as always, for every vehicle one may log stops for; the last odometer reading, the stations and "Nearby" work.
+- After saving, the message says that the stop is on this device and is synced later.
+- It shows as "not synced yet" (icon in history and detail view, a count on the dashboard) and is synced by itself at the
+  next online session in the app, or with "Sync now".
+- A stop the server refuses stays, marked "please check": the dashboard lists it with the reason (the odometer does not fit, no
+  exchange rate, the vehicle is gone or may only be viewed). The user corrects it, also to another vehicle, or discards it,
+  which asks first.
+- Changing or deleting stops needs a connection; a waiting stop can be changed once it is synced.
+- Signed out by the server meanwhile: the stops wait until the same person has signed in again on this device. Signing out
+  oneself with waiting stops warns first; they stay on the device, and no other account sees them.
+- A device that cannot store anything (private window, no space) says so instead of calling the stop saved.

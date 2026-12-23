@@ -123,6 +123,8 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-}
       OIDC_SIGNUP: ${OIDC_SIGNUP:-}
+      # Automatic exchange rates: ecb (default) or none; see .env.example.
+      FX_PROVIDER: ${FX_PROVIDER:-}
     volumes:
       - ./secrets:/secrets
     ports:

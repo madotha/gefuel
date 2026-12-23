@@ -1,14 +1,20 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { api, type Station } from '#lib/api/client.ts';
+	import { page } from '$app/state';
+	import type { Station } from '#lib/api/client.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { TextField } from '#lib/ui/index.ts';
+	import { stationsOf } from '#lib/offline/cache.ts';
+	import { problemText } from '#lib/history/position.ts';
+	import { Button, Icon, TextField } from '#lib/ui/index.ts';
+	import { distanceText, judge } from './nearby.ts';
+	import type { Nearby } from './nearby.svelte.ts';
 	import { countText, nameKey, pick, SUGGESTIONS, typeName, visitsText } from './stations.ts';
 
 	/**
 	 * The station's name as a combobox: the most visited stations of the vehicle stand below it as soon as it is reached,
 	 * typing narrows them down, and one tap takes over the name and its place. Without an answer from the server it is a
-	 * plain text field.
+	 * plain text field. With `nearby` a button stands above the list: it asks for the location and shows the stations by
+	 * distance instead, and a name typed after that gets the phone's place.
 	 */
 	interface Props {
 		vehicleId: string;
@@ -21,6 +27,10 @@
 		 * station's: only a picked station's place goes with its name. Else every place is a station's.
 		 */
 		own?: boolean;
+		/** The search for stations nearby; left out, there is none (editing). */
+		nearby?: Nearby;
+		/** The stop's time as typed: the phone's place counts only for a stop from about now. */
+		occurredAt?: string;
 		error?: string;
 	}
 
@@ -30,6 +40,8 @@
 		lat = $bindable(),
 		lon = $bindable(),
 		own = false,
+		nearby,
+		occurredAt = '',
 		error
 	}: Props = $props();
 
@@ -39,14 +51,30 @@
 	let active = $state(-1);
 	let announced = $state('');
 	let wrapper: HTMLDivElement;
-	let list = $state<HTMLUListElement>();
+	let panel = $state<HTMLDivElement>();
 	let answered = 0;
 	/** The height of the footer, so the list scrolls to stand above it. */
 	let clearance = $state(0);
 	let typing: ReturnType<typeof setTimeout> | undefined;
 	let leaving: ReturnType<typeof setTimeout> | undefined;
 
-	const shown = $derived(open && found.length > 0);
+	/** What the list shows: the answer of "Nearby", else the most visited or what fits the typed name. */
+	const near = $derived(nearby?.result?.stations);
+	const stations = $derived(near ? near.map(({ station }) => station) : found);
+	const shown = $derived(open && stations.length > 0);
+	/** The coordinates are the phone's. */
+	const phones = $derived(lat !== '' && lon !== '' && (nearby?.holds(lat, lon) ?? false));
+	/** The button; not needed any more once the phone's place goes with the name. */
+	const button = $derived(open && !phones && (nearby?.offered ?? false));
+	const popup = $derived(shown || button);
+	const verdict = $derived(nearby?.place ? judge(nearby.place, occurredAt) : null);
+	const hint = $derived.by(() => {
+		if (lat && lon) return phones || !popup ? m.station_pin() : undefined;
+		if (name.trim() === '' || verdict === null || verdict === 'ok') return undefined;
+		return verdict === 'time'
+			? m.station_nearby_only_name_time()
+			: m.station_nearby_only_name_inexact();
+	});
 	const input = () => wrapper.querySelector('input');
 
 	// Where the coordinates came from: they stay while the name is still that station's.
@@ -60,27 +88,114 @@
 				pinnedAt = '';
 			} else if (at !== pinnedAt) {
 				// Not picked now: from a draft (a picked one), or from a stored stop or the device's location.
-				pinnedAs = own ? null : nameKey(name);
+				pinnedAs = own || nearby?.holds(lat, lon) ? null : nameKey(name);
 				pinnedAt = at;
 			}
 		});
 	});
 
+	const keyOf = ({ name, lat, lon }: Station) => `${name}|${lat}|${lon}`;
+
 	async function load(query: string) {
 		const mine = ++answered;
+		const before = found[active];
 		try {
-			const stations = await api.stations(vehicleId, query, SUGGESTIONS);
+			const answer = await stationsOf(page.data.me?.id, vehicleId, query, SUGGESTIONS);
 			if (mine !== answered) return;
-			found = stations;
+			found = answer;
 		} catch {
 			if (mine !== answered) return;
 			found = [];
 		}
-		active = -1;
-		if (open && found.length > 0) {
-			announced = countText(found.length);
-			await reveal();
+		// The stations nearby are on the screen meanwhile.
+		if (nearby?.result) return;
+		// The keys may have been quicker than the answer: the same station stays marked.
+		active = before ? found.findIndex((station) => keyOf(station) === keyOf(before)) : -1;
+		if (shown && !nearby?.problem) announced = countText(found.length);
+		if (popup) await reveal();
+	}
+
+	/** The phone's place goes with a typed name, or not (any more): the name, the time or the location changed. */
+	function follow() {
+		const place = nearby?.place;
+		if (!place) return;
+		if (phones && verdict !== 'ok') {
+			lat = '';
+			lon = '';
+			announced = m.station_nearby_only_name();
+		} else if (!lat && name.trim() !== '' && verdict === 'ok') {
+			lat = place.lat;
+			lon = place.lon;
+			announced = m.station_pin();
 		}
+	}
+
+	// Only when the time changes: a restored stop that was sent before is sent again as it was.
+	let judgedAt = untrack(() => occurredAt);
+	$effect(() => {
+		if (occurredAt === judgedAt) return;
+		judgedAt = occurredAt;
+		untrack(follow);
+	});
+
+	async function search() {
+		if (!nearby || nearby.searching) return;
+		// The keys work in the field, and the button goes once it is not needed.
+		focusQuietly();
+		const before = name;
+		announced = m.location_searching();
+		if (!(await nearby.search(vehicleId))) return;
+		active = -1;
+		follow();
+		if (!open) return;
+		const { problem, result } = nearby;
+		if (!problem && !result && !wrapper.contains(document.activeElement)) {
+			// Something was typed meanwhile, and the field was left.
+			close();
+			return;
+		}
+		if (problem) {
+			announced = problemText(problem);
+			if (name === before) void load('');
+		}
+		if (result) announced = phones ? `${resultText()} ${m.station_pin()}` : resultText();
+		await reveal();
+	}
+
+	/** The answer of "Nearby" for a screen reader; the same is on the screen. */
+	function resultText(): string {
+		const count = near?.length ?? 0;
+		if (count === 1) return m.station_nearby_count_one();
+		if (count > 1) return m.station_nearby_count({ count: String(count) });
+		return emptyText();
+	}
+	function emptyText(): string {
+		const text = nearby?.result?.failed ? m.station_nearby_failed() : m.station_nearby_none();
+		return phones ? text : `${text} ${typeText()}`;
+	}
+	function typeText(): string {
+		if (verdict === 'inexact') return m.station_nearby_inexact();
+		if (verdict === 'time') return m.station_nearby_time();
+		return near?.length ? m.station_nearby_other() : m.station_nearby_type();
+	}
+
+	/** The phone's place is not to be saved: it is forgotten, the name stays. */
+	function unpin() {
+		const focused = wrapper.contains(document.activeElement);
+		nearby?.forget();
+		lat = '';
+		lon = '';
+		announced = m.station_nearby_only_name();
+		// The button is gone: whoever used it with the keyboard goes on in the field.
+		if (focused) focusQuietly();
+	}
+
+	/** Into the field without opening the list. */
+	let quiet = false;
+	function focusQuietly() {
+		quiet = true;
+		input()?.focus({ preventScroll: true });
+		quiet = false;
 	}
 
 	/** Below the footer's top edge nothing can be read: the list stands above it, and the field stays in view. */
@@ -89,7 +204,14 @@
 		const footer = document.querySelector<HTMLElement>('.footer');
 		clearance = footer ? footer.offsetHeight + 8 : 0;
 		await tick();
-		list?.scrollIntoView({ block: 'nearest' });
+		intoView();
+		// WebKit forgets a scroll position that is set while the page still grows: once more when it is drawn.
+		requestAnimationFrame(intoView);
+	}
+
+	function intoView() {
+		if (!open || !panel) return;
+		panel.scrollIntoView({ block: 'nearest' });
 		const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
 		// A list taller than the room: its start with the field counts more than its end, which scrolls into view.
 		if (wrapper.getBoundingClientRect().top < top) wrapper.scrollIntoView({ block: 'start' });
@@ -108,15 +230,34 @@
 
 	function reached() {
 		clearTimeout(leaving);
-		if (open) return;
+		if (open || quiet) return;
 		open = true;
 		// The most visited, whatever is in the field: to change a station is to choose another one.
 		void load('');
+		// An answer of "Nearby" that came while the list was closed.
+		if (nearby?.result) {
+			announced = resultText();
+			void reveal();
+		}
 	}
 
 	function left(event: FocusEvent) {
 		if (event.relatedTarget instanceof Node && wrapper.contains(event.relatedTarget)) return;
 		// A tap on a suggestion may blur the field a moment before it clicks.
+		leaving = setTimeout(() => {
+			// The browser's question for the location may take the focus: the list waits for the answer.
+			const at = document.activeElement;
+			if (nearby?.searching && (at === null || at === document.body || wrapper.contains(at)))
+				return;
+			close();
+		}, 150);
+	}
+
+	/** A tap elsewhere while the list is open without the focus (after the browser's question). */
+	function elsewhere(event: PointerEvent) {
+		if (!open || wrapper.contains(document.activeElement)) return;
+		if (event.target instanceof Node && wrapper.contains(event.target)) return;
+		// After the click: closing moves the page.
 		leaving = setTimeout(close, 150);
 	}
 
@@ -125,6 +266,7 @@
 		open = false;
 		active = -1;
 		answered += 1;
+		nearby?.seen();
 	}
 
 	function typed(event: Event & { currentTarget: HTMLInputElement }) {
@@ -136,12 +278,17 @@
 		name = next.station_name;
 		lat = next.station_lat;
 		lon = next.station_lon;
+		nearby?.typed();
+		follow();
+		active = -1;
 		open = true;
 		clearTimeout(typing);
 		typing = setTimeout(() => void load(name), 150);
 	}
 
 	function choose(station: Station) {
+		// Its own place counts, not the phone's, also when the phone is still looking.
+		nearby?.forget();
 		const next = pick(station);
 		name = next.station_name;
 		lat = next.station_lat;
@@ -163,14 +310,14 @@
 			event.stopPropagation();
 			close();
 		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-			if (found.length === 0) return;
+			if (stations.length === 0) return;
 			event.preventDefault();
 			if (!open) {
 				open = true;
-				active = event.key === 'ArrowDown' ? 0 : found.length - 1;
+				active = event.key === 'ArrowDown' ? 0 : stations.length - 1;
 				return;
 			}
-			const last = found.length - 1;
+			const last = stations.length - 1;
 			active =
 				event.key === 'ArrowDown'
 					? active >= last
@@ -182,8 +329,15 @@
 		} else if (event.key === 'Enter' && shown && active >= 0) {
 			event.preventDefault();
 			event.stopPropagation();
-			choose(found[active]);
+			choose(stations[active]);
 		}
+	}
+
+	/** On the button above the list: back into the field, where the keys for the list are. */
+	function buttonKeys(event: KeyboardEvent) {
+		if (!['Escape', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+		focusQuietly();
+		keys(event);
 	}
 
 	const selected = (station: Station) =>
@@ -192,6 +346,8 @@
 		(station.lon ?? '') === lon;
 </script>
 
+<svelte:window onpointerup={elsewhere} />
+
 <div class="station" bind:this={wrapper} onfocusin={() => clearTimeout(leaving)} onfocusout={left}>
 	<TextField
 		label={m.stop_station()}
@@ -199,7 +355,7 @@
 		maxlength={100}
 		autocomplete="off"
 		enterkeyhint="done"
-		hint={lat && lon && !shown ? m.station_pin() : undefined}
+		{hint}
 		{error}
 		role="combobox"
 		aria-autocomplete="list"
@@ -211,31 +367,58 @@
 		oninput={typed}
 		onkeydown={keys}
 	/>
-	{#if shown}
-		<ul
-			id="{id}-list"
-			class="list"
-			style:scroll-margin-bottom="{clearance}px"
-			role="listbox"
-			aria-label={m.station_suggestions()}
-			bind:this={list}
-		>
-			{#each found as station, index (`${station.name}|${station.lat}|${station.lon}`)}
-				<!-- Keys: the field keeps the focus and has them. A tap needs no key. -->
-				<!-- svelte-ignore a11y_click_events_have_key_events -->
-				<li
-					id="{id}-option-{index}"
-					role="option"
-					aria-selected={selected(station)}
-					class={{ active: index === active }}
+	{#if phones}
+		<div class="remove">
+			<Button variant="tinted" onmousedown={(event) => event.preventDefault()} onclick={unpin}>
+				{m.station_nearby_remove()}
+			</Button>
+		</div>
+	{/if}
+	{#if popup}
+		<div class="panel" style:scroll-margin-bottom="{clearance}px" bind:this={panel}>
+			{#if button}
+				<!-- Not an option of the list: a button before it, reached with Tab. A tap leaves the focus in the field. -->
+				<button
+					type="button"
+					class="nearby"
+					aria-disabled={nearby?.searching}
 					onmousedown={(event) => event.preventDefault()}
-					onclick={() => choose(station)}
+					onkeydown={buttonKeys}
+					onclick={search}
 				>
-					<span class="name">{station.name}</span>
-					<span class="meta">{visitsText(station)}</span>
-				</li>
-			{/each}
-		</ul>
+					<Icon name="pin" size={20} />
+					{nearby?.searching ? m.location_searching() : m.station_nearby()}
+				</button>
+				{#if nearby?.problem}<p class="text">{problemText(nearby.problem)}</p>{/if}
+			{/if}
+			{#if near?.length === 0}<p class="text">{emptyText()}</p>{/if}
+			{#if shown}
+				<ul
+					id="{id}-list"
+					role="listbox"
+					aria-label={near ? m.station_nearby_stations() : m.station_suggestions()}
+				>
+					{#each stations as station, index (keyOf(station))}
+						<!-- Keys: the field keeps the focus and has them. A tap needs no key. -->
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<li
+							id="{id}-option-{index}"
+							role="option"
+							aria-selected={selected(station)}
+							class={{ active: index === active }}
+							onmousedown={(event) => event.preventDefault()}
+							onclick={() => choose(station)}
+						>
+							<span class="name">{station.name}</span>
+							<span class="meta">
+								{near ? distanceText(near[index].distance) : visitsText(station)}
+							</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if near?.length}<p class="text">{typeText()}</p>{/if}
+		</div>
 	{/if}
 	<p class="visually-hidden" role="status">{announced}</p>
 </div>
@@ -245,16 +428,58 @@
 		width: 100%;
 		min-width: 0;
 	}
+	.remove {
+		margin-top: var(--space-2);
+	}
 	/* Solid and flat: a list that must stay readable over anything, so no glass. */
-	.list {
+	.panel {
 		margin: var(--space-1) 0 var(--space-2);
-		padding: 0;
-		list-style: none;
 		overflow: hidden;
 		border: 1px solid var(--field-border);
 		border-radius: var(--radius-field);
 		background: var(--surface);
 		scroll-margin-block: var(--space-3);
+	}
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.nearby {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		width: 100%;
+		min-height: var(--tap);
+		padding: var(--space-2) var(--space-3);
+		border: 0;
+		background: none;
+		color: var(--accent-text);
+		font-weight: 600;
+		text-align: start;
+		overflow-wrap: anywhere;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.nearby:active {
+		background: var(--tint);
+	}
+	.nearby:focus-visible {
+		outline: 2px solid var(--focus);
+		outline-offset: -2px;
+	}
+	.nearby[aria-disabled='true'] {
+		color: var(--text-secondary);
+		cursor: default;
+	}
+	.text {
+		margin: 0;
+		padding: var(--space-2) var(--space-3);
+		font-size: var(--text-footnote);
+		color: var(--text-secondary);
+	}
+	.panel > * + * {
+		border-top: 0.5px solid var(--separator);
 	}
 	li {
 		display: flex;

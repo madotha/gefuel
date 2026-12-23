@@ -1,0 +1,220 @@
+import type { BrowserContext, Page } from '@playwright/test';
+import { checkPage, expect, test } from './fixtures.ts';
+import { newPassword, newUsername } from './flow.ts';
+import { expectHome, firstRunToTotpStep, openMore } from './totp-flow.ts';
+
+// The app has to start without a connection, too.
+test.use({ serviceWorkers: 'allow' });
+
+/**
+ * Logging fuel stops without a connection. What every answer of the server does to a waiting stop, two tabs, other accounts
+ * and a full disk are tested in src/lib/offline/*.test.ts; here is what only a browser shows. Both tests use one database
+ * and one session: the second logs its stops after those of the first.
+ */
+
+let session: Awaited<ReturnType<BrowserContext['cookies']>> = [];
+let kombi = '';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const field = (page: Page, name: string) =>
+	page
+		.getByLabel(name, { exact: true })
+		.and(page.locator('input:not([type=radio]), select, textarea'));
+const save = (page: Page) => page.locator('.footer button[type=submit]');
+const message = (page: Page) => page.locator('.messages');
+const lastStop = (page: Page) => page.getByRole('link').filter({ hasText: 'Letzter Tankstopp' });
+const go = (page: Page, name: string) =>
+	page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+
+async function call(page: Page, method: string, path: string, body?: unknown) {
+	return page.evaluate(
+		async ([verb, url, json]) => {
+			const response = await fetch(`/api/v1${url}`, {
+				method: verb as string,
+				...(json === undefined
+					? {}
+					: { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) })
+			});
+			const text = await response.text();
+			return { status: response.status, json: text ? JSON.parse(text) : null };
+		},
+		[method, path, body] as const
+	);
+}
+const stops = async (page: Page) =>
+	(await call(page, 'GET', `/vehicles/${kombi}/fuel-stops`)).json.stops;
+
+const stop = (days: number, km: string) => ({
+	occurred_at: new Date(Date.now() - days * 86_400_000).toISOString(),
+	odometer_km: km,
+	volume_l: '40',
+	price_entry: 'total',
+	pump_total: '72.00'
+});
+
+/** Opens the app and waits until it could do without the server: the shell and the copies are on the device. */
+async function readyForOffline(page: Page): Promise<void> {
+	await page.goto('/');
+	await expectHome(page);
+	await page.evaluate(() => navigator.serviceWorker.ready);
+	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+	await expect
+		.poll(() =>
+			page.evaluate(
+				(key) =>
+					new Promise<boolean>((done) => {
+						const open = indexedDB.open('gefuel');
+						open.onsuccess = () => {
+							const ask = open.result.transaction('cache').objectStore('cache').getKey(key);
+							ask.onsuccess = () => {
+								open.result.close();
+								done(ask.result === key);
+							};
+						};
+					}),
+				`stations:${kombi}`
+			)
+		)
+		.toBe(true);
+}
+
+async function log(page: Page, litres: string, price: string, km: string): Promise<void> {
+	await go(page, 'Tankstopp erfassen');
+	await field(page, 'Liter').fill(litres);
+	await field(page, 'Gesamtpreis').fill(price);
+	await field(page, 'Kilometerstand').fill(km);
+	await save(page).click();
+	await expectHome(page);
+	await expect(message(page).getByText(/^Auf diesem Gerät gespeichert: /)).toBeVisible();
+}
+
+test('logged without a connection, it is synced exactly once', async ({ page, context, guard }) => {
+	guard.allowFailedLoad(/^\/api\/v1\//, /^\/_app\/version\.json$/);
+	await firstRunToTotpStep(page);
+	await button(page, 'Überspringen').click();
+	await button(page, 'Überspringen').click();
+	await expectHome(page);
+	const vehicle = { name: 'Kombi', fuel_type: 'petrol', currency: 'CHF' };
+	kombi = (await call(page, 'POST', '/vehicles', vehicle)).json.id;
+	const first = await call(page, 'POST', `/vehicles/${kombi}/fuel-stops`, stop(9, '1000'));
+	expect(first.status).toBe(201);
+	session = await context.cookies();
+	await readyForOffline(page);
+
+	const arrived: string[] = [];
+	page.on('response', (response) => {
+		if (response.request().method() === 'POST') arrived.push(new URL(response.url()).pathname);
+	});
+	await context.setOffline(true);
+	// The app starts without the server, knows the vehicle and the last reading, and saves.
+	await page.reload();
+	await expect(button(page, 'Kombi: Fahrzeug wechseln')).toBeVisible();
+	await expect(lastStop(page)).toContainText(/72[.,]00/);
+	await go(page, 'Tankstopp erfassen');
+	await expect(page.getByText(/^Zuletzt: 1\D?000 km$/)).toBeVisible();
+	await page.goBack();
+	await expectHome(page);
+	await log(page, '35', '63.00', '1500');
+	const card = page.getByRole('region', { name: '1 Tankstopp noch nicht synchronisiert' });
+	await expect(card).toBeVisible();
+	// One notice for both: the stop waits, and the numbers are old.
+	await expect(card).toContainText('Die Zahlen hier sind vom letzten Mal');
+	await expect(button(page, 'Erneut versuchen')).toHaveCount(0);
+	await checkPage(page);
+
+	// In the history and on its page, with a provisional consumption; also after the app was closed.
+	await go(page, 'Verlauf');
+	const row = page.getByRole('link').filter({ hasText: 'Noch nicht synchronisiert' });
+	await expect(row).toContainText(/63[.,]00/);
+	await row.click();
+	await expect(page.getByText('Vorläufig, auf diesem Gerät berechnet')).toBeVisible();
+	await expect(page.getByText(/^7[.,]0 L\/100 km$/)).toBeVisible();
+	await checkPage(page);
+	await page.reload();
+	await expect(page.getByText(/^7[.,]0 L\/100 km$/)).toBeVisible();
+
+	// Signing out warns.
+	await page.goto('/');
+	await openMore(page);
+	await button(page, 'Abmelden').click();
+	const warning = page.getByRole('dialog', { name: '1 Tankstopp ist noch nicht synchronisiert' });
+	await expect(warning).toBeVisible();
+	await checkPage(page);
+	await button(page, 'Angemeldet bleiben').click();
+	await expect(warning).toBeHidden();
+	await go(page, 'Übersicht');
+	await expect(card).toBeVisible();
+
+	// Back online it goes by itself, or on a tap: the browser under test may not say that it is online again.
+	await context.setOffline(false);
+	await button(page, 'Jetzt synchronisieren')
+		.click({ timeout: 3000 })
+		.catch(() => undefined);
+	await expect(card).toHaveCount(0);
+	await expect(lastStop(page)).toContainText(/63[.,]00/);
+	const [newest, ...others] = await stops(page);
+	expect(newest).toMatchObject({ volume_l: '35', odometer_km: '1500' });
+	expect(others).toHaveLength(1);
+	expect(arrived.filter((path) => path.endsWith('/fuel-stops'))).toHaveLength(1);
+	await page.reload();
+	await expectHome(page);
+	expect(await stops(page)).toHaveLength(2);
+});
+
+test('refused by the server, it stays with the reason until it is corrected', async ({
+	page,
+	context,
+	guard
+}) => {
+	guard.allowFailedLoad(/^\/api\/v1\//, /^\/_app\/version\.json$/);
+	if (session.length === 0) {
+		// A failed test starts a new worker, which knows nothing of the first test: only then sign in again.
+		await page.goto('/login');
+		const login = { username: newUsername, password: newPassword };
+		expect((await call(page, 'POST', '/auth/login', login)).status).toBe(200);
+		kombi = (await call(page, 'GET', '/vehicles')).json[0].id;
+	} else {
+		await context.addCookies(session);
+	}
+	await readyForOffline(page);
+	const before = (await stops(page)).length;
+	await context.setOffline(true);
+	// Below every stop there is: the form counts in minutes, and stops of the same minute never contradict each other.
+	await log(page, '30', '54.00', '900');
+	await context.setOffline(false);
+	await button(page, 'Jetzt synchronisieren')
+		.click({ timeout: 3000 })
+		.catch(() => undefined);
+
+	const refused = page.getByRole('link').filter({ hasText: /Muss mindestens 1\D?[05]00 km sein/ });
+	await expect(refused).toContainText('Kombi');
+	expect(await stops(page)).toHaveLength(before);
+	await checkPage(page);
+	await go(page, 'Verlauf');
+	await expect(page.getByRole('link').filter({ hasText: 'Bitte prüfen' })).toBeVisible();
+	await checkPage(page);
+	await go(page, 'Übersicht');
+	await refused.click();
+	await expect(page.getByRole('alert')).toContainText(/Muss mindestens 1\D?[05]00 km sein/);
+	await checkPage(page);
+
+	// Discarding asks first.
+	await button(page, 'Verwerfen').click();
+	await expect(page.getByRole('dialog', { name: 'Tankstopp verwerfen?' })).toBeVisible();
+	await checkPage(page);
+	await button(page, 'Behalten').click();
+
+	await button(page, 'Korrigieren').click();
+	await expect(field(page, 'Kilometerstand')).toHaveValue('900');
+	await expect(page.getByText(/^Muss mindestens 1\D?[05]00 km sein/)).toBeVisible();
+	await expect(field(page, 'Liter')).toHaveValue('30');
+	await checkPage(page);
+	await field(page, 'Kilometerstand').fill('1900');
+	await save(page).click();
+	await expectHome(page);
+	await expect(message(page).getByText(/^Gespeichert: 54[.,]00 CHF\. 7[.,]5 L/)).toBeVisible();
+	await expect(refused).toHaveCount(0);
+	const all = await stops(page);
+	expect(all).toHaveLength(before + 1);
+	expect(all[0]).toMatchObject({ volume_l: '30', odometer_km: '1900' });
+});

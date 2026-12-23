@@ -987,6 +987,77 @@
         }
       }
     },
+    "/api/v1/exchange-rates": {
+      "get": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "The rate a fuel stop gets when none is typed: the ECB's euro reference rates of the\nnewest day up to the stop's date. May wait a few seconds while older rates are fetched.",
+        "operationId": "show_exchange_rate",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "ISO 4217 code of the stop's currency.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "ISO 4217 code of the vehicle's currency.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "The stop's date as entered, `YYYY-MM-DD`; from 1886 to tomorrow (UTC).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rate, or why there is none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`from`, `to`: `required`, `unknown_currency`; `date`: `required`, `invalid`, `out_of_range`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -1054,7 +1125,7 @@
           "invitations"
         ],
         "summary": "Open invitations to the instance, newest first: all of them for admins,\none's own for everyone else. The links are not shown again. Invitations to\na vehicle are only in the list of its owner\n(`GET /vehicles/{vehicle_id}/invitations`).",
-        "operationId": "list",
+        "operationId": "list_invitations",
         "responses": {
           "200": {
             "description": "Open invitations",
@@ -1086,7 +1157,7 @@
           "invitations"
         ],
         "summary": "Creates an invitation and returns its link, once. Admins may always\ninvite, other users only while `invite_new_users` is `everyone` (else\n`403 forbidden`). Needs the step-up (password typed, or a sign-in at the\nprovider, within the last 10 minutes). Valid for 7 days, single use. At\nmost 20 open invitations per user (those to vehicles count too).",
-        "operationId": "create",
+        "operationId": "create_invitation",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1516,7 +1587,7 @@
           "me"
         ],
         "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency and theme; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
-        "operationId": "update",
+        "operationId": "update_me",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1571,12 +1642,53 @@
         }
       }
     },
+    "/api/v1/me/export.json": {
+      "get": {
+        "tags": [
+          "export"
+        ],
+        "summary": "The backup of everything the signed-in user has in Gefuel, as JSON: the\nvehicles they own and those shared with them (with their role), plates and all\nstops that are not deleted. No password, second factor, session, token, sign-in\nprovider or invitation; of other people only the owner's display name on a\nshared vehicle. Described by `backup.schema.json` (`format_version` 1).",
+        "operationId": "backup",
+        "responses": {
+          "200": {
+            "description": "The JSON backup (attachment, `no-store`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: other exports are running",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/oidc": {
       "get": {
         "tags": [
           "me"
         ],
-        "operationId": "status",
+        "operationId": "me_oidc_status",
         "responses": {
           "200": {
             "description": "Single sign-on of the account",
@@ -2051,7 +2163,7 @@
         "tags": [
           "me"
         ],
-        "operationId": "status",
+        "operationId": "me_totp_status",
         "responses": {
           "200": {
             "description": "Status of the second factor",
@@ -2386,7 +2498,7 @@
           "vehicles"
         ],
         "summary": "The vehicles the user owns or is a member of, by name, each with the user's\nrole. Deleted vehicles are not listed. An empty list is normal: a user needs no\nvehicle (an invited user may wait for a shared one).",
-        "operationId": "list",
+        "operationId": "list_vehicles",
         "responses": {
           "200": {
             "description": "The vehicles, by name",
@@ -2418,7 +2530,7 @@
           "vehicles"
         ],
         "summary": "Creates a vehicle owned by the signed-in user. A user who had no vehicle (or whose\ndefault vehicle is gone) and now sees exactly this one gets it as default vehicle.",
-        "operationId": "create",
+        "operationId": "create_vehicle",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2468,7 +2580,7 @@
         "tags": [
           "vehicles"
         ],
-        "operationId": "show",
+        "operationId": "show_vehicle",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -2519,7 +2631,7 @@
           "vehicles"
         ],
         "summary": "Replaces the vehicle's fields (owner only). The `version` must be the current\none, else `409 version_conflict` with the current vehicle in `current`. The\ncurrency can change only while the vehicle has no fuel stops.",
-        "operationId": "update",
+        "operationId": "update_vehicle",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -2610,7 +2722,7 @@
           "vehicles"
         ],
         "summary": "Deletes the vehicle (owner only). It disappears for everyone at once and is\npurged after 30 days. Open invitations to it end. Everyone whose default\nvehicle it was gets their only remaining vehicle as default if they see exactly\none, else none.",
-        "operationId": "remove",
+        "operationId": "remove_vehicle",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -2660,13 +2772,76 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/export.csv": {
+      "get": {
+        "tags": [
+          "export"
+        ],
+        "summary": "The stops of one vehicle as CSV: UTF-8 with a byte order mark, `,`, a decimal\npoint, ISO 8601 times with their offset, units in the column names and an ISO 4217\ncurrency per row; one line per stop that is not deleted, oldest first. Text from\nother people that starts like a formula gets a leading `'`.",
+        "operationId": "vehicle_csv",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The CSV file (attachment, `no-store`); the columns are listed in the data model",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: other exports are running",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/fuel-stops": {
       "get": {
         "tags": [
           "fuel-stops"
         ],
         "summary": "The vehicle's fuel stops, newest first (by `occurred_at`), 50 per page, each\nwith the consumption it closes.",
-        "operationId": "list",
+        "operationId": "list_fuel_stops",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -2738,7 +2913,7 @@
         ],
         "summary": "Logs a fuel stop (members and the owner).",
         "description": "With a client-made `id` the request can be repeated safely: the same\nrequest again answers 200 with the stop as it is now and changes nothing.\nThe same ID otherwise answers 409: `stop_exists` (the user's own stop of\nthis vehicle, sent with other values: read it and edit it), `stop_deleted`\n(the user's own stop of this vehicle, deleted since), `id_taken` (any other\nstop; nothing about it is told: use a new ID).",
-        "operationId": "create",
+        "operationId": "create_fuel_stop",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -2896,7 +3071,7 @@
         "tags": [
           "fuel-stops"
         ],
-        "operationId": "show",
+        "operationId": "show_fuel_stop",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -2956,8 +3131,8 @@
         "tags": [
           "fuel-stops"
         ],
-        "summary": "Replaces the stop's fields (members and the owner, also stops others\nlogged). The `version` must be the current one, else `409\nversion_conflict` with the current stop in `current`. The exchange rate\nstays as it is unless another one is typed or the currency changes.",
-        "operationId": "update",
+        "summary": "Replaces the stop's fields (members and the owner, also stops others\nlogged). The `version` must be the current one, else `409\nversion_conflict` with the current stop in `current`. The exchange rate\nstays as it is, also when the date changes, unless another one is typed,\n`refresh_fx_rate` is set or the currency changes.",
+        "operationId": "update_fuel_stop",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -3042,7 +3217,7 @@
             }
           },
           "422": {
-            "description": "As at creation",
+            "description": "As at creation; `refresh_fx_rate`: `not_allowed` (together with `fx_rate`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3058,7 +3233,7 @@
           "fuel-stops"
         ],
         "summary": "Deletes the stop (members and the owner, also stops others logged). It can\nbe restored until it is purged after 30 days.",
-        "operationId": "remove",
+        "operationId": "remove_fuel_stop",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -4185,7 +4360,7 @@
           "fuel-stops"
         ],
         "summary": "The vehicle's stations, the most visited first, then the most recent.",
-        "operationId": "list",
+        "operationId": "list_stations",
         "parameters": [
           {
             "name": "vehicle_id",
@@ -4209,12 +4384,12 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "1 to 20, default 5.",
+            "description": "1 to 100, default 5.",
             "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
-              "maximum": 20,
+              "maximum": 100,
               "minimum": 1
             }
           }
@@ -4802,7 +4977,7 @@
               "string",
               "null"
             ],
-            "description": "Units of the vehicle's currency for 1 unit of `currency`, up to 8\ndecimals. Ignored when both are the same."
+            "description": "Units of the vehicle's currency for 1 unit of `currency`, up to 8\ndecimals. Ignored when both are the same. Left out: the ECB rate of the\nstop's date (see `/exchange-rates`), if there is one."
           },
           "id": {
             "type": [
@@ -5851,6 +6026,16 @@
           }
         }
       },
+      "NoRateReason": {
+        "type": "string",
+        "description": "Why there is no automatic rate.",
+        "enum": [
+          "off",
+          "not_covered",
+          "loading",
+          "unavailable"
+        ]
+      },
       "OdometerNeighbour": {
         "type": "object",
         "description": "A stop next to one whose odometer does not fit.",
@@ -6036,6 +6221,38 @@
           "type": {
             "type": "string",
             "description": "Always `about:blank`."
+          }
+        }
+      },
+      "RateResponse": {
+        "type": "object",
+        "description": "The automatic rate for a stop, or why there is none.",
+        "properties": {
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Units of `to` for 1 unit of `from`; `null`: it has to be typed."
+          },
+          "rate_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day the ECB published it: the newest one up to `date`, at most 7 days\nbefore. `null` without a rate, and for the same currency (rate 1)."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoRateReason",
+                "description": "Only without a rate."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -6534,6 +6751,10 @@
               "null"
             ]
           },
+          "refresh_fx_rate": {
+            "type": "boolean",
+            "description": "Gives up the stored rate, also a typed one, for the ECB rate of the stop's\ndate. Not together with `fx_rate`. Left out: `false`."
+          },
           "station_lat": {
             "type": [
               "string",
@@ -7001,6 +7222,10 @@
     {
       "name": "fuel-stops",
       "description": "The fuel stops of a vehicle, with the consumption each full stop closes"
+    },
+    {
+      "name": "export",
+      "description": "Downloads: the CSV of one vehicle and the JSON backup of the signed-in user (no-store, as attachments)"
     },
     {
       "name": "admin",

@@ -1,0 +1,377 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km,\n                  s.is_full, s.missed_previous, s.volume_l, s.price_entry, s.pump_total,\n                  s.pump_price_per_l, s.coupon_per_l, s.paid_entry, s.paid_total,\n                  s.currency AS \"currency!\", s.fx_rate, s.fx_source, s.fx_rate_date,\n                  s.paid_total_vehicle, c.currency AS \"vehicle_currency!\", s.fuel_type,\n                  s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,\n                  s.station_osm_id, s.tags, s.note, s.created_at, s.updated_at\n           FROM fuel_stops s\n           JOIN vehicles c ON c.id = s.vehicle_id\n           JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1\n           WHERE s.vehicle_id = $2 AND s.deleted_at IS NULL\n           ORDER BY s.occurred_at, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "local_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "local_date"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "utc_offset_minutes",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "utc_offset_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "odometer_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "odometer_km"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "is_full",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "is_full"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "missed_previous",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "missed_previous"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "volume_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "volume_l"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "price_entry",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "price_entry"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "pump_total",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "pump_total"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "pump_price_per_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "pump_price_per_l"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "coupon_per_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "coupon_per_l"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "paid_entry",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "paid_entry"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "paid_total",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "paid_total"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "currency!",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "fx_rate",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fx_rate"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "fx_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fx_source"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "fx_rate_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fx_rate_date"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "paid_total_vehicle",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "paid_total_vehicle"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "vehicle_currency!",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "fuel_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fuel_type"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "fuel_type_other",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fuel_type_other"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "station_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "station_name"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "station_lat",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "station_lat"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "station_lon",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "station_lon"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "station_osm_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "station_osm_id"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "tags",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "tags"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "d92980b08d7b7a56279e0c757d4da0b3ee503ebdfa6287f3361d0f189216f8e4"
+}

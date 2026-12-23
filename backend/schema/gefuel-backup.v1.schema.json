@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/madotha/gefuel/schema/gefuel-backup.v1.schema.json",
+  "title": "Gefuel backup, format version 1",
+  "description": "The JSON backup a user downloads from the settings (GET /api/v1/me/export.json). Decimal numbers are strings with a decimal point, never floats. Times are ISO 8601; a stop's occurred_at has the offset it was entered in. A change that breaks a reader gets a new format_version and a new schema file; adding an optional field does not.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "format_version", "exported_at", "app_version", "units", "user", "vehicles"],
+  "properties": {
+    "format": { "const": "gefuel-backup" },
+    "format_version": { "const": 1 },
+    "exported_at": { "$ref": "#/$defs/instant" },
+    "app_version": { "type": "string", "minLength": 1 },
+    "units": {
+      "description": "What the numbers are measured in; fixed for version 1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["distance", "volume", "consumption", "coordinates", "time", "numbers"],
+      "properties": {
+        "distance": { "const": "km" },
+        "volume": { "const": "l" },
+        "consumption": { "type": "string" },
+        "coordinates": { "type": "string" },
+        "time": { "type": "string" },
+        "numbers": { "type": "string" }
+      }
+    },
+    "user": {
+      "description": "Who made the backup. Nothing that signs in: no email, password, second factor, session, token, provider identity or invitation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username", "display_name"],
+      "properties": {
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "display_name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "vehicles": {
+      "description": "The vehicles the user owns and those shared with them, by name. Deleted vehicles and deleted stops are not in it.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/vehicle" }
+    }
+  },
+  "$defs": {
+    "instant": { "type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$" },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "decimal": { "type": "string", "pattern": "^-?\\d+(\\.\\d+)?$" },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "fuelType": {
+      "description": "petrol, diesel, lpg, cng or other. A later version may add electric: a reader maps one it does not know to other.",
+      "type": "string",
+      "pattern": "^[a-z_]+$"
+    },
+    "vehicle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role", "name", "vehicle_kind", "fuel_type", "currency", "plates", "created_at", "updated_at", "stops"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "role": {
+          "description": "The role of the user who made the backup. An import takes owner as its own vehicle; member and read_only vehicles belong to someone else.",
+          "enum": ["owner", "member", "read_only"]
+        },
+        "owner": {
+          "description": "Only on a vehicle of someone else: the display name the app shows for its owner.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["display_name"],
+          "properties": { "display_name": { "type": "string" } }
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "vehicle_kind": {
+          "description": "car, compact, sedan, estate, suv, convertible, minivan, pickup, van, camper, truck, tractor, motorbike, moped or other. A later version may add kinds: a reader maps one it does not know to other.",
+          "type": "string",
+          "pattern": "^[a-z_]+$"
+        },
+        "fuel_type": { "$ref": "#/$defs/fuelType" },
+        "fuel_type_other": { "type": ["string", "null"], "maxLength": 50 },
+        "tank_capacity_l": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "currency": { "$ref": "#/$defs/currency" },
+        "purchase_date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "purchase_odometer_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "plates": {
+          "description": "In the order of the vehicle.",
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["plate", "note"],
+            "properties": {
+              "plate": { "type": "string", "minLength": 1, "maxLength": 20 },
+              "note": { "type": ["string", "null"], "maxLength": 100 }
+            }
+          }
+        },
+        "created_at": { "$ref": "#/$defs/instant" },
+        "updated_at": { "$ref": "#/$defs/instant" },
+        "stops": {
+          "description": "Oldest first.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/stop" }
+        }
+      }
+    },
+    "stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "occurred_at", "local_date", "utc_offset_minutes", "odometer_km", "is_full", "missed_previous",
+        "volume_l", "price_entry", "currency", "pump_total", "pump_price_per_l", "coupon_per_l", "paid_entry",
+        "paid_total", "fx_rate", "fx_source", "fx_rate_date", "paid_total_vehicle", "fuel_type", "fuel_type_other",
+        "station_name", "station_lat", "station_lon", "station_osm_id", "tags", "note", "created_at", "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "occurred_at": { "$ref": "#/$defs/instant" },
+        "local_date": { "$ref": "#/$defs/date" },
+        "utc_offset_minutes": { "type": "integer", "minimum": -720, "maximum": 840 },
+        "odometer_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }], "description": "null: unknown" },
+        "is_full": { "type": "boolean" },
+        "missed_previous": { "type": "boolean" },
+        "volume_l": { "$ref": "#/$defs/decimal" },
+        "price_entry": { "enum": ["total", "unit"], "description": "Which price was typed; that one is authoritative" },
+        "currency": { "$ref": "#/$defs/currency", "description": "Currency of the stop; pump_total, pump_price_per_l, coupon_per_l and paid_total are in it" },
+        "pump_total": { "$ref": "#/$defs/decimal" },
+        "pump_price_per_l": { "$ref": "#/$defs/decimal" },
+        "coupon_per_l": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "paid_entry": { "enum": ["calculated", "typed"] },
+        "paid_total": { "$ref": "#/$defs/decimal", "description": "pump_total minus volume_l times coupon_per_l, or typed" },
+        "fx_rate": { "$ref": "#/$defs/decimal", "description": "Units of the vehicle's currency for 1 unit of the stop's currency; 1 for the same currency" },
+        "fx_source": { "enum": ["same", "ecb", "manual"] },
+        "fx_rate_date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "Publication date of an ECB rate" },
+        "paid_total_vehicle": { "$ref": "#/$defs/decimal", "description": "paid_total in the vehicle's currency; statistics use it" },
+        "fuel_type": { "oneOf": [{ "$ref": "#/$defs/fuelType" }, { "type": "null" }], "description": "Only when it differs from the vehicle's" },
+        "fuel_type_other": { "type": ["string", "null"], "maxLength": 50 },
+        "station_name": { "type": ["string", "null"], "maxLength": 100 },
+        "station_lat": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "station_lon": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "station_osm_id": { "type": ["string", "null"], "maxLength": 64 },
+        "tags": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 30 } },
+        "note": { "type": ["string", "null"], "maxLength": 1000 },
+        "created_at": { "$ref": "#/$defs/instant" },
+        "updated_at": { "$ref": "#/$defs/instant" }
+      }
+    }
+  }
+}

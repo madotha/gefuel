@@ -1,3 +1,4 @@
+import { saveStops, savedStops, unreachable } from '#lib/offline/cache.ts';
 import { api, failureOf, type Failure, type FuelStop, type MonthTotal } from '#lib/api/client.ts';
 
 /** Stops of the first page, which stay when the history is opened anew. */
@@ -70,8 +71,25 @@ class History {
 			this.months = months;
 			this.stops = stops;
 			this.next = next;
+			if (this.#account !== null) {
+				void saveStops(this.#account, vehicle, {
+					stops: stops.slice(0, FIRST),
+					more: next !== null || stops.length > FIRST,
+					months
+				});
+			}
 		} catch (caught) {
-			if (run === this.#run) this.failure = failureOf(caught);
+			const failure = failureOf(caught);
+			if (run === this.#run && this.stops === null && unreachable(failure)) {
+				// Without a connection: the newest stops of the last time.
+				const saved = this.#account && (await savedStops(this.#account, vehicle));
+				if (run === this.#run && saved) {
+					this.months = saved.months;
+					this.stops = saved.stops;
+					this.next = saved.more ? (saved.stops.at(-1)?.id ?? null) : null;
+				}
+			}
+			if (run === this.#run) this.failure = failure;
 		} finally {
 			if (run === this.#run) this.loading = false;
 		}

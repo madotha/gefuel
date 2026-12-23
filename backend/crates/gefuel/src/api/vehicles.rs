@@ -609,6 +609,7 @@ fn check_currency_change(before: &str, after: &str, stops: i64) -> Result<(), Ap
 #[utoipa::path(
     get,
     path = "/vehicles",
+    operation_id = "list_vehicles",
     tag = "vehicles",
     responses(
         (status = 200, description = "The vehicles, by name", body = Vec<VehicleResponse>),
@@ -639,6 +640,7 @@ pub async fn list(
 #[utoipa::path(
     post,
     path = "/vehicles",
+    operation_id = "create_vehicle",
     tag = "vehicles",
     request_body = CreateVehicle,
     responses(
@@ -689,6 +691,7 @@ pub async fn create(
 #[utoipa::path(
     get,
     path = "/vehicles/{vehicle_id}",
+    operation_id = "show_vehicle",
     tag = "vehicles",
     params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
     responses(
@@ -714,6 +717,7 @@ pub async fn show(
 #[utoipa::path(
     put,
     path = "/vehicles/{vehicle_id}",
+    operation_id = "update_vehicle",
     tag = "vehicles",
     params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
     request_body = UpdateVehicle,
@@ -791,6 +795,7 @@ pub async fn update(
 #[utoipa::path(
     delete,
     path = "/vehicles/{vehicle_id}",
+    operation_id = "remove_vehicle",
     tag = "vehicles",
     params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
     responses(

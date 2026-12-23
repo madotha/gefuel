@@ -22,7 +22,8 @@ use crate::{
 };
 
 const DEFAULT_LIMIT: usize = 5;
-const MAX_LIMIT: usize = 20;
+/// Enough for the form to sort a vehicle's stations by distance on the device.
+const MAX_LIMIT: usize = 100;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -31,8 +32,8 @@ pub struct StationsQuery {
     /// A part of the name, ignoring case and repeated spaces; `%`, `_` and every
     /// other character stand for themselves. Up to 100 characters.
     pub q: Option<String>,
-    /// 1 to 20, default 5.
-    #[param(value_type = Option<u32>, minimum = 1, maximum = 20)]
+    /// 1 to 100, default 5.
+    #[param(value_type = Option<u32>, minimum = 1, maximum = 100)]
     pub limit: Option<String>,
 }
 
@@ -70,6 +71,7 @@ fn parse_limit(typed: Option<&str>) -> Result<usize, &'static str> {
 #[utoipa::path(
     get,
     path = "/vehicles/{vehicle_id}/stations",
+    operation_id = "list_stations",
     tag = "fuel-stops",
     params(("vehicle_id" = Uuid, Path, description = "The vehicle"), StationsQuery),
     responses(
@@ -111,11 +113,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_limit_is_one_to_twenty() {
+    fn the_limit_is_one_to_a_hundred() {
         assert_eq!(parse_limit(None), Ok(5));
         assert_eq!(parse_limit(Some("1")), Ok(1));
-        assert_eq!(parse_limit(Some("20")), Ok(20));
-        for typed in ["0", "21", "100"] {
+        assert_eq!(parse_limit(Some("100")), Ok(100));
+        for typed in ["0", "101", "1000"] {
             assert_eq!(parse_limit(Some(typed)), Err("out_of_range"), "{typed}");
         }
         for typed in ["", "-1", "2.5", "five", " 3", "+3"] {

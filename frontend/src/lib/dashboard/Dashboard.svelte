@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import {
 		api,
 		failureOf,
@@ -9,6 +10,8 @@
 		type VehicleSummary
 	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
+	import { savedSummary, saveSummary, unreachable } from '#lib/offline/cache.ts';
+	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
 	import {
@@ -34,6 +37,8 @@
 	let request = 0;
 	let lookedAgain = false;
 
+	const user = () => page.data.me?.id as string | undefined;
+
 	async function load(id: string) {
 		request += 1;
 		const mine = request;
@@ -42,6 +47,8 @@
 			if (mine !== request) return;
 			summary = answer;
 			problem = '';
+			const account = user();
+			if (account !== undefined) void saveSummary(account, id, answer);
 		} catch (caught) {
 			if (mine !== request) return;
 			const failure = failureOf(caught);
@@ -49,6 +56,12 @@
 			if (target) {
 				await goto(resolve(target), { invalidateAll: true });
 				return;
+			}
+			const account = user();
+			if (summary === null && account !== undefined && unreachable(failure)) {
+				const saved = await savedSummary(account, id);
+				if (mine !== request) return;
+				summary = saved;
 			}
 			problem = failure.kind === 'validation' ? m.home_clock_wrong() : failureMessage(failure);
 			// Deleted, or no longer shared: ask once which vehicles there are now.
@@ -74,25 +87,31 @@
 
 	function retry() {
 		problem = '';
-		void load(vehicle.id);
+		// Everything runs on what is stored: the account first, then this loads by itself.
+		if (page.data.offline === true) void refreshAll();
+		else void load(vehicle.id);
 	}
 
 	const view = $derived(summary && dashboardView(summary));
 	// While loading, the same cards without visible numbers, so nothing moves when they arrive.
 	const shown = $derived(view ?? placeholderView(vehicle.currency));
 	const loading = $derived(summary === null);
+	/** Without a connection the numbers are those of the last time: no news worth an alarm. */
+	const old = $derived(summary !== null && page.data.offline === true);
+	/** The card of the waiting stops says it too, and its button tries again: one notice is enough. */
+	const saidAbove = $derived(old && outbox.entries.some(({ state }) => state === 'waiting'));
 </script>
 
 <svelte:document onvisibilitychange={refresh} />
 
-{#if problem}
+{#if problem && !saidAbove}
 	<div>
-		<Notice>
+		<Notice tone={old ? 'info' : 'error'}>
 			{summary === null
 				? m.home_summary_failed({ reason: problem })
 				: m.home_summary_stale({ reason: problem })}
 		</Notice>
-		<Button onclick={retry}>{m.action_retry()}</Button>
+		<Button variant={old ? 'tinted' : undefined} onclick={retry}>{m.action_retry()}</Button>
 	</div>
 {/if}
 

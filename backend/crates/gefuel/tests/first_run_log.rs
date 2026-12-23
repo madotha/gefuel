@@ -37,6 +37,8 @@ fn run_server(pool: &PgPool, log_level: &str, log_format: &str, until: &str) -> 
         // Base64 of `gefuel-TEST-only-not-a-real-key!`.
         .env("SECRET_KEY", "Z2VmdWVsLVRFU1Qtb25seS1ub3QtYS1yZWFsLWtleSE=") // repo-check: allow (test key)
         .env("BIND_ADDR", "127.0.0.1:0")
+        // No request to the ECB from a test.
+        .env("FX_PROVIDER", "none")
         .env("LOG_LEVEL", log_level)
         .env("LOG_FORMAT", log_format)
         .stdout(Stdio::piped())

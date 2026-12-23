@@ -178,6 +178,7 @@ pub struct TotpStatus {
 #[utoipa::path(
     get,
     path = "/me/totp",
+    operation_id = "me_totp_status",
     tag = "me",
     responses(
         (status = 200, description = "Status of the second factor", body = TotpStatus),

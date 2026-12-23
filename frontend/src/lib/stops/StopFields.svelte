@@ -3,7 +3,7 @@
 	import type { Vehicle, VehicleSummary } from '#lib/api/client.ts';
 	import { compare, dec, formatDecimal } from '#lib/calc/index.ts';
 	import { currencyDecimals } from '#lib/currency.ts';
-	import { formatDecimals, formatNumber } from '#lib/number.ts';
+	import { formatNumber } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
 		Cell,
@@ -20,7 +20,10 @@
 	import CurrencyField from '#lib/vehicles/CurrencyField.svelte';
 	import { fuelName, fuelTypes } from '#lib/vehicles/vehicles.ts';
 	import { warningText } from './answers.ts';
-	import { couponStart, currencyOf, preview, type StopValues } from './form.ts';
+	import { couponStart, currencyOf, type StopValues } from './form.ts';
+	import type { Nearby } from './nearby.svelte.ts';
+	import type { KeptRate } from './rate.ts';
+	import RateField from './RateField.svelte';
 	import StationField from './StationField.svelte';
 	import { odometerHint, type StopWarning } from './warnings.ts';
 
@@ -36,6 +39,10 @@
 		moreOpen: boolean;
 		/** Cells below the station's name (editing: its coordinates). */
 		station?: Snippet;
+		/** The search for stations nearby, for a new stop. */
+		nearby?: Nearby;
+		/** Editing: the stored stop, whose rate stays unless another one is asked for. */
+		keptRate?: KeptRate | null;
 	}
 
 	let {
@@ -45,13 +52,14 @@
 		vehicle,
 		summary,
 		moreOpen = $bindable(),
-		station
+		station,
+		nearby,
+		keptRate = null
 	}: Props = $props();
 
 	const currency = $derived(currencyOf(values) || vehicle.currency);
 	const foreign = $derived(currency !== vehicle.currency);
 	const hint = $derived(odometerHint(values, summary));
-	const paidVehicle = $derived(preview(values, vehicle.currency)?.paidVehicle);
 
 	const difference = $derived.by(() => {
 		const km = hint?.difference;
@@ -150,6 +158,8 @@
 			bind:lat={values.station_lat}
 			bind:lon={values.station_lon}
 			own={station !== undefined}
+			{nearby}
+			occurredAt={values.occurred_at}
 			error={errors.station_name}
 		/>
 	</Cell>
@@ -197,18 +207,10 @@
 		</Cell>
 		{#if foreign}
 			<Cell>
-				<NumberInput
-					label={m.stop_fx_rate({ from: currency, to: vehicle.currency })}
-					decimals={8}
-					enterkeyhint="done"
-					bind:value={values.fx_rate}
-					hint={m.stop_fx_hint()}
-					note={paidVehicle
-						? m.stop_fx_paid({
-								amount: formatDecimals(paidVehicle, currencyDecimals(vehicle.currency)),
-								currency: vehicle.currency
-							})
-						: undefined}
+				<RateField
+					bind:values
+					vehicleCurrency={vehicle.currency}
+					kept={keptRate}
 					error={errors.fx_rate}
 				/>
 			</Cell>

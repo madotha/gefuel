@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM vehicles WHERE id = ANY($1) AND deleted_at < $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa61a16d584de44122c02dafe0479854bff3fc4d798f238dde45252fd343bd9a"
+}

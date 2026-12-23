@@ -1,0 +1,267 @@
+//! Background jobs: Tokio tasks inside the app. Each job locks itself in the database
+//! for as long as it runs, so two instances never do the same work at once.
+//!
+//! A job that fails or panics is logged (without anything of a row) and runs again
+//! later; it never takes the app down. At shutdown a running job is broken off: all it
+//! does is in one transaction, which the database then rolls back.
+
+use std::{fmt::Display, time::Duration};
+
+use serde_json::json;
+use sqlx::PgPool;
+use tokio::{sync::watch, task::JoinSet, time::sleep};
+
+use crate::{
+    db::{self, JobLock, audit::Action},
+    web::AppState,
+};
+
+/// The first final deletion comes this long after a start. *Why: someone who sees after an
+/// update or a restored backup that something is wrong can still stop the app.*
+const PURGE_AFTER_START: Duration = Duration::from_mins(15);
+const PURGE_EVERY: Duration = Duration::from_hours(1);
+/// Only looks whether rates are missing; the ECB is asked when they are.
+const RATES_EVERY: Duration = Duration::from_hours(3);
+/// After a failure.
+const TRY_AGAIN: Duration = Duration::from_mins(30);
+/// How long the shutdown waits for the jobs to end.
+const STOP_WAIT: Duration = Duration::from_secs(5);
+
+/// The running jobs. Dropping it breaks them off.
+pub struct Jobs {
+    stop: watch::Sender<bool>,
+    tasks: JoinSet<()>,
+}
+
+/// Tells the jobs to stop, from anywhere.
+#[derive(Clone)]
+pub struct Stopper(watch::Sender<bool>);
+
+impl Stopper {
+    pub fn stop(&self) {
+        self.0.send_replace(true);
+    }
+}
+
+/// Until the jobs are told to stop, or nobody is left who could tell them.
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stop| *stop).await;
+}
+
+impl Default for Jobs {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Jobs {
+    /// No jobs yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            stop: watch::Sender::new(false),
+            tasks: JoinSet::new(),
+        }
+    }
+
+    /// The jobs of the app.
+    #[must_use]
+    pub fn start(state: &AppState) -> Self {
+        let mut jobs = Self::new();
+        let pool = state.pool.clone();
+        jobs.add("purge", PURGE_AFTER_START, PURGE_EVERY, move || {
+            let pool = pool.clone();
+            async move {
+                purge(&pool)
+                    .await
+                    .map(drop)
+                    .map_err(|error| db::error_for_log(&error))
+            }
+        });
+        if state.rates.is_on() {
+            let (pool, rates) = (state.pool.clone(), state.rates.clone());
+            jobs.add("exchange_rates", Duration::ZERO, RATES_EVERY, move || {
+                let (pool, rates) = (pool.clone(), rates.clone());
+                async move { rates.refresh(&pool).await }
+            });
+        }
+        jobs
+    }
+
+    /// Runs `run` after `first`, then `every` so often after it ended, sooner after a
+    /// failure. The error is logged: it must not hold user data.
+    pub fn add<F, R, E>(&mut self, name: &'static str, first: Duration, every: Duration, run: F)
+    where
+        F: Fn() -> R + Send + 'static,
+        R: Future<Output = Result<(), E>> + Send + 'static,
+        E: Display + Send + 'static,
+    {
+        let mut stop = self.stop.subscribe();
+        self.tasks.spawn(async move {
+            let mut wait = first;
+            loop {
+                tokio::select! {
+                    () = stopped(&mut stop) => return,
+                    () = sleep(wait) => {}
+                }
+                // A task of its own, so a panic ends this run and not the job. The set
+                // breaks it off when it is dropped.
+                let mut running = JoinSet::new();
+                running.spawn(run());
+                let done = tokio::select! {
+                    () = stopped(&mut stop) => {
+                        running.shutdown().await;
+                        return;
+                    }
+                    done = running.join_next() => done,
+                };
+                wait = match done {
+                    Some(Ok(Ok(()))) => every,
+                    Some(Ok(Err(error))) => {
+                        tracing::warn!(job = name, %error, "job failed, it runs again later");
+                        every.min(TRY_AGAIN)
+                    }
+                    _ => {
+                        tracing::error!(job = name, "job crashed, it runs again later");
+                        every.min(TRY_AGAIN)
+                    }
+                };
+            }
+        });
+    }
+
+    #[must_use]
+    pub fn stopper(&self) -> Stopper {
+        Stopper(self.stop.clone())
+    }
+
+    /// Stops all jobs and waits until they have ended.
+    pub async fn stop(mut self) {
+        self.stopper().stop();
+        let ended = async { while self.tasks.join_next().await.is_some() {} };
+        if tokio::time::timeout(STOP_WAIT, ended).await.is_err() {
+            tracing::warn!("a job did not stop in time and is broken off");
+        }
+    }
+}
+
+/// How much a purge deleted for good.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Purged {
+    pub vehicles: u64,
+    /// Including the stops that went with their vehicle.
+    pub fuel_stops: u64,
+}
+
+/// Deletes for good what was deleted more than 30 days ago (architecture, section 4,
+/// "The purge"). All in one transaction. `None`: another instance is at it.
+pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    if !db::try_job_lock(&mut tx, JobLock::Purge).await? {
+        return Ok(None);
+    }
+    db::purge::limit_waiting(&mut tx).await?;
+    let cutoff = db::purge::cutoff(&mut tx).await?;
+    // Vehicles before stops, the order in which every write locks them.
+    let (vehicles, with_vehicles) = db::purge::vehicles(&mut tx, cutoff).await?;
+    let purged = Purged {
+        vehicles,
+        fuel_stops: with_vehicles + db::purge::stops(&mut tx, cutoff).await?,
+    };
+    if purged != Purged::default() {
+        db::audit::record(
+            &mut *tx,
+            None,
+            Action::DeletedDataPurged,
+            None,
+            json!({ "vehicles": purged.vehicles, "fuel_stops": purged.fuel_stops }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    if purged != Purged::default() {
+        tracing::info!(
+            vehicles = purged.vehicles,
+            fuel_stops = purged.fuel_stops,
+            "deleted for good what was deleted more than 30 days ago"
+        );
+    }
+    Ok(Some(purged))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    };
+
+    use super::*;
+
+    const MINUTE: Duration = Duration::from_mins(1);
+
+    /// Runs one job whose first runs end as `run` says, for `time` on the paused clock.
+    async fn runs_within(
+        time: Duration,
+        every: Duration,
+        run: fn(u32) -> Result<(), &'static str>,
+    ) -> u32 {
+        let count = Arc::new(AtomicU32::new(0));
+        let mut jobs = Jobs::new();
+        let counted = Arc::clone(&count);
+        jobs.add("test", MINUTE, every, move || {
+            let number = counted.fetch_add(1, Ordering::SeqCst);
+            async move { run(number) }
+        });
+        sleep(time).await;
+        jobs.stop().await;
+        let ran = count.load(Ordering::SeqCst);
+        sleep(time * 10).await;
+        assert_eq!(count.load(Ordering::SeqCst), ran, "it ran after the stop");
+        ran
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_job_runs_again_after_success_failure_and_a_crash() {
+        let hour = 60 * MINUTE;
+        // After 1, 61 and 121 minutes.
+        assert_eq!(runs_within(MINUTE / 2, hour, |_| Ok(())).await, 0);
+        assert_eq!(runs_within(130 * MINUTE, hour, |_| Ok(())).await, 3);
+        // Failures come back after 30 minutes: 1, 31, 61, 91, 121.
+        assert_eq!(runs_within(130 * MINUTE, hour, |_| Err("no")).await, 5);
+        // 1 (crash), 31, 91.
+        let crash_first = |number| {
+            assert!(number > 0, "the first run crashes on purpose");
+            Ok(())
+        };
+        assert_eq!(runs_within(130 * MINUTE, hour, crash_first).await, 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_running_job_is_broken_off_at_the_stop() {
+        struct OnDrop(Arc<AtomicU32>);
+        impl Drop for OnDrop {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let dropped = Arc::new(AtomicU32::new(0));
+        let mut jobs = Jobs::new();
+        let guard = Arc::clone(&dropped);
+        jobs.add("test", Duration::ZERO, MINUTE, move || {
+            let guard = OnDrop(Arc::clone(&guard));
+            async move {
+                std::future::pending::<()>().await;
+                drop(guard);
+                Ok::<(), &str>(())
+            }
+        });
+        sleep(MINUTE).await;
+        let stopper = jobs.stopper();
+        stopper.stop();
+        tokio::time::timeout(Duration::from_secs(1), jobs.stop())
+            .await
+            .expect("the stop does not wait for the job");
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+    }
+}

@@ -25,7 +25,25 @@ Requirements from the first line of code.
 
 - Dependabot alerts on from the start; GitHub Actions pinned; image rebuilt regularly.
 
+## Exports
+
+- The CSV of a vehicle and the JSON backup are plain `GET` endpoints behind the same access checks as the vehicle itself
+  (no role: the same `404` as for a vehicle that does not exist). The backup holds only what the user can see, never
+  hashes, second factors, sessions, tokens, provider identities or invitation links, and of other users only what the
+  app shows anyway (the owner's display name of a shared vehicle).
+- Responses are `no-store` attachments with a plain ASCII file name; every export is an audit entry without contents.
+- Text in the CSV that starts like a formula is neutralised, because other members of a shared vehicle write it.
+
 ## Privacy
 
 - Only the locations of fuel stops are stored (needed for station prices and fuel-stop habits); no other location data.
+- The phone's location is asked for only on a tap. In the form for a new stop it is compared with the vehicle's stations on
+  the phone; it leaves the phone only as the place of a stop that is saved, and is not logged or kept otherwise.
+- On the phone, for use without a connection, the app keeps the account's name, its vehicles, their newest stops, numbers and
+  stations, and the last exchange rates (not encrypted, like everything a browser stores). Signing out, a session the
+  server has ended, or another account signing in deletes all of it. Only stops that are not synced yet stay, for their
+  owner alone; the app says so before signing out. The service worker's cache never holds data of an account.
+- The server asks other servers for two things only: single sign-on at the configured provider, and exchange rates at the
+  ECB (fixed addresses, no user data in the request, `FX_PROVIDER=none` switches it off).
+- Deleted vehicles and fuel stops are deleted for good after 30 days.
 - Legal pages (privacy policy, imprint) are required as soon as open sign-up exists.

@@ -21,7 +21,7 @@
 | Litres | Yes | |
 | Total price at the pump | Yes | |
 | Currency | Yes | Defaults to the vehicle's currency, switchable per stop |
-| Exchange rate to the vehicle's currency | Yes | Rate of that day, automatic or typed; 1 if same currency |
+| Exchange rate to the vehicle's currency | Yes | Rate of that day, automatic (ECB) or typed; a typed one is never replaced by itself; 1 if same currency |
 | Price per litre | Yes | Calculated, or typed instead |
 | Odometer (km) | Yes | Can be marked unknown for stops added later; their litres still count, they are only not a measuring point |
 | Coupon per litre | No | Off by default; value default 0.05 in the currency's main unit, editable |
@@ -56,4 +56,65 @@
 
 - Full JSON backup and CSV export (MVP).
 - Import formats (M4), in order: Fuelio CSV, Spritmonitor CSV, Gefuel's own backup, LubeLogger CSV, Fuelly CSV; see [research/import-formats.md](research/import-formats.md).
-- Export: UTF-8 CSV with `,`, decimal point, ISO 8601 dates, units in column names and an ISO 4217 currency per row; JSON backup with format version and explicit units; an export → wipe → import round-trip test.
+- Export (step 15 of M1, decided 2026-12-22): UTF-8 CSV with `,`, decimal point, ISO 8601 dates, units in column names and an ISO 4217 currency per row; JSON backup with format version and explicit units; an export → wipe → import round-trip test (with the import, M4). Details below; the endpoints are in [architecture.md](architecture.md) (section 5, "Export").
+
+### CSV of one vehicle
+
+- Every role that may read the vehicle may export it. One line per stop that is not deleted, oldest first. UTF-8 **with a
+  byte order mark** (so that spreadsheets read umlauts and emoji right; a reader strips it), lines end with CRLF, fields
+  are quoted as RFC 4180 says (comma, quote, line break), no comment lines.
+- Numbers are the stored values as exact decimals with a decimal point: money has at least the decimals of its currency
+  (`85.00`, `5000` for JPY), everything else no trailing zeros. Empty cell: no value. Booleans `true` and `false`.
+  Times are ISO 8601 with the offset the stop was entered in (`2026-01-05T08:15:00+01:00`; UTC is written `Z`).
+- Columns, in this order; a column is never moved or renamed, a new one is added at the end:
+
+| Column | Content |
+|---|---|
+| `stop_id` | UUID of the stop |
+| `occurred_at` | Time of the stop |
+| `odometer_km` | Empty when unknown |
+| `volume_l` | Litres |
+| `full_tank` | |
+| `missed_previous_stop` | |
+| `currency` | ISO 4217 code of the stop; `pump_total`, `pump_price_per_l`, `coupon_per_l` and `paid_total` are in it |
+| `pump_total` | Total price at the pump |
+| `pump_price_per_l` | Price per litre at the pump (3 decimals) |
+| `coupon_per_l` | Empty without a coupon |
+| `paid_total` | Amount paid (pump total minus litres times coupon, or typed) |
+| `price_entry` | `total` or `unit`: which price was typed |
+| `paid_entry` | `calculated` or `typed` |
+| `fx_rate_to_vehicle_currency` | Units of the vehicle's currency for 1 unit of `currency`; 1 for the same currency |
+| `fx_source` | `same`, `ecb` or `manual` |
+| `fx_rate_date` | Publication date of an ECB rate, else empty |
+| `vehicle_currency` | ISO 4217 code of the vehicle |
+| `paid_total_in_vehicle_currency` | What statistics use |
+| `fuel_type` | Only when it differs from the vehicle's |
+| `fuel_type_name` | The typed name of another fuel |
+| `station_name`, `station_lat`, `station_lon` | Station text and its place (degrees) |
+| `tags` | Separated by `;`; a `;` or `\` inside a tag is written `\;` or `\\` |
+| `note` | Line breaks stay inside the quoted cell |
+
+- **Formulas.** Station, fuel name, tags and note can be written by other members of a shared vehicle. In these four text
+  columns a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front (the usual
+  protection: a spreadsheet shows the text without it and runs nothing). Numeric and system columns are never changed (they
+  hold no text of people). The JSON backup keeps every text exactly; an import of a CSV that Gefuel wrote must not
+  take the `'` for part of the text. *Chosen where the concept was silent: the careful option, over leaving the text as it is.*
+- The file name is `gefuel-<vehicle name as ASCII>-<YYYY-MM-DD>.csv`: letters and digits only, umlauts as `ae`, `oe`,
+  `ue`, `ss`, anything else one hyphen, at most 40 characters, `vehicle` when nothing is left.
+
+### JSON backup
+
+- Of the signed-in user: `format` (`gefuel-backup`), `format_version` (1), `exported_at`, `app_version`, `units`
+  (km, l, degrees, how numbers and times are written), `user` (username and display name only) and `vehicles`.
+- Every vehicle the user sees, owned or shared: its fields, `role` (`owner`, `member`, `read_only`; the role tells an
+  import which vehicles are the user's own), for a vehicle of someone else `owner.display_name` (what the app shows), the
+  plates in order with their notes, and all stops that are not deleted, oldest first, with every stored field including
+  the derived ones (amount paid, rate with source and date, amount in the vehicle's currency), so an import can check its
+  own arithmetic.
+- Left out: password hashes, second factors and recovery codes, sessions, tokens, linked sign-in providers, invitations,
+  the email address, IDs of users, members of vehicles, who wrote a stop, deleted vehicles and stops, settings of the
+  account and the instance. Of other users nothing but the owner's display name of a shared vehicle.
+- Described by `backend/schema/gefuel-backup.v1.schema.json` (JSON Schema 2020-12). A change that breaks a reader gets a
+  new `format_version` and a new schema file; an optional field may be added without. Kinds and fuel types are plain
+  text in the schema (a later version adds some): a reader maps one it does not know to `other`.
+- A backup is a copy for the user's own use, not the instance's backup (see [operations.md](operations.md)).

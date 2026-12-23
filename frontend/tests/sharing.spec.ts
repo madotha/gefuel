@@ -384,7 +384,9 @@ test('a read-only member is offered nothing that writes', async ({ page }) => {
 	await openKombi(page, otherLea);
 	await expect(page.getByRole('main').getByRole('button')).toHaveText([
 		'Zurück',
-		'Fahrzeug verlassen'
+		'Fahrzeug verlassen',
+		// Reads only: every role may export.
+		/^\s*Tankstopps als CSV exportieren/
 	]);
 	await checkPage(page);
 });

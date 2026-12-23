@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { goto, pushState, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -11,8 +11,12 @@
 		type Vehicle,
 		type VehicleSummary
 	} from '#lib/api/client.ts';
-	import { currencyDecimals } from '#lib/currency.ts';
-	import { formatDecimals, formatNumber, formatWallTime } from '#lib/number.ts';
+	import { formatWallTime } from '#lib/number.ts';
+	import { saveSummary, savedSummary, unreachable } from '#lib/offline/cache.ts';
+	import { device } from '#lib/offline/device.ts';
+	import { outbox } from '#lib/offline/outbox.svelte.ts';
+	import { waitingStops, withWaiting } from '#lib/offline/provisional.ts';
+	import type { NewEntry, OutboxEntry } from '#lib/offline/store.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { Button, Notice, Sheet } from '#lib/ui/index.ts';
@@ -20,7 +24,14 @@
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
 	import { readStopFailure, type StopAnswer, type StopProblem } from './answers.ts';
-	import { dropDraft, readDraft, restoreValues, writeDraft } from './draft.ts';
+	import {
+		draftOf,
+		dropDraft,
+		phonePlaceOf,
+		readDraft,
+		restoreValues,
+		writeDraft
+	} from './draft.ts';
 	import {
 		emptyStop,
 		isTouched,
@@ -30,21 +41,29 @@
 		type StopBody,
 		type StopValues
 	} from './form.ts';
+	import { Nearby } from './nearby.svelte.ts';
+	import StopChoices from './StopChoices.svelte';
 	import StopForm from './StopForm.svelte';
 
-	/** The form for a new stop: what only a new one has, its ID, the draft and trying again. */
+	/**
+	 * The form for a new stop: what only a new one has, its ID, the draft and the way to the server. Saving puts the stop
+	 * into the outbox first and sends it from there, so from then on nothing can lose it. What the server refuses at once
+	 * comes back into the form. A device that stores nothing sends directly, and the draft holds what was typed.
+	 */
 	interface Props {
 		userId: string;
 		vehicle: Vehicle;
 		/** The vehicle disappeared while the form was open, and no other one is chosen: nothing typed is dropped. */
 		gone?: boolean;
 		/** The stop is saved; the caller says so and leaves. */
-		onsaved: (stop: FuelStop) => void | Promise<void>;
+		onsaved: (stop: FuelStop | null) => void | Promise<void>;
+		/** The stop is safe on this device and is sent later. */
+		onkept: (entry: OutboxEntry) => void | Promise<void>;
 		/** Cancelled, and nothing is left behind. */
 		oncancel: () => void;
 	}
 
-	let { userId, vehicle, gone = false, onsaved, oncancel }: Props = $props();
+	let { userId, vehicle, gone = false, onsaved, onkept, oncancel }: Props = $props();
 
 	/** The form for one vehicle: empty, or its draft. */
 	function open(target: Vehicle) {
@@ -69,11 +88,20 @@
 	let restored = $state.raw(first.restored);
 	/** A restored draft is written again only once something changes: it keeps its date. */
 	let fresh = first.restored !== null;
+	/** The phone's location for the station, only while this form is open. */
+	const nearby = new Nearby(() => sentAt === null);
+	nearby.restore(phonePlaceOf(first.restored));
 	let summary = $state.raw<VehicleSummary | null>(null);
 	let problem = $state<StopProblem>(null);
 	/** What the server has under this ID, after `stop_exists`. */
 	let stored = $state.raw<FuelStop | null>(null);
 	let done = false;
+	/** The stop is in the outbox and being sent: it needs no draft. */
+	let held = false;
+	/** A refused stop that could not go back into a draft and is still in the outbox. */
+	let left: OutboxEntry | null = null;
+	let here = true;
+	onDestroy(() => (here = false));
 
 	let form = $state<StopForm>();
 	/** Another number draws the form anew. */
@@ -88,6 +116,7 @@
 		values = next.values;
 		id = next.id;
 		sentAt = next.sentAt;
+		nearby.restore(phonePlaceOf(next.restored));
 		restored = next.restored;
 		fresh = next.restored !== null;
 		problem = null;
@@ -102,26 +131,53 @@
 		const target = vehicleId;
 		const unchanged = fresh;
 		fresh = false;
-		if (done || unchanged) return;
+		if (done || held || unchanged) return;
 		if (!touched && sent === null) {
 			dropDraft(userId, target);
 			return;
 		}
-		const { occurred_at, ...rest } = current;
-		const timeCounts = sent !== null || occurred_at !== start.occurred_at;
-		writeDraft(userId, target, {
-			id,
-			values: timeCounts ? current : rest,
-			sentAt: sent,
-			savedAt: withOffset(localTime(new Date())) ?? ''
-		});
+		keepDraft(target, current, sent);
 	});
 
+	/** False: this device does not store it. */
+	function keepDraft(target: string, current: StopValues, sent: string | null): boolean {
+		const place = nearby.holds(current.station_lat, current.station_lon) ? nearby.place : null;
+		return writeDraft(
+			userId,
+			target,
+			draftOf({
+				id,
+				values: current,
+				sentAt: sent,
+				savedAt: withOffset(localTime(new Date())) ?? '',
+				timeChanged: current.occurred_at !== start.occurred_at,
+				locatedAt: place?.at ?? null
+			})
+		);
+	}
+
 	async function loadSummary(target: string) {
-		const found = await api.vehicleSummary(target, localDate(new Date())).catch(() => null);
+		let found: VehicleSummary | null = null;
+		try {
+			found = await api.vehicleSummary(target, localDate(new Date()));
+			void saveSummary(userId, target, found);
+		} catch (caught) {
+			if (unreachable(failureOf(caught))) found = await savedSummary(userId, target);
+		}
 		// Only hints and warnings depend on it; the server checks everything itself.
 		if (target === vehicleId) summary = found;
 	}
+
+	/** With the stops that wait on this device: the last reading may be among them. */
+	const hints = $derived(
+		withWaiting(
+			summary,
+			waitingStops(
+				outbox.entries.filter((entry) => entry.vehicle === vehicleId && entry.id !== id),
+				null
+			)
+		)
+	);
 
 	// Another vehicle was chosen: what is typed moves along, with its ID. If that vehicle has a draft of its own, that
 	// one opens and the typed values stay behind as the draft of the first.
@@ -138,6 +194,7 @@
 				return;
 			}
 			dropDraft(userId, before);
+			nearby.leave(values.station_lat, values.station_lon);
 			if (values.currency === start.currency) values.currency = next.currency;
 			start = { ...start, currency: next.currency };
 			problem = null;
@@ -150,22 +207,115 @@
 		void loadSummary(vehicleId);
 		// Ready for typing; not over a restored draft, whose note comes first.
 		if (!restored && writable) form?.focus();
+		if (restored) void leaveToOutbox(restored.id);
 	});
+
+	/** The app was closed just as the stop went into the outbox: it is there, so the draft is of no use any more. */
+	async function leaveToOutbox(draft: string) {
+		const entry = await device.get(userId, draft).catch(() => null);
+		if (entry === null || draft !== id || held || !here) return;
+		dropDraft(userId, vehicleId);
+		restart();
+	}
 
 	async function finish(stop: FuelStop) {
 		done = true;
 		dropDraft(userId, vehicleId);
+		if (left) await outbox.discard(left).catch(() => false);
 		await onsaved(stop);
 	}
 
 	async function send(body: StopBody): Promise<StopAnswer | null> {
+		// A stored stop is changed by an edit, which needs a connection.
+		if (stored) return sendDirectly(body);
+		const entry: NewEntry = {
+			id,
+			user: userId,
+			vehicle: vehicle.id,
+			vehicle_name: vehicle.name,
+			vehicle_currency: vehicle.currency,
+			body: { id, ...body },
+			saved_at: new Date().toISOString(),
+			unanswered: sentAt !== null
+		};
+		const target = vehicleId;
+		problem = null;
+		// What is sent stays what it is: a location that comes later is too late.
+		nearby.cancel();
+		held = true;
+		const safe: { entry?: OutboxEntry } = {};
+		let outcome;
+		try {
+			outcome = await outbox.save(
+				entry,
+				(stored) => {
+					safe.entry = stored;
+					left = null;
+					// Only now: until here the draft was the only copy.
+					dropDraft(userId, target);
+				},
+				// Under a new ID it takes the place of the old one, in one step.
+				left?.id
+			);
+		} catch {
+			held = false;
+			return sendDirectly(body);
+		}
+		if (!here || entry.id !== id || target !== vehicleId) {
+			// The form was left, or shows another vehicle's stop by now: this one goes its way through the outbox.
+			held = false;
+			outbox.passOn(outcome);
+			return null;
+		}
+		switch (outcome.kind) {
+			case 'confirmed':
+			case 'gone':
+				done = true;
+				await onsaved(outcome.kind === 'confirmed' ? outcome.stop : null);
+				return null;
+			case 'waiting': {
+				done = true;
+				const { pause } = outcome;
+				if (pause === 'signed-out' || pause === 'other-account') {
+					toast.show({ text: m.waiting_signed_out(), ms: 12_000 });
+					await goto(resolve('/'), { replaceState: true, invalidateAll: true });
+				} else if (safe.entry) await onkept(safe.entry);
+				return null;
+			}
+			case 'refused':
+				return takeBack(outcome.entry);
+		}
+	}
+
+	/** Refused while the user is still here: the stop goes back into the form, and out of the outbox once it is a draft. */
+	async function takeBack(entry: OutboxEntry): Promise<StopAnswer> {
+		const failure = entry.failure ?? { kind: 'network' as const };
+		sentAt = entry.unanswered ? entry.body.occurred_at : null;
+		held = false;
+		const kept = keepDraft(vehicleId, $state.snapshot(values), sentAt);
+		const out = kept && (await outbox.discard(entry).catch(() => false));
+		left = out ? null : entry;
+		const answer = readStopFailure(failure, values);
+		if (answer.problem === 'exists') return compareStored();
+		problem = answer.problem;
+		return answer;
+	}
+
+	async function sendDirectly(body: StopBody): Promise<StopAnswer | null> {
 		const sentBefore = sentAt;
 		problem = null;
+		// What is sent stays what it is: a location that comes later is too late.
+		nearby.cancel();
 		sentAt = body.occurred_at;
 		try {
 			await finish(
 				stored
-					? await api.updateFuelStop(vehicleId, id, { ...body, version: stored.version })
+					? await api.updateFuelStop(vehicleId, id, {
+							...body,
+							// Without a typed rate the automatic one, as when it is created.
+							refresh_fx_rate: body.fx_rate === null,
+							version: stored.version
+						})
 					: await api.createFuelStop(vehicleId, { id, ...body })
 			);
 			return null;
@@ -183,6 +333,10 @@
 			const changed = failure.kind === 'problem' && failure.code === 'version_conflict';
 			if (answer.problem === 'exists' || changed) return compareStored();
 			problem = answer.problem;
+			// Never "kept on this device" when it is not.
+			if (problem === 'lost' && !keepDraft(vehicleId, $state.snapshot(values), sentAt)) {
+				return { ...answer, message: m.stop_lost_unsaved() };
+			}
 			return answer;
 		}
 	}
@@ -225,13 +379,16 @@
 
 	/** The page's "Cancel": asks when something would be lost. The back gesture only leaves; the draft stays. */
 	export function cancel() {
-		if (!touched && sentAt === null) oncancel();
+		// Being saved: there is nothing to discard any more.
+		if (held) oncancel();
+		else if (!touched && sentAt === null) oncancel();
 		else pushState('', { ...page.state, discardStop: true });
 	}
 
 	function discard() {
 		done = true;
 		dropDraft(userId, vehicleId);
+		if (left) void outbox.discard(left).catch(() => false);
 		addEventListener('popstate', () => setTimeout(oncancel), { once: true });
 		history.back();
 	}
@@ -262,27 +419,14 @@
 {/snippet}
 
 {#snippet choices(busy: boolean)}
-	{#if problem === 'exists' && stored}
-		<p class="stored">
-			{m.stop_exists_stored({
-				litres: formatNumber(stored.volume_l),
-				amount: `${formatDecimals(stored.paid_total, currencyDecimals(stored.currency))} ${stored.currency}`,
-				date: formatWallTime(stored.occurred_at)
-			})}
-		</p>
-		<div class="row">
-			<Button type="submit" disabled={busy}>{m.stop_exists_use_mine()}</Button>
-			<Button variant="outline" onclick={() => stored && finish(stored)} disabled={busy}>
-				{m.stop_exists_keep()}
-			</Button>
-		</div>
-	{:else if problem === 'deleted' || problem === 'taken'}
-		<div class="row">
-			<Button onclick={saveAsNew} disabled={busy}>{m.stop_save_as_new()}</Button>
-		</div>
-	{:else if problem === 'access'}
-		<div class="row"><Button onclick={chooseVehicle}>{m.vehicle_choose()}</Button></div>
-	{/if}
+	<StopChoices
+		{problem}
+		{stored}
+		{busy}
+		onkeep={finish}
+		onnew={saveAsNew}
+		onvehicle={chooseVehicle}
+	/>
 {/snippet}
 
 {#key round}
@@ -290,8 +434,9 @@
 		bind:this={form}
 		bind:values
 		{vehicle}
-		{summary}
+		summary={hints}
 		exactAt={sentAt}
+		{nearby}
 		saveLabel={problem === 'lost' ? m.action_retry() : undefined}
 		disabled={!writable}
 		onsend={send}
@@ -318,8 +463,5 @@
 		flex-wrap: wrap;
 		gap: var(--space-3);
 		margin-bottom: var(--space-4);
-	}
-	.stored {
-		margin-bottom: var(--space-3);
 	}
 </style>

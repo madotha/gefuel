@@ -49,7 +49,7 @@ export const editFields = {
 	is_full: ['is_full'],
 	coupon: ['coupon', 'coupon_per_l'],
 	occurred_at: ['occurred_at'],
-	currency: ['currency', 'fx_rate'],
+	currency: ['currency', 'fx_rate', 'fx_refresh'],
 	paid_total: ['paid_total'],
 	missed_previous: ['missed_previous'],
 	fuel_type: ['fuel_type', 'fuel_type_other'],
@@ -74,7 +74,7 @@ function canonical(field: EditField, form: EditValues): string {
 		case 'coupon':
 			return form.coupon ? amount(form.coupon_per_l) : '';
 		case 'currency':
-			return `${currencyOf(form)} ${amount(form.fx_rate)}`;
+			return `${currencyOf(form)} ${amount(form.fx_rate)}${form.fx_refresh ? ' refresh' : ''}`;
 		case 'fuel_type':
 			return `${form.fuel_type} ${form.fuel_type === 'other' ? form.fuel_type_other.trim() : ''}`;
 		case 'position':
@@ -130,28 +130,20 @@ export function mergeEdit(base: EditValues, typed: EditValues, current: EditValu
 export function editBody(body: StopBody, values: EditValues, stored: FuelStop): UpdateFuelStop {
 	const { fx_rate, ...rest } = body;
 	const start = valuesOfStop(stored);
-	const rateKept =
-		body.currency === stored.currency && amount(values.fx_rate) === amount(start.fx_rate);
+	const sameCurrency = body.currency === stored.currency;
+	const rateKept = sameCurrency && amount(values.fx_rate) === amount(start.fx_rate);
+	// Asked for, or a typed rate was emptied: without a word the server would keep the old one.
+	const refresh = sameCurrency && fx_rate === null && (values.fx_refresh || !rateKept);
 	return {
 		...rest,
 		// Left out, the stop keeps its rate and where it came from.
 		...(rateKept || fx_rate === null ? {} : { fx_rate }),
+		...(refresh ? { refresh_fx_rate: true } : {}),
 		// A tag with a comma in it (from the API) is one tag as long as nobody touches the tags.
 		tags: values.tags === start.tags ? stored.tags : body.tags,
 		version: stored.version
 	};
 }
-
-/** A rate that was typed before and is empty now: the server would silently keep the old one. */
-export const rateMissing = (
-	values: EditValues,
-	stored: FuelStop,
-	vehicleCurrency: string
-): boolean =>
-	stored.fx_source === 'manual' &&
-	currencyOf(values) === stored.currency &&
-	stored.currency !== vehicleCurrency &&
-	values.fx_rate.trim() === '';
 
 export const editLabel: Record<EditField, () => string> = {
 	volume_l: m.stop_litres,

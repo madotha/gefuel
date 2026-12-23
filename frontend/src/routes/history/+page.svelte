@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { untrack, type ComponentProps } from 'svelte';
 	import { afterNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { redirectFor } from '#lib/api/client.ts';
+	import { redirectFor, type FuelStop } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
 	import {
@@ -14,6 +14,8 @@
 		stopCount,
 		stopStatus
 	} from '#lib/history/stops.ts';
+	import { outbox } from '#lib/offline/outbox.svelte.ts';
+	import { mergeStops, waitingStops } from '#lib/offline/provisional.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
@@ -28,7 +30,25 @@
 	const account = $derived(data.me?.id);
 	// Rows of the vehicle shown before are never under the name of this one.
 	const stops = $derived(stopHistory.vehicle === vehicleId ? stopHistory.stops : null);
-	const months = $derived(byMonth(stops ?? [], stopHistory.months));
+	const waiting = $derived(
+		waitingStops(
+			outbox.entries.filter((entry) => entry.vehicle === vehicleId),
+			stops && { stops, more: stopHistory.next !== null }
+		)
+	);
+	/** The stops that wait on this device stand among the others, where they belong in time. */
+	const rowsOf = $derived(
+		stops === null && waiting.length === 0 ? null : mergeStops(stops ?? [], waiting)
+	);
+	const months = $derived(byMonth(rowsOf ?? [], stopHistory.months));
+
+	function statusOf(stop: FuelStop): ComponentProps<typeof StopRow>['status'] {
+		const entry = waiting.find((other) => other.stop === stop)?.entry;
+		if (!entry) return stopStatus(stop);
+		return entry.state === 'refused'
+			? { kind: 'attention', text: m.waiting_attention() }
+			: { kind: 'pending', text: m.waiting_status() };
+	}
 
 	$effect(() => {
 		const [user, id] = [account, vehicleId];
@@ -61,6 +81,17 @@
 		return () => observer.disconnect();
 	}
 </script>
+
+{#snippet stale()}
+	{#if stopHistory.failure}
+		<Notice tone={data.offline ? 'info' : 'error'}>
+			{m.history_stale({ reason: failureMessage(stopHistory.failure) })}
+		</Notice>
+		<div class="actions">
+			<Button variant="tinted" onclick={() => stopHistory.refresh()}>{m.action_retry()}</Button>
+		</div>
+	{/if}
+{/snippet}
 
 <svelte:document
 	onvisibilitychange={() => {
@@ -95,7 +126,7 @@
 					</Button>
 				{/snippet}
 			</EmptyState>
-		{:else if stops === null}
+		{:else if rowsOf === null}
 			{#if stopHistory.failure}
 				<Notice>{failureMessage(stopHistory.failure)}</Notice>
 				<div class="actions">
@@ -104,7 +135,8 @@
 			{:else}
 				<p class="quiet" role="status">{m.history_loading()}</p>
 			{/if}
-		{:else if stops.length === 0}
+		{:else if rowsOf.length === 0}
+			{@render stale()}
 			{#if canLog(vehicle)}
 				<EmptyState
 					title={m.home_first_stop_title()}
@@ -124,12 +156,7 @@
 				/>
 			{/if}
 		{:else}
-			{#if stopHistory.failure}
-				<Notice>{m.history_stale({ reason: failureMessage(stopHistory.failure) })}</Notice>
-				<div class="actions">
-					<Button variant="tinted" onclick={() => stopHistory.refresh()}>{m.action_retry()}</Button>
-				</div>
-			{/if}
+			{@render stale()}
 			{#each months as { month, stops: rows, total } (month)}
 				<MonthHeader
 					title={formatMonth(month)}
@@ -144,7 +171,7 @@
 							currency={stop.currency}
 							detail={`${formatLitres(stop.volume_l)} ${m.unit_litre()} · ${formatExact(stop.paid_price_per_l)} ${stop.currency}/${m.unit_litre()}`}
 							date={formatDay(stop.local_date)}
-							status={stopStatus(stop)}
+							status={statusOf(stop)}
 						/>
 					{/each}
 				</ul>

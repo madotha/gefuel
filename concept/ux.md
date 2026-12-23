@@ -53,12 +53,42 @@
   least 44 px, a solid surface without blur. Typing narrows it, a tap or Enter takes a station over (name and place),
   Escape or leaving the field closes it. Stations of the same name are told apart by the date. A small note says that
   the place is saved too. Without a list (no answer, no stations yet) it is an ordinary text field.
+- The exchange rate (only for another currency) is a field with one text below it: "If you leave this empty, the ECB rate of
+  13 Mar 2026 is used: 0.9412.", "Your entry is used. ECB rate of ...", or why there is none and that it has to be typed.
+  Next to it, or below it on a phone, the amount paid in the vehicle's currency, live. When editing it names the stored rate and its day.
+- "Nearby" (0.4.0) is the first row of that list, a button with the pin icon, also when the vehicle has no station yet. Not
+  in the form for editing: that is mostly done elsewhere, and it has "Use my location".
+  - The browser asks for the location only on this tap. While it looks, the row says so; the rest of the form stays usable.
+  - Then the list shows up to 5 of the vehicle's stations within 5 km, the nearest first, each with its distance ("120 m",
+    "1.3 km") instead of the visits. A tap takes the station over with its saved place, not with the phone's.
+  - None within 5 km, or a new one: "None of your stations is nearby. Type the name, the place is saved with it." A name
+    typed after that gets the phone's location, with the same small note as for a picked station and a way to remove it.
+    So does a name that stood there without a place when the button was tapped. Once the name has the place, the button
+    is gone until the place is removed.
+  - The place is not saved when it would be wrong: the location is less exact than 200 m, or the stop's time is more than an
+    hour away from the moment the location was taken. The form then says that only the name is kept. The stations nearby
+    are listed all the same.
+  - An answer that comes late never replaces what was typed or picked meanwhile.
+  - The location stays in the open form until the stop is sent: a form that is closed before and comes back has the name
+    only.
+  - Refused, not found or not in time: a short text says why, and the list of the most visited stations is back. It is
+    also back when the field is reached again.
 - The footer shows the calculated price per litre (or total) and the amount paid while typing, and the save button. It
   stands on the keyboard of the phone, then on one line, and never covers the field that is being typed in.
   With very large text on a small phone it would hide the form: then it stands at the end of the form instead.
 - Hints and warnings appear when a field is left, not at every key. Errors stand at their fields, the first one gets the
   focus; an odometer that does not fit names the stops before and after it with date and reading.
 - The vehicle stays in the top bar while scrolling.
+
+## Stops that are not synced yet
+
+- Dashboard, above the last stop: a light card with the crossed-out cloud, "2 fuel stops not synced yet" and "Sync now"; no card
+  when nothing waits. Without a connection the card also says that the numbers are old, and there is no second notice. Above it "Please check": one row per refused stop with amount, day, vehicle and the reason in plain words; a
+  tap opens it.
+- History: the stop stands where it belongs in time, with the pill "Not synced yet" (cloud, amber) or "Please check" (red
+  outline) in place of the consumption.
+- Its page: the same as for a stored stop, with the state and "Sync now" above and the consumption marked as provisional.
+  A refused one shows the reason above, and at the end "Correct" and "Discard".
 
 ## History and a stop's page
 
@@ -172,6 +202,15 @@ Chosen on 2026-12-22 from mock-ups.
   the provider's name is used when it is left empty), then the provider button as the main action, then "Or
   with a password:" and the password fields with their own "Create account" button. Under `break_glass` only
   the provider button is shown.
+
+## Export
+
+- "Export" in the settings (before the app's version): "All my data" (the JSON backup) and, as a second list, every
+  vehicle the user sees with its CSV. On a vehicle's page a list "Export" after "Shared with" has the CSV of that vehicle
+  (every role sees it). The footers say what the files hold and that text starting with `= + - @` gets a `'` in the CSV.
+- A tap starts the download: a progress bar and the bytes received while it runs; then "Saved: name (size)" with "Save
+  again" in a browser, or, in the installed app, "Ready: name (size)" with the button "Save or share" (the share sheet).
+  A failure is a red message under the row ("The export did not work." and the reason). The page never changes.
 
 ## Fuel price links
 

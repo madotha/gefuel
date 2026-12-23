@@ -22,7 +22,6 @@
 		editOf,
 		isEdited,
 		mergeEdit,
-		rateMissing,
 		shownField,
 		type EditField
 	} from './edit.ts';
@@ -69,9 +68,6 @@
 
 	async function send(body: StopBody): Promise<StopAnswer | null> {
 		conflict = null;
-		if (rateMissing(now(), stored, vehicle.currency)) {
-			return only(m.error_check_fields(), { fx_rate: m.field_required() });
-		}
 		try {
 			await onsaved(await api.updateFuelStop(vehicle.id, stored.id, editBody(body, now(), stored)));
 			return null;
@@ -155,4 +151,5 @@
 	onsend={send}
 	{choices}
 	{station}
+	keptRate={stored}
 />

@@ -345,6 +345,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exchange-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The rate a fuel stop gets when none is typed: the ECB's euro reference rates of the
+         *     newest day up to the stop's date. May wait a few seconds while older rates are fetched.
+         */
+        get: operations["show_exchange_rate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -394,7 +414,7 @@ export interface paths {
          *     a vehicle are only in the list of its owner
          *     (`GET /vehicles/{vehicle_id}/invitations`).
          */
-        get: operations["list"];
+        get: operations["list_invitations"];
         put?: never;
         /**
          * Creates an invitation and returns its link, once. Admins may always
@@ -403,7 +423,7 @@ export interface paths {
          *     provider, within the last 10 minutes). Valid for 7 days, single use. At
          *     most 20 open invitations per user (those to vehicles count too).
          */
-        post: operations["create"];
+        post: operations["create_invitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -548,7 +568,30 @@ export interface paths {
          *     it only changes how the name is shown and how the app looks and what it opens
          *     with. Not audited: it is a display preference.
          */
-        patch: operations["update"];
+        patch: operations["update_me"];
+        trace?: never;
+    };
+    "/api/v1/me/export.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The backup of everything the signed-in user has in Gefuel, as JSON: the
+         *     vehicles they own and those shared with them (with their role), plates and all
+         *     stops that are not deleted. No password, second factor, session, token, sign-in
+         *     provider or invitation; of other people only the owner's display name on a
+         *     shared vehicle. Described by `backup.schema.json` (`format_version` 1).
+         */
+        get: operations["backup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/me/oidc": {
@@ -558,7 +601,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["status"];
+        get: operations["me_oidc_status"];
         put?: never;
         post?: never;
         delete?: never;
@@ -726,7 +769,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["status"];
+        get: operations["me_totp_status"];
         put?: never;
         post?: never;
         delete?: never;
@@ -849,13 +892,13 @@ export interface paths {
          *     role. Deleted vehicles are not listed. An empty list is normal: a user needs no
          *     vehicle (an invited user may wait for a shared one).
          */
-        get: operations["list"];
+        get: operations["list_vehicles"];
         put?: never;
         /**
          * Creates a vehicle owned by the signed-in user. A user who had no vehicle (or whose
          *     default vehicle is gone) and now sees exactly this one gets it as default vehicle.
          */
-        post: operations["create"];
+        post: operations["create_vehicle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -869,13 +912,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["show"];
+        get: operations["show_vehicle"];
         /**
          * Replaces the vehicle's fields (owner only). The `version` must be the current
          *     one, else `409 version_conflict` with the current vehicle in `current`. The
          *     currency can change only while the vehicle has no fuel stops.
          */
-        put: operations["update"];
+        put: operations["update_vehicle"];
         post?: never;
         /**
          * Deletes the vehicle (owner only). It disappears for everyone at once and is
@@ -883,7 +926,29 @@ export interface paths {
          *     vehicle it was gets their only remaining vehicle as default if they see exactly
          *     one, else none.
          */
-        delete: operations["remove"];
+        delete: operations["remove_vehicle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The stops of one vehicle as CSV: UTF-8 with a byte order mark, `,`, a decimal
+         *     point, ISO 8601 times with their offset, units in the column names and an ISO 4217
+         *     currency per row; one line per stop that is not deleted, oldest first. Text from
+         *     other people that starts like a formula gets a leading `'`.
+         */
+        get: operations["vehicle_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -900,7 +965,7 @@ export interface paths {
          * The vehicle's fuel stops, newest first (by `occurred_at`), 50 per page, each
          *     with the consumption it closes.
          */
-        get: operations["list"];
+        get: operations["list_fuel_stops"];
         put?: never;
         /**
          * Logs a fuel stop (members and the owner).
@@ -911,7 +976,7 @@ export interface paths {
          *     (the user's own stop of this vehicle, deleted since), `id_taken` (any other
          *     stop; nothing about it is told: use a new ID).
          */
-        post: operations["create"];
+        post: operations["create_fuel_stop"];
         delete?: never;
         options?: never;
         head?: never;
@@ -942,20 +1007,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["show"];
+        get: operations["show_fuel_stop"];
         /**
          * Replaces the stop's fields (members and the owner, also stops others
          *     logged). The `version` must be the current one, else `409
          *     version_conflict` with the current stop in `current`. The exchange rate
-         *     stays as it is unless another one is typed or the currency changes.
+         *     stays as it is, also when the date changes, unless another one is typed,
+         *     `refresh_fx_rate` is set or the currency changes.
          */
-        put: operations["update"];
+        put: operations["update_fuel_stop"];
         post?: never;
         /**
          * Deletes the stop (members and the owner, also stops others logged). It can
          *     be restored until it is purged after 30 days.
          */
-        delete: operations["remove"];
+        delete: operations["remove_fuel_stop"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1166,7 +1232,7 @@ export interface paths {
             cookie?: never;
         };
         /** The vehicle's stations, the most visited first, then the most recent. */
-        get: operations["list"];
+        get: operations["list_stations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1372,7 +1438,8 @@ export interface components {
             fuel_type_other?: string | null;
             /**
              * @description Units of the vehicle's currency for 1 unit of `currency`, up to 8
-             *     decimals. Ignored when both are the same.
+             *     decimals. Ignored when both are the same. Left out: the ECB rate of the
+             *     stop's date (see `/exchange-rates`), if there is one.
              */
             fx_rate?: string | null;
             /**
@@ -1840,6 +1907,11 @@ export interface components {
             /** Format: int64 */
             stop_count: number;
         };
+        /**
+         * @description Why there is no automatic rate.
+         * @enum {string}
+         */
+        NoRateReason: "off" | "not_covered" | "loading" | "unavailable";
         /** @description A stop next to one whose odometer does not fit. */
         OdometerNeighbour: {
             /** Format: uuid */
@@ -1924,6 +1996,18 @@ export interface components {
             title: string;
             /** @description Always `about:blank`. */
             type: string;
+        };
+        /** @description The automatic rate for a stop, or why there is none. */
+        RateResponse: {
+            /** @description Units of `to` for 1 unit of `from`; `null`: it has to be typed. */
+            rate?: string | null;
+            /**
+             * Format: date
+             * @description The day the ECB published it: the newest one up to `date`, at most 7 days
+             *     before. `null` without a rate, and for the same currency (rate 1).
+             */
+            rate_date?: string | null;
+            reason?: components["schemas"]["NoRateReason"] | null;
         };
         Reauthenticate: {
             password: string;
@@ -2102,6 +2186,11 @@ export interface components {
             price_entry: components["schemas"]["PriceEntryKind"];
             pump_price_per_l?: string | null;
             pump_total?: string | null;
+            /**
+             * @description Gives up the stored rate, also a typed one, for the ECB rate of the stop's
+             *     date. Not together with `fx_rate`. Left out: `false`.
+             */
+            refresh_fx_rate?: boolean;
             station_lat?: string | null;
             station_lon?: string | null;
             station_name?: string | null;
@@ -3103,6 +3192,51 @@ export interface operations {
             };
         };
     };
+    show_exchange_rate: {
+        parameters: {
+            query: {
+                /** @description ISO 4217 code of the stop's currency. */
+                from: string;
+                /** @description ISO 4217 code of the vehicle's currency. */
+                to: string;
+                /** @description The stop's date as entered, `YYYY-MM-DD`; from 1886 to tomorrow (UTC). */
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rate, or why there is none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `from`, `to`: `required`, `unknown_currency`; `date`: `required`, `invalid`, `out_of_range` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -3161,7 +3295,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_invitations: {
         parameters: {
             query?: never;
             header?: never;
@@ -3190,7 +3324,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    create_invitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -3558,7 +3692,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    update_me: {
         parameters: {
             query?: never;
             header?: never;
@@ -3609,7 +3743,45 @@ export interface operations {
             };
         };
     };
-    status: {
+    backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The JSON backup (attachment, `no-store`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: other exports are running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_oidc_status: {
         parameters: {
             query?: never;
             header?: never;
@@ -4026,7 +4198,7 @@ export interface operations {
             };
         };
     };
-    status: {
+    me_totp_status: {
         parameters: {
             query?: never;
             header?: never;
@@ -4327,7 +4499,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_vehicles: {
         parameters: {
             query?: never;
             header?: never;
@@ -4356,7 +4528,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    create_vehicle: {
         parameters: {
             query?: never;
             header?: never;
@@ -4398,7 +4570,7 @@ export interface operations {
             };
         };
     };
-    show: {
+    show_vehicle: {
         parameters: {
             query?: never;
             header?: never;
@@ -4439,7 +4611,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    update_vehicle: {
         parameters: {
             query?: never;
             header?: never;
@@ -4511,7 +4683,7 @@ export interface operations {
             };
         };
     };
-    remove: {
+    remove_vehicle: {
         parameters: {
             query?: never;
             header?: never;
@@ -4559,7 +4731,57 @@ export interface operations {
             };
         };
     };
-    list: {
+    vehicle_csv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The CSV file (attachment, `no-store`); the columns are listed in the data model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: other exports are running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_fuel_stops: {
         parameters: {
             query?: {
                 /** @description Cursor: the `next_cursor` of the previous page. */
@@ -4612,7 +4834,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    create_fuel_stop: {
         parameters: {
             query?: never;
             header?: never;
@@ -4734,7 +4956,7 @@ export interface operations {
             };
         };
     };
-    show: {
+    show_fuel_stop: {
         parameters: {
             query?: never;
             header?: never;
@@ -4777,7 +4999,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    update_fuel_stop: {
         parameters: {
             query?: never;
             header?: never;
@@ -4840,7 +5062,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description As at creation */
+            /** @description As at creation; `refresh_fx_rate`: `not_allowed` (together with `fx_rate`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4851,7 +5073,7 @@ export interface operations {
             };
         };
     };
-    remove: {
+    remove_fuel_stop: {
         parameters: {
             query?: never;
             header?: never;
@@ -5712,7 +5934,7 @@ export interface operations {
             };
         };
     };
-    list: {
+    list_stations: {
         parameters: {
             query?: {
                 /**
@@ -5720,7 +5942,7 @@ export interface operations {
                  *     other character stand for themselves. Up to 100 characters.
                  */
                 q?: string;
-                /** @description 1 to 20, default 5. */
+                /** @description 1 to 100, default 5. */
                 limit?: number;
             };
             header?: never;

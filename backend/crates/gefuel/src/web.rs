@@ -21,6 +21,8 @@ use crate::{
     db,
     error::{ApiError, REQUEST_ID},
     first_run,
+    jobs::Jobs,
+    rates::Rates,
     security::{self, SecurityPolicy},
     static_app::{self, StaticApp},
 };
@@ -35,6 +37,8 @@ pub struct AppState {
     pub auth: Arc<Auth>,
     /// Single sign-on, when configured.
     pub oidc: Option<Arc<Oidc>>,
+    /// Automatic exchange rates.
+    pub rates: Arc<Rates>,
 }
 
 impl AppState {
@@ -48,11 +52,13 @@ impl AppState {
     #[must_use]
     pub fn with_auth(config: Config, pool: PgPool, auth: Auth) -> Self {
         let oidc = Oidc::new(config.oidc.as_ref(), &config.public_url).map(Arc::new);
+        let rates = Arc::new(Rates::new(config.fx_provider));
         Self {
             config: Arc::new(config),
             pool,
             auth: Arc::new(auth),
             oidc,
+            rates,
         }
     }
 }
@@ -142,16 +148,23 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error + Sen
     drop(outcome);
     // The dummy hash for unknown users is made now, not at the first login.
     state.auth.hasher.warm_up().await?;
-    let app = try_router(state)?;
+    let app = try_router(state.clone())?;
     let listener = TcpListener::bind(bind_addr).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
+    let jobs = Jobs::start(&state);
+    let stopper = jobs.stopper();
     // The peer address is needed for the client IP (rate limits, lockouts).
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        // At once, not only when the last request is answered.
+        stopper.stop();
+    })
     .await?;
+    jobs.stop().await;
     Ok(())
 }
 

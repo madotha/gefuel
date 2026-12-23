@@ -6,9 +6,9 @@
 		/**
 		 * `value`: a result such as the consumption, or a role; `partial`: no result yet (partial
 		 * fill), or a role that may only read; `pending`: waits for something (not synced yet);
-		 * `strong`: stands out from the others (the owner).
+		 * `attention`: someone has to do something; `strong`: stands out from the others (the owner).
 		 */
-		kind: 'value' | 'partial' | 'pending' | 'strong';
+		kind: 'value' | 'partial' | 'pending' | 'attention' | 'strong';
 		children: Snippet;
 	}
 
@@ -17,6 +17,7 @@
 
 <span class={['pill', kind]}>
 	{#if kind === 'pending'}<Icon name="cloud-off" size={15} weight={2.4} />{/if}
+	{#if kind === 'attention'}<Icon name="alert" size={15} weight={2.4} />{/if}
 	<span>{@render children()}</span>
 </span>
 
@@ -45,6 +46,10 @@
 	.strong {
 		background: var(--accent-text);
 		color: var(--on-accent);
+	}
+	.attention {
+		border-color: var(--danger);
+		color: var(--danger);
 	}
 	.pending {
 		background: var(--warning-bg);

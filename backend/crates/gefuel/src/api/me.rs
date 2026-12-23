@@ -164,6 +164,7 @@ const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
 #[utoipa::path(
     patch,
     path = "/me",
+    operation_id = "update_me",
     tag = "me",
     request_body = UpdateProfile,
     responses(

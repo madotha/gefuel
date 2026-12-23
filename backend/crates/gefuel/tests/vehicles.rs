@@ -137,6 +137,11 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
     ("POST", "/api/v1/vehicles/{vehicle_id}/leave", Need::Leave),
     ("POST", "/api/v1/vehicles/{vehicle_id}/transfer", Need::Own),
     ("GET", "/api/v1/vehicles/{vehicle_id}/stations", Need::Read),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/export.csv",
+        Need::Read,
+    ),
 ];
 
 /// The IDs a vehicle route may name.

@@ -318,7 +318,7 @@ async fn the_query_filters_by_part_of_the_name(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
-async fn the_limit_is_one_to_twenty_and_five_by_default(pool: PgPool) {
+async fn the_limit_is_one_to_a_hundred_and_five_by_default(pool: PgPool) {
     let s = setup(pool).await;
     for day in 1..=22u8 {
         s.stop(day.min(28), &format!("Station {day:02}"), None)
@@ -327,14 +327,15 @@ async fn the_limit_is_one_to_twenty_and_five_by_default(pool: PgPool) {
     let count = |found: Value| found.as_array().unwrap().len();
     assert_eq!(count(s.stations("").await), 5);
     assert_eq!(count(s.stations("?limit=1").await), 1);
-    assert_eq!(count(s.stations("?limit=20").await), 20);
+    assert_eq!(count(s.stations("?limit=21").await), 21);
+    assert_eq!(count(s.stations("?limit=100").await), 22);
     // The newest first among equal visits.
     let found = s.stations("?limit=2").await;
     assert_eq!(found[0]["name"], "Station 22");
     assert_eq!(found[1]["name"], "Station 21");
     for (query, code) in [
         ("?limit=0", "out_of_range"),
-        ("?limit=21", "out_of_range"),
+        ("?limit=101", "out_of_range"),
         ("?limit=-1", "invalid"),
         ("?limit=x", "invalid"),
         ("?limit=", "invalid"),

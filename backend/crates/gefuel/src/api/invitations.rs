@@ -119,6 +119,7 @@ pub(super) fn parse_note(note: Option<&str>) -> Result<Option<String>, ApiError>
 #[utoipa::path(
     post,
     path = "/invitations",
+    operation_id = "create_invitation",
     tag = "invitations",
     request_body = CreateInvitation,
     responses(
@@ -181,6 +182,7 @@ pub async fn create(
 #[utoipa::path(
     get,
     path = "/invitations",
+    operation_id = "list_invitations",
     tag = "invitations",
     responses(
         (status = 200, description = "Open invitations", body = Vec<InvitationInfo>),

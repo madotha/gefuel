@@ -10,6 +10,10 @@ declare global {
 			vehicleKinds?: boolean;
 			/** The question whether to discard an unsaved stop is open (shallow routing, as above). */
 			discardStop?: boolean;
+			/** The question whether to discard a stop that waits to be sent is open (shallow routing, as above). */
+			discardWaiting?: boolean;
+			/** The question whether to sign out although stops wait is open (shallow routing, as above). */
+			signOut?: boolean;
 			/** The form on a stop's page is open, or on top of it the question whether to discard the changes. */
 			stop?: 'edit' | 'discard';
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */

@@ -2,7 +2,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, Cell } from '#lib/ui/index.ts';
 	import { shownPosition } from './edit.ts';
-	import { locate } from './position.ts';
+	import { locate, problemText } from './position.ts';
 
 	interface Props {
 		/** Decimal strings of the API; both set or both empty. */
@@ -22,8 +22,7 @@
 		problem = '';
 		const answer = await locate();
 		searching = false;
-		if (answer === 'denied') problem = m.location_denied();
-		else if (answer === 'unavailable') problem = m.location_unavailable();
+		if (typeof answer === 'string') problem = problemText(answer);
 		else {
 			lat = answer.lat;
 			lon = answer.lon;

@@ -10,6 +10,12 @@
 	import { offerUndo, reloadStops, removeStop } from '#lib/history/remove.ts';
 	import StopDetails from '#lib/history/StopDetails.svelte';
 	import StopEditor from '#lib/history/StopEditor.svelte';
+	import { savedStop, unreachable } from '#lib/offline/cache.ts';
+	import CorrectStop from '#lib/offline/CorrectStop.svelte';
+	import { outbox } from '#lib/offline/outbox.svelte.ts';
+	import type { OutboxEntry } from '#lib/offline/store.ts';
+	import { keptText } from '#lib/offline/texts.ts';
+	import WaitingDetails from '#lib/offline/WaitingDetails.svelte';
 	import { savedText } from '#lib/stops/answers.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
@@ -33,6 +39,13 @@
 	const vehicle = $derived(vehicles?.find((other) => other.id === found?.vehicle) ?? null);
 	const gone = $derived(found === null || (found !== undefined && vehicle === null));
 
+	/** The stop is only on this device yet. */
+	const waiting = $derived(outbox.find(id));
+	/** The refused stop in the form, as it was when the form was opened. */
+	let correcting = $state.raw<OutboxEntry | null>(null);
+	/** It was discarded or saved, and the page is about to be left. */
+	let leaving = false;
+
 	async function load() {
 		if (data.vehicles === null) return;
 		const mine = (run += 1);
@@ -49,6 +62,11 @@
 		} catch (caught) {
 			if (mine !== run) return;
 			failure = failureOf(caught);
+			if (found === undefined && account !== undefined && unreachable(failure)) {
+				const saved = await savedStop(account, ids, id);
+				if (mine !== run) return;
+				found = saved ?? undefined;
+			}
 			const target = redirectFor(failure);
 			if (target) await goto(resolve(target), { invalidateAll: true });
 		}
@@ -57,7 +75,10 @@
 	$effect(() => {
 		const known = [id, account] as const;
 		void vehicles;
+		// Not before it is known whether the stop is on the server at all.
+		const here = !outbox.ready || waiting !== null;
 		untrack(() => {
+			if (here || leaving) return;
 			if (found?.stop.id !== known[0]) found = stopHistory.find(known[1], known[0]) ?? undefined;
 			void load();
 		});
@@ -67,7 +88,7 @@
 
 	const writable = $derived(vehicle !== null && canLog(vehicle));
 	let editing = $state(false);
-	let editor = $state<StopEditor>();
+	let editor = $state<{ edited: () => boolean }>();
 	/** The form is closed on purpose: nothing asks any more. */
 	let closing = false;
 
@@ -75,7 +96,9 @@
 		const view = page.state.stop;
 		untrack(() => {
 			if (view !== undefined) {
-				editing = writable;
+				if (editing) return;
+				correcting = waiting?.state === 'refused' ? waiting : null;
+				editing = correcting !== null || writable;
 				return;
 			}
 			if (!editing) return;
@@ -87,6 +110,7 @@
 			}
 			closing = false;
 			editing = false;
+			correcting = null;
 		});
 	});
 
@@ -134,6 +158,25 @@
 		await closeForm();
 		toast.show({ text: savedText(stop) });
 		void reloadStops();
+	}
+
+	/** A corrected stop: like a new one, the dashboard shows what became of it. */
+	async function corrected(text: string) {
+		leaving = true;
+		await closeForm();
+		toast.show({ text, ms: 10_000 });
+		await goto(resolve('/'), { replaceState: true, invalidateAll: true });
+	}
+
+	async function discardWaiting(entry: OutboxEntry) {
+		leaving = true;
+		try {
+			await outbox.discard(entry);
+			await goto(resolve('/history'), { replaceState: true });
+		} catch {
+			toast.show({ text: m.waiting_store_failed(), ms: 12_000 });
+		}
+		leaving = false;
 	}
 
 	async function lost() {
@@ -187,6 +230,19 @@
 	}
 </script>
 
+{#snippet discardQuestion()}
+	<Sheet
+		open={page.state.stop === 'discard'}
+		title={m.detail_discard_title()}
+		closeLabel={m.action_close()}
+		onclose={() => history.back()}
+	>
+		<p>{m.detail_discard_text()}</p>
+		<Button variant="danger" onclick={closeForm}>{m.action_discard()}</Button>
+		<Button variant="tinted" onclick={() => history.back()}>{m.stop_discard_stay()}</Button>
+	</Sheet>
+{/snippet}
+
 {#if data.me}
 	<main class="page">
 		<TopBar
@@ -194,7 +250,23 @@
 			onback={back}
 			backLabel={editing ? m.action_cancel() : m.action_back()}
 		/>
-		{#if vehicles === null}
+		{#if correcting && editing}
+			<CorrectStop
+				bind:this={editor}
+				entry={correcting}
+				vehicles={vehicles ?? []}
+				onsaved={(stop) => corrected(stop ? savedText(stop) : m.sync_done_one())}
+				onkept={(entry) => corrected(keptText(entry))}
+			/>
+			{@render discardQuestion()}
+		{:else if waiting}
+			<WaitingDetails
+				entry={waiting}
+				{vehicles}
+				oncorrect={() => pushState('', { stop: 'edit' })}
+				ondiscard={() => discardWaiting(waiting)}
+			/>
+		{:else if vehicles === null}
 			<Notice>{m.vehicles_load_failed()}</Notice>
 			<div class="actions">
 				<Button onclick={() => invalidateAll()}>{m.action_retry()}</Button>
@@ -221,16 +293,7 @@
 					ongone={lost}
 					onleave={() => (closing = true)}
 				/>
-				<Sheet
-					open={page.state.stop === 'discard'}
-					title={m.detail_discard_title()}
-					closeLabel={m.action_close()}
-					onclose={() => history.back()}
-				>
-					<p>{m.detail_discard_text()}</p>
-					<Button variant="danger" onclick={closeForm}>{m.action_discard()}</Button>
-					<Button variant="tinted" onclick={() => history.back()}>{m.stop_discard_stay()}</Button>
-				</Sheet>
+				{@render discardQuestion()}
 			{:else if found && vehicle}
 				<StopDetails stop={found.stop} {vehicle} />
 				{#if writable}

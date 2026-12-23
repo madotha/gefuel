@@ -16,6 +16,7 @@ export type InstanceSettings = Schemas['InstanceSettings'];
 export type UpdateInstanceSettings = Schemas['UpdateInstanceSettings'];
 export type ChangePassword = Schemas['ChangePassword'];
 export type LoginRequest = Schemas['LoginRequest'];
+export type ExchangeRate = Schemas['RateResponse'];
 export type FieldError = Schemas['FieldError'];
 export type SecondFactorRequired = Schemas['SecondFactorRequired'];
 export type TotpStatus = Schemas['TotpStatus'];
@@ -244,11 +245,14 @@ const memberPath = (vehicle: string, user: string) =>
 /** Bad reception at a pump: nobody waits longer for an answer. Sending a stop again is safe. */
 const PUMP_TIMEOUT_MS = 20_000;
 
+/** What the app asks for at its start: after this the copies on the device stand in, or an error with "try again". */
+const START_TIMEOUT_MS = 10_000;
+
 /** The endpoints the app uses. `fetchFn` lets SvelteKit load functions pass their own fetch. */
 export const api = {
 	instance: (fetchFn?: Fetch) =>
-		request<InstanceInfo>('GET', '/api/v1/instance', undefined, fetchFn),
-	me: (fetchFn?: Fetch) => request<Me>('GET', '/api/v1/me', undefined, fetchFn),
+		request<InstanceInfo>('GET', '/api/v1/instance', undefined, fetchFn, START_TIMEOUT_MS),
+	me: (fetchFn?: Fetch) => request<Me>('GET', '/api/v1/me', undefined, fetchFn, START_TIMEOUT_MS),
 	/** A `SecondFactorRequired` answer means: send the TOTP code next (`loginTotp`). */
 	login: (body: LoginRequest) =>
 		request<Me | SecondFactorRequired>('POST', '/api/v1/auth/login', body),
@@ -259,9 +263,11 @@ export const api = {
 	/** The theme of the account: system, light or dark. */
 	setColorMode: (color_mode: ThemeMode) => request<Me>('PATCH', '/api/v1/me', { color_mode }),
 	/** The vehicles the user can see (own and shared), by name. */
-	vehicles: (fetchFn?: Fetch) => request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn),
+	vehicles: (fetchFn?: Fetch) =>
+		request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn, START_TIMEOUT_MS),
 	/** The vehicle the app shows and logs stops for. */
-	setDefaultVehicle: (id: string) => request<Me>('PATCH', '/api/v1/me', { default_vehicle_id: id }),
+	setDefaultVehicle: (id: string, fetchFn?: Fetch) =>
+		request<Me>('PATCH', '/api/v1/me', { default_vehicle_id: id }, fetchFn, START_TIMEOUT_MS),
 	/** The default vehicle and the currency of new vehicles; `null`: none chosen, the instance's. */
 	updateVehicleDefaults: (body: Pick<UpdateProfile, 'default_vehicle_id' | 'default_currency'>) =>
 		request<Me>('PATCH', '/api/v1/me', body),
@@ -346,6 +352,15 @@ export const api = {
 		request<Station[]>(
 			'GET',
 			`${vehiclePath(vehicle)}/stations?limit=${limit}${query.trim() === '' ? '' : `&q=${encodeURIComponent(query.trim())}`}`
+		),
+	/** The automatic rate a stop of this date would get, or why there is none. May take some seconds for an old date. */
+	exchangeRate: (from: string, to: string, date: string) =>
+		request<ExchangeRate>(
+			'GET',
+			`/api/v1/exchange-rates?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&date=${encodeURIComponent(date)}`,
+			undefined,
+			undefined,
+			PUMP_TIMEOUT_MS
 		),
 	/** Count and total of every month with stops, in the vehicle's currency. */
 	fuelStopMonths: (vehicle: string) =>

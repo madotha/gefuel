@@ -9,7 +9,6 @@ import {
 	editOf,
 	isEdited,
 	mergeEdit,
-	rateMissing,
 	shownField,
 	type EditField,
 	type EditValues
@@ -90,13 +89,23 @@ describe('the body of an edit', () => {
 		);
 	});
 
-	it('does not let an emptied rate pass as "keep the old one"', () => {
-		const stored = stop(everything);
-		const values = editOf(stored);
-		expect(rateMissing(values, stored, 'CHF')).toBe(false);
-		values.fx_rate = ' ';
-		expect(rateMissing(values, stored, 'CHF')).toBe(true);
-		expect(rateMissing(editOf(stop()), stop(), 'CHF')).toBe(false);
+	it('asks for the automatic rate when a typed one is emptied or the button was used', () => {
+		const typed = stop(everything);
+		const ecb = stop({ ...everything, fx_source: 'ecb', fx_rate_date: '2026-12-11' });
+		expect(bodyOf(typed)).not.toHaveProperty('refresh_fx_rate');
+		expect(bodyOf(ecb)).not.toHaveProperty('refresh_fx_rate');
+		const emptied = bodyOf(typed, (form) => (form.fx_rate = ' '));
+		expect(emptied.refresh_fx_rate).toBe(true);
+		expect(emptied).not.toHaveProperty('fx_rate');
+		expect(bodyOf(ecb, (form) => (form.fx_refresh = true)).refresh_fx_rate).toBe(true);
+		// A rate typed after that counts, and another currency gets its own rate anyway.
+		const both = bodyOf(ecb, (form) => {
+			form.fx_refresh = true;
+			form.fx_rate = '0.9';
+		});
+		expect(both.fx_rate).toBe('0.9');
+		expect(both).not.toHaveProperty('refresh_fx_rate');
+		expect(bodyOf(typed, (form) => (form.currency = 'CHF'))).not.toHaveProperty('refresh_fx_rate');
 	});
 
 	it('takes new coordinates, their removal and typed tags', () => {

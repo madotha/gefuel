@@ -16,6 +16,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo } from '#lib/nav.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import ExportRow from '#lib/export/ExportRow.svelte';
+	import { BACKUP_PATH, csvPath } from '#lib/export/download.ts';
 	import VehicleDefaults from '#lib/vehicles/VehicleDefaults.svelte';
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { providerName } from '#lib/sso/name.ts';
@@ -522,6 +524,26 @@
 	{/if}
 
 	{#if data.me}
+		<ListGroup header={m.export_section()} footer={m.export_footer()}>
+			<ExportRow
+				label={m.export_backup_label()}
+				hint={m.export_backup_hint()}
+				path={BACKUP_PATH}
+				fallbackName="gefuel-backup.json"
+			/>
+		</ListGroup>
+		{#if data.vehicles && data.vehicles.length > 0}
+			<ListGroup header={m.export_csv_label()} footer={m.export_csv_footer()}>
+				{#each data.vehicles as vehicle (vehicle.id)}
+					<ExportRow
+						label={vehicle.name}
+						hint={m.export_csv_hint()}
+						path={csvPath(vehicle.id)}
+						fallbackName="gefuel-vehicle.csv"
+					/>
+				{/each}
+			</ListGroup>
+		{/if}
 		<p class="version">{m.app_version({ version: data.me.app_version })}</p>
 	{/if}
 </main>

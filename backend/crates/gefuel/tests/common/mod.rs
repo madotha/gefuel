@@ -47,6 +47,8 @@ pub fn config_with(extra: &[(&str, &str)]) -> Config {
         // Never used: tests receive their pool from `#[sqlx::test]`.
         ("DATABASE_URL", "postgres://unused@localhost/unused"),
         ("SECRET_KEY", TEST_SECRET_KEY),
+        // No test asks the ECB: tests of the rates bring their own source.
+        ("FX_PROVIDER", "none"),
     ]);
     env.extend(extra.iter().copied());
     Config::from_lookup(|name| env.get(name).map(|v| (*v).to_owned())).unwrap()
@@ -91,6 +93,8 @@ pub struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
     pub json: Value,
+    /// The body as it came, for answers that are no JSON.
+    pub body: Vec<u8>,
 }
 
 impl Reply {
@@ -183,6 +187,20 @@ impl Call {
     }
 
     pub async fn send(self, app: &Router) -> Reply {
+        let response = self.send_raw(app).await;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), 1 << 27).await.unwrap();
+        Reply {
+            status,
+            headers,
+            json: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            body: bytes.to_vec(),
+        }
+    }
+
+    /// The response as it is, the body not yet read (for downloads).
+    pub async fn send_raw(self, app: &Router) -> axum::response::Response {
         let mut builder = Request::builder()
             .method(self.method.clone())
             .uri(&self.path);
@@ -198,15 +216,7 @@ impl Call {
         request
             .extensions_mut()
             .insert(ConnectInfo(SocketAddr::new(self.ip, 40000)));
-        let response = app.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let headers = response.headers().clone();
-        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-        Reply {
-            status,
-            headers,
-            json: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        }
+        app.clone().oneshot(request).await.unwrap()
     }
 }
 

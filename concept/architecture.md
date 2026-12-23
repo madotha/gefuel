@@ -189,7 +189,8 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 Modules of `gefuel`: `config`, `error`, `web` (static files, headers, CSRF check), `auth` (password, session, totp,
 oidc, lockout, setup), `access` (principals, vehicle roles, guards), `api` (one file per resource: `instance`, `me`,
 `users`, `invitations`, `vehicles`, `fuel_stops`, `exchange_rates`, `export`), `db` (queries, grouped per table), `jobs`
-(exchange rates, purge), `openapi`.
+(the job runner and the purge), `rates` (which exchange rates are there, when which file is fetched), `ecb` (fetching and
+reading the ECB's files), `openapi`.
 
 Workspace rules: edition 2024, `unsafe_code = "forbid"`, clippy warnings are errors, one version for the whole
 workspace (the Gefuel version).
@@ -240,6 +241,7 @@ workspace (the Gefuel version).
 | OpenAPI | Yes, generated from code (`utoipa`), committed as `backend/openapi.json`, served at `/api/v1/openapi.json`; `./dev check` fails on drift; TypeScript types are generated from it (`openapi-typescript`) | API-first: one contract for the PWA and later native apps |
 | API shape | Decimals and money as strings, timestamps RFC 3339 with offset, IDs UUID, lists paged by cursor | Exact numbers in every client |
 | Jobs | Tokio tasks inside the app, each guarded by a PostgreSQL advisory lock | No scheduler container |
+| Job runs | One transaction that holds the lock, so it ends with it, whatever happens. A failed or crashed run is logged (error code, never a row) and repeated after 30 minutes at the latest; at shutdown a run is broken off and rolled back | Two instances never do the same work at once; a job never takes the app down and leaves nothing half done |
 
 ### Settings (`.env.example`)
 
@@ -297,8 +299,8 @@ identity gets a new account at its first sign-in, username suggested from `prefe
   is the newest `vX.Y.Z` tag in the history of `HEAD` that is not the version in preparation): the published image of
   the previous release starts on an empty database and gets made-up data through its API (admin, second user, an open
   and a used invitation, a vehicle, which each release then edits); the new image starts on the same database, then the previous image again. After each start:
-  health, sessions from before, new sign-ins and the data; after the update also row counts and constraints. A
-  missing tag or image is a failure, never a skipped check.
+  health, sessions from before, new sign-ins and the data; after the update also row counts and constraints. The
+  app runs with `FX_PROVIDER=none` there and in every other check, so none asks the ECB. A missing tag or image is a failure, never a skipped check.
 - Before a release, migrations run on a copy of real data (`./dev migrate-check`, see [operations.md](operations.md)).
 - Both checks compare the number of rows of every table from before the update. A migration that adds or removes rows
   in an existing table on purpose, or drops a table, says so in a comment line of its own, one per table:
@@ -335,7 +337,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `vehicle_members` | `vehicle_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`vehicle_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
 | `vehicle_access` (view) | `vehicle_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `vehicles` plus `vehicle_members`, deleted vehicles left out. The one definition of who sees which vehicle; `VehicleAccess`, the vehicle list and the default vehicle read it |
 | `fuel_stops` | see below | |
-| `exchange_rates` (with the job that fills it, step 13) | `rate_date`, `currency`, `eur_rate` NUMERIC(18,8), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published |
+| `exchange_rates` (since 0.4.0) | `rate_date` (from 1999-01-04), `currency` (never EUR), `eur_rate` NUMERIC(18,8) (> 0), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published. Public data, no reference to or from other tables |
 
 `fuel_stops`:
 
@@ -363,9 +365,8 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `tags`, `note` | text[] (max 10, each 1 to 30), text (1 to 1000, line breaks allowed) | Tags: trimmed, runs of spaces as one, repeated ones (ignoring case) dropped |
 | `created_by`, `updated_by`, `version`, `deleted_at` | FK users, set null | Index (`vehicle_id`, `occurred_at`) where not deleted |
 
-`exchange_rates` is not in the migration of `fuel_stops`: nothing reads or writes it before step 13, and a stop
-keeps its own copy of the rate and its date, so the table is a pure addition later. *Why: a released migration is
-frozen, and a table is best fixed together with the code that fills it.*
+`fuel_stops` does not refer to `exchange_rates`: a stop keeps its own copy of the rate and its date. *Why: nothing that
+is fetched later can change a saved stop.*
 
 **Writing fuel stops** (`/vehicles/{vehicle_id}/fuel-stops`, decided 2026-12-21)
 
@@ -389,14 +390,33 @@ frozen, and a table is best fixed together with the code that fills it.*
 | any other stop (another vehicle or another user, deleted or not) | `409 id_taken`, always the same answer, nothing about the stop |
 
 - Edit: replaces all fields, `version` as for vehicles; nothing changed means no new version and no audit entry. The
-  exchange rate stays (also when the date changes) unless another one is typed or the stop's currency changes. The
-  request for a refresh from the ECB joins in step 13.
+  exchange rate stays (also when the date changes) unless another one is typed, the stop's currency changes, or the
+  client asks for the ECB rate of the stop's date (`refresh_fx_rate: true`, which also gives up a typed rate; together
+  with `fx_rate` it is refused: `not_allowed`).
 - Restore undoes a delete until the purge; it checks the odometer order again (`409`, the stop stays deleted) and is
   harmless on a stop that is not deleted.
 - The list is ordered like the calculations, newest first, 50 per page; the cursor is the last stop's ID and keeps
   working when that stop is deleted. Consumption is calculated from all stops of the vehicle for every answer.
 - Audit entries (`fuel_stop_created`, `_updated`, `_deleted`, `_restored`) hold the stop's and the vehicle's ID and
   the names of changed fields.
+
+**The purge** (`jobs::purge`, decided 2026-12-22): the only code that removes vehicles and stops for good.
+
+- What goes: vehicles and stops with `deleted_at` more than 30 days (720 hours) ago. The limit is computed once per run, by
+  the database's clock, which also wrote `deleted_at`. A stop has its own 30 days, whether its vehicle is deleted or not.
+  With a vehicle go, by foreign key, its plates, memberships, invitations and all its stops, also those not deleted or
+  deleted a day ago. *Why: without the vehicle nobody can see or restore them.*
+- What stays: everything else, unchanged. Accounts are not touched: a deleted vehicle is nobody's default any more, and a
+  member's default is settled by the rule below, which changes nothing here.
+- All in one transaction, vehicles before stops (the order of every write). Each `DELETE` checks `deleted_at` itself on the
+  locked row: a restore that came first wins and the row stays, one that comes during or after the purge gets `404`.
+  Waiting for a row longer than 10 seconds ends the run without any change.
+- Until the purge has run a restore works, also after more than 30 days. After it the vehicle's currency can be changed
+  again if no stop is left.
+- The log and the audit log (`deleted_data_purged`, without actor and target) hold two counts, vehicles and stops, and only
+  when something was deleted. Older audit entries keep the IDs of what is gone; they never held contents.
+- It runs hourly, for the first time 15 minutes after a start. *Why: whoever sees after an update or a restored backup that
+  something is wrong can still stop the app; and `./dev migrate-check` compares row counts right after a start.*
 
 **The default vehicle** (`users.default_vehicle_id`, FK to `vehicles`, set null when a vehicle is purged) is any vehicle
 the user can see, owned or shared; a user may have no vehicle at all (an invited user waits for a shared vehicle or adds
@@ -465,11 +485,22 @@ the currency's decimals `d`.
   `fx_rate_required`. A typed rate is stored as `manual` and never replaced.
 - The rate is fixed when the stop is saved. It changes only when the user edits the stop and asks for a refresh.
   *Why: old numbers do not move.*
-- Source: the backend fetches `eurofxref-daily.xml` from the ECB (once at start, then a few times a day until
-  today's rates are there), the 90-day file on first start, and the full history file once when an older date is
-  needed. The request carries no user data. `FX_PROVIDER=none` switches it off.
-- Offline: the PWA keeps the last rates it has seen. A foreign-currency stop entered offline is queued without a
-  rate (the preview is marked "approximate") or with a typed one; the server sets the rate when it syncs, using the
+- Source: the backend looks at start and every 3 hours whether the newest published rates are there, and asks the ECB only
+  if not: for `eurofxref-daily.xml` when just the last publication is missing, for the 90-day file on the first start and
+  after a gap. Weekends and the six holidays of the ECB's payment system have no publication. The full history file is
+  fetched when someone asks for a rate or saves a stop on an older date that is not covered (once: afterwards every date
+  is). The request carries no user data. `FX_PROVIDER=none` switches it off; stored rates then do not count either.
+- That request waits up to 10 seconds for the file, before anything is locked, then goes on without it; the download goes on
+  and serves the next one. After a failure no request asks the ECB again for 10 minutes. If newer rates should exist but
+  cannot be had, the newest stored one within the 7 days counts, and its date is shown.
+- Fetching (`ecb`): only the three fixed `https://www.ecb.europa.eu` addresses, no redirects, a time limit and a size limit
+  per file. Reading is strict: one unexpected element, attribute, date, currency or number, a date twice or a file cut off,
+  and nothing of the file is taken. A rate the ECB corrected replaces the stored one; saved stops keep theirs.
+- `GET /exchange-rates?from=&to=&date=` (any signed-in user) answers what a stop of that date would get: `rate` and
+  `rate_date`, or `reason`: `off`, `not_covered` (currency or time without ECB rates), `loading` (being fetched; the form asks
+  again every 3 s), `unavailable` (not here and not to be had right now). The form shows it; the save decides by itself.
+- Offline: the PWA keeps the last rate it has seen per pair of currencies. A foreign-currency stop entered offline is queued without a
+  rate (the preview is marked "about") or with a typed one; the server sets the rate when it syncs, using the
   stop's local date.
 - A vehicle's currency can be changed only while the vehicle has no stops. *Why: stored rates point to it.*
 - Order of precedence (decided 2026-12-21): same currency gives `1`/`same` even when a rate was typed; else a typed
@@ -584,10 +615,34 @@ the group), `lat` and `lon` (those of the newest stop of the group that has some
 - **Order**: most visits first, then the most recent visit, then name and place, so the answer is the same every time.
 - `q`: a part of the name, ignoring case and repeated spaces; every other character stands for itself (`%`, `_` and
   `\` have no special meaning, there is no SQL pattern behind it). Up to 100 characters (`422` on `q`: `too_long`).
-  `limit` 1 to 20, default 5 (`422` on `limit`: `invalid`, `out_of_range`).
+  `limit` 1 to 100 (the most is for "Nearby", section 10), default 5 (`422` on `limit`: `invalid`, `out_of_range`).
 - *Why derived and not a table: a shared vehicle then has one list for everyone, a deleted or corrected stop corrects
   it at once, and there is nothing to keep in step or to purge. A vehicle has some thousand stops at most, so reading
   them is cheap; if that ever changes the grouping can move into a job without changing the answer.*
+
+### Export (API, step 15)
+
+Two `GET` endpoints, both in the access matrix: `/vehicles/{vehicle_id}/export.csv` (`VehicleAccess<Read>`: every role;
+a vehicle one cannot see gives the one `404` of section 7) and `/me/export.json` (the signed-in user). Formats and
+columns: [data-model.md](data-model.md). Plain functions in `src/export.rs` (unit tests), queries in `src/db/export.rs`,
+the endpoints in `src/api/export.rs`.
+
+- **Snapshot.** One `REPEATABLE READ` read-only transaction per export, so vehicles, plates and stops belong together
+  even while others log stops.
+- **Memory.** The stops are read row by row (`fetch`, no `fetch_all`) and written into a body stream in chunks of about
+  32 KiB through a channel with room for two: memory is a few chunks, however many stops there are (a test with 10 000
+  stops checks that the file arrives in many small pieces and without `Content-Length`). A client that does not read
+  for a minute, or an export that takes ten minutes, is dropped and its transaction ends. At most four exports run at
+  once (each holds a database connection); another waits up to five seconds, then `429` with `Retry-After`.
+- **Failure.** What can fail before the first byte (no access, unknown vehicle) gets the usual JSON error. A failure later
+  aborts the response, so the client sees a broken download and never a file that looks complete but is cut off.
+- **Headers.** `Content-Type` `text/csv; charset=utf-8` or `application/json`, `Content-Disposition: attachment;
+  filename="..."` with an ASCII name (letters, digits, `-`, `.`: nothing from the vehicle's name can end the header or
+  hold a path), `Cache-Control: no-store` (also set for all of `/api`), `X-Content-Type-Options: nosniff`.
+- **Audit.** `vehicle_exported` (target: the vehicle, detail the format) and `backup_exported` (detail: the number of
+  vehicles); never contents. *Why: an export of everything is something an admin may need to see when an account is
+  taken over.*
+- **No migration.** Everything is read from existing tables. Every `fx_source` value is written as stored.
 
 ### Test tables
 
@@ -1072,10 +1127,10 @@ Routes below `/vehicles/{vehicle_id}`; for the owner only unless noted:
 | Build | Vite | 8.4 | |
 | Language | TypeScript, strict | 6.0 (7.x exists; wait until the Svelte tooling supports it) | |
 | i18n | Paraglide JS | 3.5 | Typed message functions, unused texts drop out of the bundle |
-| Offline store | `idb` | 8.0.4 | Thin, typed IndexedDB wrapper |
+| Offline store | `idb` | 8.0.4 | Thin, typed IndexedDB wrapper (ISC, no dependencies of its own) |
 | Icons | Own inline SVG line icons (`src/lib/ui/icons.ts`, drawn by `Icon.svelte`) | - | About twenty icons: no dependency, no icon font, no CDN |
-| QR code of a sharing link | `uqr` (MIT) | 0.1.3 | Encodes in the browser; small, no dependencies. Bundled, so it is the one entry in `dependencies`, which `./dev audit` checks |
-| Tests | Vitest, Playwright, `@axe-core/playwright` | 5.1, 1.66.1, 4.14 | |
+| QR code of a sharing link | `uqr` (MIT) | 0.1.3 | Encodes in the browser; small, no dependencies. Bundled, so it stands in `dependencies` like `idb`, which `./dev audit` checks |
+| Tests | Vitest, Playwright, `@axe-core/playwright`, `fake-indexeddb` | 5.1, 1.66.1, 4.14, 6.2.9 | |
 
 - SvelteKit 3 specifics (found in step 5): there is no `svelte.config.js`; the adapter is passed to
   `sveltekit({ adapter })` in `vite.config.ts`. `$lib` is gone; `package.json` maps `#lib/*` to `src/lib/*`.
@@ -1140,7 +1195,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - **Editing a stop** is a view inside its page with a history entry of its own and `StopForm`; like `/add` it has no
   navigation. With unsaved changes "Cancel" and the back gesture lead to the question whether to discard them. There is
   no draft for an edit.
-  - What the form does not show is sent back as stored: a tag with a comma in it while the tags are untouched. The exchange rate is left out unless it or the currency changed, so the stop keeps its rate and source.
+  - What the form does not show is sent back as stored: a tag with a comma in it while the tags are untouched. The exchange rate is left out unless it or the currency changed, so the stop keeps its rate and source; an emptied typed rate and the button for another day's rate send `refresh_fx_rate`.
   - After a version conflict the same merge as in the vehicle's form (`src/lib/history/edit.ts`); price and its kind,
     odometer and "unknown", coupon, currency and rate, fuel and its name, and the coordinates count as one field each. A
     conflict with exactly what was typed is an earlier attempt whose answer was lost, and counts as saved.
@@ -1171,7 +1226,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   answer to an older request is ignored; another vehicle starts from nothing, so numbers never stand under the wrong
   name.
 - While loading, the same cards stand there without numbers, so nothing moves when they arrive. If a refresh fails, the
-  numbers stay with a hint that they may be out of date; if the first load fails, only the error with "try again" is shown.
+  numbers stay with a hint that they may be out of date; if the first load fails, those stored on the device ("Offline queue") are
+  shown with the same hint, and without any only the error with "try again".
 
 ### Languages
 
@@ -1248,19 +1304,19 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - `src/lib/stops/`: `form.ts` (typed values, check, preview with `src/lib/calc`, the body for the API, a stored stop as
   form values), `warnings.ts` (plausibility), `answers.ts` (server answers and the message after saving as texts),
   `draft.ts`, and the component `StopForm` (fields, footer, warnings to confirm, errors), shared by adding and editing.
-  `AddStop` around it holds what only a new stop has: draft, ID, retry.
+  `AddStop` around it holds what only a new stop has: draft, ID, and the way through the outbox (below).
 - The preview is only a preview: after saving the app shows what the server answered.
 - **Draft**: `localStorage`, one entry per user and vehicle, written at every change: the typed values, the stop's UUIDv7
   and, once sending was tried, the exact instant that was sent. *Why: the server recognises a repeat by the ID and the
   same content, so a retry, even after a reload, never creates a second stop.* Without a send attempt the time is only
-  kept if it was changed. Removed on saving, discarding and signing out; another account signing in removes the drafts
-  that are not its own.
-- No answer (network error, 20 s without one, 5xx, 429): the stop may have arrived, so the ID stays. If it did arrive and
-  the form was changed since, the server answers `stop_exists`; the app shows what is stored and asks which values count
+  kept if it was changed, and the phone's location (from "Nearby", section 10) is left out. Removed on saving, discarding
+  and signing out; another account signing in removes the drafts that are not its own.
+- No answer: the stop waits in the outbox ("Offline queue" below). On a device without IndexedDB it stays in the form (network
+  error, 20 s without an answer, 5xx, 429) with its ID, because it may have arrived. If it did arrive and the form was changed since, the server answers `stop_exists`; the app shows what is stored and asks which values count
   (keep, or an edit with the typed ones). After `stop_deleted` and `id_taken` it can be saved with a new ID.
 - Changing the vehicle takes the typed values and the ID along, unless that vehicle has a draft of its own; then that one
   opens and the first one stays where it is.
-- The hints come from `GET /vehicles/{id}/summary`; without them the form works, only the comparisons are missing. The
+- The hints come from `GET /vehicles/{id}/summary`, without a connection from its cached copy; without them the form works, only the comparisons are missing. The
   consumption can be judged before saving only when the last stop was a full one with a reading.
 - **Keyboard**: iOS and Android lay the keyboard over the page. The footer follows `visualViewport` and stands on it.
   iOS opens the keyboard only for a focus inside the tap itself, so the add button focuses an invisible field that hands
@@ -1277,6 +1333,10 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   - The values go into the draft with the rest, so a reload and the retry after a lost answer send the same body (the
     server compares a hash that includes the coordinates). A draft of an older version has no coordinates and restores
     as a name only.
+  - "Nearby" (15b, section 10) is a `button` before the `listbox` in the same panel, not an `option`: it does something
+    else than choosing a value, and only options may stand in a listbox. Tab reaches it from the field, arrow keys and
+    Escape on it go back into the field; using it moves the focus into the field, where the keys for the list are.
+    `aria-expanded` speaks of the listbox only. The live region says that the phone looks, and what was found.
   - Taps at the pump: the quick path (add, "next", "next", save) is unchanged; a frequent station takes two more: the
     field and the suggestion.
 - The update notice waits while the form is open.
@@ -1294,7 +1354,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - It pre-caches the shell (`/index.html`), the build's hashed files and the static files in one cache named by the
   build version, answers navigations (any app route, not file paths) from the cached shell and files cache-first.
   Nothing is cached at run time. **It never caches or answers `/api` requests**, and refuses to cache `no-store`
-  responses. *Why: no personal data in a cache nobody clears.* Old caches (prefix `gefuel-shell-`) are deleted on
+  responses. *Why: no personal data in a cache nobody clears.* What the app keeps for offline use is in IndexedDB (below). Old caches (prefix `gefuel-shell-`) are deleted on
   activation; the worker claims open pages.
 - Registration is SvelteKit's own (no inline script, so the CSP needs no new hash). `/service-worker.js` is sent with
   `Cache-Control: no-cache` and `Service-Worker-Allowed: /`.
@@ -1302,29 +1362,88 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   Reload" and, on tap, sends `SKIP_WAITING`, then reloads when the new worker has taken over: never in the middle of a
   form. It looks for a new version when the app comes back to the foreground.
 
+### Downloads (export)
+
+- The file is fetched with `fetch` (same origin, session cookie, `connect-src 'self'` is enough), collected in memory
+  (a few megabytes at most) with the bytes received shown as progress, and then handed over; the app never navigates to the
+  file. *Why: in the app installed on the iPhone's home screen a page opened for a file has no way back.*
+- Installed app (`display-mode: standalone` or `navigator.standalone`) on a device that can share files
+  (`navigator.canShare({ files })`): a second button "Save or share" opens the share sheet ("Save to Files"); it needs its
+  own tap, because the one that started the download is used up when the file has arrived. A browser saves the file at
+  once with an anchor click on a `blob:` address and keeps a "Save again" button. Closing the share sheet is no error.
+- A failed or cut-off download says "The export did not work" with the usual reason and leaves the page usable. The
+  service worker never touches `/api` (section 8, PWA), so an export is never cached.
+
 ### Offline queue for fuel stops
 
-- IndexedDB stores: `outbox` (stops waiting to be sent) and `cache` (the user, vehicles, recent stops, last odometer,
-  last exchange rates) so the form can prefill, check and calculate offline.
+Built in step 14 (`src/lib/offline/`). First rule: a stop someone saved is never lost and never stored twice.
+
 - Offline scope in M1: **creating** fuel stops. Editing and deleting need a connection. *Why: creates cannot
   conflict with each other; this keeps the rules small.*
-- Create: the client makes a UUIDv7 and sends `POST /api/v1/vehicles/{vehicle}/fuel-stops` with it. The same ID again
-  returns the stored stop and changes nothing (idempotent), so a retry after a lost answer is safe. The other
-  answers for a known ID are in section 4 ("Writing fuel stops").
-- Sync runs when the app starts, comes to the foreground or goes online, and by a "sync now" button; one vehicle's
-  stops in time order. (Background Sync is not available on iOS, so the app does it itself.)
+- One IndexedDB database, `gefuel`, with the stores `outbox` (stops waiting to be sent), `cache` (copies of the server's
+  answers) and `lease` (below). `store.ts` is the only code that touches it.
+- **Saving** a new stop puts it into the outbox first (its UUIDv7 and the complete request, written to the disk:
+  `durability: strict`), then drops the draft, then sends from the outbox, online too. *Why: from the tap on, one durable
+  copy exists, whatever happens to the network, the page or the phone.* The form waits up to 10 seconds for the answer:
+  - confirmed: as before, with the server's numbers;
+  - no answer yet: "Saved on this device ...", and the app goes on sending;
+  - refused at once: the stop goes back into the form as its draft and only then out of the outbox. *Why: the user is
+    still there and corrects it on the spot.*
+- **Every attempt sends the same stored request** with the same ID. The server recognises the repeat (section 4), so a
+  retry after a lost answer is safe. That, and not a lock, is what prevents a double.
+- `sync.ts` sends one stop at a time, the oldest first. A run starts when the app starts, comes to the foreground or goes
+  online, after growing pauses while it is open (5 s to 5 min; `Retry-After` counts), and by "Sync now", which waits for
+  no pause. `navigator.onLine` is never asked: the answer of a request decides. (Background Sync is not available on iOS,
+  so the app does it itself.)
 
 | Server answer | What the client does |
 |---|---|
-| 201, or 200 for a repeat | Remove from the outbox, replace with the server's stop |
-| Network error, 5xx, 429 | Keep, try again later with growing pauses |
-| 401 | Stop syncing, ask to log in; the outbox stays and is sent only for the same user |
-| 422, 403, 404, 409 | Keep, mark "needs attention" with the reason; the user corrects and retries, or discards. Nothing is dropped silently |
+| 201, or 200 for a repeat | Only if the answer is this very stop: remove from the outbox and put the server's stop into the cache, in one transaction |
+| Network error, 429, 503, and every error without Gefuel's `code` (a proxy's page) | Keep, end the run, try again later with growing pauses |
+| Other 5xx with a `code` | Keep, try again later. The later stops of the same vehicle wait; other vehicles go on |
+| 401, or a password that must be changed | Stop syncing, ask to log in; the outbox stays and is sent only for the same user |
+| 422, 403, 404, 409 (and any other 4xx with a `code`) | Keep, mark "needs attention" with the reason; the next stops go on. The user corrects and retries, or discards. Nothing is dropped silently |
 
-- A waiting stop shows a "not synced yet" icon in the history and the detail view, and a count on the dashboard.
-  Its consumption is calculated locally and marked as provisional.
-- Logging out clears the cache. If the outbox is not empty, the app warns first.
-- The app asks for persistent storage (`navigator.storage.persist()`).
+- **Two tabs**, or the installed app and a tab: one sends at a time (Web Locks, taken away after 40 s from a tab the phone has frozen; where they are missing a
+  lease of 45 s in the database), for one stop each, and reads the stop again once it has the turn.
+  An entry counts its contents (`rev`): an answer to older contents changes nothing. The tabs tell each other about changes
+  (`BroadcastChannel`).
+- **Accounts**: every entry names its account; no other account sees, sends or deletes it. The browser sends whatever
+  session it has, so before every stop `GET /me` is asked who is signed in; another account ends the run. *Left over: someone
+  signing in in another tab between these two requests, a few milliseconds; the stop would be stored once, under their
+  name, and only if they may write to that vehicle.*
+- **Signing out** clears the cache and the drafts. If stops wait, the app warns first; they stay on the device and are
+  sent when the same person signs in there again. *Why not delete them: they may be the only copy.*
+- **A stop that needs attention** has its reason as codes, not as text (the language may change). The user can correct it (the
+  form of a new stop, with the errors at their fields; another vehicle can be chosen; the ID stays, so an earlier attempt
+  that did arrive is found: `stop_exists` asks which values count, as in the form), or discard it, which asks first and says so if
+  the stop may have arrived all the same (`unanswered`). A stop that waits cannot be changed or discarded before it is
+  synced. *Why: it may be on its way.*
+- **Another currency** without a typed rate: sent without one, the server finds the rate of the stop's date. If there is none
+  (`fx_rate_required`) the stop needs attention, and its form asks for the rate. Without a connection the form shows a
+  rough amount from the last rate this device has seen ("about").
+- **The cache** belongs to the account that used the app last, whose name stands in its `account` record; without that
+  record nothing is written, so a late answer cannot store anything after signing out. It holds the account, its vehicles, the
+  instance's facts, and per vehicle the dashboard's numbers, the newest 50 stops with the months' totals, and up to 100 stations; also the last
+  exchange rate per pair of currencies. The dashboard, the history and the forms fill it as they load; for every vehicle the user may
+  log stops for it is renewed at the start of the app when older than 15 minutes. It is cleared when the user signs out,
+  when the server says `401`, and when another account signs in.
+- **Starting without a connection**: when `/me` gives no usable answer (network error, 10 s, 5xx), the root layout goes on with the
+  cached account (`data.offline`) and asks again when the browser is online or the app comes back to the foreground. A `401`
+  is an answer: then the login page is shown. A vehicle chosen without a connection counts on this device and is sent to the
+  server with the next contact. *Why: else an open form would change its vehicle when the connection is back.*
+- A waiting stop shows a "not synced yet" icon in the history and the detail view, and a count on the dashboard, where
+  every stop that needs attention stands with its reason, also one of a vehicle that is gone. Its consumption is calculated
+  locally (`provisional.ts`, from the cached and the other waiting stops) and marked as provisional; if the last full tank is not
+  among them, none is claimed. The month's count and total stay those of the server. The form's hints count waiting stops too.
+- **When the device does not store** (no IndexedDB, private window, disk full even after emptying the cache, or a newer version of
+  the app has already changed the database): the form sends directly, as before step 14. Without an answer the draft in
+  `localStorage` holds the stop, and if that fails too, the form says that nothing is stored and that the page must stay
+  open. Nothing is ever called saved that is not.
+- The app asks for persistent storage (`navigator.storage.persist()`) with the first stop that goes into the outbox. *Why
+  not at the start: some browsers ask the user, who then knows what for.*
+- **Versions of the database**: one upgrade step per version (`UPGRADES`), never changed once released. A step may empty the cache;
+  the outbox it only converts. An entry gets only new optional fields. A test reads the outbox exactly as 0.4.0 wrote it.
 
 ### Charts (M3, candidates)
 
@@ -1454,6 +1573,29 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
   `connect-src 'self'` stays. Device location is used only when the user taps for it and is sent only to our backend.
 - MVP (M1): the station is free text plus optional pin coordinates on the stop. No external requests. Stations used
   before are offered from the vehicle's own stops (section 5, 11b); the `stations` table below is for M3's OSM extract.
+- **"Nearby" in the form (0.4.0, step 15b): the phone compares the distances itself.** The app has the vehicle's stations
+  with their places anyway (`GET /vehicles/{id}/stations`, whose `limit` goes up to 100 for this) and sorts them on the
+  device. *Why: the location then leaves the phone only as the place of a stop the user saves; nothing to log or to
+  protect on the server, and it also works without a connection, with the cached stations (section 8).* The distance is
+  computed for display only, never stored. Stations without a place are not listed there. Finding stations the vehicle was
+  never at needs the OSM extract (M3).
+  - Code: `src/lib/stops/nearby.ts` (distance, order, limits: pure and unit-tested), `nearby.svelte.ts` (the search and its
+    answer, one object per open form), `StationField` (what of it goes into the name's place), `draft.ts`. The two
+    requests, for the location (`history/position.ts`, not cached, 15 s) and for the stations, start together; the one
+    to the server says nothing about the location. A vehicle with more than 100 stations: the 100 most visited count.
+  - **Where the location is kept**: in the memory of the open form, nowhere else. It is dropped when a station is
+    picked, when it is removed, when the form closes, and on a change of the vehicle unless it goes with a typed name.
+    **The outbox (as part of a saved stop) and the draft on the device get it only once sending was tried**, with the moment it was taken (`locatedAt`): from then
+    on the server may have it and a retry after a reload has to be the identical request. A form that was closed before
+    comes back with the name only. A picked station's place is not the phone's and is in the draft as before.
+  - **The hour** counts from the moment of the location to the stop's time in the form, not from the clock. *Why: the place
+    is right for that moment, however long the form stays open, and a retry later must not change the request.* Changing
+    the time drops the place; changing it back brings it back.
+  - **Late answers**: every search has a number, only the newest counts. Picking a station, saving, or changing the vehicle
+    ends a running search. Typing does not: the name and its suggestions stay, and the name gets the place. When the
+    field was left meanwhile, nothing opens; the answer is there when it is reached again.
+  - While an earlier send may have arrived (retry), the button is hidden, so the request stays the same.
+  - Without a secure context or `navigator.geolocation` there is no button.
 - M3 direction (provider details stay open until then):
   - Stations: a local extract of OpenStreetMap fuel stations in a `stations` table (`osm_id`, `name`, `brand`,
     `lat`, `lon`, `country`, `updated_at`), loaded by an admin command; nearest-station queries run on our server.
@@ -1540,7 +1682,8 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 |---|---|---|
 | 13 | Job runner (Tokio task with a PostgreSQL advisory lock), the purge of deleted vehicles and stops after 30 days, ECB exchange rates (`exchange_rates`, daily file, 90-day file at first start, full history on demand, `FX_PROVIDER`, newest rate up to 7 days back, `fx_rate_required`) | Tests for the purge and for F5 to F7 against stored rates; the fetcher is tested against saved ECB files, never the network |
 | 14 | Offline: IndexedDB cache and outbox, sync state machine (section 8 table, incl. 403 and 404 for a vehicle one was removed from), "not synced yet" icon and count, provisional consumption, warning on logout with a full outbox, `navigator.storage.persist()` | Vitest for the state machine (`fake-indexeddb`); browser test: create offline, go online, the stop syncs once |
-| 15 | Export: CSV per vehicle and full JSON backup (format version, explicit units), from the settings | Golden-file tests of both formats; the JSON backup validates against its schema |
+| 15 | Export: CSV per vehicle and full JSON backup (format version, explicit units), from the settings and (CSV) the vehicle's page | Golden-file tests of both formats; the JSON backup validates against its schema (section 5, "Export"; section 8, "Downloads") |
+| 15b | "Nearby" in the station field of `/add` (section 10): the location on a tap, the vehicle's own stations by distance on the device, the phone's place for a new name unless it is inexact or the stop is not from now | Unit tests for distance, order, the 5 km, 200 m and one hour limits; browser tests with a set location: pick, new name, refused, inexact; no request carries the location before the stop is saved |
 | 16 | Release 0.4.0 | M1 is done once real stops have been logged for two weeks |
 
 Notes:

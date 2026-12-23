@@ -300,6 +300,8 @@ e2e_all() {
     # Below the dev networks' ranges (10.213.96 and up).
     echo "GEFUEL_SUBNET=10.213.92.0/24" # repo-check: allow
     echo "GEFUEL_INTERNAL_SUBNET=10.213.93.0/24" # repo-check: allow
+    # No check asks the ECB for exchange rates.
+    echo "FX_PROVIDER=none"
   } > "$envfile"
   E2E_COMPOSE=(docker compose --progress quiet -p "$project" --project-directory "$E2E_DIR" --env-file "$envfile" -f "$ROOT/deploy/compose.yaml" -f "$ROOT/deploy/compose.e2e.yaml")
   local e2e=("${E2E_COMPOSE[@]}")
@@ -344,7 +346,7 @@ e2e_all() {
 # ./dev quickstart [image]: the README's quick start, checked. Copies only
 # deploy/compose.yaml into an empty directory and runs `docker compose up -d` there
 # without any settings (only the image, a free port and subnet are given, so it runs
-# next to other installs). Then: smoke checks, the generated secrets (files, owners,
+# next to other installs, and FX_PROVIDER=none, so it asks nobody for exchange rates). Then: smoke checks, the generated secrets (files, owners,
 # modes, never in the log), the same key after a restart, and one backup. Without an
 # image argument the production image is built first (gefuel:dev).
 quickstart_all() {
@@ -359,6 +361,7 @@ quickstart_all() {
   local qs=(env "GEFUEL_IMAGE=$image" "GEFUEL_PORT=${QUICKSTART_PORT:-18080}"
     "GEFUEL_SUBNET=10.213.94.0/24" # repo-check: allow
     "GEFUEL_INTERNAL_SUBNET=10.213.95.0/24" # repo-check: allow
+    "FX_PROVIDER=none" # no check asks the ECB for exchange rates
     docker compose --progress quiet -p "$project" --project-directory "$dir" -f "$dir/compose.yaml")
   QUICKSTART_CLEANUP=("$dir" "${qs[@]}")
   trap 'install_remove "${QUICKSTART_CLEANUP[@]}"' EXIT INT TERM
@@ -566,6 +569,7 @@ throwaway_app() {
     --security-opt no-new-privileges:true --health-interval 2s \
     -e DATABASE_URL=postgres://gefuel@127.0.0.1:5432/gefuel -e DATABASE_PASSWORD -e SECRET_KEY \
     -e INITIAL_ADMIN_PASSWORD -e PUBLIC_URL=http://localhost:8080 -e LOG_FORMAT=json \
+    -e FX_PROVIDER=none \
     "$1" >/dev/null || { APP_ERROR="       docker could not start $1"; return 1; }
   for (( i = 0; i < 120; i++ )); do
     state="$(docker inspect "$THROWAWAY-app" --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}')"

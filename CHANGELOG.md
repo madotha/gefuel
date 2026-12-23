@@ -8,6 +8,47 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- "Nearby" in the station field of the form for a new stop: one tap asks for the location and lists the vehicle's own
+  stations within 5 km, the nearest first. For a new station the name is typed and the phone's place is saved with the
+  stop, unless the location is inexact or the stop is from another time. The phone compares the distances itself: the
+  location is sent only with a stop that is saved.
+- API: `limit` of `GET /vehicles/{vehicle_id}/stations` goes up to 100.
+- Automatic exchange rates: a fuel stop in another currency than the vehicle's gets the euro reference rate of the European
+  Central Bank of its day (at weekends and on holidays the last one before, at most 7 days back). The form says which rate
+  of which day is used and what was paid in the vehicle's currency; a typed rate always counts instead and is never
+  replaced. When there is no rate, the form says why and asks for one. When editing, the saved rate stays; a button takes
+  the rate of a changed date.
+- The app fetches the rates from `https://www.ecb.europa.eu`, without any data of the instance or its users.
+  `FX_PROVIDER=none` switches that off (new setting, default `ecb`).
+- API: `GET /exchange-rates?from=&to=&date=`; `refresh_fx_rate` in the edit of a fuel stop. `fx_rate_required` now comes
+  only when no automatic rate is found.
+- Vehicles and fuel stops that were deleted more than 30 days ago are deleted for good, by an hourly job that starts 15
+  minutes after the app. The audit log holds the counts (`deleted_data_purged`).
+- Fuel stops can be logged without a connection: the app opens with the data of the last time, saves the stop on the
+  device and syncs it by itself later, or with "Sync now". Until then it is marked "not synced yet" in the history and on its page,
+  with a provisional consumption, and counted on the overview. No stop is stored twice, however often it is sent.
+- A stop the server refuses later (odometer, exchange rate, a vehicle that is gone or read-only) stays on the device with
+  the reason, to correct or to discard. Signing out warns while stops are not synced.
+- Database: new table `exchange_rates`. Release 0.3.0 still runs on the updated database.
+- Export: "Export" in the settings downloads all your data as a JSON backup (your vehicles with plates, the vehicles
+  shared with you with your role, every stop; no passwords, second factors, sessions, tokens, sign-in providers or
+  invitation links), and the settings and every vehicle's page download that vehicle's stops as a CSV file for a
+  spreadsheet (UTF-8, comma, decimal point, ISO 8601 times, units in the column names, the currency of each row and the
+  exact stored values). Text from other people that starts like a formula (`=`, `+`, `-`, `@`) gets a `'` in front in
+  the CSV. In the app installed on the home screen the file goes to the share sheet ("Save to Files"), so there is no
+  page to be stuck on. API: `GET /vehicles/{vehicle_id}/export.csv` (every role) and `GET /me/export.json`, written
+  while they are read from one consistent snapshot; the backup has a JSON Schema,
+  `backend/schema/gefuel-backup.v1.schema.json`.
+
+### Changed
+
+- API document: every operation has a name of its own (`operationId`); before, several were called `list`, `show` or
+  `create`, which tools that generate clients refuse. Paths and answers are the same.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

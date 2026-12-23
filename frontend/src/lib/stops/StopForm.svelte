@@ -6,6 +6,8 @@
 	import { fieldTexts, type StopAnswer } from './answers.ts';
 	import { moveOnEnter } from './enter.ts';
 	import { checkStop, emptyStop, moreFields, type StopBody, type StopValues } from './form.ts';
+	import type { Nearby } from './nearby.svelte.ts';
+	import type { KeptRate } from './rate.ts';
 	import StopFields from './StopFields.svelte';
 	import StopFooter from './StopFooter.svelte';
 	import { stopWarnings } from './warnings.ts';
@@ -33,6 +35,10 @@
 		choices?: Snippet<[busy: boolean]>;
 		/** Cells below the station's name. */
 		station?: Snippet;
+		/** The search for stations nearby, for a new stop. */
+		nearby?: Nearby;
+		/** Editing: the stored stop, for its exchange rate. */
+		keptRate?: KeptRate | null;
 	}
 
 	let {
@@ -45,7 +51,9 @@
 		onsend,
 		before,
 		choices,
-		station
+		station,
+		nearby,
+		keptRate = null
 	}: Props = $props();
 
 	let busy = $state(false);
@@ -151,7 +159,17 @@
 >
 	{@render before?.()}
 
-	<StopFields bind:values {errors} {warnings} {vehicle} {summary} bind:moreOpen {station} />
+	<StopFields
+		bind:values
+		{errors}
+		{warnings}
+		{vehicle}
+		{summary}
+		bind:moreOpen
+		{station}
+		{nearby}
+		{keptRate}
+	/>
 
 	<div bind:this={problems}>
 		{#if message}<Notice>{message}</Notice>{/if}

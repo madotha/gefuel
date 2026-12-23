@@ -8,11 +8,13 @@
 #              A dash: only when a line below selects it, or in the full check.
 test add-stop       browser-2  phone-small
 test dashboard      browser-1  -
+test export         browser-1  -
 test flow           browser-2  phone-small desktop
 test flow-en        browser-3  -
 test history        browser-3  -
 test invitations    browser-3  phone-small
 test login          browser-1  phone-small
+test offline        browser-3  -
 test oidc           browser-1  phone-small
 test oidc-invite    browser-3  -
 test oidc-sharing   browser-2  -
@@ -42,17 +44,21 @@ when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-c
 when frontend/tests/areas.txt : none
 
 # Fuel stops
-when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop stations history dashboard
-when frontend/src/routes/add/* : add-stop stations vehicles shell
-when frontend/src/lib/history/* frontend/src/routes/history/* : history stations shell
-when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard shell prices vehicles
+when frontend/src/lib/offline/* : offline add-stop history dashboard stations vehicles shell login
+when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop offline stations history dashboard
+when frontend/src/routes/add/* : add-stop offline stations vehicles shell
+when frontend/src/lib/history/* frontend/src/routes/history/* : history offline stations shell
+when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles
 when frontend/src/routes/stats/* : shell theme
-when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop stations history dashboard sharing
+when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop offline stations history dashboard sharing
 when backend/crates/gefuel/src/api/summary.rs : dashboard
+# Exchange rates and the background jobs: files and rules have their own API tests.
+when backend/crates/gefuel/src/api/exchange_rates.rs backend/crates/gefuel/src/db/exchange_rates.rs backend/crates/gefuel/src/rates.rs backend/crates/gefuel/src/ecb.rs : add-stop history
+when backend/crates/gefuel/src/jobs.rs backend/crates/gefuel/src/db/purge.rs : history
 when backend/crates/gefuel/src/stations.rs backend/crates/gefuel/src/api/stations.rs : stations
 
 # Vehicles
-when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : vehicles shell sharing dashboard add-stop
+when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : vehicles shell sharing dashboard add-stop export
 when backend/crates/gefuel/src/api/vehicles.rs backend/crates/gefuel/src/db/vehicles.rs : vehicles shell sharing dashboard add-stop
 
 # Sharing and invitations: also with single sign-on, and what guards the sign-in
@@ -67,11 +73,14 @@ when backend/crates/gefuel/src/auth/* backend/crates/gefuel/src/csrf.rs backend/
 when backend/crates/gefuel/src/db/sessions.rs backend/crates/gefuel/src/db/totp.rs backend/crates/gefuel/src/db/oidc.rs backend/crates/gefuel/src/db/login_failures.rs : login flow totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing
 when frontend/tests/oidc-provider.ts : oidc oidc-invite oidc-sharing
 
+# Export: the app's part, and the server's
+when frontend/src/lib/export/* backend/crates/gefuel/src/api/export.rs backend/crates/gefuel/src/db/export.rs backend/crates/gefuel/src/export.rs : export
+
 # The rest
-when frontend/src/routes/settings/* : totp-settings totp-recovery oidc vehicles shell
+when frontend/src/routes/settings/* : totp-settings totp-recovery oidc vehicles shell export
 when frontend/src/routes/admin/* : invitations oidc-invite sharing oidc-sharing prices shell
-when frontend/src/routes/more/* : shell theme prices history sharing
+when frontend/src/routes/more/* : offline shell theme prices history sharing
 when frontend/src/lib/appearance/* : theme pwa
 when frontend/src/lib/prices/* frontend/src/routes/prices/* : prices dashboard
-when frontend/src/lib/pwa/* : pwa
+when frontend/src/lib/pwa/* : pwa offline
 when frontend/tests/limits.ts : sharing oidc-sharing

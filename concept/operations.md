@@ -10,7 +10,7 @@
 
 - Nightly database dump, kept 30 days plus 12 monthly ones.
 - `secrets/` is backed up together with the dumps (without `SECRET_KEY` the second factors in a dump are lost).
-- Export button in the app (CSV/JSON).
+- Export in the app (settings): a JSON backup of one user's data and a CSV per vehicle (see [data-model.md](data-model.md)). It is a personal copy, not a replacement for the dumps: it holds no other users' data, no accounts and no settings.
 
 ## Updates
 

@@ -19,8 +19,8 @@ Gefuel is a self-hosted, phone-first app for logging fuel stops and keeping an e
 prices, consumption and other vehicle expenses. Logging a stop at the pump takes seconds; the statistics are there when
 you sit down for them. In German and English.
 
-> 🚧 **Early stage:** version 0.3 logs fuel stops, shows consumption and costs per vehicle, and shares a vehicle
-> with others. Automatic exchange rates, logging without a connection and export come with 0.4.
+> 🚧 **Early stage:** version 0.4 logs fuel stops, also without a connection, shows consumption and costs per vehicle,
+> shares a vehicle with others and exports the data.
 
 ## Features
 
@@ -35,8 +35,10 @@ Planned for the first release; what is already built is marked ✅.
 - ✅ **Shared vehicles:** log stops together, invited by link or picked from the list of users.
 - ✅ **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
 - ✅ **On your phone:** installs as an app on the home screen, light and dark.
+- ✅ **No reception at the pump:** stops are saved on the phone and synced later, never twice.
 - **Dashboards:** a read-only API for tiles such as Homepage (days since the last stop, price, litres).
-- **Import:** from Fuelio, Spritmonitor, LubeLogger and Fuelly; export of all your data.
+- ✅ **Export:** a vehicle's stops as CSV for a spreadsheet, and all your data as a JSON backup.
+- **Import:** from Fuelio, Spritmonitor, LubeLogger and Fuelly, and from Gefuel's own backup.
 
 What Gefuel is meant to become, and why, is written down in [concept/](concept/README.md).
 
@@ -150,6 +152,19 @@ sign-in through the provider does not ask for Gefuel's own TOTP code: the provid
 the password form to admins ("break-glass": everyone else signs in through the provider, admins keep their password
 in case the provider is down). To open password login to everyone again from the host:
 `docker compose exec app /app/gefuel admin enable-password-login`.
+
+### Exchange rates
+
+A fuel stop in another currency than the vehicle's is converted with the euro reference rate of the European Central
+Bank of that day; a rate typed in the form always counts instead. The app fetches the published files from
+`https://www.ecb.europa.eu` a few times a day (once more, a few megabytes, when someone adds a much older stop). The
+request holds nothing about you or your data. Without a connection, or with `FX_PROVIDER=none` in `.env`, which switches
+the requests off, the rate is typed.
+
+### Deleted vehicles and fuel stops
+
+They are kept for 30 days and then deleted for good, by a job inside the app that starts 15 minutes after each start. An
+older state is only in your backups.
 
 ## Backups
 

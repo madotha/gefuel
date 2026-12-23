@@ -1169,7 +1169,7 @@ async fn the_currency_is_locked_while_the_vehicle_has_stops(pool: PgPool) {
     reply.assert(StatusCode::CONFLICT);
     assert_eq!(reply.code(), "currency_locked");
 
-    // Purged (as the job will do): free again.
+    // Gone for good (tests/purge.rs has the job itself): free again.
     sqlx::query("DELETE FROM fuel_stops")
         .execute(&s.pool)
         .await

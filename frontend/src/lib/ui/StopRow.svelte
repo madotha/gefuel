@@ -10,8 +10,8 @@
 		/** Second line, left: litres and price per litre. */
 		detail: string;
 		date: string;
-		/** One pill: the consumption, "partial fill", or "not synced yet". */
-		status?: { kind: 'value' | 'partial' | 'pending'; text: string };
+		/** One pill: the consumption, "partial fill", "not synced yet", or "check". */
+		status?: { kind: 'value' | 'partial' | 'pending' | 'attention'; text: string };
 	}
 
 	let { href, amount, currency, detail, date, status }: Props = $props();

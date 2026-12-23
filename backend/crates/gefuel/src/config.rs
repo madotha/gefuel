@@ -65,6 +65,8 @@ pub struct Config {
     pub initial_admin_password: Option<Secret<String>>,
     /// Single sign-on; `None` (the default) switches it off.
     pub oidc: Option<OidcSettings>,
+    /// Where automatic exchange rates come from (`FX_PROVIDER`).
+    pub fx_provider: FxProvider,
     /// Where the secrets and defaults came from, for the startup log.
     pub sources: Sources,
 }
@@ -104,6 +106,16 @@ pub enum OidcSignup {
     Invited,
     /// Everyone the provider vouches for gets an account at the first sign-in.
     Open,
+}
+
+/// `FX_PROVIDER`: where automatic exchange rates come from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FxProvider {
+    /// The euro reference rates of the European Central Bank (the default).
+    #[default]
+    Ecb,
+    /// Nowhere: no request, every rate is typed.
+    None,
 }
 
 /// Longest `OIDC_NAME`, in characters.
@@ -275,6 +287,18 @@ impl Config {
             },
         };
 
+        let fx_provider = match get("FX_PROVIDER") {
+            None => Some(FxProvider::default()),
+            Some(value) => match value.trim().to_ascii_lowercase().as_str() {
+                "ecb" => Some(FxProvider::Ecb),
+                "none" => Some(FxProvider::None),
+                _ => {
+                    fail("FX_PROVIDER", "must be ecb or none");
+                    None
+                }
+            },
+        };
+
         let static_dir = match get("STATIC_DIR") {
             None => Some(None),
             Some(value) => {
@@ -328,6 +352,7 @@ impl Config {
             static_dir,
             initial_admin_password,
             oidc,
+            fx_provider,
         ) {
             (
                 Some(public_url),
@@ -340,6 +365,7 @@ impl Config {
                 Some(static_dir),
                 Some(initial_admin_password),
                 Some(oidc),
+                Some(fx_provider),
             ) => Ok(Self {
                 public_url,
                 database_url,
@@ -351,6 +377,7 @@ impl Config {
                 static_dir,
                 initial_admin_password,
                 oidc,
+                fx_provider,
                 sources: Sources {
                     secret_key: secret_key_source,
                     database_password,
@@ -688,6 +715,21 @@ mod tests {
         assert_eq!(config.trusted_proxies.len(), 0);
         assert_eq!(config.log_level, LevelFilter::INFO);
         assert_eq!(config.log_format, LogFormat::Json);
+        assert_eq!(config.fx_provider, FxProvider::Ecb);
+    }
+
+    #[test]
+    fn automatic_rates_can_be_switched_off() {
+        let provider = |value| {
+            let mut pairs = VALID.to_vec();
+            pairs.push(("FX_PROVIDER", value));
+            Config::from_lookup(lookup(&pairs)).map(|config| config.fx_provider)
+        };
+        assert_eq!(provider("none"), Ok(FxProvider::None));
+        assert_eq!(provider(" ECB "), Ok(FxProvider::Ecb));
+        assert_eq!(provider(""), Ok(FxProvider::Ecb));
+        let error = provider("https://example.org").unwrap_err();
+        assert_eq!(error.0[0].variable, "FX_PROVIDER");
     }
 
     #[test]

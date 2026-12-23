@@ -25,6 +25,7 @@ chacha20poly1305.workspace = true
 ipnet.workspace = true
 openidconnect.workspace = true
 qrcodegen.workspace = true
+quick-xml.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -32,6 +33,7 @@ sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-stream.workspace = true
 totp-rs.workspace = true
 tower.workspace = true
 tower-http.workspace = true
@@ -43,6 +45,10 @@ uuid.workspace = true
 
 
 [dev-dependencies]
+# A paused clock for the tests of the job runner.
+tokio = { workspace = true, features = ["test-util"] }
 # The test identity provider (tests/oidc.rs) signs its ID tokens with a fresh RSA key.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+# Validates the JSON backup against its schema (tests/export.rs).
+jsonschema = { version = "0.67.0", default-features = false }
 rsa = { version = "0.9.10", features = ["getrandom"] }

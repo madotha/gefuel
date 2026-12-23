@@ -2,6 +2,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { FuelStop, Vehicle } from '#lib/api/client.ts';
+	import type { OutboxEntry } from '#lib/offline/store.ts';
+	import { keptText } from '#lib/offline/texts.ts';
 	import AddStop from '#lib/stops/AddStop.svelte';
 	import { savedText } from '#lib/stops/answers.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
@@ -28,8 +30,14 @@
 	let form = $state<AddStop>();
 
 	/** Always to the dashboard, wherever the form was opened, and to its top: the new stop is there. */
-	async function saved(stop: FuelStop) {
-		toast.show({ text: savedText(stop) });
+	async function saved(stop: FuelStop | null) {
+		toast.show({ text: stop ? savedText(stop) : m.sync_done_one() });
+		await goto(resolve('/'), { replaceState: true, invalidateAll: true });
+	}
+
+	/** Also there: the dashboard shows how many stops wait. */
+	async function kept(entry: OutboxEntry) {
+		toast.show({ text: keptText(entry), ms: 10_000 });
 		await goto(resolve('/'), { replaceState: true, invalidateAll: true });
 	}
 </script>
@@ -54,6 +62,7 @@
 				vehicle={shown}
 				gone={vehicle === null}
 				onsaved={saved}
+				onkept={kept}
 				oncancel={back}
 			/>
 		{:else if data.vehicles === null}

@@ -127,6 +127,13 @@ pub enum Action {
     FuelStopDeleted,
     /// A user brought a deleted fuel stop back (detail: the vehicle's ID).
     FuelStopRestored,
+    /// The job deleted vehicles and fuel stops for good, 30 days after they were
+    /// deleted (no actor, no target; detail: how many of each, nothing else).
+    DeletedDataPurged,
+    /// A user downloaded the CSV of a vehicle (target: the vehicle; no contents).
+    VehicleExported,
+    /// A user downloaded their JSON backup (detail: how many vehicles).
+    BackupExported,
 }
 
 impl Action {
@@ -185,6 +192,9 @@ impl Action {
             Self::FuelStopUpdated => "fuel_stop_updated",
             Self::FuelStopDeleted => "fuel_stop_deleted",
             Self::FuelStopRestored => "fuel_stop_restored",
+            Self::DeletedDataPurged => "deleted_data_purged",
+            Self::VehicleExported => "vehicle_exported",
+            Self::BackupExported => "backup_exported",
         }
     }
 }

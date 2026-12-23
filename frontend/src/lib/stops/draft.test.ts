@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { dropDraft, dropDrafts, readDraft, restoreValues, writeDraft } from './draft.ts';
+import {
+	draftOf,
+	dropDraft,
+	dropDrafts,
+	phonePlaceOf,
+	readDraft,
+	restoreValues,
+	writeDraft
+} from './draft.ts';
 import { emptyStop } from './form.ts';
 import { now, typed } from './samples.ts';
 
@@ -92,5 +100,27 @@ describe('drafts', () => {
 		expect(restoreValues(empty, { ...draft, values })).toEqual({ ...empty, volume_l: '42' });
 		const kept = typed({ occurred_at: '2026-12-01T08:00' });
 		expect(restoreValues(empty, { ...draft, values: kept })).toEqual(kept);
+	});
+
+	it("keeps the phone's location only once the stop was sent, then exactly", () => {
+		const values = typed({ station_name: 'Neu', station_lat: '30.1', station_lon: '40.1' });
+		const form = { id: 'a', values, savedAt: draft.savedAt, timeChanged: false, locatedAt: 1000 };
+		const unsent = draftOf({ ...form, sentAt: null });
+		expect(JSON.stringify(unsent)).not.toMatch(/30\.1|40\.1|locatedAt/);
+		expect(unsent.values).toMatchObject({ station_name: 'Neu' });
+		expect(phonePlaceOf(unsent)).toBeNull();
+
+		writeDraft('mia', 'kombi', draftOf({ ...form, sentAt: '2026-12-01T08:00:00+01:00' }));
+		const sent = readDraft('mia', 'kombi');
+		expect(sent && restoreValues(emptyStop('CHF', now), sent)).toEqual(values);
+		expect(phonePlaceOf(sent)).toEqual({ lat: '30.1', lon: '40.1', at: 1000 });
+	});
+
+	it("keeps a picked station's place at once, and the time only when it was changed", () => {
+		const values = typed({ station_lat: '30.1', station_lon: '40.1' });
+		const form = { id: 'a', values, sentAt: null, savedAt: draft.savedAt, locatedAt: null };
+		const { occurred_at, ...rest } = values;
+		expect(draftOf({ ...form, timeChanged: false }).values).toEqual(rest);
+		expect(draftOf({ ...form, timeChanged: true }).values).toEqual({ ...rest, occurred_at });
 	});
 });

@@ -18,6 +18,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
         [
             "audit_log",
             "auth_identities",
+            "exchange_rates",
             "fuel_stops",
             "instance_settings",
             "invitations",
