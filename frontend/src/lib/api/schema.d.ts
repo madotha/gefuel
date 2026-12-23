@@ -1020,6 +1020,12 @@ export interface paths {
         /**
          * Deletes the stop (members and the owner, also stops others logged). It can
          *     be restored until it is purged after 30 days.
+         * @description When a real stop is deleted between two full tanks, its litres are missing
+         *     and the consumption looks too low. `on_gap` says what to do then: ask first
+         *     (`409 consumption_gap`, nothing is deleted), or also mark the next stop with
+         *     `missed_previous`, so that this stretch has no consumption. Both happen or
+         *     neither; restoring the stop takes the mark back, unless the marked stop was
+         *     changed since.
          */
         delete: operations["remove_fuel_stop"];
         options?: never;
@@ -1039,7 +1045,8 @@ export interface paths {
         /**
          * Brings a deleted stop back (undo; members and the owner). A stop that is
          *     not deleted is answered as it is, so a repeat is safe. Refused when stops
-         *     added or changed since contradict its odometer.
+         *     added or changed since contradict its odometer. A mark that the deletion set
+         *     on the next stop is taken back, unless that stop was changed since.
          */
         post: operations["restore"];
         delete?: never;
@@ -1696,6 +1703,12 @@ export interface components {
              *     mode in force: `all` while single sign-on is not configured.
              */
             password_login: string;
+            /**
+             * @description Where the source code of a modified version is (`SOURCE_URL`), so that
+             *     everyone who uses it can find it, also before signing in (AGPL, section
+             *     13). `null`: Gefuel as published.
+             */
+            source_url?: string | null;
         };
         /** @description All instance settings (admins only). */
         InstanceSettings: {
@@ -1863,6 +1876,11 @@ export interface components {
              *     of this instance (an admin's setting).
              */
             share_from_list: boolean;
+            /**
+             * @description Where the source code of the running version is (`SOURCE_URL`; Gefuel's
+             *     own repository unless set). Always `https://`.
+             */
+            source_url: string;
             username: string;
         };
         /** @description An account the vehicle can be shared with. */
@@ -1906,6 +1924,18 @@ export interface components {
             paid_total: string;
             /** Format: int64 */
             stop_count: number;
+        };
+        /**
+         * @description The stop after one whose deletion would distort the consumption: it can be
+         *     marked as "a stop before this one is missing".
+         */
+        NextStop: {
+            /** Format: uuid */
+            id: string;
+            /** @description `YYYY-MM-DD`, as entered. */
+            local_date: string;
+            /** Format: int32 */
+            version: number;
         };
         /**
          * @description Why there is no automatic rate.
@@ -1989,6 +2019,7 @@ export interface components {
             /** @description Only for `validation`. */
             errors?: components["schemas"]["FieldError"][] | null;
             neighbours?: components["schemas"]["OdometerNeighbours"] | null;
+            next_stop?: components["schemas"]["NextStop"] | null;
             /** @description Only for `internal`: quote it when reporting the problem. */
             request_id?: string | null;
             /** Format: int32 */
@@ -5075,7 +5106,14 @@ export interface operations {
     };
     remove_fuel_stop: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Left out: delete whatever it does to the consumption. */
+                on_gap?: "ask" | "mark";
+                /** @description Only with `on_gap=mark`: the ID in `next_stop` of the answer to `ask`. */
+                next_stop?: string;
+                /** @description Only with `on_gap=mark`: the version in `next_stop` of the answer to `ask`. */
+                next_version?: number;
+            };
             header?: never;
             path: {
                 /** @description The vehicle */
@@ -5114,6 +5152,24 @@ export interface operations {
             };
             /** @description `not_found`: no such stop on this vehicle, or deleted already */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `consumption_gap`: nothing is deleted; `next_stop` is the stop to mark. With `on_gap=mark`: it is not the stop sent, or not in that version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `on_gap`: `invalid` (or another parameter that cannot be read); `next_stop`, `next_version`: `required`, `not_allowed` (without `on_gap=mark`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -17,6 +17,8 @@
 		slot?: boolean;
 		/** The whole row is a link (with a chevron). The caller passes a resolved address. */
 		href?: string;
+		/** The link leaves the app, in a new tab: what a screen reader hears about that. */
+		external?: string;
 		/** The whole row is a button: with its value in the accent colour, else with a chevron. */
 		onclick?: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
 		/** The button opens a dialog. */
@@ -32,6 +34,7 @@
 		icon,
 		slot = false,
 		href,
+		external,
 		onclick,
 		popup = false,
 		children
@@ -59,7 +62,15 @@
 {/snippet}
 
 <li>
-	{#if href !== undefined}
+	{#if href !== undefined && external !== undefined}
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an address outside the app -->
+		<a class="row" {href} target="_blank" rel="noopener noreferrer">
+			{@render content()}
+			<!-- Read after the visible text, so the name still contains it. -->
+			<span class="visually-hidden">{external}</span>
+			<span class="chevron out"><Icon name="external" size={20} weight={2.4} /></span>
+		</a>
+	{:else if href !== undefined}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
 		<a class="row" {href}>
 			{@render content()}
@@ -158,5 +169,8 @@
 	.chevron {
 		display: flex;
 		color: var(--text-secondary);
+	}
+	.out {
+		color: var(--accent-text);
 	}
 </style>

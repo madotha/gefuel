@@ -1,0 +1,68 @@
+# Troubleshooting
+
+Look at the log first:
+
+```
+docker compose ps
+docker compose logs --tail 50 app
+```
+
+## The app does not start
+
+| In the log | What to do |
+|---|---|
+| `invalid configuration` and a list | Fix the settings it names in `.env`, see [Settings](Settings.md) |
+| `PUBLIC_URL: must be https://` | `http://` works only for `localhost`. Put a proxy with HTTPS in front |
+| `SECRET_KEY: ... restore it from a backup` | The file `secrets/secret_key` is damaged. Restore it. If there is no copy, delete it to get a new key: all two-factor codes then stop working and need a reset |
+| `OIDC_...` settings missing | Set issuer, client ID and client secret together, or none of them |
+
+PostgreSQL says `data directory has wrong ownership`: this happens on Docker Desktop with a folder shared from the host. On a new install
+set `POSTGRES_PATH=postgres-data` to use a named volume.
+
+`init: secrets/db_password is empty`: restore the file from a backup, or delete it on a new install.
+
+Docker says `Pool overlaps with other one on this address space`: another network uses the same range. Choose another
+`GEFUEL_SUBNET` or `GEFUEL_INTERNAL_SUBNET`.
+
+## The page opens, but signing in does not work
+
+The address in the browser must be exactly `PUBLIC_URL`. Opened under another name, over `http://` or by IP address, the app refuses
+the sign-in or the browser drops the session.
+
+No password found in the log? The line is there only until the first sign-in, and only without `INITIAL_ADMIN_PASSWORD`. Restart
+the app after a minute to get a new one, or see [Locked out](Users-and-Administration.md#locked-out).
+
+## "Too many attempts", although nobody tried
+
+The app cannot tell people apart because it sees only the proxy's address. The proxy must send `X-Forwarded-For`, and `TRUSTED_PROXIES` must
+hold the address the proxy comes from. See [Reverse proxy](Installation.md#reverse-proxy).
+
+## Single sign-on fails
+
+- The provider reports a wrong redirect URL: it must be `PUBLIC_URL` + `/api/v1/auth/oidc/callback`, character by character.
+- "The sign-in service cannot be reached": the app's container must reach the issuer's address. The log has a line with
+  `single sign-on: discovery failed` and the reason. Also compare `OIDC_ISSUER` with `issuer` in the provider's
+  `/.well-known/openid-configuration`: they must be the same, including a slash at the end.
+- "This account ... is not connected to a Gefuel account": connect it in the settings first, or use an invitation.
+- The provider is down: admins sign in with their password. See [Password form for admins only](Single-Sign-On.md#password-form-for-admins-only).
+
+## A setting has no effect
+
+- Run `docker compose up -d` after changing `.env`; a restart alone does not read it.
+- `compose.yaml` may be older than the setting: [update it too](Updates.md#update-composeyaml-too).
+
+## On the phone
+
+- **The app does not install or work offline**: this needs HTTPS.
+- **No location for "Nearby"**: allow it for the browser in the phone's settings. This needs HTTPS too.
+- **A fuel stop says "Please check"**: the server refused it. Tap it on the overview: it says why, and you can correct or discard it.
+- **Still the old version**: open the app and tap "Reload" in the message "New version available".
+
+## No exchange rate
+
+The container must reach `https://www.ecb.europa.eu`. Until it does, type the rate. See [Exchange rates](Exchange-Rates.md).
+
+## Report a problem
+
+[On GitHub](https://github.com/madotha/gefuel/issues), with the version ("More", "About Gefuel") and the matching lines of the log. The line `GEFUEL
+FIRST RUN` holds a password: leave it out, and remove your own addresses.

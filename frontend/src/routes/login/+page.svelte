@@ -6,6 +6,7 @@
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { gate } from '#lib/gate.ts';
 	import { pendingInvitation } from '#lib/invitations/pending.ts';
+	import SourceLink from '#lib/about/SourceLink.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { providerName } from '#lib/sso/name.ts';
@@ -238,4 +239,5 @@
 	{/if}
 
 	<LanguageSwitch />
+	<SourceLink url={data.instance?.source_url} />
 </main>

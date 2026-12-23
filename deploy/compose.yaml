@@ -18,10 +18,10 @@
 # with sudo on the host.
 #
 # Gefuel does not terminate TLS: put your own reverse proxy in front of it and set
-# PUBLIC_URL (see the README).
+# PUBLIC_URL (see docs/wiki/Installation.md in the repository).
 #
 # Instead of pulling the image you can build it from a clone of the repository:
-#   docker build -f deploy/docker/Dockerfile -t gefuel:local ..   (from this directory)
+#   docker build -f deploy/docker/Dockerfile -t gefuel:local .   (from the clone's top folder)
 #   and set GEFUEL_IMAGE=gefuel:local in .env.
 
 name: gefuel
@@ -125,6 +125,8 @@ services:
       OIDC_SIGNUP: ${OIDC_SIGNUP:-}
       # Automatic exchange rates: ecb (default) or none; see .env.example.
       FX_PROVIDER: ${FX_PROVIDER:-}
+      # Only for a modified version: the address of its source code; see .env.example.
+      SOURCE_URL: ${SOURCE_URL:-}
     volumes:
       - ./secrets:/secrets
     ports:

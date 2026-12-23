@@ -99,6 +99,12 @@
   in another currency shows the rate, where it came from, and the amount in the vehicle's currency.
 - "Edit" and "Delete" stand at the end of the page; who may only read sees neither.
 
+- **Deleting** happens at once, with "Undo" in the message. Only when the consumption would look too low afterwards, a sheet
+  asks first whether this was a real fuel stop. Its two answers have the same weight: "Yes, delete and leave the stretch
+  out" and "No, just delete" (entered twice or by mistake); below them "Cancel". Close button, Escape, the area beside it
+  and the back gesture cancel too, and the focus returns to "Delete". *Why a question about the stop and not about
+  the calculation: that is what the user knows.*
+
 ## Messages
 
 - One short message at the bottom, above the tab bar and never over its add button, e.g. after saving. It is announced to
@@ -197,7 +203,7 @@ Chosen on 2026-12-22 from mock-ups.
   sign-on only gets "Set a password" instead (confirmed with the provider, with a hint why: signing in also when the
   provider is down). Two-factor sign-in, the provider link and invitations follow. Between the profile and the password:
   the default vehicle (a choice only with several vehicles) and the currency for new vehicles (empty means the
-  instance's). The app's version stands at the very bottom, so an update can be checked.
+  instance's). The app's version is on the page "About Gefuel" (see "Help").
 - The invitation page, when single sign-on is on: first the account (username, optional display name; the hint says
   the provider's name is used when it is left empty), then the provider button as the main action, then "Or
   with a password:" and the password fields with their own "Create account" button. Under `break_glass` only
@@ -205,7 +211,7 @@ Chosen on 2026-12-22 from mock-ups.
 
 ## Export
 
-- "Export" in the settings (before the app's version): "All my data" (the JSON backup) and, as a second list, every
+- "Export" at the end of the settings: "All my data" (the JSON backup) and, as a second list, every
   vehicle the user sees with its CSV. On a vehicle's page a list "Export" after "Shared with" has the CSV of that vehicle
   (every role sees it). The footers say what the files hold and that text starting with `= + - @` gets a `'` in the CSV.
 - A tap starts the download: a progress bar and the bytes received while it runs; then "Saved: name (size)" with "Save
@@ -239,7 +245,27 @@ Chosen on 2026-12-22 from mock-ups.
 
 ## Help
 
-- Not in the app: help lives in the GitHub wiki, linked from the app (together with a link to the repo).
+- Not in the app: help lives in the GitHub wiki. The app only links to it and never asks GitHub for anything itself, not even
+  whether there is a new version.
+- **In "More"**, an own group "Help" after the appearance and before the language, with two rows:
+  - "User guide": the guide in the wiki, in a new tab, with the arrow that says it leaves the app. The guide is in English for
+    now; the German app says so on the row.
+  - "About Gefuel": the page `/about`.
+- **About Gefuel** (`/about`): the version, what's new (the release notes of exactly that version; a development version leads to
+  the list of releases), the source code, the licence (AGPL-3.0 or later, without any warranty) and "Report a problem" (the
+  list of issues). The version stands here and no longer in the settings. It is told to signed-in users only.
+- Each of these links has the same arrow and `rel="noopener noreferrer"`, and its accessible name says that it opens GitHub or
+  another website in the browser. A line below says that the links need a connection. *Why a fixed line and not a check: whether the
+  phone reaches GitHub is not something the app can know without asking GitHub.*
+- **The source of a modified version** (`SOURCE_URL`, see [architecture.md](architecture.md) section 8, "Source code"): the page
+  About then links to that address, and so do the sign-in page and the invitation page, small at the end. Without the
+  setting these two pages show nothing more than before.
+- Looked at for this (2026-12-23): Immich links documentation, source and problems in one small dialog, and whoever runs a changed
+  version can add addresses of their own there; Home Assistant has a page of its own with the versions and links to
+  release notes, issues and licence; Paperless-ngx makes the version itself the way to "what's new"; Mealie has a link to
+  the source in its footer, and Vaultwarden links from single settings to the matching wiki page. Taken from it: one page of
+  its own instead of links in several places, release notes next to the version, an address of one's own for changed versions. Not
+  taken: asking for new versions, because the app contacts nobody.
 
 ## Future native apps
 

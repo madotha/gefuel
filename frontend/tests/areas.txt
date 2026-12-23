@@ -6,6 +6,7 @@
 #              Keep the jobs about as long as each other: every run prints the time per file.
 #   always on  sizes on which the short check (./dev ci) runs it whatever changed: the core.
 #              A dash: only when a line below selects it, or in the full check.
+test about          browser-1  -
 test add-stop       browser-2  phone-small
 test dashboard      browser-1  -
 test export         browser-1  -
@@ -40,7 +41,7 @@ when frontend/src/*.test.ts : none
 when concept/* docs/* testdata/* *.md LICENSE NOTICE .github/* .gitignore .env.example : none
 when backend/crates/gefuel/tests/* backend/crates/calc/tests/* backend/.sqlx/* backend/deny.toml : none
 when backend/openapi.json frontend/src/lib/api/schema.d.ts : none
-when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-check.sh scripts/upgrade-api.sh : none
+when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-check.sh scripts/upgrade-api.sh scripts/wiki.sh : none
 when frontend/tests/areas.txt : none
 
 # Fuel stops
@@ -79,7 +80,8 @@ when frontend/src/lib/export/* backend/crates/gefuel/src/api/export.rs backend/c
 # The rest
 when frontend/src/routes/settings/* : totp-settings totp-recovery oidc vehicles shell export
 when frontend/src/routes/admin/* : invitations oidc-invite sharing oidc-sharing prices shell
-when frontend/src/routes/more/* : offline shell theme prices history sharing
+when frontend/src/lib/about/* frontend/src/routes/about/* : about login invitations
+when frontend/src/routes/more/* : about offline shell theme prices history sharing
 when frontend/src/lib/appearance/* : theme pwa
 when frontend/src/lib/prices/* frontend/src/routes/prices/* : prices dashboard
 when frontend/src/lib/pwa/* : pwa offline

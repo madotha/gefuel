@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
 import {
@@ -98,10 +97,6 @@ test('tabs, "Back", the states without a vehicle and without stops, and the vehi
 	// A page below a tab keeps the navigation; "Back" and the back gesture lead to the tab.
 	await openFromMore(page, 'Einstellungen');
 	await expect(tab(page, 'Mehr')).toHaveAttribute('aria-current', 'true');
-	const { version } = JSON.parse(
-		readFileSync(new URL('../package.json', import.meta.url), 'utf8')
-	) as { version: string };
-	await expect(page.getByText(`Gefuel ${version}`, { exact: true })).toBeVisible();
 	// At the top the bar is clear; over scrolled content it is glass and names the page.
 	const bar = page.getByRole('main').locator('header');
 	await expect(bar).not.toHaveClass(/glass/);

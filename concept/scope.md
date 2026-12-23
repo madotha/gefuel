@@ -27,6 +27,8 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | CSV import from other apps | Later (M4) |
 | Electric vehicles (kWh) | Later |
 | Reminders by email or Telegram channel | Later |
+| Wiki, step 1: installing and running Gefuel, a short user guide without pictures, in English; help links in the app | 0.5.0 |
+| Wiki, step 2: the full user guide with screenshots, and German | With 1.0.0 (M4) |
 | Webhooks / notifications | Later |
 | Nearest-station lookup | Later |
 | Custom colours, editable dashboard | Later |
@@ -40,4 +42,4 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | M1 Fuel log | Several vehicles, default vehicle, sharing with roles, fuel stops incl. currency/coupon/full/missed, consumption, basic fixed dashboard, offline entry, CSV/JSON export | Real stops are logged for two weeks |
 | M2 Vehicle costs | Other costs, service/repair records, reminders with web push | Costs and reminders replace other notes |
 | M3 Statistics | Charts and periods, stations and map, station prices, read-only API + dashboard widget | Stats are trusted and checked monthly |
-| M4 Import and public release | Imports, legal pages, sign-up, wiki | v1.0.0 released |
+| M4 Import and public release | Imports, legal pages, sign-up, wiki step 2 | v1.0.0 released |

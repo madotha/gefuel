@@ -16,6 +16,8 @@ declare global {
 			signOut?: boolean;
 			/** The form on a stop's page is open, or on top of it the question whether to discard the changes. */
 			stop?: 'edit' | 'discard';
+			/** The question whether a stop to delete was a real one is open (shallow routing, as above). */
+			deleteStop?: boolean;
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
 			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
 			/** The open sheet about sharing on a vehicle's page (shallow routing, as above). */

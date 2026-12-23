@@ -28,6 +28,12 @@ const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 /// `PUBLIC_URL` when it is not set: the quick start on this machine.
 pub const DEFAULT_PUBLIC_URL: &str = "http://localhost:8080";
 
+/// Where the source code is unless `SOURCE_URL` says otherwise.
+pub const DEFAULT_SOURCE_URL: &str = "https://github.com/madotha/gefuel";
+
+/// Longest `SOURCE_URL`, in bytes.
+const SOURCE_URL_MAX: usize = 500;
+
 /// The development key in the repository's `.env.example` (base64 of
 /// `gefuel-dev-only-NOT-A-SECRET-key`). Public, so refused (recognised by its
 /// bytes, however it is encoded) unless `PUBLIC_URL` is on `localhost`,
@@ -67,6 +73,9 @@ pub struct Config {
     pub oidc: Option<OidcSettings>,
     /// Where automatic exchange rates come from (`FX_PROVIDER`).
     pub fx_provider: FxProvider,
+    /// Where the source code of a modified version is (`SOURCE_URL`); `None`: this
+    /// is Gefuel as published, at [`DEFAULT_SOURCE_URL`].
+    pub source_url: Option<String>,
     /// Where the secrets and defaults came from, for the startup log.
     pub sources: Sources,
 }
@@ -299,6 +308,14 @@ impl Config {
             },
         };
 
+        let source_url = match get("SOURCE_URL") {
+            None => Some(None),
+            Some(value) => parse_source_url(value.trim())
+                .map_err(|message| fail("SOURCE_URL", message))
+                .ok()
+                .map(Some),
+        };
+
         let static_dir = match get("STATIC_DIR") {
             None => Some(None),
             Some(value) => {
@@ -353,6 +370,7 @@ impl Config {
             initial_admin_password,
             oidc,
             fx_provider,
+            source_url,
         ) {
             (
                 Some(public_url),
@@ -366,6 +384,7 @@ impl Config {
                 Some(initial_admin_password),
                 Some(oidc),
                 Some(fx_provider),
+                Some(source_url),
             ) => Ok(Self {
                 public_url,
                 database_url,
@@ -378,6 +397,7 @@ impl Config {
                 initial_admin_password,
                 oidc,
                 fx_provider,
+                source_url,
                 sources: Sources {
                     secret_key: secret_key_source,
                     database_password,
@@ -610,6 +630,25 @@ fn parse_issuer(value: &str, public_url: Option<&str>) -> Result<String, &'stati
     }
 }
 
+/// The address of the source code, a link in the app: `https://` with a host, no
+/// user name or password. Returned in normal form.
+fn parse_source_url(value: &str) -> Result<String, &'static str> {
+    const FORM: &str = "must be an https:// address without user name or password, e.g. https://git.example.org/gefuel";
+    if value.len() > SOURCE_URL_MAX {
+        return Err("must have at most 500 characters");
+    }
+    let url = openidconnect::url::Url::parse(value).map_err(|_| FORM)?;
+    if url.scheme() != "https"
+        || value.chars().any(char::is_control)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.host_str().is_none_or(str::is_empty)
+    {
+        return Err(FORM);
+    }
+    Ok(url.into())
+}
+
 /// `https://host[:port]` only; plain `http://` is accepted for localhost.
 /// Returns the origin as browsers serialise it in `Origin`: scheme and host
 /// lower-case, no default port (443, 80), no trailing slash.
@@ -730,6 +769,32 @@ mod tests {
         assert_eq!(provider(""), Ok(FxProvider::Ecb));
         let error = provider("https://example.org").unwrap_err();
         assert_eq!(error.0[0].variable, "FX_PROVIDER");
+    }
+
+    #[test]
+    fn the_source_address_is_https_only() {
+        let source = |value| {
+            let mut pairs = VALID.to_vec();
+            pairs.push(("SOURCE_URL", value));
+            Config::from_lookup(lookup(&pairs)).map(|config| config.source_url)
+        };
+        assert_eq!(source(""), Ok(None));
+        assert_eq!(
+            source(" https://git.example.org/me/fork?ref=v1 "),
+            Ok(Some("https://git.example.org/me/fork?ref=v1".to_owned()))
+        );
+        for bad in [
+            "http://git.example.org/fork",
+            "javascript:alert(1)",
+            "git.example.org/fork",
+            "https://",
+            "https://me:pw@git.example.org/fork",
+            "https://git.example.org/a\nb",
+            &format!("https://git.example.org/{}", "a".repeat(500)),
+        ] {
+            let error = source(bad).unwrap_err();
+            assert_eq!(error.0[0].variable, "SOURCE_URL", "{bad}");
+        }
     }
 
     #[test]

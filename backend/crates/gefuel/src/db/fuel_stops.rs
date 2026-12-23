@@ -422,6 +422,49 @@ pub async fn soft_delete(
     Ok(done.rows_affected() == 1)
 }
 
+/// Marks "a stop before this one is missing" in the transaction that deletes that
+/// stop. The vehicle's row must be locked and the version checked.
+pub async fn mark_missed_previous(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Write>,
+    stop_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE fuel_stops SET missed_previous = true, updated_by = $3, version = version + 1
+         WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL",
+        stop_id,
+        access.vehicle_id(),
+        access.user_id(),
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Takes back the mark that the deletion of `deleted_id` set; call it before
+/// [`restore`]. Returns the stop it was on.
+///
+/// Both rows were written in one transaction, so the marked stop's `updated_at`
+/// (set by the trigger) is exactly the other one's `deleted_at`. Any change since
+/// then moves it, and the mark stays: it is the user's now.
+pub async fn unmark_missed_previous(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Write>,
+    deleted_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "UPDATE fuel_stops SET missed_previous = false, updated_by = $3, version = version + 1
+         WHERE vehicle_id = $2 AND deleted_at IS NULL AND missed_previous
+           AND updated_at = (SELECT deleted_at FROM fuel_stops WHERE id = $1 AND vehicle_id = $2)
+         RETURNING id",
+        deleted_id,
+        access.vehicle_id(),
+        access.user_id(),
+    )
+    .fetch_optional(executor)
+    .await
+}
+
 /// Brings a deleted stop back. False when it is not deleted (any more).
 pub async fn restore(
     executor: impl PgExecutor<'_>,

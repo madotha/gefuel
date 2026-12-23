@@ -137,3 +137,13 @@ jobs:
           cp deploy/.env.example "$RUNNER_TEMP/env.example"
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Gefuel $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" deploy/compose.yaml "$RUNNER_TEMP/env.example"
+
+  # After the release, so a problem with the wiki never stops one. Only for the newest release
+  # (the one that gets the tag latest): a fix for an older line must not bring back old pages.
+  wiki:
+    name: wiki
+    needs: [verify, release]
+    if: contains(needs.verify.outputs.tags, 'latest')
+    uses: ./.github/workflows/wiki.yml
+    permissions:
+      contents: write

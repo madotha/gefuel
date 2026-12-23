@@ -59,6 +59,8 @@ export type UpdateFuelStop = Schemas['UpdateFuelStop'];
 export type VehicleSummary = Schemas['SummaryResponse'];
 export type Station = Schemas['StationResponse'];
 export type OdometerNeighbours = Schemas['OdometerNeighbours'];
+/** The stop a deletion with a gap can mark. */
+export type NextStop = Schemas['NextStop'];
 export type FuelStopPage = Schemas['FuelStopPage'];
 export type MonthTotal = Schemas['MonthResponse'];
 
@@ -86,6 +88,8 @@ export type Failure =
 			current?: unknown;
 			/** Only for odometer_out_of_order: the stops the odometer does not fit between. */
 			neighbours?: OdometerNeighbours;
+			/** Only for consumption_gap: the stop to mark. */
+			nextStop?: NextStop;
 	  }
 	/** No answer at all (offline, server down, blocked). */
 	| { kind: 'network' };
@@ -121,6 +125,7 @@ interface ProblemBody {
 	affected_users?: unknown;
 	current?: unknown;
 	neighbours?: unknown;
+	next_stop?: unknown;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -162,7 +167,8 @@ export function toFailure(status: number, headers: Headers, body: unknown): Fail
 		...(isObject(problem.current) ? { current: problem.current } : {}),
 		...(isObject(problem.neighbours)
 			? { neighbours: problem.neighbours as OdometerNeighbours }
-			: {})
+			: {}),
+		...(isObject(problem.next_stop) ? { nextStop: problem.next_stop as NextStop } : {})
 	};
 }
 
@@ -328,9 +334,26 @@ export const api = {
 	/** Refused with version_conflict (and the stop as it is now) unless `version` is the current one. */
 	updateFuelStop: (vehicle: string, id: string, body: UpdateFuelStop) =>
 		request<FuelStop>('PUT', stopPath(vehicle, id), body, undefined, PUMP_TIMEOUT_MS),
-	deleteFuelStop: (vehicle: string, id: string) =>
-		request<void>('DELETE', stopPath(vehicle, id), undefined, undefined, PUMP_TIMEOUT_MS),
-	/** Undoes a delete. Refused with odometer_out_of_order when it no longer fits between the other stops. */
+	/**
+	 * `ask`: refused with consumption_gap (and the stop to mark) when the consumption would look too low without it.
+	 * `just_delete`: whatever it does to the consumption. A `NextStop`: marks that stop along with the deletion.
+	 */
+	deleteFuelStop: (vehicle: string, id: string, onGap: 'ask' | 'just_delete' | NextStop) => {
+		const query =
+			onGap === 'just_delete'
+				? ''
+				: onGap === 'ask'
+					? '?on_gap=ask'
+					: `?on_gap=mark&next_stop=${encodeURIComponent(onGap.id)}&next_version=${onGap.version}`;
+		return request<void>(
+			'DELETE',
+			`${stopPath(vehicle, id)}${query}`,
+			undefined,
+			undefined,
+			PUMP_TIMEOUT_MS
+		);
+	},
+	/** Undoes a delete, and takes back the mark it set. Refused with odometer_out_of_order when it no longer fits between the other stops. */
 	restoreFuelStop: (vehicle: string, id: string) =>
 		request<FuelStop>(
 			'POST',

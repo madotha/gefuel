@@ -8,6 +8,34 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.5.0] - 2026-12-23
+
+### Added
+
+- When the consumption would look too low without a fuel stop, deleting it asks first whether it was a real one. If so, the
+  next stop is marked "a stop before this one is missing" along with the deletion and the stretch is left out; a stop entered
+  twice is just deleted. "Undo" brings back the stop and takes the mark away. All other deletions stay immediate.
+- API: `on_gap`, `next_stop` and `next_version` for `DELETE /vehicles/{vehicle_id}/fuel-stops/{stop_id}`, with the answer
+  `409 consumption_gap`. Without them it deletes as before.
+- "Help" in the tab "More" opens the user guide in the wiki, in a new tab; "About Gefuel" has the version, what's new, the source
+  code, the licence and where to report a problem. These are links only: the app requests nothing from GitHub.
+- `SOURCE_URL` (new setting, needs the new `compose.yaml`): whoever runs a modified version sets the address of its source code
+  (AGPL, section 13). It is then linked in "About Gefuel", on the sign-in page and on the invitation page. API: `source_url`
+  in `GET /me` and, only when set, in `GET /instance`.
+- Documentation as wiki pages, kept in `docs/wiki/` and copied to the GitHub wiki with every release: installation, all
+  settings, administration, single sign-on, exchange rates, updates, backups, troubleshooting, and a short user guide. The
+  repo checks find dead links in them.
+
+### Changed
+
+- The app's version moved from the settings to "About Gefuel".
+- The README is shorter; the details are in the wiki pages.
+
+### Fixed
+
+- Restoring a backup, as documented: into an emptied database. The old way kept the tables of a newer version, which then
+  stopped the update of the restored database.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

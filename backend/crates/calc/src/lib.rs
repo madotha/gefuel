@@ -18,7 +18,8 @@ pub mod pricing;
 
 pub use consumption::{
     ConsumptionStop, PER_100_KM_DECIMALS, PeriodSummary, Segment, StopConsumption, StopResult,
-    per_100_km, period_summary, segments, sort_stops, stop_consumptions, stop_order,
+    per_100_km, period_summary, segments, sort_stops, stop_after_gap, stop_consumptions,
+    stop_order,
 };
 pub use fx::{
     EurRate, FX_RATE_DECIMALS, Fx, FxSource, MAX_RATE_AGE_DAYS, convert_to_vehicle, cross_rate,

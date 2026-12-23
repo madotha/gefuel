@@ -3,9 +3,16 @@
 	import { beforeNavigate, goto, invalidateAll, pushState, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { failureOf, redirectFor, type Failure, type FuelStop } from '#lib/api/client.ts';
+	import {
+		failureOf,
+		redirectFor,
+		type Failure,
+		type FuelStop,
+		type NextStop
+	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { findStop, type FoundStop } from '#lib/history/find.ts';
+	import GapSheet from '#lib/history/GapSheet.svelte';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
 	import { offerUndo, reloadStops, removeStop } from '#lib/history/remove.ts';
 	import StopDetails from '#lib/history/StopDetails.svelte';
@@ -185,21 +192,52 @@
 		void reloadStops();
 	}
 
-	// ---- Deleting: at once, with a way back in the history ----
+	// ---- Deleting: at once, with a way back in the history. Only a gap in the consumption asks first ----
 
 	let deleting = $state(false);
 	let message = $state('');
 	/** An attempt without an answer: "not there" then means that it arrived. */
 	let unanswered = false;
 
-	async function remove(on: string, stop: FuelStop) {
+	/** What the server asked about; `again`: the next stop was changed while the question was open. */
+	let gap = $state.raw<{ stop: string; next: NextStop; again: boolean } | null>(null);
+	let deleteButton = $state<HTMLElement>();
+	const asking = $derived(page.state.deleteStop === true && gap?.stop === id);
+	let answering = false;
+
+	function closeGap() {
+		// Escape and a tap at the same time must not go back twice.
+		if (!asking || answering) return;
+		answering = true;
+		addEventListener('popstate', () => (answering = false), { once: true });
+		history.back();
+	}
+
+	/** An answer closes the sheet first, so the deletion ends like one without a question. */
+	function answer(onGap: 'just_delete' | NextStop) {
+		if (!asking || answering || !found) return;
+		const { vehicle: on, stop } = found;
+		addEventListener('popstate', () => setTimeout(() => void remove(on, stop, onGap)), {
+			once: true
+		});
+		closeGap();
+	}
+
+	async function remove(on: string, stop: FuelStop, onGap: 'ask' | 'just_delete' | NextStop) {
 		if (deleting) return;
 		deleting = true;
 		message = '';
 		try {
-			await removeStop(on, stop);
+			await removeStop(on, stop, onGap);
 		} catch (caught) {
 			const problem = failureOf(caught);
+			if (problem.kind === 'problem' && problem.nextStop) {
+				// Left meanwhile: the stop is still there, and there is no page to ask on.
+				if (page.params.id !== stop.id) return;
+				gap = { stop: stop.id, next: problem.nextStop, again: onGap !== 'ask' };
+				pushState('', { ...page.state, deleteStop: true });
+				return;
+			}
 			const target = redirectFor(problem);
 			if (target) {
 				await goto(resolve(target), { invalidateAll: true });
@@ -306,11 +344,24 @@
 							variant="danger"
 							size="large"
 							disabled={deleting}
-							onclick={() => found && remove(found.vehicle, found.stop)}
+							onclick={(event) => {
+								deleteButton = event.currentTarget;
+								if (found) void remove(found.vehicle, found.stop, 'ask');
+							}}
 						>
 							{m.detail_delete()}
 						</Button>
 					</div>
+					{#if gap}
+						<GapSheet
+							open={asking}
+							next={gap.next}
+							again={gap.again}
+							returnFocus={deleteButton}
+							onanswer={answer}
+							oncancel={closeGap}
+						/>
+					{/if}
 				{:else}
 					<p>{m.detail_read_only()}</p>
 				{/if}

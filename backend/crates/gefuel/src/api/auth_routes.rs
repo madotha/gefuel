@@ -29,6 +29,7 @@ use crate::{
         username,
     },
     client_ip::ClientIp,
+    config::Config,
     db::{self, audit::Action},
     error::{ApiError, ProblemDoc},
     web::AppState,
@@ -178,6 +179,7 @@ pub async fn login(
     // Only a complete login makes a network known.
     db::login_failures::remember_network(&mut tx, user.id, attempt.network).await?;
     let profile = open_session(
+        &state.config,
         &mut tx,
         &token,
         user.id,
@@ -224,6 +226,7 @@ async fn audit_password_form_refused(state: &AppState, user_id: Uuid) -> Result<
 /// Creates the active session at the end of a login and audits it, in the
 /// caller's transaction. Returns the account for the answer.
 pub(crate) async fn open_session(
+    config: &Config,
     conn: &mut PgConnection,
     token: &Token,
     user_id: Uuid,
@@ -251,7 +254,7 @@ pub(crate) async fn open_session(
     let profile = db::users::profile(&mut *conn, user_id)
         .await?
         .ok_or(ApiError::InvalidCredentials)?;
-    Ok(MeResponse::from(profile))
+    Ok(MeResponse::new(profile, config))
 }
 
 /// The answer to a complete login: the account and the session cookie.
@@ -354,6 +357,7 @@ pub async fn login_totp(
     let recovery_codes_left = db::totp::recovery_codes_left(&mut *tx, user_id).await?;
     let token = Token::generate();
     let me = open_session(
+        &state.config,
         &mut tx,
         &token,
         user_id,

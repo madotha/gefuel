@@ -1,5 +1,5 @@
 import { refreshAll } from '$app/navigation';
-import { api, failureOf, type FuelStop } from '#lib/api/client.ts';
+import { api, failureOf, type FuelStop, type NextStop } from '#lib/api/client.ts';
 import { failureMessage } from '#lib/api/messages.ts';
 import { formatDate, formatNumber } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -14,9 +14,16 @@ export async function reloadStops(): Promise<void> {
 	await Promise.all([stopHistory.refresh(), refreshAll()]);
 }
 
-/** Deletes the stop, takes it out of the history and offers to undo it. Throws when the server refuses. */
-export async function removeStop(vehicle: string, stop: FuelStop): Promise<void> {
-	await api.deleteFuelStop(vehicle, stop.id);
+/**
+ * Deletes the stop, takes it out of the history and offers to undo it. Throws when the server refuses, also when it
+ * asks first (consumption_gap).
+ */
+export async function removeStop(
+	vehicle: string,
+	stop: FuelStop,
+	onGap: 'ask' | 'just_delete' | NextStop
+): Promise<void> {
+	await api.deleteFuelStop(vehicle, stop.id, onGap);
 	offerUndo(vehicle, stop);
 }
 

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE fuel_stops SET missed_previous = false, updated_by = $3, version = version + 1\n         WHERE vehicle_id = $2 AND deleted_at IS NULL AND missed_previous\n           AND updated_at = (SELECT deleted_at FROM fuel_stops WHERE id = $1 AND vehicle_id = $2)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "787c2770c665d2dab7e0bc03f472465de461e33bdca82fa8a784889063eff793"
+}

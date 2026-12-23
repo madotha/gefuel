@@ -578,6 +578,7 @@ pub async fn accept(
     }
     db::login_failures::remember_network(&mut tx, user_id, client.network()).await?;
     let me = open_session(
+        &state.config,
         &mut tx,
         &session,
         user_id,

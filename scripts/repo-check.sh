@@ -12,7 +12,8 @@
 #     machine's own network and cut all its containers off (it happened).
 #  6. Every browser test file has its place in frontend/tests/areas.txt (scripts/browser-tests.sh).
 #  7. Every operation of backend/openapi.json has a name of its own (`operationId`).
-#  8. Versions in backend/Cargo.toml, frontend/package.json and CHANGELOG.md agree.
+#  8. No dead links in README.md and docs/wiki/ (scripts/wiki.sh check).
+#  9. Versions in backend/Cargo.toml, frontend/package.json and CHANGELOG.md agree.
 #
 # A line that must stay despite matching a pattern can carry the marker `repo-check: allow`.
 set -eu
@@ -111,7 +112,10 @@ scripts/browser-tests.sh check || failed=1
 twice="$(grep -o '"operationId": "[^"]*"' backend/openapi.json | sort | uniq -d || true)"
 [ -z "$twice" ] || fail "operations with the same name (set operation_id in #[utoipa::path]): $twice"
 
-# 8. Versions agree
+# 8. Links of the README and the wiki pages
+scripts/wiki.sh check || failed=1
+
+# 9. Versions agree
 cargo_v="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p;}' backend/Cargo.toml | head -n 1)"
 npm_v="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\(.*\)".*/\1/p' frontend/package.json | head -n 1)"
 log_v="$(sed -n 's/^## \[\(.*\)\].*/\1/p' CHANGELOG.md | head -n 1)"

@@ -10,6 +10,7 @@
 
 - Nightly database dump, kept 30 days plus 12 monthly ones.
 - `secrets/` is backed up together with the dumps (without `SECRET_KEY` the second factors in a dump are lost).
+- A dump is restored into an emptied database, never over a filled one. *Why: tables of a newer version would stay and stop the migrations of the restored state.* The steps are in the wiki (`docs/wiki/Backups.md`).
 - Export in the app (settings): a JSON backup of one user's data and a CSV per vehicle (see [data-model.md](data-model.md)). It is a personal copy, not a replacement for the dumps: it holds no other users' data, no accounts and no settings.
 
 ## Updates
@@ -43,6 +44,8 @@ deleted at the end, and nothing prints row contents (error messages leave values
   if the check is red, nothing is published.
 - Tag `vX.Y.Z` builds and publishes the image to GHCR via GitHub Actions on GitHub-hosted runners; the release
   carries `compose.yaml` and `env.example`. A weekly rebuild brings base-image security updates to the newest release.
+- The wiki pages (`docs/wiki/`) are updated in the same change as what they describe; the release copies them to GitHub's
+  wiki. GitHub creates the wiki only when its first page is saved in the browser: once per repository, by hand.
 - The links to fuel price services (`frontend/src/lib/prices/services.ts`) are checked by hand before each release: each
   address still opens, still shows prices for that country, and the provider's terms still allow linking. The date of the
   check is written into the file (`checked`); a service that is gone is removed, one that asks not to be linked gets

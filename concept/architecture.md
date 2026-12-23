@@ -133,8 +133,9 @@ deploy/
   docker/           Dockerfile (production), rust.dev.Dockerfile, node.dev.Dockerfile
 .github/            workflows/
 concept/            this concept
+docs/               logos; wiki/: the pages of the GitHub wiki
 dev                 the one helper script
-scripts/            repo-check.sh (repo checks), browser-tests.sh (which browser tests run when), release-gate.sh (is the full check of this commit green?), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), hooks/pre-push (source of the installed git hook)
+scripts/            repo-check.sh (repo checks), browser-tests.sh (which browser tests run when), release-gate.sh (is the full check of this commit green?), wiki.sh (checks links, copies the wiki), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), hooks/pre-push (source of the installed git hook)
 .env.example        every setting, with comments
 CHANGELOG.md
 ```
@@ -173,7 +174,7 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
   IPv4 addresses, plus the git-ignored `.repo-check.local`, one regular expression per line, for real names and
   hosts); workflows: actions pinned by SHA, top-level `permissions:`, no `pull_request_target` (plus `actionlint`,
   run in `./dev check`); released migrations unchanged against the newest `v*` tag; every browser test file has its
-  place in `frontend/tests/areas.txt`;
+  place in `frontend/tests/areas.txt`; no dead link in `README.md` and `docs/wiki/` (`scripts/wiki.sh check`, below);
   versions in `Cargo.toml`, `package.json` and `CHANGELOG.md` agree (`X.Y.Z-dev` with `[Unreleased]` in between
   releases). A line may carry `repo-check: allow`.
 
@@ -251,7 +252,7 @@ none), `SECRET_KEY` (32 random bytes, base64; required unless `SECRETS_DIR` is s
 `[::1]`), `SECRETS_DIR` (generated `secret_key`, `db_password`; see section 1), `BIND_ADDR`, `TRUSTED_PROXIES`,
 `INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
 `OIDC_SIGNUP` (`invited` default: only an invitation creates an account through the provider; `open`: an unknown
-identity gets a new account at its first sign-in, username suggested from `preferred_username` or `email`), `FX_PROVIDER` (`ecb` default, `none`), `LOG_LEVEL`, `LOG_FORMAT`,
+identity gets a new account at its first sign-in, username suggested from `preferred_username` or `email`), `FX_PROVIDER` (`ecb` default, `none`), `SOURCE_URL` (section 8, "Source code"), `LOG_LEVEL`, `LOG_FORMAT`,
 `STATIC_DIR`. The compose file adds `GEFUEL_VERSION`, `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
 `GEFUEL_SUBNET`, `GEFUEL_INTERNAL_SUBNET`, `POSTGRES_PATH`, `BACKUP_PATH`, `BACKUP_HOUR`, `BACKUP_KEEP_DAILY` and `BACKUP_KEEP_MONTHLY` (in
 `deploy/.env.example`, grouped from "try it" to a full setup). None of them is required.
@@ -395,6 +396,22 @@ is fetched later can change a saved stop.*
   with `fx_rate` it is refused: `not_allowed`).
 - Restore undoes a delete until the purge; it checks the odometer order again (`409`, the stop stays deleted) and is
   harmless on a stop that is not deleted.
+- **Deleting with a gap** (decided 2026-12-23): `DELETE` takes `on_gap`, which says what to do when the deletion would
+  distort the consumption (section 5, "Deleting a stop").
+  - Left out: delete, whatever it does to the consumption, as up to 0.4.0. *Why: old clients keep working, and it is
+    also the answer "just delete".*
+  - `ask`: `409 consumption_gap` with `next_stop` (ID, `version`, `local_date`: the stop that would get the mark) and
+    nothing changed; without a gap the stop is deleted at once. *Why no separate question first: the usual deletion stays
+    one request, and the answer cannot be out of date, because it is found under the lock.*
+  - `mark` with `next_stop` and `next_version`: deletes and sets `missed_previous` on that stop, in one transaction. If
+    it is not that stop in that version any more, `409 consumption_gap` names the one it is now. If there is no gap any
+    more, it only deletes.
+  - Two audit entries: `fuel_stop_deleted`, and `fuel_stop_updated` with the field `missed_previous` for the marked stop.
+- **Undoing it**: a restore also takes back the mark its deletion set, in the same transaction, and only that one: the
+  mark is recognised by the marked stop's `updated_at`, which equals the deleted stop's `deleted_at` (both are the time
+  of their common transaction). Any change of the marked stop since then moves its `updated_at`, and the mark stays.
+  *Why so: it needs no column and nothing from the client, so it also works when the answer to the deletion got lost.
+  When in doubt the mark stays: a stretch without a value is better than a wrong one.*
 - The list is ordered like the calculations, newest first, 50 per page; the cursor is the last stop's ID and keeps
   working when that stop is deleted. Consumption is calculated from all stops of the vehicle for every answer.
 - Audit entries (`fuel_stop_created`, `_updated`, `_deleted`, `_restored`) hold the stop's and the vehicle's ID and
@@ -561,6 +578,35 @@ Further rules:
   spent), and distance, litres and money of the non-void segments ending in it, which give L/100 km and cost per
   100 km.
 
+### Deleting a stop
+
+Decided 2026-12-23. Deleting a real stop keeps the distance and loses its litres, so the consumption looks too low;
+deleting a duplicate corrects it. The app cannot tell them apart, so it asks, but only when it matters.
+
+- **A deletion distorts** when the deleted stop has an anchor before it and a stop after it, and the segment that then
+  runs across its place would count: no break in it, and a positive distance. The segment that is still open (no full
+  tank yet after the deleted stop) counts too. *Why: it closes later, and nobody would think of the deletion then.*
+- **The mark** (`missed_previous`) goes to the stop right after the deleted one, whatever kind it is. It lies in that
+  same segment, so exactly this one becomes void; all others stay as they are.
+- The rule looks at the stops without the deleted one, so these need no rule of their own:
+
+| # | Deleted stop | Note? |
+|---|---|---|
+| D1 | Partial fill or stop without odometer inside a segment | yes: its litres count there |
+| D2 | Full stop in the middle | yes: its two segments become one without its litres |
+| D3 | The first anchor, or a stop before it | no: no segment runs across its place |
+| D4 | The newest stop | no: nothing is wrong yet, and there is no stop to mark |
+| D5 | A stop after the last anchor, with other stops after it | yes: the open segment |
+| D6 | Another stop of the segment is a break | no: it is left out already. A valid neighbour segment is lost with it, but nothing is wrong |
+| D7 | The deleted stop is itself the only break | yes: its mark goes with it, and the segment would count again |
+| D8 | The distance across its place is not positive | no: void anyway |
+
+- D4 leaves a gap that only the next stop closes: if a real newest stop is deleted, "a stop before this one is missing"
+  has to be set by hand there. *Why no note: the newest stop is mostly deleted because it was just mistyped, and the app would
+  have to remember the deletion without a place for it.*
+- Only the server evaluates the rule (`stop_after_gap`), so there is no TypeScript twin. *Why: the history is paged and the
+  copy on the device has 50 stops; the browser would have to guess.* Stops that wait on a device do not count.
+
 ### Functions
 
 In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`), mirrored in camelCase in
@@ -574,6 +620,7 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `convert_to_vehicle` | `paid_total`, `fx_rate`, vehicle currency decimals | `paid_total_vehicle` |
 | `segments` | the vehicle's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_vehicle`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
 | `stop_consumptions` | the vehicle's stops | every stop in order with none, `void` or its L/100 km |
+| `stop_after_gap` (server only) | the vehicle's stops, the ID of the one to delete | the stop to mark as "a stop before this one is missing", or none when the deletion distorts nothing |
 | `check_odometer_order` | the vehicle's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
 | `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above, with the number of measured segments |
 
@@ -907,8 +954,8 @@ edge cases; `testdata/calc/*.json` is the full list.
   is `PUT /admin/instance`; `POST /admin/setup/complete` sets `setup_completed_at`. `GET /me` says
   `setup_pending` (an admin, setup not finished), and the app's routes `/login`, `/password`, `/setup` follow it.
 - `GET /api/v1/instance` is public and returns only: instance name, languages, whether OIDC is on and its display
-  name, the password-login mode. No version, no user data.
-- The app's version is only in the answers to signed-in users (`app_version` in `GET /me`, for the settings). It is not
+  name, the password-login mode, and the source address of a modified version (section 8). No version, no user data.
+- The app's version is only in the answers to signed-in users (`app_version` in `GET /me`, for the page "About Gefuel"). It is not
   compiled into the web app either: its files are public. *Why: a version helps an attacker pick exploits.*
 
 ### Rate limiting and lockout
@@ -1144,7 +1191,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 ### Routes
 
 `/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
-`/prices`, `/settings`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
+`/prices`, `/settings`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
 - The page of price links (`/prices`) is switched on or off for the instance by an admin (`instance_settings.fuel_price_links`,
   `PUT /admin/instance`, no step-up: it only hides links; signed-in users read it in `GET /me`, nothing public names it). The
@@ -1154,13 +1201,14 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   pages show as an error, never as "no vehicle".
 - Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the vehicle
   switcher. From 1100 px the same navigation stands at the side, plain for now: a detailed desktop design comes later.
-- "More" leads to the vehicles, the settings, the administration (admins only), the language and signing out.
-- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/prices`, `/settings`, `/admin`),
+- "More" leads to the vehicles, the settings, the administration (admins only), signing out, the appearance, the help and
+  "About Gefuel", and the language.
+- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/prices`, `/settings`, `/about`, `/admin`),
   not on the forms (`/add`, `/vehicles/new`) and the pages before the app starts (`/login`, `/setup`, `/password`,
   `/invite`). `src/lib/shell.ts` decides it in one place.
 - "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
-  `/prices`, `/settings` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
+  `/prices`, `/settings`, `/about` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
   The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
   change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a new stop always
   leads to the dashboard, in place of the form. A view inside a page (an opened list item, such as a user in the
@@ -1206,6 +1254,11 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
     on the tap, rounded to 6 decimals, sent to the own server only.
 - **Deleting a stop** asks nothing: the history opens with a message that offers "Undo" for 10 seconds (restore). A
   refused restore names the neighbours. "Not there" after an attempt without an answer counts as deleted.
+  - The app always sends `on_gap=ask`. Only the answer `consumption_gap` opens a sheet (`GapSheet.svelte`, a history entry of
+    its own) with "delete and leave the stretch out" (`mark`), "just delete" (without `on_gap`) and "Cancel". Both
+    choices close it and go on like every deletion, with the same message and the same "Undo".
+  - The next stop changed meanwhile: the sheet opens again and says so.
+  - Without a connection nothing is deleted, as before. A stop that is only on the device never gets here.
 - **Vehicle types in the API**: the one field for clients is `vehicle_kind` (15 values, in answers and requests; left out
   at creation: `car`). `vehicle_type` stays for clients up to 0.2.0, which may still be cached on a phone after an update:
   answers carry it with one of the five values they know, and a request with only `vehicle_type` changes the kind only if
@@ -1217,6 +1270,20 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   with `PATCH /me`. With several vehicles and no default the app asks and never guesses. *Why: a stop must not end up on
   the wrong vehicle.* Without an active vehicle, or on a vehicle the user may only read, the add button is dimmed
   (`aria-disabled`).
+
+### Source code
+
+- `SOURCE_URL`: where the source of the running version is; default `https://github.com/madotha/gefuel`. Only `https://`, with a
+  host, without user name or password; anything else stops the start with a message like every wrong setting. It is meant for
+  whoever runs a modified version (AGPL, section 13).
+- Signed in, the app reads it in `GET /me` (`source_url`, always set), next to `app_version`.
+- `GET /instance`, which is public, carries `source_url` only when the setting is set, else `null`. The sign-in page and the
+  invitation page then show the link. *Why also before the sign-in: section 13 speaks of "all users interacting with it
+  remotely", without an exception for people who are not signed in, and on these two pages they do interact: they type a password or
+  create an account. It binds modified versions only, so an unmodified one shows nothing there. This is a careful reading,
+  not legal advice.* The address tells nothing about the version unless the person who sets it writes one into it.
+- The addresses of the help, the release notes, the licence and the issues are fixed (`src/lib/about/links.ts`) and always those of
+  Gefuel itself.
 
 ### Dashboard
 
@@ -1534,6 +1601,7 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 | `checks.yml` | Push to `main`, weekly, manual | The full check in parallel: `checks` (everything but the browser tests, amd64), `browser` (three jobs, every size, amd64), `arm64` (native image build, smoke and hardening checks, `phone-small`) and `full check`, which is green only if all the others are. Each browser job builds the image itself: a few minutes of a free runner instead of waiting for another job |
 | `release.yml` | Tag `vX.Y.Z`; manual (dry run: build and test only) | Check that the tag is on `main` and matches `Cargo.toml`, the changelog section `## [X.Y.Z] - date` and the major tag `compose.yaml` follows; repo checks; wait for the green full check of this commit (below); then `image.yml`; then the GitHub release with the changelog section and the assets `compose.yaml` and `env.example` (the quick start downloads them from `releases/latest`, so releases are never marked as pre-releases). `X` and `latest` move only for the newest release of their line |
 | `image.yml` | Called by the two above | Build natively on `ubuntu-26.04` (amd64) and `ubuntu-26.04-arm` (arm64); `./dev quickstart` on each (compose.yaml alone, no settings: smoke checks, generated secrets, restart, backup); push by digest to GHCR with provenance and SBOM attestations; join into one manifest with the given tags |
+| `wiki.yml` | Called by `release.yml` after the GitHub release, only for the newest release; manual | Copies `docs/wiki/` to the wiki repository (`<repo>.wiki.git`) with the built-in token |
 | `rebuild.yml` | Weekly, manual | Rebuild the newest release on the newest digest of its distroless base (`ARG RUNTIME_BASE` in the Dockerfile; the label `org.opencontainers.image.base.name` records it; a scheduled run skips when it did not change); move `X.Y`, `X`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
 
 - Every action is pinned by commit SHA with the version as a comment; workflows start with `permissions: {}` and
@@ -1547,6 +1615,23 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
   asks again. If the code was at fault, delete the tag (nothing was published), fix, and tag the new commit. Only the
   last commit of a push is checked; for another one start `checks` by hand on the tag. The job may read the code and
   the workflow runs, nothing else.
+- **The wiki** (`docs/wiki/`, `scripts/wiki.sh`): the pages live in the repo, so a change comes with the code it describes and is
+  checked like it. GitHub's wiki is a copy, replaced as a whole; an edit made there is lost with the next copy, and the footer says
+  where to edit.
+  - Copied **with a release, not with every push to `main`**. *Why: people run the last release; pages from `main` would
+    describe settings they do not have yet.* A correction that cannot wait is copied by hand (`workflow_dispatch`), with the
+    branch or tag chosen there: `main`, or the tag of the last release when `main` already describes something new.
+  - Called from `release.yml` and not started by the event "release published". *Why: what a workflow does with the built-in token
+    starts no other workflow, and the release is made with that token.* It runs after the release, so a problem with the wiki
+    never stops one.
+  - The one job has `contents: write`, which a wiki needs; there is no other token. No pull request starts it. In a fork it would write
+    only to the fork's own wiki.
+  - The wiki's repository exists only after its first page was saved in the browser. Until then the job fails and says so.
+  - Links between pages are written `Page.md#heading`, so they work in the repo, in a clone and on GitHub; the copy drops `.md`, as
+    the wiki wants. Links to files of the repo are full addresses.
+  - `scripts/wiki.sh check` (part of the repo checks, no network): every relative link, anchor and page name in `README.md` and
+    `docs/wiki/`, full addresses that point into this repo or its wiki, and the help address in the app; every page is in the
+    sidebar. Addresses of others are not checked.
 - `checks.yml` has no concurrency group. *Why: a newer push would cancel the run of the commit a release needs, and
   nobody knows yet at the push which commit gets the tag.*
 - No emulation: each architecture builds on its own runner. *Why: Rust under QEMU is very slow.*

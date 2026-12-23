@@ -21,7 +21,8 @@ use axum::{
 use gefuel_calc::{
     EurRate, Fx, FxSource, OdometerStop, PaidEntry, PriceEntry, Pricing, PricingInput,
     StopConsumption, check_odometer_order, compute_pricing, convert_to_vehicle, price_per_l,
-    resolve_fx, round_half_away, stop_consumptions, stop_order, validate_fx_rate, validate_pricing,
+    resolve_fx, round_half_away, stop_after_gap, stop_consumptions, stop_order, validate_fx_rate,
+    validate_pricing,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -47,7 +48,7 @@ use crate::{
         audit::Action,
         fuel_stops::{Existing, FuelStop, StopFields, TimelineStop},
     },
-    error::{ApiError, FieldError, OdometerNeighbour, OdometerNeighbours, ProblemDoc},
+    error::{ApiError, FieldError, NextStop, OdometerNeighbour, OdometerNeighbours, ProblemDoc},
     text,
     web::AppState,
 };
@@ -1117,6 +1118,34 @@ async fn check_order(
     })))
 }
 
+/// The stop to mark when deleting this one would distort the consumption.
+async fn next_after_gap(
+    connection: &mut PgConnection,
+    access: &VehicleAccess<Write>,
+    stop_id: Uuid,
+) -> Result<Option<NextStop>, ApiError> {
+    let timeline = db::fuel_stops::timeline(&mut *connection, access).await?;
+    let Some(id) = stop_after_gap(&timeline, &stop_id) else {
+        return Ok(None);
+    };
+    let next = db::fuel_stops::get(&mut *connection, access, id).await?;
+    Ok(next.map(|stop| NextStop {
+        id,
+        version: stop.version,
+        local_date: date_text(stop.local_date),
+    }))
+}
+
+/// The mark of a stop after a gap was set or taken back.
+async fn audit_mark(
+    connection: &mut PgConnection,
+    access: &VehicleAccess<Write>,
+    stop_id: Uuid,
+) -> Result<(), ApiError> {
+    let fields = Some(&["missed_previous"][..]);
+    audit(connection, access, Action::FuelStopUpdated, stop_id, fields).await
+}
+
 async fn audit(
     connection: &mut PgConnection,
     access: &VehicleAccess<Write>,
@@ -1407,8 +1436,57 @@ pub async fn update(
     Ok(Json(stop))
 }
 
+/// What a deletion does when the consumption would look too low without the stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OnGap {
+    /// Delete nothing and answer `consumption_gap` with the next stop.
+    Ask,
+    /// Delete, and mark the next stop with `missed_previous`.
+    Mark,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveFuelStopQuery {
+    /// Left out: delete whatever it does to the consumption.
+    #[param(inline)]
+    pub on_gap: Option<OnGap>,
+    /// Only with `on_gap=mark`: the ID in `next_stop` of the answer to `ask`.
+    pub next_stop: Option<Uuid>,
+    /// Only with `on_gap=mark`: the version in `next_stop` of the answer to `ask`.
+    pub next_version: Option<i32>,
+}
+
+impl RemoveFuelStopQuery {
+    fn check(&self) -> Result<(), ApiError> {
+        let mark = self.on_gap == Some(OnGap::Mark);
+        let errors: Vec<FieldError> = [
+            ("next_stop", self.next_stop.is_some()),
+            ("next_version", self.next_version.is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, sent)| *sent != mark)
+        .map(|(field, _)| FieldError::new(field, if mark { "required" } else { "not_allowed" }))
+        .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(ApiError::Validation(errors))
+        }
+    }
+}
+
 /// Deletes the stop (members and the owner, also stops others logged). It can
 /// be restored until it is purged after 30 days.
+///
+/// When a real stop is deleted between two full tanks, its litres are missing
+/// and the consumption looks too low. `on_gap` says what to do then: ask first
+/// (`409 consumption_gap`, nothing is deleted), or also mark the next stop with
+/// `missed_previous`, so that this stretch has no consumption. Both happen or
+/// neither; restoring the stop takes the mark back, unless the marked stop was
+/// changed since.
 #[utoipa::path(
     delete,
     path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}",
@@ -1417,32 +1495,53 @@ pub async fn update(
     params(
         ("vehicle_id" = Uuid, Path, description = "The vehicle"),
         ("stop_id" = Uuid, Path, description = "The fuel stop"),
+        RemoveFuelStopQuery,
     ),
     responses(
         (status = 204, description = "Deleted"),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members delete no stops", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such stop on this vehicle, or deleted already", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`consumption_gap`: nothing is deleted; `next_stop` is the stop to mark. With `on_gap=mark`: it is not the stop sent, or not in that version", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`on_gap`: `invalid` (or another parameter that cannot be read); `next_stop`, `next_version`: `required`, `not_allowed` (without `on_gap=mark`)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn remove(
     State(state): State<AppState>,
     access: VehicleAccess<Write>,
     ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
+    query: Result<Query<RemoveFuelStopQuery>, QueryRejection>,
 ) -> Result<StatusCode, ApiError> {
+    let Query(query) = query.map_err(|_| ApiError::field("on_gap", "invalid"))?;
+    query.check()?;
     let mut tx = state.pool.begin().await?;
     lock_for_write(&mut tx, &access).await?;
+    let next = match query.on_gap {
+        None => None,
+        Some(_) => next_after_gap(&mut tx, &access, stop_id).await?,
+    };
+    if let Some(next) = &next
+        && (query.next_stop, query.next_version) != (Some(next.id), Some(next.version))
+    {
+        // Not asked yet, or not about the stop as it is now.
+        return Err(ApiError::ConsumptionGap(Box::new(next.clone())));
+    }
     if !db::fuel_stops::soft_delete(&mut *tx, &access, stop_id).await? {
         return Err(ApiError::NotFound);
     }
     audit(&mut tx, &access, Action::FuelStopDeleted, stop_id, None).await?;
+    if let Some(next) = next {
+        db::fuel_stops::mark_missed_previous(&mut *tx, &access, next.id).await?;
+        audit_mark(&mut tx, &access, next.id).await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Brings a deleted stop back (undo; members and the owner). A stop that is
 /// not deleted is answered as it is, so a repeat is safe. Refused when stops
-/// added or changed since contradict its odometer.
+/// added or changed since contradict its odometer. A mark that the deletion set
+/// on the next stop is taken back, unless that stop was changed since.
 #[utoipa::path(
     post,
     path = "/vehicles/{vehicle_id}/fuel-stops/{stop_id}/restore",
@@ -1466,6 +1565,7 @@ pub async fn restore(
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let mut tx = state.pool.begin().await?;
     lock_for_write(&mut tx, &access).await?;
+    let unmarked = db::fuel_stops::unmark_missed_previous(&mut *tx, &access, stop_id).await?;
     let restored = db::fuel_stops::restore(&mut *tx, &access, stop_id).await?;
     let stop = db::fuel_stops::get(&mut *tx, &access, stop_id)
         .await?
@@ -1481,6 +1581,9 @@ pub async fn restore(
         )
         .await?;
         audit(&mut tx, &access, Action::FuelStopRestored, stop_id, None).await?;
+        if let Some(next) = unmarked {
+            audit_mark(&mut tx, &access, next).await?;
+        }
     }
     let stop = load(&mut tx, &access, stop_id).await?;
     tx.commit().await?;

@@ -14,7 +14,7 @@ use axum::{
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{NewUser, Reply, app, call, create_user, get, get_as, login};
+use common::{NewUser, Reply, app, app_with, call, config_with, create_user, get, get_as, login};
 
 /// The only routes that answer without a principal. Adding one is a visible,
 /// reviewed change to this list.
@@ -307,6 +307,7 @@ async fn the_instance_route_tells_only_what_the_login_page_needs(pool: PgPool) {
             "oidc_enabled",
             "oidc_name",
             "password_login",
+            "source_url",
         ])
     );
     assert_eq!(
@@ -318,6 +319,7 @@ async fn the_instance_route_tells_only_what_the_login_page_needs(pool: PgPool) {
             "oidc_enabled": false,
             "oidc_name": null,
             "password_login": "all",
+            "source_url": null,
         })
     );
     assert!(!reply.json.to_string().contains(env!("CARGO_PKG_VERSION")));
@@ -347,6 +349,27 @@ async fn only_signed_in_users_see_the_app_version(pool: PgPool) {
     let reply = get_as("/api/v1/me", &token).send(&app).await;
     reply.assert(StatusCode::OK);
     assert_eq!(reply.json["app_version"], VERSION);
+}
+
+/// Whoever runs a modified version offers its source to everyone who uses it, also
+/// before they sign in; without the setting only signed-in users get an address.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_source_of_a_modified_version_is_public(pool: PgPool) {
+    const FORK: &str = "https://git.example.org/me/fork";
+    create_user(&pool, "driver", PASSWORD, NewUser::default()).await;
+    let published = app(pool.clone());
+    let token = login(&published, "driver", PASSWORD).await;
+    let reply = get_as("/api/v1/me", &token).send(&published).await;
+    assert_eq!(
+        reply.json["source_url"],
+        "https://github.com/madotha/gefuel"
+    );
+
+    let modified = app_with(config_with(&[("SOURCE_URL", FORK)]), pool);
+    let reply = get(&modified, "/api/v1/instance").await;
+    assert_eq!(reply.json["source_url"], FORK);
+    let reply = get_as("/api/v1/me", &token).send(&modified).await;
+    assert_eq!(reply.json["source_url"], FORK);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

@@ -42,6 +42,16 @@ pub struct OdometerNeighbours {
     pub next: Option<OdometerNeighbour>,
 }
 
+/// The stop after one whose deletion would distort the consumption: it can be
+/// marked as "a stop before this one is missing".
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct NextStop {
+    pub id: uuid::Uuid,
+    pub version: i32,
+    /// `YYYY-MM-DD`, as entered.
+    pub local_date: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error("validation failed")]
@@ -81,6 +91,10 @@ pub enum ApiError {
     /// is wrong.
     #[error("odometer out of order")]
     OdometerOutOfOrder(Box<OdometerNeighbours>),
+    /// Without this fuel stop the consumption would look too low. The answer names
+    /// the stop to mark; nothing is deleted yet.
+    #[error("the deletion leaves a gap")]
+    ConsumptionGap(Box<NextStop>),
     /// Break-glass would leave this many users (enabled, no admin, no linked
     /// identity) without a way to sign in; the request must confirm it.
     #[error("users without single sign-on")]
@@ -165,6 +179,7 @@ impl ApiError {
             Self::Conflict(_)
             | Self::VersionConflict(_)
             | Self::OdometerOutOfOrder(_)
+            | Self::ConsumptionGap(_)
             | Self::UsersWithoutSingleSignOn { .. } => StatusCode::CONFLICT,
             Self::NotFound | Self::InvitationInvalid => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
@@ -192,6 +207,7 @@ impl ApiError {
             Self::Conflict(code) | Self::SignInAgain(code) | Self::SharingOff(code) => code,
             Self::VersionConflict(_) => "version_conflict",
             Self::OdometerOutOfOrder(_) => "odometer_out_of_order",
+            Self::ConsumptionGap(_) => "consumption_gap",
             Self::UsersWithoutSingleSignOn { .. } => "users_without_single_sign_on",
             Self::PasswordChangeRequired => "password_change_required",
             Self::CrossSite => "cross_site",
@@ -239,6 +255,8 @@ pub struct ProblemDoc {
     current: Option<serde_json::Value>,
     /// Only for `odometer_out_of_order`: the stops it does not fit between.
     neighbours: Option<OdometerNeighbours>,
+    /// Only for `consumption_gap`: the stop that can be marked.
+    next_stop: Option<NextStop>,
     /// Only for `internal`: quote it when reporting the problem.
     request_id: Option<String>,
 }
@@ -258,6 +276,8 @@ struct Problem<'a> {
     current: Option<&'a serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     neighbours: Option<&'a OdometerNeighbours>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_stop: Option<&'a NextStop>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<String>,
 }
@@ -288,6 +308,10 @@ impl IntoResponse for ApiError {
             },
             neighbours: match &self {
                 Self::OdometerOutOfOrder(neighbours) => Some(neighbours.as_ref()),
+                _ => None,
+            },
+            next_stop: match &self {
+                Self::ConsumptionGap(next) => Some(next.as_ref()),
                 _ => None,
             },
             request_id: matches!(self, Self::Internal(_))
@@ -326,6 +350,7 @@ mod tests {
             ApiError::Conflict("totp_already_enabled"),
             ApiError::VersionConflict(Box::default()),
             ApiError::OdometerOutOfOrder(Box::default()),
+            ApiError::ConsumptionGap(Box::default()),
             ApiError::UsersWithoutSingleSignOn { count: 1 },
             ApiError::PasswordChangeRequired,
             ApiError::CrossSite,
@@ -360,6 +385,7 @@ mod tests {
                 "totp_already_enabled",
                 "version_conflict",
                 "odometer_out_of_order",
+                "consumption_gap",
                 "users_without_single_sign_on",
                 "password_change_required",
                 "cross_site",

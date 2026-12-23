@@ -3233,6 +3233,7 @@
           "fuel-stops"
         ],
         "summary": "Deletes the stop (members and the owner, also stops others logged). It can\nbe restored until it is purged after 30 days.",
+        "description": "When a real stop is deleted between two full tanks, its litres are missing\nand the consumption looks too low. `on_gap` says what to do then: ask first\n(`409 consumption_gap`, nothing is deleted), or also mark the next stop with\n`missed_previous`, so that this stretch has no consumption. Both happen or\nneither; restoring the stop takes the mark back, unless the marked stop was\nchanged since.",
         "operationId": "remove_fuel_stop",
         "parameters": [
           {
@@ -3253,6 +3254,40 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "on_gap",
+            "in": "query",
+            "description": "Left out: delete whatever it does to the consumption.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "What a deletion does when the consumption would look too low without the stop.",
+              "enum": [
+                "ask",
+                "mark"
+              ]
+            }
+          },
+          {
+            "name": "next_stop",
+            "in": "query",
+            "description": "Only with `on_gap=mark`: the ID in `next_stop` of the answer to `ask`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "next_version",
+            "in": "query",
+            "description": "Only with `on_gap=mark`: the version in `next_stop` of the answer to `ask`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -3289,6 +3324,26 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "`consumption_gap`: nothing is deleted; `next_stop` is the stop to mark. With `on_gap=mark`: it is not the stop sent, or not in that version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`on_gap`: `invalid` (or another parameter that cannot be read); `next_stop`, `next_version`: `required`, `not_allowed` (without `on_gap=mark`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -3298,7 +3353,7 @@
         "tags": [
           "fuel-stops"
         ],
-        "summary": "Brings a deleted stop back (undo; members and the owner). A stop that is\nnot deleted is answered as it is, so a repeat is safe. Refused when stops\nadded or changed since contradict its odometer.",
+        "summary": "Brings a deleted stop back (undo; members and the owner). A stop that is\nnot deleted is answered as it is, so a repeat is safe. Refused when stops\nadded or changed since contradict its odometer. A mark that the deletion set\non the next stop is taken back, unless that stop was changed since.",
         "operationId": "restore",
         "parameters": [
           {
@@ -5569,6 +5624,13 @@
           "password_login": {
             "type": "string",
             "description": "`all`, or `break_glass` (only admins may use the password form). The\nmode in force: `all` while single sign-on is not configured."
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the source code of a modified version is (`SOURCE_URL`), so that\neveryone who uses it can find it, also before signing in (AGPL, section\n13). `null`: Gefuel as published."
           }
         }
       },
@@ -5854,7 +5916,8 @@
           "share_by_link",
           "fuel_price_links",
           "instance_currency",
-          "app_version"
+          "app_version",
+          "source_url"
         ],
         "properties": {
           "app_version": {
@@ -5923,6 +5986,10 @@
           "share_from_list": {
             "type": "boolean",
             "description": "Whether owners may share a vehicle by picking a person from the accounts\nof this instance (an admin's setting)."
+          },
+          "source_url": {
+            "type": "string",
+            "description": "Where the source code of the running version is (`SOURCE_URL`; Gefuel's\nown repository unless set). Always `https://`."
           },
           "username": {
             "type": "string"
@@ -6023,6 +6090,29 @@
           "stop_count": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "NextStop": {
+        "type": "object",
+        "description": "The stop after one whose deletion would distort the consumption: it can be\nmarked as \"a stop before this one is missing\".",
+        "required": [
+          "id",
+          "version",
+          "local_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "local_date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, as entered."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -6197,6 +6287,17 @@
               {
                 "$ref": "#/components/schemas/OdometerNeighbours",
                 "description": "Only for `odometer_out_of_order`: the stops it does not fit between."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_stop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NextStop",
+                "description": "Only for `consumption_gap`: the stop that can be marked."
               },
               {
                 "type": "null"

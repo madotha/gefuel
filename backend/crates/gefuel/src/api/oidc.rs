@@ -543,6 +543,7 @@ async fn sign_in(
     db::oidc::touch_identity(&mut *tx, linked.identity_id, verified.label.as_deref()).await?;
     db::login_failures::remember_network(&mut tx, linked.user_id, client.network()).await?;
     open_session(
+        &state.config,
         &mut tx,
         &token,
         linked.user_id,
@@ -718,6 +719,7 @@ async fn new_oidc_session(
     db::login_failures::remember_network(&mut *tx, user_id, client.network()).await?;
     db::oidc::touch_identity_of(&mut *tx, user_id).await?;
     open_session(
+        &state.config,
         &mut *tx,
         &token,
         user_id,

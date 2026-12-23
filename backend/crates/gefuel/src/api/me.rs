@@ -27,6 +27,7 @@ use crate::{
         username,
     },
     client_ip::ClientIp,
+    config::{Config, DEFAULT_SOURCE_URL},
     currency,
     db::{self, audit::Action, users::Profile},
     error::{ApiError, FieldError, ProblemDoc},
@@ -78,10 +79,14 @@ pub struct MeResponse {
     /// The version of the running server. Only here, for signed-in users:
     /// nothing public names it (see `/instance` and `/health`).
     pub app_version: String,
+    /// Where the source code of the running version is (`SOURCE_URL`; Gefuel's
+    /// own repository unless set). Always `https://`.
+    pub source_url: String,
 }
 
-impl From<Profile> for MeResponse {
-    fn from(profile: Profile) -> Self {
+impl MeResponse {
+    #[must_use]
+    pub fn new(profile: Profile, config: &Config) -> Self {
         Self {
             id: profile.id,
             username: profile.username,
@@ -99,6 +104,10 @@ impl From<Profile> for MeResponse {
             default_currency: profile.default_currency,
             instance_currency: profile.instance_currency,
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            source_url: config
+                .source_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_SOURCE_URL.to_owned()),
         }
     }
 }
@@ -120,7 +129,7 @@ pub async fn me(
     let profile = db::users::profile(&state.pool, user.id())
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    Ok(Json(profile.into()))
+    Ok(Json(MeResponse::new(profile, &state.config)))
 }
 
 /// Present (even as `null`) or left out: `None` when left out.
@@ -243,7 +252,7 @@ pub async fn update(
         .await?
         .ok_or(ApiError::Unauthorized)?;
     tx.commit().await?;
-    Ok(Json(profile.into()))
+    Ok(Json(MeResponse::new(profile, &state.config)))
 }
 
 #[derive(Deserialize, ToSchema)]

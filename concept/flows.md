@@ -45,6 +45,9 @@
   typed rate takes the ECB rate instead.
 - Deleting asks nothing: the history opens with a message that offers "Undo" for 10 seconds. If the stop no longer fits
   between its neighbours, the message says so and names them; the stop stays deleted.
+- One exception: if the consumption would look too low without the stop, the app asks whether it was a real one. Yes: it
+  is deleted, and the next stop is marked "a stop before this one is missing", so the stretch is left out. No
+  (entered twice): it is just deleted. "Undo" brings back the stop and takes the mark away again.
 - Members edit and delete every stop of a shared vehicle, not only their own.
 
 ## Vehicles

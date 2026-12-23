@@ -30,6 +30,10 @@ pub struct InstanceInfo {
     /// `all`, or `break_glass` (only admins may use the password form). The
     /// mode in force: `all` while single sign-on is not configured.
     pub password_login: String,
+    /// Where the source code of a modified version is (`SOURCE_URL`), so that
+    /// everyone who uses it can find it, also before signing in (AGPL, section
+    /// 13). `null`: Gefuel as published.
+    pub source_url: Option<String>,
 }
 
 #[utoipa::path(
@@ -55,5 +59,6 @@ pub async fn instance(State(state): State<AppState>) -> Result<Json<InstanceInfo
         password_login: PasswordLogin::effective(&settings.password_login, state.oidc.is_some())
             .as_str()
             .to_owned(),
+        source_url: state.config.source_url.clone(),
     }))
 }

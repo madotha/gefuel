@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import ThemeSwitch from '#lib/appearance/ThemeSwitch.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
+	import { GUIDE } from '#lib/about/links.ts';
 	import SignOut from '#lib/offline/SignOut.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { countryNow } from '#lib/prices/choice.svelte.ts';
@@ -49,6 +50,17 @@
 		<SignOut userId={data.me.id} size="large" />
 
 		<ThemeSwitch userId={data.me.id} />
+
+		<ListGroup header={m.help_title()} footer={m.help_note()}>
+			<Cell
+				icon="help"
+				label={m.help_guide()}
+				hint={m.help_guide_hint()}
+				href={GUIDE}
+				external={m.about_opens()}
+			/>
+			<Cell icon="info" label={m.about_title()} href={resolve('/about')} />
+		</ListGroup>
 		<LanguageSwitch />
 	</main>
 {/if}

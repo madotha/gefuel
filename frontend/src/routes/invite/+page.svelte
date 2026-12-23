@@ -8,6 +8,7 @@
 	import JoinVehicle from '#lib/invitations/JoinVehicle.svelte';
 	import { pendingInvitation } from '#lib/invitations/pending.ts';
 	import { tokenFromHash } from '#lib/invitations/token.ts';
+	import SourceLink from '#lib/about/SourceLink.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
@@ -244,4 +245,5 @@
 	{/if}
 
 	<LanguageSwitch />
+	<SourceLink url={data.instance?.source_url} />
 </main>

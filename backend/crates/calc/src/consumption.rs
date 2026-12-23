@@ -9,6 +9,7 @@
 //! | `stop_consumptions` | `stopConsumptions` | Per stop: the consumption of the segment an anchor ends  |
 //! | `period_summary`    | `periodSummary`    | Totals and averages for a range of local dates           |
 //! | `per_100_km`        | `per100Km`         | `amount / distance x 100`, 2 decimals                    |
+//! | `stop_after_gap`    | (server only)      | The stop to mark when deleting one distorts consumption  |
 //!
 //! Every function takes the vehicle's stops (not deleted) in any order and sorts them itself, so
 //! the order they come in never changes a result. Sums (litres, km, money) are exact; only
@@ -218,6 +219,38 @@ pub fn stop_consumptions<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<
             }
         })
         .collect()
+}
+
+/// The stop right after `deleted`, if deleting that stop would distort the consumption:
+/// the segment that then runs across its place would count, but without its litres.
+/// Flagged `missed_previous`, the returned stop voids exactly that segment.
+///
+/// `None`: nothing gets distorted. No anchor before it (no segment runs there), no stop
+/// after it (nothing to flag yet), or the segment is void without it anyway. A segment
+/// still open at the end counts: it closes with the next anchor. Also `None` when
+/// `deleted` is not among the stops.
+#[must_use]
+pub fn stop_after_gap<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>], deleted: &Id) -> Option<Id> {
+    let sorted = sort_stops(stops);
+    let place = sorted.iter().position(|stop| stop.id == *deleted)?;
+    let (before, after) = (&sorted[..place], &sorted[place + 1..]);
+    let next = after.first()?;
+    let start = before.iter().rposition(|stop| stop.is_anchor())?;
+    let end = after.iter().position(|stop| stop.is_anchor());
+    // The segment without the deleted stop: after `start`, up to and including `end`.
+    let rest = &after[..end.map_or(after.len(), |end| end + 1)];
+    if before[start + 1..]
+        .iter()
+        .chain(rest)
+        .any(|stop| stop.missed_previous)
+    {
+        return None;
+    }
+    // Both are anchors, so both odometers are known.
+    if end.is_some_and(|end| after[end].odometer_km <= before[start].odometer_km) {
+        return None;
+    }
+    Some(next.id.clone())
 }
 
 fn in_range(date: Date, from: Option<Date>, to: Option<Date>) -> bool {

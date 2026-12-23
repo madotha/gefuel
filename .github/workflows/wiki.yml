@@ -1,0 +1,50 @@
+# Copies the pages in docs/wiki/ to the GitHub wiki, which is replaced as a whole (scripts/wiki.sh).
+# release.yml calls it for the newest release: people run releases, so the pages of main would
+# describe what they do not have yet. (The event "release published" would not start it: the
+# release is made with the built-in token, and that starts no workflows.) Started by hand it copies
+# the pages of the chosen branch or tag, e.g. for a correction that cannot wait.
+#
+# The wiki must exist: GitHub creates it when its first page is saved in the browser.
+name: wiki
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: copy the pages
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the wiki is a git repository of its own; there is no narrower right for it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the commit in the wiki names the version
+          persist-credentials: false
+
+      - name: Check the links
+        run: scripts/wiki.sh check
+
+      - name: Copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          # The token goes to git through its environment, never into an address or an argument.
+          basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $basic"
+          if ! scripts/wiki.sh publish "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.wiki.git"; then
+            echo "::error title=The wiki was not updated::If the wiki has no page yet, save a first one in the browser (tab Wiki), then run this workflow again."
+            exit 1
+          fi

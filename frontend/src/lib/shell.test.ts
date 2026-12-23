@@ -13,6 +13,7 @@ describe('navigation of the app shell', () => {
 			'/vehicles/0190f5d4',
 			'/settings',
 			'/prices',
+			'/about',
 			'/admin'
 		]) {
 			expect(hasNavigation(path, true), path).toBe(true);

@@ -168,6 +168,13 @@ impl Setup {
             .await
     }
 
+    /// Deletes with a query, e.g. `on_gap=ask`.
+    async fn delete_with(&self, id: &Value, query: &str) -> Reply {
+        let path = format!("{}/{}?{query}", stops(self.vehicle), id.as_str().unwrap());
+        let request = call(Method::DELETE, &path).token(&self.token);
+        request.send(&self.app).await
+    }
+
     async fn restore(&self, id: &Value) -> Reply {
         call(Method::POST, &format!("{}/restore", self.path(id)))
             .token(&self.token)
@@ -989,6 +996,190 @@ async fn a_restore_checks_the_odometer_order(pool: PgPool) {
     s.restore(&deleted["id"]).await.assert(StatusCode::OK);
 }
 
+fn mark(next: &Value) -> String {
+    format!(
+        "on_gap=mark&next_stop={}&next_version={}",
+        next["id"].as_str().unwrap(),
+        next["version"]
+    )
+}
+
+/// Three full stops: 40 L over 500 km each.
+async fn three_stops(s: &Setup) -> [Value; 3] {
+    [
+        s.created(&stop(1, json!("10000"))).await,
+        s.created(&stop(5, json!("10500"))).await,
+        s.created(&stop(9, json!("11000"))).await,
+    ]
+}
+
+/// A deletion that would distort the consumption asks first, then deletes and marks together;
+/// the restore takes both back.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_deletion_with_a_gap_asks_and_marks(pool: PgPool) {
+    let s = setup(pool).await;
+    let [_, middle, last] = three_stops(&s).await;
+    let id = &middle["id"];
+
+    let reply = s.delete_with(id, "on_gap=ask").await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "consumption_gap");
+    let next = json!({ "id": last["id"], "version": 1, "local_date": "2026-03-09" });
+    assert_eq!(reply.json["next_stop"], next);
+    assert_eq!(s.get(id).await.json, middle, "nothing happened yet");
+    assert_eq!(s.get(&last["id"]).await.json, last);
+
+    s.delete_with(id, &mark(&next))
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    s.get(id).await.assert(StatusCode::NOT_FOUND);
+    let marked = s.get(&last["id"]).await.json;
+    assert_eq!(marked["missed_previous"], true);
+    assert_eq!(marked["version"], 2);
+    assert_eq!(marked["consumption"]["state"], "void");
+    // Sent again after a lost answer: gone, as for every deletion.
+    s.delete_with(id, &mark(&next))
+        .await
+        .assert(StatusCode::NOT_FOUND);
+
+    s.restore(id).await.assert(StatusCode::OK);
+    let back = s.get(&last["id"]).await.json;
+    assert_eq!(back["missed_previous"], false);
+    assert_eq!(back["version"], 3);
+    assert_eq!(back["consumption"], last["consumption"]);
+
+    let entries: Vec<(String, Uuid, Value)> = sqlx::query_as(
+        "SELECT action, target_id::uuid, detail FROM audit_log
+         WHERE action LIKE 'fuel_stop%' AND action <> 'fuel_stop_created' ORDER BY id",
+    )
+    .fetch_all(&s.pool)
+    .await
+    .unwrap();
+    let uuid = |stop: &Value| stop["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let plain = json!({ "vehicle_id": s.vehicle });
+    let field = json!({ "vehicle_id": s.vehicle, "fields": ["missed_previous"] });
+    assert_eq!(
+        entries,
+        [
+            ("fuel_stop_deleted".into(), uuid(&middle), plain.clone()),
+            ("fuel_stop_updated".into(), uuid(&last), field.clone()),
+            ("fuel_stop_restored".into(), uuid(&middle), plain),
+            ("fuel_stop_updated".into(), uuid(&last), field),
+        ]
+    );
+}
+
+/// Without a gap `ask` deletes at once; without `on_gap` everything is as before.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_deletion_without_a_question(pool: PgPool) {
+    let s = setup(pool).await;
+    let [first, middle, last] = three_stops(&s).await;
+    for id in [&first["id"], &last["id"]] {
+        s.delete_with(id, "on_gap=ask")
+            .await
+            .assert(StatusCode::NO_CONTENT);
+        s.restore(id).await.assert(StatusCode::OK);
+    }
+    s.delete(&middle["id"]).await.assert(StatusCode::NO_CONTENT);
+    let now = s.get(&last["id"]).await.json;
+    assert_eq!(now["missed_previous"], false);
+    assert_eq!(now["consumption"]["l_per_100km"], "4.00");
+
+    let codes = |fields: &[(&str, &str)]| -> BTreeSet<(String, String)> {
+        fields
+            .iter()
+            .map(|(field, code)| ((*field).to_owned(), (*code).to_owned()))
+            .collect()
+    };
+    for (query, expected) in [
+        ("on_gap=other", codes(&[("on_gap", "invalid")])),
+        (
+            "on_gap=mark",
+            codes(&[("next_stop", "required"), ("next_version", "required")]),
+        ),
+        (
+            "on_gap=ask&next_version=1",
+            codes(&[("next_version", "not_allowed")]),
+        ),
+    ] {
+        let reply = s.delete_with(&first["id"], query).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(field_codes(&reply), expected, "{query}");
+    }
+    s.get(&first["id"]).await.assert(StatusCode::OK);
+}
+
+/// The next stop is not the one the user was asked about any more: both or neither.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_mark_needs_the_stop_as_it_is_now(pool: PgPool) {
+    let s = setup(pool).await;
+    let [_, middle, last] = three_stops(&s).await;
+    let id = &middle["id"];
+    let asked = s.delete_with(id, "on_gap=ask").await.json["next_stop"].clone();
+
+    // Changed since.
+    let edit = with(edit_of(&last), &json!({ "note": "changed" }));
+    let edited = s.put(&last["id"], &edit).await.json;
+    let reply = s.delete_with(id, &mark(&asked)).await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "consumption_gap");
+    assert_eq!(reply.json["next_stop"]["version"], 2);
+    // Another stop is the next one now.
+    let between = s.created(&stop(7, json!("10700"))).await;
+    let reply = s
+        .delete_with(id, &mark(&reply.json["next_stop"].clone()))
+        .await;
+    reply.assert(StatusCode::CONFLICT);
+    assert_eq!(reply.json["next_stop"]["id"], between["id"]);
+    s.get(id).await.assert(StatusCode::OK);
+    let now = s.get(&last["id"]).await.json;
+    assert_eq!(now["version"], 2, "not marked");
+
+    // Marked by hand meanwhile: no gap is left, so the stop is only deleted, and the
+    // restore leaves that mark alone.
+    s.delete(&between["id"])
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    let edit = with(edit_of(&edited), &json!({ "missed_previous": true }));
+    s.put(&last["id"], &edit).await.assert(StatusCode::OK);
+    s.delete_with(id, &mark(&asked))
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    s.restore(id).await.assert(StatusCode::OK);
+    let now = s.get(&last["id"]).await.json;
+    assert_eq!(now["missed_previous"], true);
+    assert_eq!(now["version"], 3);
+}
+
+/// The marked stop was changed after the deletion: its mark belongs to the user now.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_restore_keeps_a_mark_changed_since(pool: PgPool) {
+    let s = setup(pool).await;
+    let [_, middle, last] = three_stops(&s).await;
+    let id = &middle["id"];
+    let next = s.delete_with(id, "on_gap=ask").await.json["next_stop"].clone();
+    s.delete_with(id, &mark(&next))
+        .await
+        .assert(StatusCode::NO_CONTENT);
+
+    // A refused restore changes nothing, the mark included.
+    let blocker = s.created(&stop(6, json!("10400"))).await;
+    s.restore(id).await.assert(StatusCode::CONFLICT);
+    let marked = s.get(&last["id"]).await.json;
+    assert_eq!(marked["missed_previous"], true);
+    assert_eq!(marked["version"], 2);
+    s.delete(&blocker["id"])
+        .await
+        .assert(StatusCode::NO_CONTENT);
+
+    let edit = with(edit_of(&marked), &json!({ "note": "changed" }));
+    s.put(&last["id"], &edit).await.assert(StatusCode::OK);
+    s.restore(id).await.assert(StatusCode::OK);
+    let now = s.get(&last["id"]).await.json;
+    assert_eq!(now["missed_previous"], true);
+    assert_eq!(now["version"], 3);
+}
+
 /// Two creates that are fine one by one but not together.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn concurrent_creates_keep_the_odometer_order(pool: PgPool) {
@@ -1135,6 +1326,8 @@ async fn members_change_the_stops_of_others(pool: PgPool) {
         .await
         .unwrap();
     s.delete(&owners["id"]).await.assert(StatusCode::FORBIDDEN);
+    let ask = s.delete_with(&owners["id"], "on_gap=ask").await;
+    ask.assert(StatusCode::FORBIDDEN);
     s.get(&owners["id"]).await.assert(StatusCode::OK);
     sqlx::query("DELETE FROM vehicle_members")
         .execute(&s.pool)

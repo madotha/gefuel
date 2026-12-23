@@ -544,15 +544,5 @@
 				{/each}
 			</ListGroup>
 		{/if}
-		<p class="version">{m.app_version({ version: data.me.app_version })}</p>
 	{/if}
 </main>
-
-<style>
-	.version {
-		margin-top: var(--space-6);
-		font-size: var(--text-footnote);
-		color: var(--text-secondary);
-		text-align: center;
-	}
-</style>

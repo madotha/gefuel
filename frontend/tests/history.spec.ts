@@ -641,12 +641,62 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	const id = await log(page, vehicle, '2025-05-10', 10_500, '35');
 	await log(page, vehicle, '2025-05-20', 11_000, '35');
 	const undo = message(page).getByRole('button', { name: 'Rückgängig', exact: true });
+	const gap = page.getByRole('dialog', { name: 'War das ein echter Tankstopp?', exact: true });
+	const answer = (name: string) => gap.getByRole('button', { name, exact: true }).click();
+	const whole = ['7.0 L/100 km', '7.0 L/100 km', 'Erste Volltankung'];
 
 	await tab(page, 'Verlauf').click();
 	await expect(page.getByText('3 Stopps · CHF 180.00')).toBeVisible();
+	// The newest one: no question, at once.
+	await rows(page).first().click();
+	await button(page, 'Löschen').click();
+	await expect(rows(page)).toHaveCount(2);
+	await undo.click();
+	await expect.poll(() => pills(page)).toEqual(whole);
+
+	// Between two full tanks its litres would be missing: asked first, and nothing happens on "Cancel" and "Back".
+	await rows(page).nth(1).click();
+	for (const cancel of [() => answer('Abbrechen'), () => page.goBack()]) {
+		await button(page, 'Löschen').click();
+		await expect(gap).toBeVisible();
+		await expect(gap).toContainText('Gefuel kann diese Strecke beim Verbrauch auslassen');
+		await checkPage(page);
+		await cancel();
+		await expect(gap).toBeHidden();
+		await expect(button(page, 'Löschen')).toBeFocused();
+	}
+	// A real one, with the next stop changed on another device while the question is open: asked again.
+	await button(page, 'Löschen').click();
+	await expect(gap).toBeVisible();
+	const next = (await call(page, 'GET', `/vehicles/${vehicle}/fuel-stops`)).json.stops[0];
+	const edited = await call(page, 'PUT', `/vehicles/${vehicle}/fuel-stops/${next.id}`, {
+		version: next.version,
+		occurred_at: next.occurred_at,
+		odometer_km: next.odometer_km,
+		is_full: next.is_full,
+		missed_previous: next.missed_previous,
+		volume_l: next.volume_l,
+		price_entry: 'total',
+		pump_total: next.pump_total,
+		paid_entry: 'calculated',
+		currency: next.currency,
+		note: 'Von anderswo'
+	});
+	expect(edited.status, JSON.stringify(edited.json)).toBe(200);
+	await answer('Ja, löschen und Strecke auslassen');
+	await expect(gap.getByRole('alert')).toContainText('Der Stopp danach wurde inzwischen geändert');
+	await answer('Ja, löschen und Strecke auslassen');
+	await expect(pageTitle(page, 'Verlauf')).toBeVisible();
+	await expect(message(page)).toContainText('Tankstopp vom 10.05.2025 gelöscht.');
+	await expect.poll(() => pills(page)).toEqual(['Stopp davor fehlt', 'Erste Volltankung']);
+	// Undo brings back the stop and takes the mark away.
+	await undo.click();
+	await expect.poll(() => pills(page)).toEqual(whole);
+
+	// Entered twice: just deleted. The history, with the totals and the consumption without it, and the way back.
 	await rows(page).nth(1).click();
 	await button(page, 'Löschen').click();
-	// No question: the history, with the totals and the consumption without it, and the way back.
+	await answer('Nein, nur löschen');
 	await expect(pageTitle(page, 'Verlauf')).toBeVisible();
 	await expect(rows(page)).toHaveCount(2);
 	await expect(message(page)).toContainText('Tankstopp vom 10.05.2025 gelöscht.');
@@ -657,13 +707,12 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await expect(message(page)).toContainText('Der Tankstopp ist wieder da.');
 	await expect(rows(page)).toHaveCount(3);
 	await expect(page.getByText('3 Stopps · CHF 180.00')).toBeVisible();
-	await expect
-		.poll(() => pills(page))
-		.toEqual(['7.0 L/100 km', '7.0 L/100 km', 'Erste Volltankung']);
+	await expect.poll(() => pills(page)).toEqual(whole);
 
 	// The message goes after its time; one tap on the back gesture leads to the tab before, not to the deleted stop.
 	await page.goto(`/history/${id}`);
 	await button(page, 'Löschen').click();
+	await answer('Nein, nur löschen');
 	await expect(pageTitle(page, 'Verlauf')).toBeVisible();
 	await expect(undo).toBeVisible();
 	// The message waits while the mouse is on it, and it opens where the button was.
@@ -678,6 +727,7 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	// Undo is refused when the stop no longer fits: said with both neighbours, and it stays deleted.
 	await page.goto(`/history/${id}`);
 	await button(page, 'Löschen').click();
+	await answer('Nein, nur löschen');
 	await expect(undo).toBeVisible();
 	await log(page, vehicle, '2025-05-05', 10_800, '20');
 	await undo.click();
