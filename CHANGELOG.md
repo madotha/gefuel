@@ -8,6 +8,13 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.5.1] - 2026-12-23
+
+### Fixed
+
+- In the app on the iPhone's home screen the status bar stayed black in the dark theme. Now the page's colour continues into it,
+  in both themes.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

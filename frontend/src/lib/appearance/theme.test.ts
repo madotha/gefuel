@@ -124,6 +124,15 @@ describe('the page', () => {
 	});
 });
 
+describe('the top edge of the page', () => {
+	it('has the colour of the status bar in both themes, and so has the page behind everything', () => {
+		const css = readFileSync(new URL('../../app.css', import.meta.url), 'utf8');
+		const tops = [...css.matchAll(/--page-top: (#[0-9a-f]{6});/g)].map((match) => match[1]);
+		expect(tops).toEqual([THEME_COLOR.light, THEME_COLOR.dark]);
+		expect(css).toMatch(/\nhtml \{[^}]*background: var\(--page-top\);/);
+	});
+});
+
 describe('the script at the top of app.html', () => {
 	const html = readFileSync(new URL('../../app.html', import.meta.url), 'utf8');
 	const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);

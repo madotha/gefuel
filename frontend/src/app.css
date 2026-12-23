@@ -83,7 +83,8 @@
 	--action-to: color-mix(in srgb, var(--accent) 78%, black);
 	--button-from: color-mix(in srgb, var(--accent) 94%, white);
 	--add-ring: rgb(255 255 255 / 0.86);
-	/* Background wash */
+	/* Background wash. --page-top: the page's colour at its top edge, the same as THEME_COLOR (appearance/theme.ts) */
+	--page-top: #dce8eb;
 	--wash-1: color-mix(in srgb, var(--accent) 12%, transparent);
 	--wash-2: color-mix(in srgb, var(--accent-2) 10%, transparent);
 	/* Shadows: three heights, tinted with the accent */
@@ -234,6 +235,7 @@
 	--action-to: color-mix(in srgb, var(--accent) 82%, black);
 	--button-from: var(--action-from);
 	--add-ring: rgb(28 28 30 / 0.9);
+	--page-top: #09201f;
 	--wash-1: color-mix(in srgb, var(--accent) 16%, transparent);
 	--wash-2: color-mix(in srgb, var(--accent-2) 13%, transparent);
 	--shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 8px 24px rgb(0 0 0 / 0.5);
@@ -260,7 +262,9 @@
 }
 
 html {
-	background: var(--bg);
+	/* Not --bg: in the app on the home screen the iPhone fills its status bar with this colour, not with
+	   theme-color. The page itself is painted by the layer below. */
+	background: var(--page-top);
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
 	/* Keyboard focus never ends up under the bars. */
@@ -282,8 +286,10 @@ body {
 	-webkit-font-smoothing: antialiased;
 }
 
-/* The two-colour wash behind everything: a fixed layer, because background-attachment: fixed
-   does not work on iOS. */
+/* The page's background: --bg and the two-colour wash over it. A fixed layer, because
+   background-attachment: fixed does not work on iOS. It starts in one colour across the whole width, so it
+   continues the status bar without an edge. The background colour is the top's, never --bg: iOS may take the
+   bar's colour from a fixed layer at the edge as well. */
 body::before {
 	content: '';
 	position: fixed;
@@ -291,8 +297,10 @@ body::before {
 	z-index: -1;
 	height: 100lvh;
 	background:
+		linear-gradient(180deg, var(--page-top), transparent 12rem),
 		radial-gradient(90% 45% at 0% 0%, var(--wash-1), transparent),
-		radial-gradient(90% 50% at 100% 8%, var(--wash-2), transparent);
+		radial-gradient(90% 50% at 100% 8%, var(--wash-2), transparent),
+		linear-gradient(var(--bg), var(--bg)) var(--page-top);
 	pointer-events: none;
 }
 

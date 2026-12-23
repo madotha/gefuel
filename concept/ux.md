@@ -36,8 +36,10 @@
 - **Signed out, and another account on the same device**: the login page shows the device's last choice, nothing of the
   account is readable (the device keeps only the bare word `system`, `light` or `dark`, and the id of an account whose
   choice is unsaved). Someone else signing in gets their own account's choice at once.
-- **Status bar** (`theme-color`) and `color-scheme` follow the chosen theme, also while "System" is chosen and the
-  system changes. The favicon stays tied to the browser's own theme (its tab bar does not follow the page).
+- **Status bar** and `color-scheme` follow the chosen theme, also while "System" is chosen and the system changes. The page
+  starts in exactly the bar's colour across its whole width and fades into the wash below, so there is no edge. The colour is set
+  twice, as `theme-color` and as the background of `<html>`. *Why: the app on the iPhone's home screen takes the second one.* The app
+  does not draw under the bar. *Why: the bar's text would then always be white, unreadable in the light theme.* The favicon stays tied to the browser's own theme (its tab bar does not follow the page).
 
 ## Form for a fuel stop
 

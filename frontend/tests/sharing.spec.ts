@@ -94,9 +94,11 @@ async function call(page: Page, method: string, path: string, body?: unknown) {
 
 /** From now on this browser is signed in as `who`. */
 async function become(page: Page, who: Account, path = '/'): Promise<void> {
-	await page.context().clearCookies();
+	// The new session replaces the old one in one step. Clearing first left a moment without any: a request of the page
+	// that was still loading then got a 401.
 	if (who.session.length > 0) await page.context().addCookies(who.session);
 	else {
+		await page.context().clearCookies();
 		// A failed test starts a new worker, which knows nothing of the first one.
 		await page.goto('/login');
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

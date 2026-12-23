@@ -14,7 +14,7 @@ export const MODE_KEY = 'gefuel-theme';
 /** On the device: the id of the account whose last choice could not be saved yet. */
 export const UNSAVED_KEY = 'gefuel-theme-unsaved';
 
-/** The status bar and the browser's bars: the page background at the top (bar glass over the wash). */
+/** The status bar and the browser's bars: the page at its top edge, --page-top in app.css. */
 export const THEME_COLOR: Record<Theme, string> = { light: '#dce8eb', dark: '#09201f' };
 
 export const SYSTEM_DARK = '(prefers-color-scheme: dark)';

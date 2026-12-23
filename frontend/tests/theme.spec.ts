@@ -20,7 +20,7 @@ type Mode = 'system' | 'light' | 'dark';
 type Theme = 'light' | 'dark';
 
 const LABEL: Record<Mode, string> = { system: 'System', light: 'Hell', dark: 'Dunkel' };
-const BACKGROUND: Record<Theme, string> = { light: 'rgb(242, 242, 247)', dark: 'rgb(0, 0, 0)' };
+const BACKGROUND: Record<Theme, string> = { light: 'rgb(220, 232, 235)', dark: 'rgb(9, 32, 31)' };
 const BARS: Record<Theme, string> = { light: '#dce8eb', dark: '#09201f' };
 const MODES: Mode[] = ['system', 'light', 'dark'];
 const SYSTEMS: Theme[] = ['light', 'dark'];
