@@ -46,6 +46,28 @@ describe('the loaded history', () => {
 		expect(shown()).toEqual(stored.slice(0, 100));
 	});
 
+	it('starts with one page when it is opened anew, also while it is loading again', async () => {
+		stored = ids(120);
+		await stopHistory.open('me', 'v');
+		await stopHistory.more();
+		await stopHistory.more();
+		// Shortened right after the load has started, and when it already has the second page.
+		for (const answers of [0, 2]) {
+			const loading = stopHistory.refresh();
+			await vi.waitFor(() =>
+				expect(vi.mocked(api.fuelStops).mock.calls.length).toBeGreaterThanOrEqual(answers)
+			);
+			for (let turn = 0; turn < answers * 3; turn += 1) await Promise.resolve();
+			stopHistory.shorten();
+			await loading;
+			expect(shown()).toEqual(ids(50));
+			expect(stopHistory.next).toBe('s49');
+			await stopHistory.more();
+			await stopHistory.more();
+			expect(shown()).toEqual(ids(120));
+		}
+	});
+
 	it('never shows the rows of another vehicle or account', async () => {
 		stored = ids(2);
 		await stopHistory.open('me', 'v');

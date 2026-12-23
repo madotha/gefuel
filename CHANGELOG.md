@@ -54,6 +54,10 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 - The job that deletes old deleted entries for good now writes one line to the log at its first run after every start, also
   when there was nothing to delete, so that you can see that it runs.
 
+### Fixed
+
+- The history always starts with the newest 50 fuel stops when it is opened anew. If more had been loaded before, all of them could come back.
+
 ## [0.5.1] - 2026-12-23
 
 ### Fixed

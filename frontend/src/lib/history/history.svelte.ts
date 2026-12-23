@@ -41,6 +41,8 @@ class History {
 	#account: string | null = null;
 	/** Counts the loads: an answer that a later load overtook is dropped. */
 	#run = 0;
+	/** So many stops a load brings back, as far as there are any: what was shown when it started. */
+	#count = 0;
 	/** The filter the rows were loaded with, as in the address. */
 	#shown = '';
 
@@ -73,6 +75,8 @@ class History {
 
 	/** Back to the first page, when the history is opened from the top. */
 	shorten(): void {
+		// Also for a load that is on its way: it would bring the other pages back.
+		this.#count = 0;
 		if (this.stops === null || this.stops.length <= FIRST) return;
 		this.stops = this.stops.slice(0, FIRST);
 		this.next = this.stops[FIRST - 1].id;
@@ -86,23 +90,27 @@ class History {
 		const { filter } = this;
 		const wanted = searchOf(filter);
 		// Another filter starts with one page.
-		const count = wanted === this.#shown ? (this.stops?.length ?? 0) : 0;
+		this.#count = wanted === this.#shown ? (this.stops?.length ?? 0) : 0;
 		this.loading = true;
 		this.failure = null;
 		try {
-			const limit = count > FIRST ? BATCH_MAX : undefined;
+			const limit = this.#count > FIRST ? BATCH_MAX : undefined;
 			const [months, first] = await Promise.all([
 				api.fuelStopMonths(vehicle, filter),
 				api.fuelStops(vehicle, null, filter, limit)
 			]);
 			const stops = first.stops;
 			let next = first.next_cursor ?? null;
-			while (run === this.#run && next !== null && stops.length < count) {
+			while (run === this.#run && next !== null && stops.length < this.#count) {
 				const page = await api.fuelStops(vehicle, next, filter, limit);
 				stops.push(...page.stops);
 				next = page.next_cursor ?? null;
 			}
 			if (run !== this.#run) return;
+			if (this.#count <= FIRST && stops.length > FIRST) {
+				stops.length = FIRST;
+				next = stops[FIRST - 1].id;
+			}
 			this.months = months;
 			this.stops = stops;
 			this.next = next;
