@@ -41,6 +41,7 @@
 		type StopBody,
 		type StopValues
 	} from './form.ts';
+	import { closeAdd } from './adding.svelte.ts';
 	import { Nearby } from './nearby.svelte.ts';
 	import StopChoices from './StopChoices.svelte';
 	import StopForm from './StopForm.svelte';
@@ -61,9 +62,22 @@
 		onkept: (entry: OutboxEntry) => void | Promise<void>;
 		/** Cancelled, and nothing is left behind. */
 		oncancel: () => void;
+		/** In the sheet of the desktop, with "Cancel" next to the save button. */
+		inSheet?: boolean;
+		/** The form was left with "Back" or a link, and what is typed stays as a draft. */
+		onleft?: () => void;
 	}
 
-	let { userId, vehicle, gone = false, onsaved, onkept, oncancel }: Props = $props();
+	let {
+		userId,
+		vehicle,
+		gone = false,
+		onsaved,
+		onkept,
+		oncancel,
+		inSheet = false,
+		onleft
+	}: Props = $props();
 
 	/** The form for one vehicle: empty, or its draft. */
 	function open(target: Vehicle) {
@@ -82,7 +96,7 @@
 	let vehicleId = $state(untrack(() => vehicle.id));
 	let start = $state.raw(first.start);
 	let values = $state<StopValues>(first.values);
-	let id = first.id;
+	let id = $state(first.id);
 	/** The time as sent; while set, an earlier attempt may have arrived. */
 	let sentAt = $state(first.sentAt);
 	let restored = $state.raw(first.restored);
@@ -101,7 +115,14 @@
 	/** A refused stop that could not go back into a draft and is still in the outbox. */
 	let left: OutboxEntry | null = null;
 	let here = true;
-	onDestroy(() => (here = false));
+	/** Sending failed because nobody is signed in any more: the page is left for good. */
+	let away = false;
+	/** The last change is stored as a draft. */
+	let drafted = true;
+	onDestroy(() => {
+		here = false;
+		if (!done && !held && !away && touched && drafted) onleft?.();
+	});
 
 	let form = $state<StopForm>();
 	/** Another number draws the form anew. */
@@ -136,8 +157,11 @@
 			dropDraft(userId, target);
 			return;
 		}
-		keepDraft(target, current, sent);
+		drafted = keepDraft(target, current, sent);
 	});
+
+	/** Leaving loses nothing: nothing is typed, or it is a draft. */
+	export const safe = (): boolean => held || drafted || (!touched && sentAt === null);
 
 	/** False: this device does not store it. */
 	function keepDraft(target: string, current: StopValues, sent: string | null): boolean {
@@ -206,7 +230,11 @@
 	onMount(() => {
 		void loadSummary(vehicleId);
 		// Ready for typing; not over a restored draft, whose note comes first.
-		if (!restored && writable) form?.focus();
+		if (!restored && writable) {
+			// A sheet opens only after its content is drawn.
+			if (inSheet) void tick().then(() => form?.focus());
+			else form?.focus();
+		}
 		if (restored) void leaveToOutbox(restored.id);
 	});
 
@@ -278,6 +306,8 @@
 				const { pause } = outcome;
 				if (pause === 'signed-out' || pause === 'other-account') {
 					toast.show({ text: m.waiting_signed_out(), ms: 12_000 });
+					// The sheet is a step on top of its page, which must not be replaced.
+					if (inSheet) await closeAdd();
 					await goto(resolve('/'), { replaceState: true, invalidateAll: true });
 				} else if (safe.entry) await onkept(safe.entry);
 				return null;
@@ -326,6 +356,7 @@
 			if (answer.problem !== 'lost') sentAt = sentBefore;
 			const target = redirectFor(failure);
 			if (target) {
+				away = true;
 				if (target === '/login') toast.show({ text: m.stop_signed_out(), ms: 12_000 });
 				await goto(resolve(target), { invalidateAll: true });
 				return null;
@@ -437,6 +468,8 @@
 		summary={hints}
 		exactAt={sentAt}
 		{nearby}
+		stopId={id}
+		oncancel={inSheet ? cancel : undefined}
 		saveLabel={problem === 'lost' ? m.action_retry() : undefined}
 		disabled={!writable}
 		onsend={send}
@@ -450,7 +483,7 @@
 	title={m.stop_discard_title()}
 	closeLabel={m.action_close()}
 	onclose={() => history.back()}
-	returnFocus={document.querySelector<HTMLElement>('header button')}
+	returnFocus={inSheet ? null : document.querySelector<HTMLElement>('header button')}
 >
 	<p>{sentAt === null ? m.stop_discard_text() : m.stop_discard_sent()}</p>
 	<Button variant="danger" onclick={discard}>{m.action_discard()}</Button>

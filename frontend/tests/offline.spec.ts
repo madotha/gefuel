@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import { checkPage, expect, test } from './fixtures.ts';
+import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import { newPassword, newUsername } from './flow.ts';
-import { expectHome, firstRunToTotpStep, openMore } from './totp-flow.ts';
+import { expectHome, expectVehicle, firstRunToTotpStep, openMore } from './totp-flow.ts';
 
 // The app has to start without a connection, too.
 test.use({ serviceWorkers: 'allow' });
@@ -22,6 +22,9 @@ const field = (page: Page, name: string) =>
 		.and(page.locator('input:not([type=radio]), select, textarea'));
 const save = (page: Page) => page.locator('.footer button[type=submit]');
 const message = (page: Page) => page.locator('.messages');
+/** A stop in the history: a card on the phone, a row of the table on the desktop. */
+const stopRow = (page: Page, text: string | RegExp) =>
+	(isDesktop(page) ? page.locator('tr.stop') : page.getByRole('link')).filter({ hasText: text });
 const lastStop = (page: Page) => page.getByRole('link').filter({ hasText: 'Letzter Tankstopp' });
 const go = (page: Page, name: string) =>
 	page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
@@ -108,7 +111,7 @@ test('logged without a connection, it is synced exactly once', async ({ page, co
 	await context.setOffline(true);
 	// The app starts without the server, knows the vehicle and the last reading, and saves.
 	await page.reload();
-	await expect(button(page, 'Kombi: Fahrzeug wechseln')).toBeVisible();
+	await expectVehicle(page, 'Kombi');
 	await expect(lastStop(page)).toContainText(/72[.,]00/);
 	await go(page, 'Tankstopp erfassen');
 	await expect(page.getByText(/^Zuletzt: 1\D?000 km$/)).toBeVisible();
@@ -124,7 +127,7 @@ test('logged without a connection, it is synced exactly once', async ({ page, co
 
 	// In the history and on its page, with a provisional consumption; also after the app was closed.
 	await go(page, 'Verlauf');
-	const row = page.getByRole('link').filter({ hasText: 'Noch nicht synchronisiert' });
+	const row = stopRow(page, 'Noch nicht synchronisiert');
 	await expect(row).toContainText(/63[.,]00/);
 	await row.click();
 	await expect(page.getByText('Vorläufig, auf diesem Gerät berechnet')).toBeVisible();
@@ -191,11 +194,13 @@ test('refused by the server, it stays with the reason until it is corrected', as
 	expect(await stops(page)).toHaveLength(before);
 	await checkPage(page);
 	await go(page, 'Verlauf');
-	await expect(page.getByRole('link').filter({ hasText: 'Bitte prüfen' })).toBeVisible();
+	await expect(stopRow(page, 'Bitte prüfen')).toBeVisible();
 	await checkPage(page);
 	await go(page, 'Übersicht');
 	await refused.click();
-	await expect(page.getByRole('alert')).toContainText(/Muss mindestens 1\D?[05]00 km sein/);
+	await expect(page.getByRole('alert').filter({ hasText: /Muss mindestens/ })).toContainText(
+		/Muss mindestens 1\D?[05]00 km sein/
+	);
 	await checkPage(page);
 
 	// Discarding asks first.
@@ -211,8 +216,14 @@ test('refused by the server, it stays with the reason until it is corrected', as
 	await checkPage(page);
 	await field(page, 'Kilometerstand').fill('1900');
 	await save(page).click();
-	await expectHome(page);
+	// On the desktop it was opened beside the table, which shows it now.
+	if (isDesktop(page)) {
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(stopRow(page, /1\D900/)).toHaveCount(1);
+	} else await expectHome(page);
 	await expect(message(page).getByText(/^Gespeichert: 54[.,]00 CHF\. 7[.,]5 L/)).toBeVisible();
+	await page.goto('/');
+	await expectHome(page);
 	await expect(refused).toHaveCount(0);
 	const all = await stops(page);
 	expect(all).toHaveLength(before + 1);

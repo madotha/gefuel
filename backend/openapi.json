@@ -1586,7 +1586,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency and theme; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
+        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen and the closed hint to\ninstall the app; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -1630,7 +1630,7 @@
             }
           },
           "422": {
-            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`)",
+            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2833,6 +2833,106 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "export"
+        ],
+        "summary": "The CSV of some stops of one vehicle: the same file as `GET`, with only these\nstops. A stop that is deleted by now (or was never on this vehicle) is left out;\nthe header `X-Exported-Stops` tells how many the file holds.",
+        "operationId": "export_selected_fuel_stops",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The CSV file (attachment, `no-store`)",
+            "headers": {
+              "X-Exported-Stops": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "How many stops the file holds"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: more than 256 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`ids`: `required`, `too_many`; `body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: other exports are running",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/vehicles/{vehicle_id}/fuel-stops": {
@@ -2840,7 +2940,7 @@
         "tags": [
           "fuel-stops"
         ],
-        "summary": "The vehicle's fuel stops, newest first (by `occurred_at`), 50 per page, each\nwith the consumption it closes.",
+        "summary": "The vehicle's fuel stops, newest first (by `occurred_at`), each with the consumption it\ncloses. `year` and `q` choose the stops; the consumption is always calculated from\nall stops of the vehicle.",
         "operationId": "list_fuel_stops",
         "parameters": [
           {
@@ -2861,6 +2961,39 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Stops per page, 1 to 200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "Only the stops of this year (dates as entered).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1886
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only the stops with this text in the station name, the note or a tag, ignoring\ncase, accents and repeated spaces; `%`, `_` and every other character stand\nfor themselves. Up to 100 characters; empty: every stop.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2896,7 +3029,7 @@
             }
           },
           "422": {
-            "description": "`before`: `invalid`",
+            "description": "`before`: `invalid` (also for an unknown parameter); `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3010,12 +3143,200 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops/batch": {
+      "post": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "Deletes, restores or sets the station of up to 200 stops (members and the owner).",
+        "description": "Every stop has its own result: `done`, `skipped` (it is not as the client saw it) or\n`refused` (a rule says no, as for this stop alone); one that is skipped or refused does\nnot hold up the others. All in one transaction: after an error nothing was done.\nA repeat is harmless: stops that the first request deleted are `skipped` with `gone`,\nstops it restored or gave the station are `done`.\n\n`on_gap` is about the consumption without all of the deleted stops together, as for one\nstop: `ask` answers `409 consumption_gap` with every stop to mark in `next_stops`\nand deletes nothing, `mark` deletes and marks them. Restoring takes the marks back\nwhere no stop of the same deletion is missing any more, unless a marked stop was changed\nsince.",
+        "operationId": "change_fuel_stops",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchFuelStops"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One result per stop, in the order of the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members change no stops",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`consumption_gap`: nothing is deleted; `next_stops` are the stops to mark. With `on_gap` `mark`: they are not all among those sent, or not in that version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops/gaps": {
+      "post": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "Would the consumption look too low without all of these stops together? Changes nothing.",
+        "description": "For a selection that takes several `batch` requests to delete: the question is asked once,\nbefore the first one. Stops that are not as the client saw them count as staying, as in\n`batch`.",
+        "operationId": "find_gaps_without_fuel_stops",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GapQuestion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stops to mark",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members change no stops",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: more than 384 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`stops`: `required`, `too_many`, `duplicate`; `body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/fuel-stops/months": {
       "get": {
         "tags": [
           "fuel-stops"
         ],
-        "summary": "Number of stops and amount paid of every month with a stop, newest first.",
+        "summary": "Number of stops and amount paid of every month with a stop, newest first. With `year`\nand `q` only the stops that the list then shows count, so a month never says more than the\nrows below it.",
         "operationId": "months",
         "parameters": [
           {
@@ -3026,6 +3347,27 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "As for the list of stops.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1886
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "As for the list of stops.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3055,6 +3397,16 @@
           },
           "404": {
             "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4932,6 +5284,156 @@
           }
         }
       },
+      "BatchAction": {
+        "type": "string",
+        "description": "What a batch does with its stops.",
+        "enum": [
+          "delete",
+          "restore",
+          "set_station"
+        ]
+      },
+      "BatchFuelStops": {
+        "type": "object",
+        "required": [
+          "action",
+          "stops"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/BatchAction"
+          },
+          "next_stops": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StopVersion"
+            },
+            "description": "Only with `on_gap` `mark`: the `next_stops` of the answer to `ask`.",
+            "maxItems": 200
+          },
+          "on_gap": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OnGap",
+                "description": "Only with `delete`. Left out: delete whatever it does to the consumption."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "station_lat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `set_station`: as for one stop. Left out: the stops have no pin any\nmore, the old one belonged to another station."
+          },
+          "station_lon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "station_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `set_station`, and required there: up to 100 characters."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StopVersion"
+            },
+            "description": "1 to 200 stops, each once. For `restore` the versions that the deletion answered\n(one more than the version it was sent).",
+            "maxItems": 200,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchOutcome": {
+        "type": "string",
+        "description": "What became of one stop of a batch.",
+        "enum": [
+          "done",
+          "skipped",
+          "refused"
+        ]
+      },
+      "BatchResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchResult"
+            },
+            "description": "One per stop, in the order of the request."
+          }
+        }
+      },
+      "BatchResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "outcome"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not. `skipped`: `changed` or `gone` (deleted or purged; for `restore`: purged, or\ndeleted again since). `refused`: the code of the request for this stop alone, e.g.\n`odometer_out_of_order`."
+          },
+          "current": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FuelStopResponse",
+                "description": "Only for `changed`: the stop as it is now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "neighbours": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OdometerNeighbours",
+                "description": "Only for `odometer_out_of_order`: the stops it does not fit between."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/BatchOutcome"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only for `done`: the version now (for a deleted stop the one to restore it\nwith)."
+          }
+        }
+      },
       "ChangePassword": {
         "type": "object",
         "required": [
@@ -5341,6 +5843,26 @@
         },
         "additionalProperties": false
       },
+      "ExportSelection": {
+        "type": "object",
+        "description": "The stops to export.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 5000 fuel stops of the vehicle; an ID sent twice counts once.",
+            "maxItems": 5000,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "FieldError": {
         "type": "object",
         "description": "A rejected field in a validation error.",
@@ -5360,16 +5882,21 @@
       "FuelStopPage": {
         "type": "object",
         "required": [
-          "stops"
+          "stops",
+          "matching",
+          "years"
         ],
         "properties": {
+          "matching": {
+            "$ref": "#/components/schemas/Matching"
+          },
           "next_cursor": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid",
-            "description": "Pass as `before` for the next page; `null` on the last page."
+            "description": "Pass as `before` for the next page (with the same `year` and `q`); `null` on\nthe last page."
           },
           "stops": {
             "type": "array",
@@ -5377,6 +5904,14 @@
               "$ref": "#/components/schemas/FuelStopResponse"
             },
             "description": "Newest first."
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Every year in which the vehicle has stops, newest first, whatever `year` and `q`\nsay (dates as entered)."
           }
         }
       },
@@ -5572,6 +6107,39 @@
           "ecb",
           "manual"
         ]
+      },
+      "GapAnswer": {
+        "type": "object",
+        "required": [
+          "next_stops"
+        ],
+        "properties": {
+          "next_stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NextStop"
+            },
+            "description": "The stops to mark when all of these are deleted, oldest first. Empty: the consumption stays\nright without them."
+          }
+        }
+      },
+      "GapQuestion": {
+        "type": "object",
+        "required": [
+          "stops"
+        ],
+        "properties": {
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StopVersion"
+            },
+            "description": "1 to 5000 stops as the client saw them, each once.",
+            "maxItems": 5000,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
       },
       "Health": {
         "type": "object",
@@ -5900,6 +6468,34 @@
         },
         "additionalProperties": false
       },
+      "Matching": {
+        "type": "object",
+        "description": "Everything that matches `year` and `q`, on all pages together.",
+        "required": [
+          "stop_count",
+          "volume_l",
+          "paid_total",
+          "currency"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of the vehicle."
+          },
+          "paid_total": {
+            "type": "string",
+            "description": "Amount paid, in the vehicle's currency."
+          },
+          "stop_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "volume_l": {
+            "type": "string",
+            "description": "Litres."
+          }
+        }
+      },
       "MeResponse": {
         "type": "object",
         "description": "The signed-in user's own account.",
@@ -5916,6 +6512,8 @@
           "share_by_link",
           "fuel_price_links",
           "instance_currency",
+          "news_releases",
+          "created_at",
           "app_version",
           "source_url"
         ],
@@ -5931,6 +6529,11 @@
           "color_mode": {
             "type": "string",
             "description": "The theme: `system`, `light` or `dark`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the account was made. The app does not suggest installing it on the first day."
           },
           "default_currency": {
             "type": [
@@ -5958,6 +6561,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "install_hint_closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the user closed the hint to install the app (or first opened the installed\napp); it is not shown again on any device. `None`: not yet."
+          },
           "instance_currency": {
             "type": "string",
             "description": "The instance's default currency: what new vehicles get while\n`default_currency` is `None`, so a form can prefill it."
@@ -5974,6 +6585,20 @@
           },
           "must_change_password": {
             "type": "boolean"
+          },
+          "news_releases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The releases with a list of changes, newest first; the web app has the lists in the\nsame order. (Its files are public and do not name a version.)"
+          },
+          "news_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The newest release (`X.Y.Z`) whose list of changes the user has closed; the app\nshows a newer list once. New accounts start with the running release.\n`None`: none closed yet."
           },
           "setup_pending": {
             "type": "boolean",
@@ -6176,6 +6801,14 @@
           }
         }
       },
+      "OnGap": {
+        "type": "string",
+        "description": "What a deletion does when the consumption would look too low without the stop.",
+        "enum": [
+          "ask",
+          "mark"
+        ]
+      },
       "OneTimePassword": {
         "type": "object",
         "description": "A one-time password, shown once.",
@@ -6297,12 +6930,22 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NextStop",
-                "description": "Only for `consumption_gap`: the stop that can be marked."
+                "description": "Only for `consumption_gap` when one stop is deleted: the stop that can be\nmarked."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "next_stops": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NextStop"
+            },
+            "description": "Only for `consumption_gap` when several stops are deleted: the stops that\ncan be marked, oldest first."
           },
           "request_id": {
             "type": [
@@ -6595,6 +7238,25 @@
             "minimum": 0
           }
         }
+      },
+      "StopVersion": {
+        "type": "object",
+        "description": "A stop as the client saw it.",
+        "required": [
+          "id",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "SummaryResponse": {
         "type": "object",
@@ -7024,6 +7686,20 @@
               "null"
             ],
             "description": "Shown to others. 1 to 100 characters, no control or invisible format\ncharacters; empty means the username. The same rules as at sign-up."
+          },
+          "install_hint_closed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true`: no hint to install the app any more, on every device. There is no way\nback, so `false` is refused."
+          },
+          "news_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user closed the list of changes of this release (`X.Y.Z`, at most the\nrunning one). An older one than the stored one changes nothing."
           }
         },
         "additionalProperties": false

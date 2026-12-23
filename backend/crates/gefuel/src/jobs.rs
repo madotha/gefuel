@@ -5,7 +5,14 @@
 //! later; it never takes the app down. At shutdown a running job is broken off: all it
 //! does is in one transaction, which the database then rolls back.
 
-use std::{fmt::Display, time::Duration};
+use std::{
+    fmt::Display,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use serde_json::json;
 use sqlx::PgPool;
@@ -69,13 +76,18 @@ impl Jobs {
     pub fn start(state: &AppState) -> Self {
         let mut jobs = Self::new();
         let pool = state.pool.clone();
+        let reported = Arc::new(AtomicBool::new(false));
         jobs.add("purge", PURGE_AFTER_START, PURGE_EVERY, move || {
-            let pool = pool.clone();
+            let (pool, reported) = (pool.clone(), Arc::clone(&reported));
             async move {
-                purge(&pool)
+                let done = purge(&pool)
                     .await
-                    .map(drop)
-                    .map_err(|error| db::error_for_log(&error))
+                    .map_err(|error| db::error_for_log(&error))?;
+                // Another instance at it: nothing to tell, the next run may be the first.
+                if let Some(purged) = done {
+                    purged.log(!reported.swap(true, Ordering::Relaxed));
+                }
+                Ok::<(), String>(())
             }
         });
         if state.rates.is_on() {
@@ -153,6 +165,28 @@ pub struct Purged {
     pub fuel_stops: u64,
 }
 
+impl Purged {
+    /// Whether the run is worth a line at the usual log level: when something was deleted,
+    /// and the first run after a start in any case. *Why: a job that never says anything
+    /// looks the same as one that does not run.*
+    fn is_news(self, first: bool) -> bool {
+        first || self != Self::default()
+    }
+
+    fn log(self, first: bool) {
+        let Self {
+            vehicles,
+            fuel_stops,
+        } = self;
+        let message = "purge done: deleted for good what was deleted more than 30 days ago";
+        if self.is_news(first) {
+            tracing::info!(vehicles, fuel_stops, "{message}");
+        } else {
+            tracing::debug!(vehicles, fuel_stops, "{message}");
+        }
+    }
+}
+
 /// Deletes for good what was deleted more than 30 days ago (architecture, section 4,
 /// "The purge"). All in one transaction. `None`: another instance is at it.
 pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
@@ -179,26 +213,28 @@ pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
         .await?;
     }
     tx.commit().await?;
-    if purged != Purged::default() {
-        tracing::info!(
-            vehicles = purged.vehicles,
-            fuel_stops = purged.fuel_stops,
-            "deleted for good what was deleted more than 30 days ago"
-        );
-    }
     Ok(Some(purged))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    };
+    use std::sync::atomic::AtomicU32;
 
     use super::*;
 
     const MINUTE: Duration = Duration::from_mins(1);
+
+    #[test]
+    fn the_first_purge_and_every_deletion_are_logged() {
+        let nothing = Purged::default();
+        let something = Purged {
+            vehicles: 0,
+            fuel_stops: 1,
+        };
+        assert!(nothing.is_news(true));
+        assert!(!nothing.is_news(false));
+        assert!(something.is_news(true) && something.is_news(false));
+    }
 
     /// Runs one job whose first runs end as `run` says, for `time` on the paused clock.
     async fn runs_within(

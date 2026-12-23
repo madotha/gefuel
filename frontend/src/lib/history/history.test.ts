@@ -14,7 +14,9 @@ beforeEach(() => {
 		const page = stored.slice(from, from + 50);
 		return {
 			stops: page.map((id) => ({ id }) as FuelStop),
-			next_cursor: from + 50 < stored.length ? page[49] : null
+			next_cursor: from + 50 < stored.length ? page[49] : null,
+			matching: { stop_count: 0, volume_l: '0', paid_total: '0.00', currency: 'CHF' },
+			years: []
 		};
 	});
 });
@@ -100,5 +102,35 @@ describe('findStop', () => {
 			throw asked === 'b' ? new ApiError({ kind: 'network' }) : missing;
 		};
 		await expect(findStop('x', ['a', 'b'], flaky)).rejects.toThrow('network');
+	});
+
+	it('starts a new filter with one page, and never shows the rows of another one', async () => {
+		stored = ids(120);
+		await stopHistory.open('me', 'v');
+		await stopHistory.more();
+		const asked = vi.mocked(api.fuelStops);
+		stored = ids(60);
+		await stopHistory.choose({ year: 2025, text: 'süd' });
+		expect(shown()).toHaveLength(50);
+		expect(asked).toHaveBeenLastCalledWith('v', null, { year: 2025, text: 'süd' }, undefined);
+		// Another vehicle: the filter is what the page asks for.
+		await stopHistory.open('me', 'w');
+		expect(asked).toHaveBeenLastCalledWith('w', null, { year: 2025, text: 'süd' }, undefined);
+
+		const failure = { kind: 'validation' as const, errors: [] };
+		vi.spyOn(api, 'fuelStopMonths').mockRejectedValue(new ApiError(failure));
+		await stopHistory.choose({ year: null, text: 'nord' });
+		expect(stopHistory.stops).toBeNull();
+		expect(stopHistory.failure).toEqual(failure);
+	});
+
+	it('drops the answer to a search that was overtaken', async () => {
+		await stopHistory.open('me', 'v');
+		stored = ['slow'];
+		const slow = stopHistory.choose({ year: null, text: 'a' });
+		stored = ['quick'];
+		const quick = stopHistory.choose({ year: null, text: 'ab' });
+		await Promise.all([slow, quick]);
+		expect(shown()).toEqual(['quick']);
 	});
 });

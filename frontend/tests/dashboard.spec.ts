@@ -1,11 +1,12 @@
 import type { Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
+import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
 import {
 	expectHome,
 	firstRunToTotpStep,
 	newPassword,
 	newUsername,
-	skipVehicle
+	skipVehicle,
+	useVehicle
 } from './totp-flow.ts';
 
 /**
@@ -106,7 +107,9 @@ test('the dashboard from no stop to many', async ({ page, guard }) => {
 	await expect(tile(page, average)).toContainText('braucht zwei Volltankungen');
 	await expect(tile(page, average)).toContainText('kein Wert');
 	await expect(tile(page, cost)).toContainText('braucht zwei Volltankungen');
-	expect(await seen(page, 'Seit dem Tanken')).toBe('Seit dem Tanken 20 Tage');
+	expect(await seen(page, 'Seit dem Tanken')).toBe(
+		`Seit dem Tanken 20 Tage${isDesktop(page) ? ' zuletzt am 28. Feb.' : ''}`
+	);
 	expect(await seen(page, month)).toContain('72.00 CHF');
 	await expect(line(page)).toHaveCount(0);
 	await checkPage(page);
@@ -126,7 +129,9 @@ test('the dashboard from no stop to many', async ({ page, guard }) => {
 	);
 	expect(await seen(page, average)).toContain('7.0 L/100 km seit Februar 2026');
 	expect(await seen(page, cost)).toContain('12.87 CHF seit Februar 2026');
-	expect(await seen(page, 'Seit dem Tanken')).toBe('Seit dem Tanken 9 Tage');
+	expect(await seen(page, 'Seit dem Tanken')).toBe(
+		`Seit dem Tanken 9 Tage${isDesktop(page) ? ' zuletzt am 11. März' : ''}`
+	);
 	expect(await seen(page, month)).toContain('136.35 CHF');
 	await expect(line(page)).toHaveAccessibleName(
 		'Preis pro Liter an der Säule in CHF: 1.800 am 28. Feb., 1.810 am 3. März, 1.850 am 11. März'
@@ -146,7 +151,8 @@ test('the dashboard from no stop to many', async ({ page, guard }) => {
 	const before = page.viewportSize();
 	if (before && before.width < 375) await page.setViewportSize({ width: 375, height: 667 });
 	const loaded = await boxes(page);
-	expect(loaded).toHaveLength(6);
+	// On the desktop the line is part of the teal card.
+	expect(loaded).toHaveLength(isDesktop(page) ? 5 : 6);
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
 	await page.route(summaryRoute, async (route) => {
@@ -217,18 +223,16 @@ test('the dashboard from no stop to many', async ({ page, guard }) => {
 	await expect(hero(page)).toHaveAccessibleName(
 		/20\. März 35\.80 EUR Teilfüllung 20\.00 L Literpreis 1\.790 EUR\/L Verbrauch kein Wert$/
 	);
-	expect(await seen(page, 'Seit dem Tanken')).toBe('Seit dem Tanken heute');
+	expect(await seen(page, 'Seit dem Tanken')).toBe(
+		`Seit dem Tanken heute${isDesktop(page) ? ' zuletzt am 20. März' : ''}`
+	);
 	expect(await seen(page, month)).toContain('170.00 CHF');
 	await expect(line(page)).toHaveCount(0);
 
 	// Another vehicle: its own numbers, or none.
 	const second = await addVehicle(page, 'Reisebus', 'CZK');
 	await page.reload();
-	await page.getByRole('button', { name: 'Kombi: Fahrzeug wechseln' }).click();
-	await page
-		.getByRole('dialog')
-		.getByRole('button', { name: /^Reisebus/ })
-		.click();
+	await useVehicle(page, 'Reisebus');
 	await expect(page.getByText('Erfasse den ersten Tankstopp für Reisebus.')).toBeVisible();
 	await expect(hero(page)).toHaveCount(0);
 

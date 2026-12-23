@@ -3,13 +3,15 @@
 	import ThemeSwitch from '#lib/appearance/ThemeSwitch.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import { GUIDE } from '#lib/about/links.ts';
+	import { install } from '#lib/pwa/install.svelte.ts';
 	import SignOut from '#lib/offline/SignOut.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { countryNow } from '#lib/prices/choice.svelte.ts';
 	import { pricesEnabled } from '#lib/prices/enabled.ts';
 	import { countryName } from '#lib/prices/texts.ts';
 	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
-	import { Cell, LanguageSwitch, ListGroup, PersonName, TopBar } from '#lib/ui/index.ts';
+	import VehicleOverview from '#lib/vehicles/VehicleOverview.svelte';
+	import { Cell, desktop, LanguageSwitch, ListGroup, PersonName, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -18,7 +20,10 @@
 	);
 </script>
 
-{#if data.me}
+{#if data.me && desktop.current}
+	<!-- The list of the sections stands beside it (MoreNav); it opens on the first one. -->
+	<VehicleOverview me={data.me} vehicles={data.vehicles} />
+{:else if data.me}
 	<main class="page">
 		<TopBar title={m.more_title()}>
 			{#snippet leading()}
@@ -59,6 +64,9 @@
 				href={GUIDE}
 				external={m.about_opens()}
 			/>
+			{#if !install.installed}
+				<Cell icon="install" label={m.install_title()} href={resolve('/install')} />
+			{/if}
 			<Cell icon="info" label={m.about_title()} href={resolve('/about')} />
 		</ListGroup>
 		<LanguageSwitch />

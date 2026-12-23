@@ -11,7 +11,10 @@
 //!   vehicle's currency hold until the write is done.
 //! - Audit entries hold IDs and field names, never contents.
 
-use std::{cmp::Ordering, collections::HashMap};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeSet, HashMap, HashSet},
+};
 
 use axum::{
     Json,
@@ -20,15 +23,15 @@ use axum::{
 };
 use gefuel_calc::{
     EurRate, Fx, FxSource, OdometerStop, PaidEntry, PriceEntry, Pricing, PricingInput,
-    StopConsumption, check_odometer_order, compute_pricing, convert_to_vehicle, price_per_l,
-    resolve_fx, round_half_away, stop_after_gap, stop_consumptions, stop_order, validate_fx_rate,
-    validate_pricing,
+    StopConsumption, check_odometer_order, compute_pricing, convert_to_vehicle,
+    flags_after_restore, price_per_l, resolve_fx, round_half_away, stop_consumptions, stop_order,
+    stops_after_gaps, validate_fx_rate, validate_pricing,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::PgConnection;
+use sqlx::{Connection, PgConnection, Postgres, Transaction};
 use time::{Date, Duration, OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339};
 use utoipa::{IntoParams, ToSchema};
 use uuid::{Uuid, Variant};
@@ -46,15 +49,23 @@ use crate::{
     db::{
         self,
         audit::Action,
-        fuel_stops::{Existing, FuelStop, StopFields, TimelineStop},
+        fuel_stops::{DeletedStop, Existing, FuelStop, StopFields, TimelineStop},
     },
     error::{ApiError, FieldError, NextStop, OdometerNeighbour, OdometerNeighbours, ProblemDoc},
     text,
     web::AppState,
 };
 
-/// Stops per page of the list.
+/// Stops per page of the list unless the request says otherwise.
 const PAGE_SIZE: usize = 50;
+/// Most stops per page.
+const PAGE_MAX: usize = 200;
+/// Longest text to search for, in characters.
+const SEARCH_MAX: usize = 100;
+/// Most stops one batch changes.
+const BATCH_MAX: usize = 200;
+/// Most stops one question about gaps names: as many as a selection may have.
+const GAPS_MAX: usize = 5000;
 /// Longest station name, in characters.
 pub const STATION_NAME_MAX: usize = 100;
 /// Longest note, in characters.
@@ -89,6 +100,14 @@ impl PriceEntryKind {
             Self::Unit => "unit",
         }
     }
+
+    fn stored(value: &str) -> Self {
+        if value == Self::Unit.as_str() {
+            Self::Unit
+        } else {
+            Self::Total
+        }
+    }
 }
 
 /// Whether the amount paid is calculated or typed from the receipt.
@@ -107,6 +126,14 @@ impl PaidEntryKind {
         match self {
             Self::Calculated => "calculated",
             Self::Typed => "typed",
+        }
+    }
+
+    fn stored(value: &str) -> Self {
+        if value == Self::Typed.as_str() {
+            Self::Typed
+        } else {
+            Self::Calculated
         }
     }
 }
@@ -236,19 +263,11 @@ impl FuelStopResponse {
             is_full: stop.is_full,
             missed_previous: stop.missed_previous,
             volume_l: decimal_text(stop.volume_l),
-            price_entry: if stop.price_entry == PriceEntryKind::Unit.as_str() {
-                PriceEntryKind::Unit
-            } else {
-                PriceEntryKind::Total
-            },
+            price_entry: PriceEntryKind::stored(&stop.price_entry),
             pump_total: money(stop.pump_total, &stop.currency),
             pump_price_per_l: stop.pump_price_per_l.to_string(),
             coupon_per_l: stop.coupon_per_l.map(decimal_text),
-            paid_entry: if stop.paid_entry == PaidEntryKind::Typed.as_str() {
-                PaidEntryKind::Typed
-            } else {
-                PaidEntryKind::Calculated
-            },
+            paid_entry: PaidEntryKind::stored(&stop.paid_entry),
             paid_total: money(stop.paid_total, &stop.currency),
             paid_price_per_l: price_per_l(stop.paid_total, stop.volume_l).to_string(),
             fx_rate: decimal_text(stop.fx_rate),
@@ -287,8 +306,25 @@ fn fx_source(stored: &str) -> FxSource {
 pub struct FuelStopPage {
     /// Newest first.
     pub stops: Vec<FuelStopResponse>,
-    /// Pass as `before` for the next page; `null` on the last page.
+    /// Pass as `before` for the next page (with the same `year` and `q`); `null` on
+    /// the last page.
     pub next_cursor: Option<Uuid>,
+    pub matching: Matching,
+    /// Every year in which the vehicle has stops, newest first, whatever `year` and `q`
+    /// say (dates as entered).
+    pub years: Vec<i32>,
+}
+
+/// Everything that matches `year` and `q`, on all pages together.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Matching {
+    pub stop_count: usize,
+    /// Litres.
+    pub volume_l: String,
+    /// Amount paid, in the vehicle's currency.
+    pub paid_total: String,
+    /// ISO 4217 code of the vehicle.
+    pub currency: String,
 }
 
 /// Tells a field that was left out (`None`) from `null` (`Some(None)`).
@@ -543,6 +579,15 @@ impl Errors {
     fn take<T>(&mut self, field: &str, value: Result<T, &'static str>) -> Option<T> {
         value.map_err(|code| self.push(field, code)).ok()
     }
+
+    /// The checked value, unless a field was rejected.
+    fn finish<T>(self, value: T) -> Result<T, ApiError> {
+        if self.0.is_empty() {
+            Ok(value)
+        } else {
+            Err(ApiError::Validation(self.0))
+        }
+    }
 }
 
 /// A plain decimal string (`45`, `45.5`, `-1`): no exponent, spaces or `+`.
@@ -702,7 +747,11 @@ impl Typed {
             .and_then(|coupon| errors.take("coupon_per_l", number(coupon)));
         let volume_l = errors.take("volume_l", number(&self.volume_l));
         let pricing = self.pricing(&mut errors, volume_l, coupon_per_l, decimals);
-        let pin = self.pin(&mut errors);
+        let pin = parse_pin(
+            &mut errors,
+            self.station_lat.as_deref(),
+            self.station_lon.as_deref(),
+        );
         let fuel_type_other = errors.take(
             "fuel_type_other",
             parse_fuel_type_other(self.fuel_type, self.fuel_type_other.as_deref()),
@@ -804,26 +853,28 @@ impl Typed {
             })
             .ok()
     }
+}
 
-    /// The pin: both coordinates or none.
-    fn pin(&self, errors: &mut Errors) -> Option<(Decimal, Decimal)> {
-        let lat = self.station_lat.as_deref();
-        let lon = self.station_lon.as_deref();
-        if lat.is_none() && lon.is_none() {
-            return None;
-        }
-        let mut one = |field: &str, typed: Option<&str>, limit: Decimal| {
-            errors.take(
-                field,
-                typed
-                    .ok_or("required")
-                    .and_then(|typed| parse_coordinate(typed, limit)),
-            )
-        };
-        let lat = one("station_lat", lat, LATITUDE_LIMIT);
-        let lon = one("station_lon", lon, LONGITUDE_LIMIT);
-        lat.zip(lon)
+/// The pin: both coordinates or none.
+fn parse_pin(
+    errors: &mut Errors,
+    lat: Option<&str>,
+    lon: Option<&str>,
+) -> Option<(Decimal, Decimal)> {
+    if lat.is_none() && lon.is_none() {
+        return None;
     }
+    let mut one = |field: &str, typed: Option<&str>, limit: Decimal| {
+        errors.take(
+            field,
+            typed
+                .ok_or("required")
+                .and_then(|typed| parse_coordinate(typed, limit)),
+        )
+    };
+    let lat = one("station_lat", lat, LATITUDE_LIMIT);
+    let lon = one("station_lon", lon, LONGITUDE_LIMIT);
+    lat.zip(lon)
 }
 
 impl Draft {
@@ -1074,17 +1125,17 @@ async fn load<R: Requirement>(
 }
 
 /// Refuses an odometer that does not lie between the nearest earlier and
-/// later known ones. The vehicle's row must be locked.
+/// later known ones. `timeline`: the vehicle's stops, read while its row is locked.
 async fn check_order(
     connection: &mut PgConnection,
     access: &VehicleAccess<Write>,
+    timeline: &[TimelineStop],
     stop_id: Uuid,
     occurred_at: OffsetDateTime,
     odometer_km: Option<Decimal>,
 ) -> Result<(), ApiError> {
-    let stops: Vec<OdometerStop<Uuid>> = db::fuel_stops::timeline(&mut *connection, access)
-        .await?
-        .into_iter()
+    let stops: Vec<OdometerStop<Uuid>> = timeline
+        .iter()
         .map(|stop| OdometerStop {
             id: stop.id,
             occurred_at: stop.occurred_at,
@@ -1118,32 +1169,143 @@ async fn check_order(
     })))
 }
 
-/// The stop to mark when deleting this one would distort the consumption.
-async fn next_after_gap(
+/// The stops to mark when deleting these together would distort the consumption, oldest first.
+async fn next_after_gaps(
     connection: &mut PgConnection,
     access: &VehicleAccess<Write>,
-    stop_id: Uuid,
-) -> Result<Option<NextStop>, ApiError> {
-    let timeline = db::fuel_stops::timeline(&mut *connection, access).await?;
-    let Some(id) = stop_after_gap(&timeline, &stop_id) else {
-        return Ok(None);
-    };
-    let next = db::fuel_stops::get(&mut *connection, access, id).await?;
-    Ok(next.map(|stop| NextStop {
-        id,
-        version: stop.version,
-        local_date: date_text(stop.local_date),
-    }))
+    timeline: &[TimelineStop],
+    deleted: &[Uuid],
+) -> Result<Vec<NextStop>, ApiError> {
+    let ids = stops_after_gaps(timeline, deleted);
+    let rows = db::fuel_stops::by_ids(&mut *connection, access, &ids).await?;
+    Ok(ids
+        .iter()
+        .filter_map(|id| rows.iter().find(|row| row.id == *id))
+        .map(|row| NextStop {
+            id: row.id,
+            version: row.version,
+            local_date: date_text(row.local_date),
+        })
+        .collect())
 }
 
-/// The mark of a stop after a gap was set or taken back.
-async fn audit_mark(
+/// Sets or takes back the mark "a stop before this one is missing", with its audit entry.
+async fn set_mark(
     connection: &mut PgConnection,
     access: &VehicleAccess<Write>,
     stop_id: Uuid,
+    missed: bool,
 ) -> Result<(), ApiError> {
+    db::fuel_stops::set_missed_previous(&mut *connection, access, stop_id, missed).await?;
     let fields = Some(&["missed_previous"][..]);
     audit(connection, access, Action::FuelStopUpdated, stop_id, fields).await
+}
+
+/// Deletes one stop. False when it is not there (any more).
+async fn delete_stop(
+    connection: &mut PgConnection,
+    access: &VehicleAccess<Write>,
+    stop_id: Uuid,
+) -> Result<bool, ApiError> {
+    if !db::fuel_stops::soft_delete(&mut *connection, access, stop_id).await? {
+        return Ok(false);
+    }
+    audit(connection, access, Action::FuelStopDeleted, stop_id, None).await?;
+    Ok(true)
+}
+
+/// Brings one deleted stop back; refused when its odometer does not fit between the stops of the
+/// `timeline`. After a refusal the caller rolls back.
+async fn restore_stop(
+    connection: &mut PgConnection,
+    access: &VehicleAccess<Write>,
+    timeline: &[TimelineStop],
+    stop: &TimelineStop,
+) -> Result<(), ApiError> {
+    db::fuel_stops::restore(&mut *connection, access, stop.id).await?;
+    check_order(
+        connection,
+        access,
+        timeline,
+        stop.id,
+        stop.occurred_at,
+        stop.odometer_km,
+    )
+    .await?;
+    audit(connection, access, Action::FuelStopRestored, stop.id, None).await
+}
+
+/// The marks after a restore: those that the deletions of the `restored` stops set go, except
+/// where another stop of the same deletion is still missing (`flags_after_restore`).
+/// `timeline`: the stops as they are now, with the restored ones.
+async fn settle_marks(
+    connection: &mut PgConnection,
+    access: &VehicleAccess<Write>,
+    timeline: &mut [TimelineStop],
+    restored: &[DeletedStop],
+) -> Result<(), ApiError> {
+    let times: BTreeSet<OffsetDateTime> = restored.iter().map(|stop| stop.deleted_at).collect();
+    for deleted_at in times {
+        let marked =
+            db::fuel_stops::marked_by_deletion(&mut *connection, access, deleted_at).await?;
+        if marked.is_empty() {
+            continue;
+        }
+        let missing: Vec<TimelineStop> =
+            db::fuel_stops::deleted(&mut *connection, access, &[], &[deleted_at])
+                .await?
+                .into_iter()
+                .map(|deleted| deleted.stop)
+                .collect();
+        let back: Vec<Uuid> = restored
+            .iter()
+            .filter(|stop| stop.deleted_at == deleted_at)
+            .map(|stop| stop.stop.id)
+            .collect();
+        let changes = flags_after_restore(timeline, &missing, &marked, &back);
+        for (ids, missed) in [(changes.take_back, false), (changes.set, true)] {
+            for id in ids {
+                set_mark(connection, access, id, missed).await?;
+                if let Some(stop) = timeline.iter_mut().find(|stop| stop.id == id) {
+                    stop.missed_previous = missed;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Saves an edit: what differs from the stop as it is, or nothing. False: nothing differed.
+async fn save(
+    connection: &mut PgConnection,
+    access: &VehicleAccess<Write>,
+    timeline: &[TimelineStop],
+    before: &FuelStop,
+    fields: &StopFields,
+) -> Result<bool, ApiError> {
+    let changed = changed_fields(before, fields);
+    if changed.is_empty() {
+        return Ok(false);
+    }
+    check_order(
+        connection,
+        access,
+        timeline,
+        before.id,
+        fields.occurred_at,
+        fields.odometer_km,
+    )
+    .await?;
+    db::fuel_stops::update(&mut *connection, access, before.id, fields).await?;
+    audit(
+        connection,
+        access,
+        Action::FuelStopUpdated,
+        before.id,
+        Some(&changed),
+    )
+    .await?;
+    Ok(true)
 }
 
 async fn audit(
@@ -1173,11 +1335,97 @@ async fn audit(
 #[serde(deny_unknown_fields)]
 pub struct FuelStopQuery {
     /// Cursor: the `next_cursor` of the previous page.
-    pub before: Option<Uuid>,
+    #[param(value_type = Option<Uuid>)]
+    pub before: Option<String>,
+    /// Stops per page, 1 to 200, default 50.
+    #[param(value_type = Option<u32>, minimum = 1, maximum = 200)]
+    pub limit: Option<String>,
+    /// Only the stops of this year (dates as entered).
+    #[param(value_type = Option<u32>, minimum = 1886, maximum = 9999)]
+    pub year: Option<String>,
+    /// Only the stops with this text in the station name, the note or a tag, ignoring
+    /// case, accents and repeated spaces; `%`, `_` and every other character stand
+    /// for themselves. Up to 100 characters; empty: every stop.
+    pub q: Option<String>,
 }
 
-/// The vehicle's fuel stops, newest first (by `occurred_at`), 50 per page, each
-/// with the consumption it closes.
+/// A whole number in a query.
+fn whole_number(
+    typed: &str,
+    range: std::ops::RangeInclusive<usize>,
+) -> Result<usize, &'static str> {
+    if typed.is_empty() || !typed.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("invalid");
+    }
+    match typed.parse() {
+        Ok(number) if range.contains(&number) => Ok(number),
+        // Too many digits for a number are out of range too.
+        _ => Err("out_of_range"),
+    }
+}
+
+/// Which stops the list and the months are about.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Filter {
+    year: Option<i32>,
+    text: Option<String>,
+}
+
+impl Filter {
+    fn check(errors: &mut Errors, year: Option<&str>, q: Option<&str>) -> Self {
+        let year = year
+            .and_then(|typed| errors.take("year", whole_number(typed, 1886..=9999)))
+            .and_then(|year| i32::try_from(year).ok());
+        let text = q.map(str::trim).filter(|text| !text.is_empty());
+        let text = text.and_then(|text| {
+            errors.take(
+                "q",
+                if text.chars().count() > SEARCH_MAX {
+                    Err("too_long")
+                } else if text::has_hidden(text) {
+                    Err("invalid")
+                } else {
+                    Ok(text.to_owned())
+                },
+            )
+        });
+        Self { year, text }
+    }
+
+    pub(super) fn parse(year: Option<&str>, q: Option<&str>) -> Result<Self, ApiError> {
+        let mut errors = Errors::default();
+        let filter = Self::check(&mut errors, year, q);
+        errors.finish(filter)
+    }
+
+    /// The stops of the `timeline` that match. Whatever is calculated from more than one stop
+    /// (consumption) needs the whole timeline, never this.
+    pub(super) async fn apply<'a, R: Requirement>(
+        &self,
+        connection: &mut PgConnection,
+        access: &VehicleAccess<R>,
+        timeline: &'a [TimelineStop],
+    ) -> Result<Vec<&'a TimelineStop>, ApiError> {
+        let found: Option<HashSet<Uuid>> = match &self.text {
+            None => None,
+            Some(text) => Some(
+                db::fuel_stops::matching_ids(connection, access, text)
+                    .await?
+                    .into_iter()
+                    .collect(),
+            ),
+        };
+        Ok(timeline
+            .iter()
+            .filter(|stop| self.year.is_none_or(|year| stop.local_date.year() == year))
+            .filter(|stop| found.as_ref().is_none_or(|ids| ids.contains(&stop.id)))
+            .collect())
+    }
+}
+
+/// The vehicle's fuel stops, newest first (by `occurred_at`), each with the consumption it
+/// closes. `year` and `q` choose the stops; the consumption is always calculated from
+/// all stops of the vehicle.
 #[utoipa::path(
     get,
     path = "/vehicles/{vehicle_id}/fuel-stops",
@@ -1188,7 +1436,7 @@ pub struct FuelStopQuery {
         (status = 200, description = "One page of stops", body = FuelStopPage),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`before`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`before`: `invalid` (also for an unknown parameter); `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn list(
@@ -1196,38 +1444,60 @@ pub async fn list(
     access: VehicleAccess<Read>,
     query: Result<Query<FuelStopQuery>, QueryRejection>,
 ) -> Result<Json<FuelStopPage>, ApiError> {
-    let invalid = || ApiError::field("before", "invalid");
-    let Query(query) = query.map_err(|_| invalid())?;
-    let mut connection = state.pool.acquire().await?;
-    let cursor = match query.before {
+    let Query(query) = query.map_err(|_| ApiError::field("before", "invalid"))?;
+    let mut errors = Errors::default();
+    let before = query.before.as_deref();
+    let before = before
+        .and_then(|typed| errors.take("before", Uuid::try_parse(typed).map_err(|_| "invalid")));
+    let limit = query.limit.as_deref();
+    let limit = limit
+        .and_then(|typed| errors.take("limit", whole_number(typed, 1..=PAGE_MAX)))
+        .unwrap_or(PAGE_SIZE);
+    let filter = Filter::check(&mut errors, query.year.as_deref(), query.q.as_deref());
+    let filter = errors.finish(filter)?;
+
+    // One snapshot for all queries, so the page and the totals belong together.
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?;
+    let currency = db::fuel_stops::vehicle_currency(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let cursor = match before {
         None => None,
         Some(id) => Some(
-            db::fuel_stops::cursor(&mut *connection, &access, id)
+            db::fuel_stops::cursor(&mut *tx, &access, id)
                 .await?
-                .ok_or_else(invalid)?,
+                .ok_or_else(|| ApiError::field("before", "invalid"))?,
         ),
     };
-    let timeline = db::fuel_stops::timeline(&mut *connection, &access).await?;
-    let mut order: Vec<&TimelineStop> = timeline
-        .iter()
-        .filter(|stop| {
-            cursor
-                .as_ref()
-                .is_none_or(|cursor| stop_order(stop, cursor) == Ordering::Less)
-        })
-        .collect();
+    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+    let mut order = filter.apply(&mut tx, &access, &timeline).await?;
+    let matching = Matching {
+        stop_count: order.len(),
+        volume_l: decimal_text(order.iter().map(|stop| stop.volume_l).sum()),
+        paid_total: money(
+            order.iter().map(|stop| stop.paid_total_vehicle).sum(),
+            &currency,
+        ),
+        currency,
+    };
+    if let Some(cursor) = &cursor {
+        order.retain(|stop| stop_order(stop, cursor) == Ordering::Less);
+    }
     order.sort_by(|a, b| stop_order(b, a));
-    let more = order.len() > PAGE_SIZE;
-    let ids: Vec<Uuid> = order.iter().take(PAGE_SIZE).map(|stop| stop.id).collect();
-    let mut rows: HashMap<Uuid, FuelStop> = db::fuel_stops::by_ids(&mut *connection, &access, &ids)
+    let more = order.len() > limit;
+    let ids: Vec<Uuid> = order.iter().take(limit).map(|stop| stop.id).collect();
+    let mut rows: HashMap<Uuid, FuelStop> = db::fuel_stops::by_ids(&mut *tx, &access, &ids)
         .await?
         .into_iter()
         .map(|row| (row.id, row))
         .collect();
+    tx.commit().await?;
     let consumptions = consumptions(&timeline);
     let stops = ids
         .iter()
-        // A stop deleted between the two queries is left out.
         .filter_map(|id| rows.remove(id))
         .map(|row| {
             let consumption = consumptions
@@ -1237,9 +1507,12 @@ pub async fn list(
             FuelStopResponse::new(row, consumption)
         })
         .collect();
+    let years: BTreeSet<i32> = timeline.iter().map(|stop| stop.local_date.year()).collect();
     Ok(Json(FuelStopPage {
         stops,
         next_cursor: if more { ids.last().copied() } else { None },
+        matching,
+        years: years.into_iter().rev().collect(),
     }))
 }
 
@@ -1301,9 +1574,11 @@ pub async fn create(
         )
         .await?;
     let fields = draft.finish(&vehicle_currency, None, &rates)?;
+    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
     check_order(
         &mut tx,
         &access,
+        &timeline,
         stop_id,
         fields.occurred_at,
         fields.odometer_km,
@@ -1411,26 +1686,8 @@ pub async fn update(
         )
         .await?;
     let fields = draft.finish(&vehicle_currency, kept, &rates)?;
-    let changed = changed_fields(&before, &fields);
-    if !changed.is_empty() {
-        check_order(
-            &mut tx,
-            &access,
-            stop_id,
-            fields.occurred_at,
-            fields.odometer_km,
-        )
-        .await?;
-        db::fuel_stops::update(&mut *tx, &access, stop_id, &fields).await?;
-        audit(
-            &mut tx,
-            &access,
-            Action::FuelStopUpdated,
-            stop_id,
-            Some(&changed),
-        )
-        .await?;
-    }
+    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+    save(&mut tx, &access, &timeline, &before, &fields).await?;
     let stop = load(&mut tx, &access, stop_id).await?;
     tx.commit().await?;
     Ok(Json(stop))
@@ -1516,9 +1773,13 @@ pub async fn remove(
     query.check()?;
     let mut tx = state.pool.begin().await?;
     lock_for_write(&mut tx, &access).await?;
-    let next = match query.on_gap {
-        None => None,
-        Some(_) => next_after_gap(&mut tx, &access, stop_id).await?,
+    let next = if query.on_gap.is_some() {
+        let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+        next_after_gaps(&mut tx, &access, &timeline, &[stop_id])
+            .await?
+            .pop()
+    } else {
+        None
     };
     if let Some(next) = &next
         && (query.next_stop, query.next_version) != (Some(next.id), Some(next.version))
@@ -1526,13 +1787,11 @@ pub async fn remove(
         // Not asked yet, or not about the stop as it is now.
         return Err(ApiError::ConsumptionGap(Box::new(next.clone())));
     }
-    if !db::fuel_stops::soft_delete(&mut *tx, &access, stop_id).await? {
+    if !delete_stop(&mut tx, &access, stop_id).await? {
         return Err(ApiError::NotFound);
     }
-    audit(&mut tx, &access, Action::FuelStopDeleted, stop_id, None).await?;
     if let Some(next) = next {
-        db::fuel_stops::mark_missed_previous(&mut *tx, &access, next.id).await?;
-        audit_mark(&mut tx, &access, next.id).await?;
+        set_mark(&mut tx, &access, next.id, true).await?;
     }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -1565,29 +1824,529 @@ pub async fn restore(
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let mut tx = state.pool.begin().await?;
     lock_for_write(&mut tx, &access).await?;
-    let unmarked = db::fuel_stops::unmark_missed_previous(&mut *tx, &access, stop_id).await?;
-    let restored = db::fuel_stops::restore(&mut *tx, &access, stop_id).await?;
-    let stop = db::fuel_stops::get(&mut *tx, &access, stop_id)
+    if let Some(deleted) = db::fuel_stops::deleted(&mut *tx, &access, &[stop_id], &[])
         .await?
-        .ok_or(ApiError::NotFound)?;
-    if restored {
-        // A refusal rolls the restore back.
-        check_order(
-            &mut tx,
-            &access,
-            stop_id,
-            stop.occurred_at,
-            stop.odometer_km,
-        )
-        .await?;
-        audit(&mut tx, &access, Action::FuelStopRestored, stop_id, None).await?;
-        if let Some(next) = unmarked {
-            audit_mark(&mut tx, &access, next).await?;
-        }
+        .pop()
+    {
+        let mut timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+        // A refusal rolls everything back.
+        restore_stop(&mut tx, &access, &timeline, &deleted.stop).await?;
+        timeline.push(deleted.stop.clone());
+        settle_marks(&mut tx, &access, &mut timeline, &[deleted]).await?;
     }
     let stop = load(&mut tx, &access, stop_id).await?;
     tx.commit().await?;
     Ok(Json(stop))
+}
+
+/// What a batch does with its stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BatchAction {
+    /// Like `DELETE` of each stop.
+    Delete,
+    /// Like `restore` of each stop, from the oldest to the newest.
+    Restore,
+    /// Replaces the station (name and pin) and leaves everything else.
+    SetStation,
+}
+
+/// A stop as the client saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StopVersion {
+    pub id: Uuid,
+    pub version: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BatchFuelStops {
+    pub action: BatchAction,
+    /// 1 to 200 stops, each once. For `restore` the versions that the deletion answered
+    /// (one more than the version it was sent).
+    #[schema(min_items = 1, max_items = 200)]
+    pub stops: Vec<StopVersion>,
+    /// Only with `set_station`, and required there: up to 100 characters.
+    #[serde(default)]
+    pub station_name: Option<String>,
+    /// Only with `set_station`: as for one stop. Left out: the stops have no pin any
+    /// more, the old one belonged to another station.
+    #[serde(default)]
+    pub station_lat: Option<String>,
+    #[serde(default)]
+    pub station_lon: Option<String>,
+    /// Only with `delete`. Left out: delete whatever it does to the consumption.
+    #[serde(default)]
+    pub on_gap: Option<OnGap>,
+    /// Only with `on_gap` `mark`: the `next_stops` of the answer to `ask`.
+    #[serde(default)]
+    #[schema(max_items = 200)]
+    pub next_stops: Option<Vec<StopVersion>>,
+}
+
+/// Why a list of stops is refused: empty, too long, or one stop twice.
+fn wrong_count(stops: &[StopVersion], max: usize) -> Option<&'static str> {
+    let distinct: HashSet<Uuid> = stops.iter().map(|stop| stop.id).collect();
+    if stops.is_empty() {
+        Some("required")
+    } else if stops.len() > max {
+        Some("too_many")
+    } else if distinct.len() < stops.len() {
+        Some("duplicate")
+    } else {
+        None
+    }
+}
+
+/// The name and the pin of `set_station`.
+type Station = (String, Option<(Decimal, Decimal)>);
+
+impl BatchFuelStops {
+    /// The station (only with `set_station`), or every rejected field at once.
+    fn check(&self) -> Result<Option<Station>, ApiError> {
+        let mut errors = Errors::default();
+        if let Some(code) = wrong_count(&self.stops, BATCH_MAX) {
+            errors.push("stops", code);
+        }
+
+        let mut station = None;
+        if self.action == BatchAction::SetStation {
+            let name = parse_station_name(self.station_name.as_deref())
+                .and_then(|name| name.ok_or("required"));
+            let name = errors.take("station_name", name);
+            let lat = self.station_lat.as_deref();
+            let pin = parse_pin(&mut errors, lat, self.station_lon.as_deref());
+            station = name.map(|name| (name, pin));
+        } else {
+            for (field, sent) in [
+                ("station_name", self.station_name.is_some()),
+                ("station_lat", self.station_lat.is_some()),
+                ("station_lon", self.station_lon.is_some()),
+            ] {
+                if sent {
+                    errors.push(field, "not_allowed");
+                }
+            }
+        }
+
+        if self.on_gap.is_some() && self.action != BatchAction::Delete {
+            errors.push("on_gap", "not_allowed");
+        }
+        match (&self.next_stops, self.on_gap == Some(OnGap::Mark)) {
+            (None, true) => errors.push("next_stops", "required"),
+            (Some(_), false) => errors.push("next_stops", "not_allowed"),
+            (Some(next), true) if next.len() > BATCH_MAX => errors.push("next_stops", "too_many"),
+            _ => {}
+        }
+        errors.finish(station)
+    }
+}
+
+/// What became of one stop of a batch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BatchOutcome {
+    Done,
+    /// Nothing was done, because the stop is not as the client saw it.
+    Skipped,
+    /// The server said no, as it does for this stop alone.
+    Refused,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BatchResult {
+    pub id: Uuid,
+    pub outcome: BatchOutcome,
+    /// Only for `done`: the version now (for a deleted stop the one to restore it
+    /// with).
+    pub version: Option<i32>,
+    /// Why not. `skipped`: `changed` or `gone` (deleted or purged; for `restore`: purged, or
+    /// deleted again since). `refused`: the code of the request for this stop alone, e.g.
+    /// `odometer_out_of_order`.
+    pub code: Option<String>,
+    /// Only for `changed`: the stop as it is now.
+    pub current: Option<FuelStopResponse>,
+    /// Only for `odometer_out_of_order`: the stops it does not fit between.
+    pub neighbours: Option<OdometerNeighbours>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BatchResponse {
+    /// One per stop, in the order of the request.
+    pub results: Vec<BatchResult>,
+}
+
+/// What became of one stop, before the answer is put together.
+#[derive(Debug)]
+enum Fate {
+    Done,
+    Changed,
+    Gone,
+    Refused(&'static str, Option<OdometerNeighbours>),
+}
+
+impl Fate {
+    /// A rule that refuses this stop alone leaves the others; any other error ends the batch.
+    fn of(result: Result<(), ApiError>) -> Result<Self, ApiError> {
+        match result {
+            Ok(()) => Ok(Self::Done),
+            Err(ApiError::OdometerOutOfOrder(neighbours)) => {
+                Ok(Self::Refused("odometer_out_of_order", Some(*neighbours)))
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// Everything the stop has now, with another station.
+fn with_station(stop: &FuelStop, (name, pin): &Station) -> StopFields {
+    StopFields {
+        occurred_at: stop.occurred_at,
+        local_date: stop.local_date,
+        utc_offset_minutes: stop.utc_offset_minutes,
+        odometer_km: stop.odometer_km,
+        is_full: stop.is_full,
+        missed_previous: stop.missed_previous,
+        volume_l: stop.volume_l,
+        price_entry: PriceEntryKind::stored(&stop.price_entry).as_str(),
+        pump_total: stop.pump_total,
+        pump_price_per_l: stop.pump_price_per_l,
+        coupon_per_l: stop.coupon_per_l,
+        paid_entry: PaidEntryKind::stored(&stop.paid_entry).as_str(),
+        paid_total: stop.paid_total,
+        currency: stop.currency.clone(),
+        fx_rate: stop.fx_rate,
+        fx_source: fx_source(&stop.fx_source).as_str(),
+        fx_rate_date: stop.fx_rate_date,
+        paid_total_vehicle: stop.paid_total_vehicle,
+        fuel_type: stop
+            .fuel_type
+            .as_deref()
+            .map(|fuel| FuelType::parse(fuel).as_str()),
+        fuel_type_other: stop.fuel_type_other.clone(),
+        station_name: Some(name.clone()),
+        station_lat: pin.map(|(lat, _)| lat),
+        station_lon: pin.map(|(_, lon)| lon),
+        tags: stop.tags.clone(),
+        note: stop.note.clone(),
+    }
+}
+
+/// A batch at work: one transaction that holds the vehicle's lock.
+struct Batch<'a> {
+    tx: Transaction<'a, Postgres>,
+    access: &'a VehicleAccess<Write>,
+    /// The vehicle's stops as they were when the lock was granted, then as they become.
+    timeline: Vec<TimelineStop>,
+}
+
+impl Batch<'_> {
+    /// The rows of the request that are not deleted.
+    async fn present(
+        &mut self,
+        stops: &[StopVersion],
+    ) -> Result<HashMap<Uuid, FuelStop>, ApiError> {
+        let ids: Vec<Uuid> = stops.iter().map(|stop| stop.id).collect();
+        let rows = db::fuel_stops::by_ids(&mut *self.tx, self.access, &ids).await?;
+        Ok(rows.into_iter().map(|row| (row.id, row)).collect())
+    }
+
+    /// Deletes the stops that are as the client saw them. The question about the consumption is
+    /// about exactly these, all gone together: a stop that is skipped stays where it is
+    /// and can itself be the one to mark. A deletion is never refused, so this is known
+    /// before the first one and asking writes nothing.
+    async fn delete(&mut self, body: &BatchFuelStops) -> Result<Vec<Fate>, ApiError> {
+        let rows = self.present(&body.stops).await?;
+        let is_current =
+            |stop: &StopVersion| rows.get(&stop.id).map(|row| row.version == stop.version);
+        let deleted: Vec<Uuid> = body
+            .stops
+            .iter()
+            .filter(|stop| is_current(stop) == Some(true))
+            .map(|stop| stop.id)
+            .collect();
+        let next = if body.on_gap.is_some() {
+            next_after_gaps(&mut self.tx, self.access, &self.timeline, &deleted).await?
+        } else {
+            Vec::new()
+        };
+        let agreed: HashSet<StopVersion> = body.next_stops.iter().flatten().copied().collect();
+        let known = |next: &NextStop| {
+            agreed.contains(&StopVersion {
+                id: next.id,
+                version: next.version,
+            })
+        };
+        if !next.iter().all(known) {
+            // Not asked yet, or not about the stops as they are now.
+            return Err(ApiError::ConsumptionGaps(next));
+        }
+        let mut fates = Vec::with_capacity(body.stops.len());
+        for stop in &body.stops {
+            fates.push(match is_current(stop) {
+                None => Fate::Gone,
+                Some(false) => Fate::Changed,
+                Some(true) => {
+                    let mut point = self.tx.begin().await?;
+                    if !delete_stop(&mut point, self.access, stop.id).await? {
+                        return Err(ApiError::Internal(
+                            "a stop vanished while its vehicle was locked".into(),
+                        ));
+                    }
+                    point.commit().await?;
+                    Fate::Done
+                }
+            });
+        }
+        for next in next {
+            set_mark(&mut self.tx, self.access, next.id, true).await?;
+        }
+        Ok(fates)
+    }
+
+    /// Restores from the oldest stop to the newest. One that is there already is `done` as it
+    /// is; one that was deleted again since stays deleted, that was another decision.
+    async fn restore(&mut self, body: &BatchFuelStops) -> Result<Vec<Fate>, ApiError> {
+        let present = self.present(&body.stops).await?;
+        let ids: Vec<Uuid> = body.stops.iter().map(|stop| stop.id).collect();
+        let mut deleted = db::fuel_stops::deleted(&mut *self.tx, self.access, &ids, &[]).await?;
+        deleted.retain(|row| {
+            body.stops
+                .iter()
+                .any(|stop| stop.id == row.stop.id && stop.version == row.version)
+        });
+        deleted.sort_by(|a, b| stop_order(&a.stop, &b.stop));
+        let mut tried = HashMap::new();
+        let mut restored = Vec::new();
+        for row in deleted {
+            let mut point = self.tx.begin().await?;
+            let result = restore_stop(&mut point, self.access, &self.timeline, &row.stop).await;
+            let fate = Fate::of(result)?;
+            if matches!(fate, Fate::Done) {
+                point.commit().await?;
+                self.timeline.push(row.stop.clone());
+                restored.push(row.clone());
+            } else {
+                point.rollback().await?;
+            }
+            tried.insert(row.stop.id, fate);
+        }
+        settle_marks(&mut self.tx, self.access, &mut self.timeline, &restored).await?;
+        Ok(ids
+            .iter()
+            .map(|id| match tried.remove(id) {
+                Some(fate) => fate,
+                None if present.contains_key(id) => Fate::Done,
+                None => Fate::Gone,
+            })
+            .collect())
+    }
+
+    /// A stop that has the station already is `done`, also in another version: there is nothing
+    /// to overwrite, and a repeat after a lost answer says what is true.
+    async fn set_station(
+        &mut self,
+        body: &BatchFuelStops,
+        station: &Station,
+    ) -> Result<Vec<Fate>, ApiError> {
+        let rows = self.present(&body.stops).await?;
+        let mut fates = Vec::with_capacity(body.stops.len());
+        for stop in &body.stops {
+            let Some(before) = rows.get(&stop.id) else {
+                fates.push(Fate::Gone);
+                continue;
+            };
+            let fields = with_station(before, station);
+            if before.version != stop.version && !changed_fields(before, &fields).is_empty() {
+                fates.push(Fate::Changed);
+                continue;
+            }
+            let mut point = self.tx.begin().await?;
+            let result = save(&mut point, self.access, &self.timeline, before, &fields).await;
+            let fate = Fate::of(result.map(drop))?;
+            if matches!(fate, Fate::Done) {
+                point.commit().await?;
+            } else {
+                point.rollback().await?;
+            }
+            fates.push(fate);
+        }
+        Ok(fates)
+    }
+
+    /// The answer: versions and changed stops as they are at the end, marks included.
+    async fn results(
+        &mut self,
+        stops: &[StopVersion],
+        fates: Vec<Fate>,
+    ) -> Result<Vec<BatchResult>, ApiError> {
+        let ids: Vec<Uuid> = stops.iter().map(|stop| stop.id).collect();
+        let versions: HashMap<Uuid, i32> =
+            db::fuel_stops::versions(&mut *self.tx, self.access, &ids)
+                .await?
+                .into_iter()
+                .collect();
+        let changed: Vec<StopVersion> = stops
+            .iter()
+            .zip(&fates)
+            .filter(|(_, fate)| matches!(fate, Fate::Changed))
+            .map(|(stop, _)| *stop)
+            .collect();
+        let mut current = HashMap::new();
+        if !changed.is_empty() {
+            let timeline = db::fuel_stops::timeline(&mut *self.tx, self.access).await?;
+            let mut consumptions = consumptions(&timeline);
+            for (id, row) in self.present(&changed).await? {
+                let consumption = consumptions.remove(&id).unwrap_or(StopConsumption::None);
+                current.insert(id, FuelStopResponse::new(row, consumption));
+            }
+        }
+        Ok(ids
+            .into_iter()
+            .zip(fates)
+            .map(|(id, fate)| {
+                let (outcome, code, neighbours) = match fate {
+                    Fate::Done => (BatchOutcome::Done, None, None),
+                    Fate::Changed => (BatchOutcome::Skipped, Some("changed"), None),
+                    Fate::Gone => (BatchOutcome::Skipped, Some("gone"), None),
+                    Fate::Refused(code, neighbours) => {
+                        (BatchOutcome::Refused, Some(code), neighbours)
+                    }
+                };
+                BatchResult {
+                    id,
+                    outcome,
+                    version: (outcome == BatchOutcome::Done)
+                        .then(|| versions.get(&id).copied())
+                        .flatten(),
+                    code: code.map(str::to_owned),
+                    current: current.remove(&id),
+                    neighbours,
+                }
+            })
+            .collect())
+    }
+}
+
+/// Deletes, restores or sets the station of up to 200 stops (members and the owner).
+///
+/// Every stop has its own result: `done`, `skipped` (it is not as the client saw it) or
+/// `refused` (a rule says no, as for this stop alone); one that is skipped or refused does
+/// not hold up the others. All in one transaction: after an error nothing was done.
+/// A repeat is harmless: stops that the first request deleted are `skipped` with `gone`,
+/// stops it restored or gave the station are `done`.
+///
+/// `on_gap` is about the consumption without all of the deleted stops together, as for one
+/// stop: `ask` answers `409 consumption_gap` with every stop to mark in `next_stops`
+/// and deletes nothing, `mark` deletes and marks them. Restoring takes the marks back
+/// where no stop of the same deletion is missing any more, unless a marked stop was changed
+/// since.
+#[utoipa::path(
+    post,
+    path = "/vehicles/{vehicle_id}/fuel-stops/batch",
+    operation_id = "change_fuel_stops",
+    tag = "fuel-stops",
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
+    request_body = BatchFuelStops,
+    responses(
+        (status = 200, description = "One result per stop, in the order of the request", body = BatchResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: read-only members change no stops", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`consumption_gap`: nothing is deleted; `next_stops` are the stops to mark. With `on_gap` `mark`: they are not all among those sent, or not in that version", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action)", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn batch(
+    State(state): State<AppState>,
+    access: VehicleAccess<Write>,
+    ApiJson(body): ApiJson<BatchFuelStops>,
+) -> Result<Json<BatchResponse>, ApiError> {
+    let station = body.check()?;
+    let mut tx = state.pool.begin().await?;
+    lock_for_write(&mut tx, &access).await?;
+    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+    let mut batch = Batch {
+        tx,
+        access: &access,
+        timeline,
+    };
+    let fates = match (body.action, &station) {
+        (BatchAction::Delete, _) => batch.delete(&body).await?,
+        (BatchAction::Restore, _) => batch.restore(&body).await?,
+        (BatchAction::SetStation, Some(station)) => batch.set_station(&body, station).await?,
+        // Already refused by the check.
+        (BatchAction::SetStation, None) => return Err(ApiError::field("station_name", "required")),
+    };
+    let results = batch.results(&body.stops, fates).await?;
+    batch.tx.commit().await?;
+    Ok(Json(BatchResponse { results }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GapQuestion {
+    /// 1 to 5000 stops as the client saw them, each once.
+    #[schema(min_items = 1, max_items = 5000)]
+    pub stops: Vec<StopVersion>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GapAnswer {
+    /// The stops to mark when all of these are deleted, oldest first. Empty: the consumption stays
+    /// right without them.
+    pub next_stops: Vec<NextStop>,
+}
+
+/// Would the consumption look too low without all of these stops together? Changes nothing.
+///
+/// For a selection that takes several `batch` requests to delete: the question is asked once,
+/// before the first one. Stops that are not as the client saw them count as staying, as in
+/// `batch`.
+#[utoipa::path(
+    post,
+    path = "/vehicles/{vehicle_id}/fuel-stops/gaps",
+    operation_id = "find_gaps_without_fuel_stops",
+    tag = "fuel-stops",
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
+    request_body = GapQuestion,
+    responses(
+        (status = 200, description = "The stops to mark", body = GapAnswer),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: read-only members change no stops", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 413, description = "`payload_too_large`: more than 384 KiB", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`stops`: `required`, `too_many`, `duplicate`; `body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn gaps(
+    State(state): State<AppState>,
+    access: VehicleAccess<Write>,
+    ApiJson(body): ApiJson<GapQuestion>,
+) -> Result<Json<GapAnswer>, ApiError> {
+    if let Some(code) = wrong_count(&body.stops, GAPS_MAX) {
+        return Err(ApiError::field("stops", code));
+    }
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?;
+    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+    let ids: Vec<Uuid> = body.stops.iter().map(|stop| stop.id).collect();
+    let versions: HashMap<Uuid, i32> = db::fuel_stops::by_ids(&mut *tx, &access, &ids)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, row.version))
+        .collect();
+    let deleted: Vec<Uuid> = body
+        .stops
+        .iter()
+        .filter(|stop| versions.get(&stop.id) == Some(&stop.version))
+        .map(|stop| stop.id)
+        .collect();
+    let next_stops = next_after_gaps(&mut tx, &access, &timeline, &deleted).await?;
+    Ok(Json(GapAnswer { next_stops }))
 }
 
 #[cfg(test)]
@@ -1613,6 +2372,19 @@ mod tests {
             "0.1234567890123456",
         ] {
             assert_eq!(number(bad), Err("invalid"), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn numbers_of_a_query() {
+        let limit = |typed| whole_number(typed, 1..=PAGE_MAX);
+        assert_eq!(limit("1"), Ok(1));
+        assert_eq!(limit("200"), Ok(200));
+        for typed in ["0", "201", "99999999999999999999999"] {
+            assert_eq!(limit(typed), Err("out_of_range"), "{typed}");
+        }
+        for typed in ["", "-1", "+1", " 1", "1.5", "ten"] {
+            assert_eq!(limit(typed), Err("invalid"), "{typed}");
         }
     }
 

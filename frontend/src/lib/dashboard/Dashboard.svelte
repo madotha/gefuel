@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -13,13 +14,16 @@
 	import { savedSummary, saveSummary, unreachable } from '#lib/offline/cache.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import Beside from './Beside.svelte';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
 	import {
 		Button,
+		desktop,
 		EmptyState,
 		HeroCard,
 		Icon,
 		Notice,
+		PriceChart,
 		SparklineTile,
 		StatTile
 	} from '#lib/ui/index.ts';
@@ -28,9 +32,13 @@
 	interface Props {
 		/** Another vehicle needs another instance ({#key}): numbers never stand under the wrong name. */
 		vehicle: Vehicle;
+		/** On the desktop: the row of the fuel prices, which stands with what belongs to the vehicle. */
+		prices?: Snippet;
+		/** The vehicle has a stop. */
+		onstops?: () => void;
 	}
 
-	let { vehicle }: Props = $props();
+	let { vehicle, prices, onstops }: Props = $props();
 
 	let summary = $state.raw<VehicleSummary | null>(null);
 	let problem = $state('');
@@ -93,6 +101,9 @@
 	}
 
 	const view = $derived(summary && dashboardView(summary));
+	$effect(() => {
+		if (view !== null) onstops?.();
+	});
 	// While loading, the same cards without visible numbers, so nothing moves when they arrive.
 	const shown = $derived(view ?? placeholderView(vehicle.currency));
 	const loading = $derived(summary === null);
@@ -146,14 +157,26 @@
 			unit={shown.last.currency}
 			stats={shown.last.stats}
 			href={loading ? undefined : `${resolve('/history')}/${shown.last.id}`}
+			beside={desktop.current && shown.prices ? chart : undefined}
 		/>
 		<div class="tiles">
 			{@render tile('drop', m.home_average(), shown.consumption, m.home_average_spoken())}
 			{@render tile('route', m.home_cost_per_100(), shown.cost, m.home_cost_per_100_spoken())}
-			{@render tile('calendar', m.home_since_last(), shown.since)}
-			{@render tile('chart', m.home_last_30_days(), shown.recent, m.home_last_30_days_spoken())}
+			{@render tile('calendar', m.home_since_last(), {
+				note: desktop.current ? shown.wide.since : undefined,
+				...shown.since
+			})}
+			{@render tile(
+				'chart',
+				m.home_last_30_days(),
+				{
+					note: desktop.current ? shown.wide.recent : undefined,
+					...shown.recent
+				},
+				m.home_last_30_days_spoken()
+			)}
 		</div>
-		{#if shown.prices}
+		{#if shown.prices && !desktop.current}
 			<SparklineTile
 				icon="tag"
 				label={m.home_pump_price()}
@@ -164,6 +187,22 @@
 		{/if}
 	</div>
 {/if}
+
+{#if desktop.current}
+	<Beside {vehicle} empty={view === null} {prices} />
+{/if}
+
+{#snippet chart()}
+	{#if shown.prices}
+		<PriceChart
+			label={m.home_pump_price()}
+			note={shown.prices.note}
+			points={shown.prices.points}
+			latest={shown.prices.latest}
+			description={shown.prices.description}
+		/>
+	{/if}
+{/snippet}
 
 {#snippet tile(
 	icon: 'drop' | 'route' | 'calendar' | 'chart',

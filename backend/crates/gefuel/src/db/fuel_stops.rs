@@ -189,30 +189,24 @@ pub async fn station_stops<R: Requirement>(
     .await
 }
 
-/// The stops of one calendar month.
-#[derive(Debug, Clone)]
-pub struct MonthTotal {
-    /// `YYYY-MM`, by the dates as entered.
-    pub month: String,
-    pub stop_count: i64,
-    /// In `vehicle_currency`: an exact sum of the stored amounts.
-    pub paid_total: Decimal,
-    pub vehicle_currency: String,
-}
-
-/// Totals of every month with a stop (not deleted), newest first.
-pub async fn months<R: Requirement>(
+/// The IDs of the vehicle's stops (not deleted) with `text` in the station name, the note or
+/// a tag, in no particular order. Compared like names (see `name_search_key`): accents,
+/// case and the number of spaces do not matter, every other character stands for itself.
+/// A text of nothing but accents is found nowhere.
+pub async fn matching_ids<R: Requirement>(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<R>,
-) -> Result<Vec<MonthTotal>, sqlx::Error> {
-    sqlx::query_as!(
-        MonthTotal,
-        r#"SELECT to_char(s.local_date, 'YYYY-MM') AS "month!", count(*) AS "stop_count!",
-                  sum(s.paid_total_vehicle) AS "paid_total!", c.currency AS "vehicle_currency!"
-           FROM fuel_stops s JOIN vehicles c ON c.id = s.vehicle_id
-           WHERE s.vehicle_id = $1 AND s.deleted_at IS NULL AND c.deleted_at IS NULL
-           GROUP BY 1, c.currency ORDER BY 1 DESC"#,
+    text: &str,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT s.id FROM fuel_stops s, name_search_key($2) AS k(key)
+         WHERE s.vehicle_id = $1 AND s.deleted_at IS NULL AND k.key <> ''
+           AND (strpos(name_search_key(s.station_name), k.key) > 0
+                OR strpos(name_search_key(s.note), k.key) > 0
+                OR EXISTS (SELECT 1 FROM unnest(s.tags) AS t(tag)
+                           WHERE strpos(name_search_key(t.tag), k.key) > 0))",
         access.vehicle_id(),
+        text,
     )
     .fetch_all(executor)
     .await
@@ -422,47 +416,109 @@ pub async fn soft_delete(
     Ok(done.rows_affected() == 1)
 }
 
-/// Marks "a stop before this one is missing" in the transaction that deletes that
-/// stop. The vehicle's row must be locked and the version checked.
-pub async fn mark_missed_previous(
+/// Sets or takes back the mark "a stop before this one is missing" along with a deletion or a
+/// restore. The vehicle's row must be locked and the version checked.
+pub async fn set_missed_previous(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<Write>,
     stop_id: Uuid,
+    missed: bool,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE fuel_stops SET missed_previous = true, updated_by = $3, version = version + 1
+        "UPDATE fuel_stops SET missed_previous = $4, updated_by = $3, version = version + 1
          WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL",
         stop_id,
         access.vehicle_id(),
         access.user_id(),
+        missed,
     )
     .execute(executor)
     .await?;
     Ok(())
 }
 
-/// Takes back the mark that the deletion of `deleted_id` set; call it before
-/// [`restore`]. Returns the stop it was on.
+/// The stops that still have the mark which the deletion at `deleted_at` set.
 ///
-/// Both rows were written in one transaction, so the marked stop's `updated_at`
-/// (set by the trigger) is exactly the other one's `deleted_at`. Any change since
-/// then moves it, and the mark stays: it is the user's now.
-pub async fn unmark_missed_previous(
+/// All rows of a deletion were written in one transaction, so a marked stop's `updated_at`
+/// (set by the trigger) is exactly the others' `deleted_at`. Any change since then moves
+/// it, and the mark stays: it is the user's now.
+pub async fn marked_by_deletion(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<Write>,
-    deleted_id: Uuid,
-) -> Result<Option<Uuid>, sqlx::Error> {
+    deleted_at: OffsetDateTime,
+) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar!(
-        "UPDATE fuel_stops SET missed_previous = false, updated_by = $3, version = version + 1
-         WHERE vehicle_id = $2 AND deleted_at IS NULL AND missed_previous
-           AND updated_at = (SELECT deleted_at FROM fuel_stops WHERE id = $1 AND vehicle_id = $2)
-         RETURNING id",
-        deleted_id,
+        "SELECT id FROM fuel_stops
+         WHERE vehicle_id = $1 AND deleted_at IS NULL AND missed_previous AND updated_at = $2",
         access.vehicle_id(),
-        access.user_id(),
+        deleted_at,
     )
-    .fetch_optional(executor)
+    .fetch_all(executor)
     .await
+}
+
+/// A stop that is deleted but not purged yet.
+#[derive(Debug, Clone)]
+pub struct DeletedStop {
+    pub stop: TimelineStop,
+    pub version: i32,
+    /// The time of the transaction that deleted it, the same for all stops deleted together.
+    pub deleted_at: OffsetDateTime,
+}
+
+/// The vehicle's deleted stops with one of these IDs or deletion times, in no particular
+/// order.
+pub async fn deleted(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Write>,
+    ids: &[Uuid],
+    times: &[OffsetDateTime],
+) -> Result<Vec<DeletedStop>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT id, occurred_at, local_date, odometer_km, is_full, missed_previous, volume_l,
+                  paid_total_vehicle, version, deleted_at AS "deleted_at!"
+           FROM fuel_stops
+           WHERE vehicle_id = $1 AND deleted_at IS NOT NULL
+             AND (id = ANY($2) OR deleted_at = ANY($3))"#,
+        access.vehicle_id(),
+        ids,
+        times,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| DeletedStop {
+            stop: TimelineStop {
+                id: row.id,
+                occurred_at: row.occurred_at,
+                local_date: row.local_date,
+                odometer_km: row.odometer_km,
+                is_full: row.is_full,
+                missed_previous: row.missed_previous,
+                volume_l: row.volume_l,
+                paid_total_vehicle: row.paid_total_vehicle,
+            },
+            version: row.version,
+            deleted_at: row.deleted_at,
+        })
+        .collect())
+}
+
+/// The versions of the vehicle's stops with these IDs, deleted ones included.
+pub async fn versions(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Write>,
+    ids: &[Uuid],
+) -> Result<Vec<(Uuid, i32)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT id, version FROM fuel_stops WHERE vehicle_id = $1 AND id = ANY($2)",
+        access.vehicle_id(),
+        ids,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.version)).collect())
 }
 
 /// Brings a deleted stop back. False when it is not deleted (any more).

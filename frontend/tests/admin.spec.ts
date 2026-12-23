@@ -1,0 +1,51 @@
+import { checkPage, expect, test } from './fixtures.ts';
+import { expectHome, firstRunToTotpStep, openFromMore, signOut, skipVehicle } from './totp-flow.ts';
+
+/** The administration, what no other file tests: the instance's own details. Needs a fresh database. */
+
+test('the details of the instance: refused and saved, and used at once', async ({
+	page,
+	guard
+}) => {
+	guard.allowFailedLoad(/^\/api\/v1\/admin\/instance$/);
+	await firstRunToTotpStep(page);
+	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
+	await skipVehicle(page);
+	await expectHome(page);
+	await openFromMore(page, 'Verwaltung');
+
+	const name = page.getByLabel('Name der Instanz', { exact: true });
+	const currency = page.getByLabel('Standardwährung', { exact: true });
+	const save = page.getByRole('button', { name: 'Angaben speichern', exact: true });
+	const saved = page.getByText('Angaben gespeichert.', { exact: true });
+	await expect(currency).toHaveValue('CHF');
+	await expect(page.getByRole('radio', { name: 'Deutsch', exact: true })).toBeChecked();
+
+	// A switch beside it, to see that it stays as it is.
+	const prices = page.getByRole('switch', { name: 'Seite mit Links zu Spritpreisen' });
+	await prices.click();
+	await expect(prices).not.toBeChecked();
+	await expect(prices).toBeEnabled();
+
+	await name.fill('Garage Muster');
+	await currency.fill('XQX');
+	await save.click();
+	await expect(currency).toHaveAttribute('aria-invalid', 'true');
+	await expect(saved).toHaveCount(0);
+	await checkPage(page);
+	await currency.fill('eur');
+	await save.click();
+	await expect(saved).toBeVisible();
+	await expect(currency).toHaveValue('EUR');
+	await expect(currency).not.toHaveAttribute('aria-invalid', 'true');
+	await expect(page).toHaveTitle('Garage Muster');
+
+	await page.reload();
+	await expect(name).toHaveValue('Garage Muster');
+	await expect(currency).toHaveValue('EUR');
+	await expect(prices).toBeEnabled();
+	await expect(prices).not.toBeChecked();
+	await page.goto('/more');
+	await signOut(page);
+	await expect(page.getByText('Melde dich bei Garage Muster an.', { exact: true })).toBeVisible();
+});

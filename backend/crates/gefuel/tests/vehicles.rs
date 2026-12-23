@@ -97,6 +97,16 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         Need::Write,
     ),
     (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/fuel-stops/batch",
+        Need::Write,
+    ),
+    (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/fuel-stops/gaps",
+        Need::Write,
+    ),
+    (
         "GET",
         "/api/v1/vehicles/{vehicle_id}/fuel-stops/months",
         Need::Read,
@@ -142,6 +152,11 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         "/api/v1/vehicles/{vehicle_id}/export.csv",
         Need::Read,
     ),
+    (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/export.csv",
+        Need::Read,
+    ),
 ];
 
 /// The IDs a vehicle route may name.
@@ -181,6 +196,13 @@ fn body_for(method: &str, path: &str, ids: &Ids) -> Option<Value> {
             "occurred_at": "2026-03-09T08:00:00+01:00", "odometer_km": "10500", "volume_l": "40",
             "price_entry": "total", "pump_total": "80"
         })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/fuel-stops/batch") => Some(json!({
+            "action": "delete", "stops": [{ "id": ids.stop, "version": 1 }]
+        })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/fuel-stops/gaps") => Some(json!({
+            "stops": [{ "id": ids.stop, "version": 1 }]
+        })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/export.csv") => Some(json!({ "ids": [ids.stop] })),
         ("PUT", "/api/v1/vehicles/{vehicle_id}/fuel-stops/{stop_id}") => Some(json!({
             "version": 1, "occurred_at": "2026-03-08T08:00:00+01:00", "odometer_km": "10100",
             "is_full": true, "missed_previous": false, "volume_l": "40", "price_entry": "total",

@@ -15,10 +15,11 @@
 	import AddVehicle from '#lib/vehicles/AddVehicle.svelte';
 	import CurrencyField from '#lib/vehicles/CurrencyField.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale, locales } from '#lib/paraglide/runtime.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { providerName } from '#lib/sso/name.ts';
 	import SsoConnect from '#lib/sso/SsoConnect.svelte';
 	import TotpEnrol from '#lib/totp/TotpEnrol.svelte';
+	import { languages } from '#lib/ui/languages.ts';
 	import {
 		Button,
 		Cell,
@@ -56,13 +57,6 @@
 	// Step "vehicle": added already (also before a reload), only the end of the setup is missing.
 	let vehicle = $state<Vehicle | null>(null);
 	const provider = $derived(providerName(data.instance));
-
-	const languageNames: Record<string, string> = { de: 'Deutsch', en: 'English' };
-	const languageOptions = locales.map((value) => ({
-		value,
-		label: languageNames[value] ?? value,
-		lang: value
-	}));
 
 	const error = (field: string) => (errors[field] ? fieldMessage(field, errors[field]) : undefined);
 
@@ -181,11 +175,7 @@
 					/>
 				</Cell>
 				<Cell>
-					<SegmentedControl
-						label={m.setup_language()}
-						options={languageOptions}
-						bind:value={language}
-					/>
+					<SegmentedControl label={m.setup_language()} options={languages} bind:value={language} />
 				</Cell>
 				<Cell>
 					<CurrencyField

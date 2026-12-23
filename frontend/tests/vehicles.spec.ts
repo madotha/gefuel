@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
+import { checkPage, expect, expectNoOverflow, isDesktop, phoneLayout, test } from './fixtures.ts';
 import {
 	expectHome,
 	expectMore,
 	firstRunToTotpStep,
 	newPassword,
 	newUsername,
+	backToMore,
+	expectVehicle,
+	moreList,
 	openFromMore,
 	openMore,
 	signIn
@@ -48,6 +51,8 @@ async function chooseKind(page: Page, name: string): Promise<void> {
 }
 const iconOf = async (row: Locator) => row.locator('svg path').first().getAttribute('d');
 const pill = (page: Page) => page.getByRole('button', { name: /: Fahrzeug wechseln$/ });
+/** The teal card on a vehicle's page. */
+const card = (page: Page) => page.getByRole('main').locator('.hero');
 /** A vehicle in the list. */
 const row = (page: Page, name: string) =>
 	page.getByRole('main').getByRole('link', { name: new RegExp(`^${name} `) });
@@ -102,9 +107,16 @@ const checkSmallWindows = (page: Page, what: string) =>
 
 async function openVehicles(page: Page): Promise<void> {
 	await openMore(page);
-	await page.getByRole('main').getByRole('link', { name: 'Fahrzeuge', exact: true }).click();
+	const list = isDesktop(page) ? moreList(page) : page.getByRole('main');
+	await list.getByRole('link', { name: 'Fahrzeuge', exact: true }).click();
+	// On the desktop "More" shows the vehicles as well: only the address tells that the page has changed.
+	await expect(page).toHaveURL(/\/vehicles$/);
 	await expect(pageTitle(page, 'Fahrzeuge')).toBeVisible();
 }
+
+/** The settings for new vehicles: in the settings, on the desktop below the vehicles. */
+const openDefaults = (page: Page) =>
+	isDesktop(page) ? openVehicles(page) : openFromMore(page, 'Einstellungen');
 
 async function openVehicle(page: Page, name: string): Promise<void> {
 	await openVehicles(page);
@@ -132,7 +144,8 @@ test('the wizard ends with the first vehicle, which is ready to use', async ({ p
 			if ((await (await fetch(file)).text()).includes(wanted)) found.push(file);
 		}
 		return { found, files: files.length };
-	}, version);
+		// Also while a release is in preparation: without "-dev".
+	}, version.split('-')[0]);
 	expect(naming.files).toBeGreaterThan(10);
 	expect(naming.found).toEqual([]);
 
@@ -155,7 +168,7 @@ test('the wizard ends with the first vehicle, which is ready to use', async ({ p
 	await chooseFuel(page, 'Diesel');
 	await button(page, 'Fahrzeug hinzufügen').click();
 	await expectHome(page);
-	await expect(pill(page)).toHaveAccessibleName('Kombi: Fahrzeug wechseln');
+	await expectVehicle(page, 'Kombi');
 	await expect(page.getByText('Erfasse den ersten Tankstopp für Kombi.')).toBeVisible();
 
 	expect((await call(page, 'GET', '/vehicles')).json[0]).toMatchObject({ vehicle_kind: 'estate' });
@@ -183,7 +196,9 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 	await addOwn.click();
 	await expect(pageTitle(page, 'Neues Fahrzeug')).toBeVisible();
 	await expect(page).toHaveURL(/\/vehicles\/new$/);
-	await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toHaveCount(0);
+	await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toHaveCount(
+		isDesktop(page) ? 1 : 0
+	);
 	// The currency is the instance's; what is optional is folded away.
 	await expect(field(page, 'Währung')).toHaveValue('CHF');
 	await expect(field(page, 'Tankgröße in Litern')).toBeHidden();
@@ -205,18 +220,21 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 	// Back on the dashboard, with the vehicle ready to use.
 	await expectHome(page);
 	await expect(page.getByText('„Kleinwagen“ ist angelegt.', { exact: true })).toBeVisible();
-	await expect(pill(page)).toHaveAccessibleName('Kleinwagen: Fahrzeug wechseln');
+	await expectVehicle(page, 'Kleinwagen');
 	await openVehicles(page);
-	await expect(row(page, 'Kleinwagen')).toContainText('Benzin · dein Fahrzeug · Standard');
 	await expect(row(page, 'Kleinwagen')).toHaveAccessibleName(
-		'Kleinwagen Benzin · dein Fahrzeug · Standard Kennzeichen ZH 123 456'
+		isDesktop(page)
+			? 'Kleinwagen Auto · Benzin · dein Fahrzeug Kennzeichen ZH 123 456 Standard'
+			: 'Kleinwagen Benzin · dein Fahrzeug · Standard Kennzeichen ZH 123 456'
 	);
 	// The type was not touched: a car.
 	expect((await call(page, 'GET', '/vehicles')).json[0]).toMatchObject({ vehicle_kind: 'car' });
 	await checkPage(page);
 
 	// From the list: a second vehicle does not take the default's place unless asked to.
-	const addAnother = page.getByRole('link', { name: 'Fahrzeug hinzufügen', exact: true });
+	const addAnother = page
+		.getByRole('main')
+		.getByRole('link', { name: 'Fahrzeug hinzufügen', exact: true });
 	await addAnother.click();
 	await field(page, 'Name').fill('Reisebus');
 	await chooseFuel(page, 'Diesel');
@@ -226,13 +244,12 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 	await expect(row(page, 'Reisebus')).toContainText('Diesel · dein Fahrzeug');
 	await expect(row(page, 'Reisebus')).not.toContainText('Standard');
 	// "Back" still leads to the tab the list was opened from.
-	await button(page, 'Zurück').click();
-	await expectMore(page);
+	await backToMore(page);
 
-	// From the vehicle sheet, as the new default.
-	await pill(page).click();
+	// From the vehicle sheet (on the desktop: the sidebar), as the new default.
+	if (!isDesktop(page)) await pill(page).click();
 	await page
-		.getByRole('dialog')
+		.getByRole(isDesktop(page) ? 'navigation' : 'dialog')
 		.getByRole('link', { name: 'Fahrzeug hinzufügen', exact: true })
 		.click();
 	await field(page, 'Name').fill('Roller');
@@ -254,9 +271,9 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 	await checkPage(page);
 	await button(page, 'Fahrzeug hinzufügen').click();
 	await expectMore(page);
-	await expect(pill(page)).toHaveAccessibleName('Roller: Fahrzeug wechseln');
+	await expectVehicle(page, 'Roller');
 	await openVehicle(page, 'Roller');
-	await expect(page.getByText('E85 · dein Fahrzeug · Standard', { exact: true })).toBeVisible();
+	await expect(card(page)).toContainText('E85 · dein Fahrzeug · Standard');
 	await expect(page.getByText('Roller / Moped', { exact: true })).toBeVisible();
 	await expect(page.getByText('Anderer Treibstoff', { exact: true })).toHaveCount(0);
 
@@ -270,7 +287,8 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 	await field(page, 'Name').fill('Kombi');
 	await chooseFuel(page, 'Benzin');
 	await button(page, 'Fahrzeug hinzufügen').click();
-	await expect(page).toHaveURL(/\/add$/);
+	// On the desktop the form is a sheet: without a vehicle /add leads to the dashboard, which says the same.
+	await expect(page).toHaveURL(isDesktop(page) ? /\/$/ : /\/add$/);
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Fahrzeug' })).toHaveCount(0);
 });
 
@@ -351,7 +369,7 @@ test('the owner edits a vehicle, also when it changed meanwhile', async ({ page,
 	// Saving again keeps both changes.
 	await button(page, 'Speichern').click();
 	await expect(pageTitle(page, 'Familienauto')).toBeVisible();
-	await expect(page.getByText('Diesel · dein Fahrzeug · Standard', { exact: true })).toBeVisible();
+	await expect(card(page)).toContainText('Diesel · dein Fahrzeug · Standard');
 
 	// The other way: drop one's own input.
 	await button(page, 'Angaben bearbeiten').click();
@@ -379,7 +397,7 @@ test('the owner edits a vehicle, also when it changed meanwhile', async ({ page,
 	await expect(kindRow(page)).toHaveAccessibleName('Fahrzeugart Traktor');
 	await chooseKind(page, 'Motorrad');
 	await button(page, 'Speichern').click();
-	await expect(page.getByText('HVO100 · dein Fahrzeug · Standard', { exact: true })).toBeVisible();
+	await expect(card(page)).toContainText('HVO100 · dein Fahrzeug · Standard');
 	await expect(page.getByText('Motorrad', { exact: true })).toBeVisible();
 	await button(page, 'Angaben bearbeiten').click();
 	await expect(otherFuel(page)).toHaveValue('HVO100');
@@ -519,7 +537,7 @@ test('settings for new vehicles, choosing the default vehicle, deleting it', asy
 	await signIn(page, driver, driverPassword);
 
 	// Settings: the currency of new vehicles. With one vehicle there is no default to choose.
-	await openFromMore(page, 'Einstellungen');
+	await openDefaults(page);
 	await expect(page.getByRole('combobox', { name: 'Standardfahrzeug', exact: true })).toHaveCount(
 		0
 	);
@@ -530,14 +548,17 @@ test('settings for new vehicles, choosing the default vehicle, deleting it', asy
 	await button(page, 'Fahrzeugeinstellungen speichern').click();
 	await expect(page.getByText('Einstellung gespeichert.', { exact: true })).toBeVisible();
 	await openVehicles(page);
-	await page.getByRole('link', { name: 'Fahrzeug hinzufügen', exact: true }).click();
+	await page
+		.getByRole('main')
+		.getByRole('link', { name: 'Fahrzeug hinzufügen', exact: true })
+		.click();
 	await expect(field(page, 'Währung')).toHaveValue('EUR');
 	await field(page, 'Name').fill('Zweitwagen');
 	await chooseFuel(page, 'Benzin');
 	await button(page, 'Fahrzeug hinzufügen').click();
 	await expect(row(page, 'Zweitwagen')).toBeVisible();
 
-	await openFromMore(page, 'Einstellungen');
+	await openDefaults(page);
 	const chosen = page.getByLabel('Standardfahrzeug', { exact: true });
 	await expect(chosen.locator('option:checked')).toHaveText('Kombi');
 	await chosen.selectOption({ label: 'Zweitwagen' });
@@ -574,9 +595,8 @@ test('settings for new vehicles, choosing the default vehicle, deleting it', asy
 	await expect(page.getByText('„Kombi“ ist gelöscht.', { exact: true })).toBeVisible();
 	await expect(row(page, 'Kombi')).toHaveCount(0);
 	await expect(row(page, 'Zweitwagen')).toContainText('Standard');
-	await button(page, 'Zurück').click();
-	await expectMore(page);
-	await expect(pill(page)).toHaveAccessibleName('Zweitwagen: Fahrzeug wechseln');
+	await backToMore(page);
+	await expectVehicle(page, 'Zweitwagen');
 
 	// Its old address says that it is gone.
 	await page.goto(deleted);
@@ -743,6 +763,7 @@ test('the vehicle types: a sheet of pictures, by touch and with the keyboard', a
 test('the plate badge: one, several, none and a long one, in the list, the sheet and on the page', async ({
 	page
 }) => {
+	await phoneLayout(page);
 	await signIn(page, driver, driverPassword);
 	const long = 'WOB-LT 1234 H 04-10X';
 	for (const [name, type, plates] of [
@@ -788,8 +809,7 @@ test('the plate badge: one, several, none and a long one, in the list, the sheet
 	await checkPage(page);
 
 	// The sheet of the vehicle switcher.
-	await button(page, 'Zurück').click();
-	await expectMore(page);
+	await backToMore(page);
 	await pill(page).click();
 	const sheet = page.getByRole('dialog', { name: 'Fahrzeug wählen', exact: true });
 	for (const [name, plate] of spoken) {

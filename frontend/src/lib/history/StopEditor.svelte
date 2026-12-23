@@ -38,9 +38,11 @@
 		ongone: () => void | Promise<void>;
 		/** Signed out: the page is left without asking. */
 		onleave: () => void;
+		/** In the sheet of the desktop, "Cancel" stands next to the save button. */
+		oncancel?: () => void;
 	}
 
-	let { stop, vehicle, onsaved, onstale, ongone, onleave }: Props = $props();
+	let { stop, vehicle, onsaved, onstale, ongone, onleave, oncancel }: Props = $props();
 
 	// What the form started with. It stays when the page loads the stop again: only a conflict changes it.
 	let stored = $state.raw(untrack(() => stop));
@@ -52,6 +54,9 @@
 
 	/** Whether something would be lost. */
 	export const edited = (): boolean => isEdited(now(), editOf(stored));
+
+	/** Puts the cursor into the first field. */
+	export const focus = () => form?.focus();
 
 	const only = (message: string, errors: Record<string, string> = {}): StopAnswer => ({
 		errors,
@@ -152,4 +157,7 @@
 	{choices}
 	{station}
 	keptRate={stored}
+	stopId={stored.id}
+	{stored}
+	{oncancel}
 />

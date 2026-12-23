@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { checkPage, expect, test } from './fixtures.ts';
+import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import { expectHome, firstRunToTotpStep } from './totp-flow.ts';
 
 /**
@@ -53,7 +53,9 @@ test('the backup and the CSV download without leaving the page, and a failure is
 	expect(stop.status).toBe(201);
 
 	// The backup, from the settings.
-	await page.goto('/settings');
+	// On the desktop it is a section of its own.
+	const place = isDesktop(page) ? '/settings/export' : '/settings';
+	await page.goto(place);
 	await expect(page.getByRole('heading', { name: 'Exportieren', exact: true })).toBeVisible();
 	await checkPage(page);
 	const backupDownload = page.waitForEvent('download');
@@ -64,7 +66,7 @@ test('the backup and the CSV download without leaving the page, and a failure is
 	expect(backupJson.format).toBe('gefuel-backup');
 	expect(backupJson.vehicles[0].stops).toHaveLength(1);
 	// The page stays where it is and says what happened.
-	await expect(page).toHaveURL(/\/settings$/);
+	await expect(page).toHaveURL(new RegExp(`${place}$`));
 	await expect(
 		page.getByRole('status').filter({ hasText: /^Gespeichert: gefuel-backup/ })
 	).toBeVisible();

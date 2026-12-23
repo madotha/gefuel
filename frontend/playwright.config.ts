@@ -8,6 +8,10 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
 // The texts in English are read on phone-small only (the narrowest, and the size of the short local gate): the tests
 // with this tag do not run on the other sizes.
 const notHere = /@one-size/;
+// The desktop layout: the phones do not have it.
+const wide = ['desktop.spec.ts', 'history-table.spec.ts', 'history-select.spec.ts'];
+
+const DESKTOP_ENGINES = [...wide, 'add-stop.spec.ts', 'dashboard.spec.ts', 'news.spec.ts'];
 
 // Without a graphics chip, drawing the two or three pixels per point of a phone takes longer than most tests: one is
 // enough for texts, positions and behaviour, and the layout is the same. E2E_REAL_LOOK=on draws as the phones do.
@@ -36,13 +40,28 @@ export default defineConfig({
 		screenshot: 'only-on-failure'
 	},
 	projects: [
-		{ name: 'phone-small', use: { ...devices['iPhone SE'], ...density } },
+		{ name: 'phone-small', use: { ...devices['iPhone SE'], ...density }, testIgnore: wide },
 		{
 			name: 'phone-large',
 			use: { ...devices['iPhone 15 Pro Max'], ...density },
+			testIgnore: wide,
 			grepInvert: notHere
 		},
 		{ name: 'desktop', use: { ...devices['Desktop Chrome'] }, grepInvert: notHere },
+		// The desktop layout in the engines of Safari and Firefox. Not part of any check on its own: run it before a release that
+		// changes that layout, e.g. E2E_TESTS='desktop:desktop-safari desktop:desktop-firefox' ./dev e2e
+		{
+			name: 'desktop-safari',
+			use: { ...devices['Desktop Safari'], ...density },
+			testMatch: DESKTOP_ENGINES,
+			grepInvert: notHere
+		},
+		{
+			name: 'desktop-firefox',
+			use: { ...devices['Desktop Firefox'] },
+			testMatch: DESKTOP_ENGINES,
+			grepInvert: notHere
+		},
 		// The main flow turned sideways.
 		{
 			name: 'phone-landscape',

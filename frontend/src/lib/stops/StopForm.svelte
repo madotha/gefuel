@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { tick, untrack, type Snippet } from 'svelte';
-	import type { Vehicle, VehicleSummary } from '#lib/api/client.ts';
+	import type { FuelStop, Vehicle, VehicleSummary } from '#lib/api/client.ts';
+	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Button, Notice } from '#lib/ui/index.ts';
+	import { Button, desktop, Notice } from '#lib/ui/index.ts';
 	import { fieldTexts, type StopAnswer } from './answers.ts';
 	import { moveOnEnter } from './enter.ts';
+	import { KnownStops } from './known.svelte.ts';
 	import { checkStop, emptyStop, moreFields, type StopBody, type StopValues } from './form.ts';
 	import type { Nearby } from './nearby.svelte.ts';
 	import type { KeptRate } from './rate.ts';
+	import { typedConsumption } from './consumption.ts';
 	import StopFields from './StopFields.svelte';
 	import StopFooter from './StopFooter.svelte';
 	import { stopWarnings } from './warnings.ts';
@@ -39,6 +42,12 @@
 		nearby?: Nearby;
 		/** Editing: the stored stop, for its exchange rate. */
 		keptRate?: KeptRate | null;
+		/** The ID it is or will be saved under. */
+		stopId?: string;
+		/** Editing: the stop as it is stored. */
+		stored?: Pick<FuelStop, 'id' | 'occurred_at'> | null;
+		/** In a sheet: "Cancel" stands next to the save button. */
+		oncancel?: () => void;
 	}
 
 	let {
@@ -53,8 +62,36 @@
 		choices,
 		station,
 		nearby,
-		keptRate = null
+		keptRate = null,
+		stopId = '',
+		stored = null,
+		oncancel
 	}: Props = $props();
+
+	/** For the consumption while typing: the stops before this one, from the server. */
+	const known = new KnownStops();
+	const vehicleId = $derived(vehicle.id);
+	const editedId = $derived(stored?.id);
+	/** When a waiting stop is sent meanwhile, it is on the server and has to be loaded. */
+	const waiting = $derived(
+		outbox.entries
+			.filter((entry) => entry.vehicle === vehicle.id && entry.id !== stopId)
+			.map(({ id }) => id)
+			.sort()
+			.join()
+	);
+	$effect(() => {
+		const [id, edited] = [vehicleId, editedId];
+		void waiting;
+		const until = untrack(() => stored?.occurred_at);
+		return known.load(
+			id,
+			edited === undefined || until === undefined ? null : { id: edited, until }
+		);
+	});
+	const consumption = $derived(
+		typedConsumption(values, known.of(vehicle.id), stored?.id ?? stopId, exactAt)
+	);
 
 	let busy = $state(false);
 	let message = $state('');
@@ -95,7 +132,7 @@
 
 	/** Puts the cursor into the first field. */
 	export function focus() {
-		form.querySelector('input')?.focus({ preventScroll: true });
+		form.querySelector<HTMLElement>('input:not([type=radio])')?.focus({ preventScroll: true });
 	}
 
 	/** Takes the message of the last attempt away. */
@@ -153,7 +190,7 @@
 		event.preventDefault();
 		void submit();
 	}}
-	onkeydown={moveOnEnter}
+	onkeydown={(event) => moveOnEnter(event, desktop.current)}
 	onfocusout={settle}
 	onchange={settle}
 >
@@ -176,9 +213,26 @@
 		{@render choices?.(busy)}
 	</div>
 
-	<StopFooter {values} vehicleCurrency={vehicle.currency}>
+	<StopFooter {values} vehicleCurrency={vehicle.currency} {consumption}>
+		{#if oncancel}
+			<Button variant="ghost" size="large" onclick={oncancel}>{m.action_cancel()}</Button>
+		{/if}
 		<Button type="submit" variant="light" size="large" disabled={busy || disabled}>
 			{busy ? m.action_saving() : confirming ? m.action_save_anyway() : saveLabel}
 		</Button>
 	</StopFooter>
 </form>
+
+<style>
+	/* In a sheet the footer stands at its lower edge, also below a short form. */
+	:global(dialog) form {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+	}
+	@media (min-width: 1100px) {
+		:global(dialog) form :global(:is(section, .notice)) {
+			margin-block: var(--space-2);
+		}
+	}
+</style>

@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import type { Plate } from '#lib/api/client.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Button, Cell, Icon, ListGroup, PlateBadge } from '#lib/ui/index.ts';
+	import { Button, Cell, desktop, Icon, ListGroup, PlateBadge } from '#lib/ui/index.ts';
 
 	interface Props {
 		plates: Plate[];
@@ -35,8 +35,16 @@
 	}
 </script>
 
+{#snippet add()}
+	<Button variant="tinted" onclick={() => onopen(null)}>
+		<Icon name="plus" size={18} weight={2.4} />
+		{m.vehicle_plate_add()}
+	</Button>
+{/snippet}
+
 <div bind:this={list}>
 	<ListGroup
+		actions={desktop.current && editable && plates.length < MAX ? add : undefined}
 		header={m.vehicle_plates()}
 		footer={editable && plates.length >= MAX ? m.error_too_many_plates() : undefined}
 	>
@@ -90,12 +98,7 @@
 		{/each}
 	</ListGroup>
 	<p class="visually-hidden" role="status">{moved}</p>
-	{#if editable && plates.length < MAX}
-		<Button variant="tinted" onclick={() => onopen(null)}>
-			<Icon name="plus" size={18} weight={2.4} />
-			{m.vehicle_plate_add()}
-		</Button>
-	{/if}
+	{#if !desktop.current && editable && plates.length < MAX}{@render add()}{/if}
 </div>
 
 <style>

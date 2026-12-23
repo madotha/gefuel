@@ -8,7 +8,7 @@ import {
 	passwordStep,
 	signOut,
 	openFromMore,
-	expectMore,
+	backToMore,
 	skipVehicle
 } from './totp-flow.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
@@ -70,8 +70,7 @@ test('TOTP: skipped in the wizard, set up later in the settings; new recovery co
 	await expect(page.getByText('10', { exact: true })).toBeVisible();
 
 	// "Back" on the code step ends the waiting login on the server too.
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectMore(page);
+	await backToMore(page);
 	await signOut(page);
 	await passwordStep(page);
 	expect(await answerTo(page, '/api/v1/auth/logout', 'Zurück')).toBe(204);

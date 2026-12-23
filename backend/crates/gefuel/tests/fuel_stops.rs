@@ -903,7 +903,9 @@ async fn a_deleted_stop_is_gone_until_restored(pool: PgPool) {
         .assert(StatusCode::NOT_FOUND);
     s.delete(id).await.assert(StatusCode::NOT_FOUND);
     let list = get_as(&stops(s.vehicle), &s.token).send(&s.app).await;
-    assert_eq!(list.json, json!({ "stops": [], "next_cursor": null }));
+    assert_eq!(list.json["stops"], json!([]));
+    assert_eq!(list.json["next_cursor"], Value::Null);
+    assert_eq!(list.json["matching"]["stop_count"], 0);
 
     let restored = s.restore(id).await;
     restored.assert(StatusCode::OK);

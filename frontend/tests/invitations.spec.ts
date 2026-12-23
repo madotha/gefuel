@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures.ts';
+import { expect, isDesktop, test } from './fixtures.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
 import {
 	checkPage,
@@ -9,6 +9,7 @@ import {
 	signOut,
 	openFromMore,
 	openMore,
+	backToMore,
 	expectMore,
 	skipVehicle
 } from './totp-flow.ts';
@@ -64,8 +65,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	expect(link.hash).toMatch(/^#[A-Za-z0-9_-]{43}$/);
 	await expect(page.getByText(`Von ${newUsername}, gilt bis`, { exact: false })).toBeVisible();
 	await checkPage(page);
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectMore(page);
+	await backToMore(page);
 	await signOut(page);
 
 	// The invited person opens the link: the token leaves the address bar at once (1 request).
@@ -91,8 +91,8 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await checkPage(page);
 
 	// The link is used up.
-	await page.goto(`/invite${link.hash}`);
 	guard.allowFailedLoad(/^\/api\/v1\/invitations\/check$/);
+	await page.goto(`/invite${link.hash}`);
 	await expect(page.getByText('Diese Einladung gilt nicht (mehr)', { exact: false })).toBeVisible();
 	await checkPage(page);
 
@@ -114,7 +114,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await page.getByRole('button', { name: 'Einschalten', exact: true }).click();
 	await page.getByRole('button', { name: 'Ich habe die Codes gespeichert', exact: true }).click();
 	await expect(page.getByText('Die Zwei-Faktor-Anmeldung ist eingeschaltet.')).toBeVisible();
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await backToMore(page);
 	await signOut(page);
 
 	// The admin signs in (1 request) and finds Mia in the list.
@@ -122,15 +122,20 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expectHome(page);
 	await openFromMore(page, 'Verwaltung');
 	// Every row of the user list starts at the same left edge, and so do the dividers.
-	const rows = page.getByRole('button', { name: / @\S+ · (Admin|Mitglied)/ });
+	const rows = isDesktop(page)
+		? page.getByRole('row').getByRole('button')
+		: page.getByRole('button', { name: / @\S+ · (Admin|Mitglied)/ });
 	await expect(rows.nth(1)).toBeVisible();
 	const lefts = await rows.evaluateAll((buttons) =>
 		buttons.map((button) => Math.round(button.getBoundingClientRect().left))
 	);
 	expect(lefts.length).toBeGreaterThan(1);
 	expect(new Set(lefts).size).toBe(1);
-	await page.getByRole('button', { name: /^Mia Example @mia · Mitglied/ }).click();
-	await expect(page.getByText('Passwort, Zwei-Faktor', { exact: true })).toBeVisible();
+	const mia = page.getByRole('button', { name: /^Mia Example @mia/ });
+	/** Her account: on the phone it takes the place of the list, on the desktop it is the sheet beside the table. */
+	const opened = page.getByRole(isDesktop(page) ? 'dialog' : 'main');
+	await mia.click();
+	await expect(opened.getByText('Passwort, Zwei-Faktor', { exact: true })).toBeVisible();
 	await checkPage(page);
 
 	// TOTP reset with the step-up: the admin signed in a moment ago, so the server is made to
@@ -162,7 +167,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await expect(
 		page.getByText('Zwei-Faktor-Anmeldung zurückgesetzt.', { exact: true })
 	).toBeVisible();
-	await expect(page.getByText('Passwort', { exact: true })).toBeVisible();
+	await expect(opened.getByText('Passwort', { exact: true })).toBeVisible();
 
 	// Disabling ends Mia's sessions and her sign-in.
 	await page.getByRole('button', { name: 'Deaktivieren', exact: true }).click();
@@ -175,14 +180,20 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await checkPage(page);
 
 	// "Back" goes up one level: to the list, then to the tab it was opened from; the back gesture does the same.
-	const mia = page.getByRole('button', { name: /^Mia Example @mia · Mitglied/ });
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	const enable = page.getByRole('button', { name: 'Aktivieren', exact: true });
+	await page
+		.getByRole('button', { name: isDesktop(page) ? 'Schließen' : 'Zurück', exact: true })
+		.click();
+	await expect(enable).toBeHidden();
 	await expect(mia).toBeVisible();
 	await mia.click();
-	await expect(page.getByRole('button', { name: 'Aktivieren', exact: true })).toBeVisible();
+	await expect(enable).toBeVisible();
 	await page.goBack();
+	await expect(enable).toBeHidden();
 	await expect(mia).toBeVisible();
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await page
+		.getByRole('button', { name: isDesktop(page) ? 'Mehr' : 'Zurück', exact: true })
+		.click();
 	await expectMore(page);
 	await signOut(page);
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { desktop } from './desktop.svelte.ts';
 	import Icon from './Icon.svelte';
 	import { currentViewport, keyboardInset } from './keyboard.ts';
 
@@ -14,27 +15,81 @@
 		 * browser alone would not find its way back.
 		 */
 		returnFocus?: HTMLElement | null;
+		/**
+		 * On the desktop the sheet stands beside the page, which stays usable: for something opened from a list. Escape closes it
+		 * from anywhere. Below 1100 px it is a modal sheet like every other.
+		 */
+		beside?: boolean;
+		/** Beside the page, and over another sheet there: that one stays as it is and comes back when this one closes. */
+		over?: boolean;
+		/** Before the title, e.g. an avatar. */
+		lead?: Snippet;
+		/** A small line below the title. */
+		note?: string;
+		/** Before the close button, e.g. arrows to the next and previous entry. */
+		tools?: Snippet;
 		children: Snippet;
 	}
 
-	let { open, title, closeLabel, onclose, returnFocus = null, children }: Props = $props();
+	let {
+		open,
+		title,
+		closeLabel,
+		onclose,
+		returnFocus = null,
+		beside = false,
+		over = false,
+		lead,
+		note,
+		tools,
+		children
+	}: Props = $props();
 
 	const id = $props.id();
 	let dialog: HTMLDialogElement;
 	let heading = $state<HTMLElement>();
 
-	// A native modal dialog: the page behind it is inert and it lies above everything else.
+	const modal = $derived(!(beside && desktop.current));
+	/** How it was opened: a window that gets narrower or wider changes that. */
+	let openedModal = true;
+
+	/** For the caller: something else is shown in the open sheet, and a screen reader starts at its title again. */
+	export function focusTitle(): void {
+		heading?.focus();
+	}
+
+	// A native dialog. Modal: the page behind it is inert and it lies above everything else.
 	$effect(() => {
-		if (open && !dialog.open) {
-			dialog.showModal();
+		if (open && (!dialog.open || openedModal !== modal)) {
+			const inside = dialog.open ? document.activeElement : null;
+			if (dialog.open) dialog.close();
+			openedModal = modal;
+			if (modal) dialog.showModal();
+			else dialog.show();
 			// On the title, not on the first button: a screen reader starts at the top, and a
-			// tap on a phone shows no focus ring.
-			heading?.focus();
+			// tap on a phone shows no focus ring. After a change of the window it stays where it was.
+			if (inside instanceof HTMLElement && dialog.contains(inside)) inside.focus();
+			else heading?.focus();
 		} else if (!open && dialog.open) {
+			// Beside the page the user may have gone on there: the focus is not taken away.
+			const elsewhere =
+				!openedModal &&
+				document.activeElement !== document.body &&
+				!dialog.contains(document.activeElement);
 			dialog.close();
-			returnFocus?.focus();
+			if (!elsewhere) returnFocus?.focus();
 		}
 	});
+
+	/** A dialog that is not modal has no Escape of its own. */
+	function escape(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !open || modal || event.defaultPrevented) return;
+		// A question that lies above it closes first, and so does another sheet.
+		if (document.querySelector('dialog[open]:not(.beside)')) return;
+		if (!over && document.querySelector('dialog.over[open]')) return;
+		event.preventDefault();
+		onclose();
+	}
 
 	// The sheet stands on the on-screen keyboard, in the part of the window that is left. `--room`: its largest height,
 	// for a long list inside that scrolls by itself.
@@ -44,7 +99,8 @@
 		const follow = () => {
 			const viewport = currentViewport();
 			const inset = keyboardInset(viewport);
-			const room = inset > 0 ? viewport.visualHeight - 8 : viewport.visualHeight * 0.88;
+			const share = desktop.current ? 1 : 0.88;
+			const room = inset > 0 ? viewport.visualHeight - 8 : viewport.visualHeight * share;
 			dialog.style.setProperty('--room', `${room}px`);
 			dialog.style.marginBottom = inset > 0 ? `${inset}px` : '';
 			dialog.classList.toggle('on-keyboard', inset > 0);
@@ -61,7 +117,7 @@
 
 	/** Tab stays inside the sheet instead of going on to the browser's own controls. */
 	function keepFocus(event: KeyboardEvent) {
-		if (event.key !== 'Tab') return;
+		if (event.key !== 'Tab' || !modal) return;
 		const stops = [
 			...dialog.querySelectorAll<HTMLElement>(
 				'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled)'
@@ -81,11 +137,13 @@
 	}
 </script>
 
+<svelte:window onkeydown={escape} />
+
 <!-- A click on the dialog itself is a click on the scrim: the panel covers the rest. The
      keyboard has Escape and the close button. -->
 <dialog
 	bind:this={dialog}
-	class="glass glass-sheet"
+	class={['glass glass-sheet', { beside: !modal, over: over && !modal }]}
 	aria-labelledby="{id}-title"
 	onkeydown={keepFocus}
 	oncancel={(event) => {
@@ -97,14 +155,19 @@
 		if (open && !dialog.open) onclose();
 	}}
 	onclick={(event) => {
-		if (event.target === dialog) onclose();
+		if (modal && event.target === dialog) onclose();
 	}}
 >
 	{#if open}
 		<div class="panel">
 			<div class="handle"></div>
 			<div class="head">
-				<h2 bind:this={heading} id="{id}-title" tabindex="-1">{title}</h2>
+				{@render lead?.()}
+				<div class="names">
+					<h2 bind:this={heading} id="{id}-title" tabindex="-1">{title}</h2>
+					{#if note}<p class="note">{note}</p>{/if}
+				</div>
+				{@render tools?.()}
 				<button type="button" class="close" aria-label={closeLabel} onclick={onclose}>
 					<Icon name="close" size={20} weight={2.6} />
 				</button>
@@ -165,6 +228,15 @@
 		justify-content: space-between;
 		gap: var(--space-3);
 	}
+	.names {
+		flex: 1;
+		min-width: 0;
+	}
+	.note {
+		font-size: var(--text-footnote);
+		color: var(--text-secondary);
+		overflow-wrap: anywhere;
+	}
 	h2 {
 		/* A long word with very large text breaks instead of pushing the close button out. */
 		min-width: 0;
@@ -187,12 +259,43 @@
 		color: var(--text);
 		cursor: pointer;
 	}
+	/* On the desktop its place is the right edge, over the whole height. */
 	@media (min-width: 1100px) {
 		dialog {
-			max-width: 30rem;
-			margin: auto;
-			border: 1px solid var(--edge-sheet);
-			border-radius: var(--radius-sheet);
+			width: var(--sheet-width);
+			max-width: none;
+			height: 100dvh;
+			max-height: none;
+			margin: 0 0 0 auto;
+			border-top: 0;
+			border-inline-start: 1px solid var(--edge-sheet);
+			border-radius: 0;
+			box-shadow: var(--shadow-side);
+		}
+		dialog.beside {
+			position: fixed;
+			inset: 0 0 0 auto;
+			z-index: 11;
+		}
+		dialog.over {
+			z-index: 12;
+		}
+		/* Under it nothing can be reached, and nothing is lost. */
+		:global(:root:has(dialog.over[open])) dialog.beside:not(.over) {
+			visibility: hidden;
+		}
+		@keyframes slide {
+			from {
+				transform: translateX(100%);
+			}
+		}
+		dialog[open] {
+			animation-name: slide;
+		}
+		/* The whole height, so a click below the content is not one on the scrim. */
+		.panel {
+			min-height: 100%;
+			padding: 1.25rem 1.375rem;
 		}
 		.handle {
 			display: none;

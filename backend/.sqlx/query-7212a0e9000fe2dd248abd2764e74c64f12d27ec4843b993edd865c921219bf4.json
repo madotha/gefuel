@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km,\n                  s.is_full, s.missed_previous, s.volume_l, s.price_entry, s.pump_total,\n                  s.pump_price_per_l, s.coupon_per_l, s.paid_entry, s.paid_total,\n                  s.currency AS \"currency!\", s.fx_rate, s.fx_source, s.fx_rate_date,\n                  s.paid_total_vehicle, c.currency AS \"vehicle_currency!\", s.fuel_type,\n                  s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,\n                  s.station_osm_id, s.tags, s.note, s.created_at, s.updated_at\n           FROM fuel_stops s\n           JOIN vehicles c ON c.id = s.vehicle_id\n           JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1\n           WHERE s.vehicle_id = $2 AND s.deleted_at IS NULL\n           ORDER BY s.occurred_at, s.id",
+  "query": "SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km,\n                  s.is_full, s.missed_previous, s.volume_l, s.price_entry, s.pump_total,\n                  s.pump_price_per_l, s.coupon_per_l, s.paid_entry, s.paid_total,\n                  s.currency AS \"currency!\", s.fx_rate, s.fx_source, s.fx_rate_date,\n                  s.paid_total_vehicle, c.currency AS \"vehicle_currency!\", s.fuel_type,\n                  s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,\n                  s.station_osm_id, s.tags, s.note, s.created_at, s.updated_at\n           FROM fuel_stops s\n           JOIN vehicles c ON c.id = s.vehicle_id\n           JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1\n           WHERE s.vehicle_id = $2 AND s.deleted_at IS NULL\n             AND ($3::uuid[] IS NULL OR s.id = ANY($3))\n           ORDER BY s.occurred_at, s.id",
   "describe": {
     "columns": [
       {
@@ -337,7 +337,8 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -373,5 +374,5 @@
       false
     ]
   },
-  "hash": "d92980b08d7b7a56279e0c757d4da0b3ee503ebdfa6287f3361d0f189216f8e4"
+  "hash": "7212a0e9000fe2dd248abd2764e74c64f12d27ec4843b993edd865c921219bf4"
 }

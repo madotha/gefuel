@@ -19,8 +19,8 @@ Gefuel is a self-hosted, phone-first app for logging fuel stops and keeping an e
 prices, consumption and other vehicle expenses. Logging a stop at the pump takes seconds; the statistics are there when
 you sit down for them. In German and English.
 
-> 🚧 **Early stage:** version 0.5 logs fuel stops, also without a connection, shows consumption and costs per vehicle,
-> shares a vehicle with others and exports the data.
+> 🚧 **Early stage:** version 0.6 logs fuel stops, also without a connection, shows consumption and costs per vehicle,
+> shares a vehicle with others and exports the data, on the phone and on the desktop.
 
 ## Features
 
@@ -35,6 +35,7 @@ Planned for version 1.0; what is already built is marked ✅.
 - ✅ **Shared vehicles:** log stops together, invited by link or picked from the list of users.
 - ✅ **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
 - ✅ **On your phone:** installs as an app on the home screen, light and dark.
+- ✅ **On your desk:** the history as a table with search, several stops changed at once, everything by keyboard.
 - ✅ **No reception at the pump:** stops are saved on the phone and synced later, never twice.
 - **Dashboards:** a read-only API for tiles such as Homepage (days since the last stop, price, litres).
 - ✅ **Export:** a vehicle's stops as CSV for a spreadsheet, and all your data as a JSON backup.

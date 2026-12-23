@@ -6,13 +6,14 @@
 //! - Periods are local dates, as entered on the stops. Only the client knows the
 //!   user's date, so it sends `today`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::{
     Json,
     extract::{Query, State, rejection::QueryRejection},
 };
 use gefuel_calc::{StopConsumption, period_summary, sort_stops};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
 use utoipa::{IntoParams, ToSchema};
@@ -21,7 +22,7 @@ use uuid::Uuid;
 use crate::{
     access::vehicle::{Read, VehicleAccess},
     api::{
-        fuel_stops::{FuelStopResponse, as_entered, consumptions, money},
+        fuel_stops::{Filter, FuelStopResponse, as_entered, consumptions, money},
         vehicles::{date_text, decimal_text, earliest_date, parse_date},
     },
     db::{self, fuel_stops::StopFacts},
@@ -255,30 +256,66 @@ pub async fn summary(
     }))
 }
 
-/// Number of stops and amount paid of every month with a stop, newest first.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MonthsQuery {
+    /// As for the list of stops.
+    #[param(value_type = Option<u32>, minimum = 1886, maximum = 9999)]
+    pub year: Option<String>,
+    /// As for the list of stops.
+    pub q: Option<String>,
+}
+
+/// Number of stops and amount paid of every month with a stop, newest first. With `year`
+/// and `q` only the stops that the list then shows count, so a month never says more than the
+/// rows below it.
 #[utoipa::path(
     get,
     path = "/vehicles/{vehicle_id}/fuel-stops/months",
     tag = "fuel-stops",
-    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle"), MonthsQuery),
     responses(
         (status = 200, description = "The months", body = Vec<MonthResponse>),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn months(
     State(state): State<AppState>,
     access: VehicleAccess<Read>,
+    query: Result<Query<MonthsQuery>, QueryRejection>,
 ) -> Result<Json<Vec<MonthResponse>>, ApiError> {
-    let months = db::fuel_stops::months(&state.pool, &access).await?;
+    let Query(query) = query.map_err(|_| ApiError::field("q", "invalid"))?;
+    let filter = Filter::parse(query.year.as_deref(), query.q.as_deref())?;
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?;
+    let currency = db::fuel_stops::vehicle_currency(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+    let stops = filter.apply(&mut tx, &access, &timeline).await?;
+    tx.commit().await?;
+    let mut months: BTreeMap<(i32, u8), (i64, Decimal)> = BTreeMap::new();
+    for stop in stops {
+        let date = stop.local_date;
+        let month = months
+            .entry((date.year(), date.month().into()))
+            .or_default();
+        month.0 += 1;
+        month.1 += stop.paid_total_vehicle;
+    }
     Ok(Json(
         months
             .into_iter()
-            .map(|month| MonthResponse {
-                paid_total: money(month.paid_total, &month.vehicle_currency),
-                month: month.month,
-                stop_count: month.stop_count,
+            .rev()
+            .map(|((year, month), (stop_count, paid_total))| MonthResponse {
+                month: format!("{year:04}-{month:02}"),
+                stop_count,
+                paid_total: money(paid_total, &currency),
             })
             .collect(),
     ))

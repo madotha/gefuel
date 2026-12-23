@@ -24,13 +24,15 @@
 		onsaved: (stop: FuelStop | null) => void | Promise<void>;
 		/** On this device again, waiting. */
 		onkept: (entry: OutboxEntry) => void | Promise<void>;
+		/** In the sheet of the desktop, "Cancel" stands next to the save button. */
+		oncancel?: () => void;
 	}
 
-	let { entry, vehicles, onsaved, onkept }: Props = $props();
+	let { entry, vehicles, onsaved, onkept, oncancel }: Props = $props();
 
 	/** As it is in the outbox. */
 	let current = $state.raw(untrack(() => entry));
-	let id = untrack(() => entry.id);
+	let id = $state(untrack(() => entry.id));
 	const start = untrack(() => valuesOfBody(entry.body, entry.vehicle_currency));
 	let values = $state({ ...start });
 	const own = $derived(vehicles.filter(canLog));
@@ -180,6 +182,8 @@
 	{vehicle}
 	exactAt={current.body.occurred_at}
 	onsend={send}
+	stopId={id}
+	{oncancel}
 	before={vehicleChoice}
 	{choices}
 />

@@ -1,6 +1,13 @@
 import type { Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
-import { expectHome, firstRunToTotpStep, openMore, skipVehicle } from './totp-flow.ts';
+import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
+import {
+	expectHome,
+	expectMore,
+	firstRunToTotpStep,
+	moreList,
+	openMore,
+	skipVehicle
+} from './totp-flow.ts';
 
 /**
  * The page with links to fuel price services. The providers' sites are never loaded: every address is answered by a
@@ -88,7 +95,9 @@ test('the entries, the country, France without a link, back navigation, both lan
 
 	// "More" names the country; the page says why it was picked.
 	await openMore(page);
-	const cell = page.getByRole('link', { name: new RegExp(`^${nearby}`) });
+	const cell = isDesktop(page)
+		? moreList(page).getByRole('link', { name: /^Spritpreise/ })
+		: page.getByRole('link', { name: new RegExp(`^${nearby}`) });
 	await expect(cell).toContainText('Schweiz');
 	await cell.click();
 	await expect(heading(page, 'Spritpreise')).toBeVisible();
@@ -107,13 +116,14 @@ test('the entries, the country, France without a link, back navigation, both lan
 	await expect(main(page)).toContainText('Gefuel ist mit keinem dieser Anbieter verbunden');
 	await checkPage(page);
 
-	// Back leads to "More", the phone's way back too.
-	await page.getByRole('button', { name: 'Mehr', exact: true }).click();
-	await expect(heading(page, 'Mehr')).toBeVisible();
+	// Back leads to "More", the phone's way back too. On the desktop the list stands there in place of the button.
+	if (isDesktop(page)) await page.goBack();
+	else await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+	await expectMore(page);
 	await page.goForward();
 	await expect(heading(page, 'Spritpreise')).toBeVisible();
 	await page.goBack();
-	await expect(heading(page, 'Mehr')).toBeVisible();
+	await expectMore(page);
 	await cell.click();
 	await expect(heading(page, 'Spritpreise')).toBeVisible();
 

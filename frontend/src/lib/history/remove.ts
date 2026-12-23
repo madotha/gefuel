@@ -7,7 +7,7 @@ import { neighboursText } from '#lib/stops/answers.ts';
 import { toast } from '#lib/toast.svelte.ts';
 import { stopHistory } from './history.svelte.ts';
 
-const UNDO_MS = 10_000;
+export const UNDO_MS = 10_000;
 
 /** What every page shows about stops is loaded again: the history here, the rest through their load functions. */
 export async function reloadStops(): Promise<void> {

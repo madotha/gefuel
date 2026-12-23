@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentTab, hasNavigation } from './shell.ts';
+import { currentTab, hasNavigation, isSection } from './shell.ts';
 
 describe('navigation of the app shell', () => {
 	it('shows on the tabs and the pages below them', () => {
@@ -12,8 +12,10 @@ describe('navigation of the app shell', () => {
 			'/vehicles',
 			'/vehicles/0190f5d4',
 			'/settings',
+			'/settings/export',
 			'/prices',
 			'/about',
+			'/install',
 			'/admin'
 		]) {
 			expect(hasNavigation(path, true), path).toBe(true);
@@ -32,6 +34,31 @@ describe('navigation of the app shell', () => {
 		]) {
 			expect(hasNavigation(path, true), path).toBe(false);
 		}
+	});
+
+	it('stands beside the forms on the desktop, not beside the pages before the app starts', () => {
+		for (const path of ['/add', '/vehicles/new']) {
+			expect(hasNavigation(path, true, true), path).toBe(true);
+			expect(hasNavigation(path, false, true), path).toBe(false);
+		}
+		for (const path of ['/login', '/setup', '/password', '/invite', '/unknown']) {
+			expect(hasNavigation(path, true, true), path).toBe(false);
+		}
+	});
+
+	it('knows the sections of "More"', () => {
+		for (const path of [
+			'/more',
+			'/vehicles',
+			'/prices',
+			'/settings',
+			'/settings/export',
+			'/install',
+			'/about'
+		])
+			expect(isSection(path), path).toBe(true);
+		for (const path of ['/', '/admin', '/vehicles/new', '/vehicles/0190f5d4', '/add'])
+			expect(isSection(path), path).toBe(false);
 	});
 
 	it('never shows without an account', () => {

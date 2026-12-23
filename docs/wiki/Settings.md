@@ -99,6 +99,6 @@ logo, see [NOTICE](https://github.com/madotha/gefuel/blob/main/NOTICE).
 
 ## Settings in the app
 
-Admins find these under "More", "Administration": who may invite new people, the two ways to share a vehicle, and the page with
-links to fuel prices. With single sign-on, "Settings" also has who may sign in with a password. The instance's name, language and
-currency are asked once, when the first admin sets it up.
+Admins find these under "More", "Administration": the instance's name, default language and default currency (asked for when the
+first admin sets it up), who may invite new people, the two ways to share a vehicle, and the page with
+links to fuel prices. With single sign-on also who may sign in with a password.

@@ -1,0 +1,60 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import type { Vehicle } from '#lib/api/client.ts';
+	import { closeStop } from '#lib/history/open.ts';
+	import { leaveThen } from '#lib/leave.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { isAdding } from '#lib/stops/adding.svelte.ts';
+	import { toast } from '#lib/toast.svelte.ts';
+	import { Sidebar, type Tab } from '#lib/ui/index.ts';
+	import { vehiclePick } from './pick.svelte.ts';
+	import { activeVehicle, canLog, sidebarVehicle } from './vehicles.ts';
+
+	/** The navigation of the desktop, with the vehicles as the switcher: one click shows another one. */
+	interface Props {
+		tabs: Tab[];
+		vehicles: Vehicle[] | null;
+		defaultId: string | null | undefined;
+	}
+
+	let { tabs, vehicles, defaultId }: Props = $props();
+
+	const active = $derived(activeVehicle(vehicles, defaultId));
+
+	/** What is open beside the page closes first; the form for a new stop goes along to the other vehicle. */
+	function choose(id: string) {
+		if (isAdding() || id === active?.id) void pick(id);
+		else leaveThen(() => void pick(id));
+	}
+
+	async function pick(id: string) {
+		const another = id !== active?.id;
+		if (another) {
+			const problem = await vehiclePick.choose(id);
+			if (problem !== null) {
+				toast.show({ text: problem });
+				return;
+			}
+		}
+		if (isAdding()) return;
+		// A page about one vehicle, or about one of its stops, would still show the one before.
+		if (page.route.id === '/vehicles/[id]' && page.params.id !== id)
+			await goto(resolve('/vehicles/[id]', { id }));
+		else if (page.route.id === '/history/[id]' && another) closeStop();
+	}
+</script>
+
+<Sidebar
+	label={m.nav_label()}
+	appName={m.app_name()}
+	{tabs}
+	vehicles={(vehicles ?? []).map((vehicle) => sidebarVehicle(vehicle, defaultId))}
+	activeId={active?.id ?? null}
+	busy={vehiclePick.busy}
+	onpick={choose}
+	texts={{ vehicles: m.vehicles_title(), addVehicle: m.vehicle_add() }}
+	addVehicleHref={resolve('/vehicles/new')}
+	add={{ label: m.nav_add(), href: canLog(active) ? resolve('/add') : null }}
+/>

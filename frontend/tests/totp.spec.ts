@@ -61,7 +61,6 @@ test('TOTP: set up in the wizard, then sign in with a code; wrong and replayed c
 
 	// The settings say so.
 	await openFromMore(page, 'Einstellungen');
-	await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
 	await expect(page.getByText('Ein', { exact: true })).toBeVisible();
 	await expect(page.getByText('10', { exact: true })).toBeVisible();
 	await checkPage(page);

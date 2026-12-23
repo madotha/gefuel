@@ -7,15 +7,20 @@
 #   always on  sizes on which the short check (./dev ci) runs it whatever changed: the core.
 #              A dash: only when a line below selects it, or in the full check.
 test about          browser-1  -
+test admin          browser-2  -
 test add-stop       browser-2  phone-small
 test dashboard      browser-1  -
+test desktop        browser-3  desktop
 test export         browser-1  -
 test flow           browser-2  phone-small desktop
 test flow-en        browser-3  -
 test history        browser-3  -
+test history-table  browser-2  desktop
+test history-select browser-3  desktop
 test invitations    browser-3  phone-small
 test login          browser-1  phone-small
 test offline        browser-3  -
+test news           browser-3  -
 test oidc           browser-1  phone-small
 test oidc-invite    browser-3  -
 test oidc-sharing   browser-2  -
@@ -49,7 +54,7 @@ when frontend/src/lib/offline/* : offline add-stop history dashboard stations ve
 when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop offline stations history dashboard
 when frontend/src/routes/add/* : add-stop offline stations vehicles shell
 when frontend/src/lib/history/* frontend/src/routes/history/* : history offline stations shell
-when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles
+when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles news
 when frontend/src/routes/stats/* : shell theme
 when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop offline stations history dashboard sharing
 when backend/crates/gefuel/src/api/summary.rs : dashboard
@@ -79,10 +84,15 @@ when frontend/src/lib/export/* backend/crates/gefuel/src/api/export.rs backend/c
 
 # The rest
 when frontend/src/routes/settings/* : totp-settings totp-recovery oidc vehicles shell export
-when frontend/src/routes/admin/* : invitations oidc-invite sharing oidc-sharing prices shell
+# "More" on the desktop and the table of users: the core runs their test.
+when frontend/src/lib/more/* : desktop
+when frontend/src/lib/admin/* : admin desktop
+when frontend/src/routes/admin/* : admin invitations oidc-invite sharing oidc-sharing prices shell
 when frontend/src/lib/about/* frontend/src/routes/about/* : about login invitations
 when frontend/src/routes/more/* : about offline shell theme prices history sharing
 when frontend/src/lib/appearance/* : theme pwa
 when frontend/src/lib/prices/* frontend/src/routes/prices/* : prices dashboard
-when frontend/src/lib/pwa/* : pwa offline
+when frontend/src/lib/pwa/* : pwa offline news
+when frontend/src/lib/news/* : news about
+when frontend/src/routes/install/* : news
 when frontend/tests/limits.ts : sharing oidc-sharing

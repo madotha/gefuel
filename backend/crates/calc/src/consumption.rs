@@ -10,12 +10,14 @@
 //! | `period_summary`    | `periodSummary`    | Totals and averages for a range of local dates           |
 //! | `per_100_km`        | `per100Km`         | `amount / distance x 100`, 2 decimals                    |
 //! | `stop_after_gap`    | (server only)      | The stop to mark when deleting one distorts consumption  |
+//! | `stops_after_gaps`  | (server only)      | The same for several stops deleted together              |
+//! | `flags_after_restore` | (server only)    | Which of those marks a restore takes back                |
 //!
 //! Every function takes the vehicle's stops (not deleted) in any order and sorts them itself, so
 //! the order they come in never changes a result. Sums (litres, km, money) are exact; only
 //! the values per 100 km are rounded, once, to 2 decimals (half away from zero).
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::BTreeSet};
 
 use rust_decimal::Decimal;
 use time::{Date, OffsetDateTime};
@@ -221,36 +223,135 @@ pub fn stop_consumptions<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<
         .collect()
 }
 
-/// The stop right after `deleted`, if deleting that stop would distort the consumption:
-/// the segment that then runs across its place would count, but without its litres.
-/// Flagged `missed_previous`, the returned stop voids exactly that segment.
+/// The stops from one anchor to the next (the end included), as they lie around stops that
+/// are missing.
+struct Stretch<'a, Id> {
+    stops: Vec<&'a ConsumptionStop<Id>>,
+    /// Those of `stops` with a missing stop right before them.
+    after_gap: Vec<&'a ConsumptionStop<Id>>,
+    /// A missing stop lies in it, also after the last of its stops.
+    has_gap: bool,
+    /// It counts unless one of its stops is flagged: it has a start, and its distance is
+    /// positive or not known yet.
+    runs: bool,
+}
+
+/// Every stretch of `stops`, oldest first: the one before the first anchor (it has no start), the
+/// segments, and the one that is still open. `missing` are not among `stops`.
+fn stretches<'a, Id: Ord>(
+    stops: &'a [ConsumptionStop<Id>],
+    missing: &'a [ConsumptionStop<Id>],
+) -> Vec<Stretch<'a, Id>> {
+    let mut all: Vec<(&ConsumptionStop<Id>, bool)> = stops
+        .iter()
+        .map(|stop| (stop, false))
+        .chain(missing.iter().map(|stop| (stop, true)))
+        .collect();
+    all.sort_by(|(a, _), (b, _)| stop_order(a, b));
+    let begin = |has_start| Stretch {
+        stops: Vec::new(),
+        after_gap: Vec::new(),
+        has_gap: false,
+        runs: has_start,
+    };
+    let mut result = Vec::new();
+    let mut start: Option<Decimal> = None;
+    let mut stretch = begin(false);
+    let mut gap = false;
+    for (stop, is_missing) in all {
+        if is_missing {
+            gap = true;
+            stretch.has_gap = true;
+            continue;
+        }
+        stretch.stops.push(stop);
+        if std::mem::take(&mut gap) {
+            stretch.after_gap.push(stop);
+        }
+        if let Some(odometer) = stop.odometer_km.filter(|_| stop.is_full) {
+            stretch.runs = start.is_some_and(|start| odometer > start);
+            start = Some(odometer);
+            result.push(std::mem::replace(&mut stretch, begin(true)));
+        }
+    }
+    result.push(stretch);
+    result
+}
+
+/// The stops to flag when all of `deleted` are deleted at once, oldest first: where a segment then
+/// runs across the place of deleted stops and would count without their litres, every stop
+/// right after such a place. Deleted stops next to each other are one place. Flagged
+/// `missed_previous`, the returned stops void exactly those segments.
 ///
-/// `None`: nothing gets distorted. No anchor before it (no segment runs there), no stop
-/// after it (nothing to flag yet), or the segment is void without it anyway. A segment
-/// still open at the end counts: it closes with the next anchor. Also `None` when
-/// `deleted` is not among the stops.
+/// Nothing gets distorted where no anchor is left before the place (no segment runs there), no
+/// stop after it (nothing to flag yet), or the segment is void without the deleted stops
+/// anyway. A segment still open at the end counts: it closes with the next anchor. IDs that are
+/// not among the stops are ignored.
+#[must_use]
+pub fn stops_after_gaps<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>], deleted: &[Id]) -> Vec<Id> {
+    let deleted: BTreeSet<&Id> = deleted.iter().collect();
+    let (missing, left): (Vec<_>, Vec<_>) = stops
+        .iter()
+        .cloned()
+        .partition(|stop| deleted.contains(&stop.id));
+    stretches(&left, &missing)
+        .iter()
+        .filter(|stretch| stretch.runs && !stretch.stops.iter().any(|stop| stop.missed_previous))
+        .flat_map(|stretch| stretch.after_gap.iter().map(|stop| stop.id.clone()))
+        .collect()
+}
+
+/// [`stops_after_gaps`] for one stop: the stop to flag, if any.
 #[must_use]
 pub fn stop_after_gap<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>], deleted: &Id) -> Option<Id> {
-    let sorted = sort_stops(stops);
-    let place = sorted.iter().position(|stop| stop.id == *deleted)?;
-    let (before, after) = (&sorted[..place], &sorted[place + 1..]);
-    let next = after.first()?;
-    let start = before.iter().rposition(|stop| stop.is_anchor())?;
-    let end = after.iter().position(|stop| stop.is_anchor());
-    // The segment without the deleted stop: after `start`, up to and including `end`.
-    let rest = &after[..end.map_or(after.len(), |end| end + 1)];
-    if before[start + 1..]
-        .iter()
-        .chain(rest)
-        .any(|stop| stop.missed_previous)
-    {
-        return None;
+    stops_after_gaps(stops, std::slice::from_ref(deleted)).pop()
+}
+
+/// What happens to the flags of a deletion when some of its stops are restored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagChanges<Id> {
+    /// Flags to take back.
+    pub take_back: Vec<Id>,
+    /// Restored stops to flag, because the flag that stood for a stop still missing before them
+    /// does not lie in the same segment any more.
+    pub set: Vec<Id>,
+}
+
+/// The flags after a restore. `stops`: all stops as they are now, `restored` among them; `missing`:
+/// the stops of the same deletion that are still deleted; `flagged`: the stops that still
+/// have the flag which that deletion set.
+///
+/// A flag goes as soon as no stop of the deletion is missing in its segment. When a restored full
+/// stop splits a segment, it can leave a missing stop on the side without the flag: then the
+/// restored stop after the missing one gets one. Nothing is flagged when the deletion set no
+/// flag that is still there (the user said that nothing is missing, or changed those stops since).
+#[must_use]
+pub fn flags_after_restore<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    missing: &[ConsumptionStop<Id>],
+    flagged: &[Id],
+    restored: &[Id],
+) -> FlagChanges<Id> {
+    let mut changes = FlagChanges {
+        take_back: Vec::new(),
+        set: Vec::new(),
+    };
+    if flagged.is_empty() {
+        return changes;
     }
-    // Both are anchors, so both odometers are known.
-    if end.is_some_and(|end| after[end].odometer_km <= before[start].odometer_km) {
-        return None;
+    for stretch in stretches(stops, missing) {
+        if !stretch.has_gap {
+            let ours = stretch.stops.iter().filter(|s| flagged.contains(&s.id));
+            changes.take_back.extend(ours.map(|s| s.id.clone()));
+        } else if stretch.runs && !stretch.stops.iter().any(|s| s.missed_previous) {
+            let back = stretch
+                .after_gap
+                .iter()
+                .filter(|s| restored.contains(&s.id));
+            changes.set.extend(back.map(|s| s.id.clone()));
+        }
     }
-    Some(next.id.clone())
+    changes
 }
 
 fn in_range(date: Date, from: Option<Date>, to: Option<Date>) -> bool {

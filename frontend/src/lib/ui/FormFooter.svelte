@@ -11,13 +11,15 @@
 	interface Props {
 		/** The value calculated from what was typed. */
 		main: Computed;
+		/** Between the two, while there is one. */
+		middle?: Computed;
 		/** A second one at the end of the line. */
 		side?: Computed;
 		/** The save button: `light`, `large`. */
 		children: Snippet;
 	}
 
-	let { main, side, children }: Props = $props();
+	let { main, middle, side, children }: Props = $props();
 
 	const LOW_WINDOW = 500;
 	/** The largest part of the visible window the footer may take. */
@@ -43,8 +45,10 @@
 		const start = Math.min(
 			...[field, label ?? field].map((part) => part.getBoundingClientRect().top)
 		);
-		const by = Math.min(hidden, start - top);
-		if (by > 0) window.scrollBy(0, by);
+		// In a sheet that scrolls by itself, its own edge counts.
+		const sheet = footer.closest('dialog');
+		const by = Math.min(hidden, start - (sheet ? sheet.getBoundingClientRect().top + 8 : top));
+		if (by > 0) (sheet ?? window).scrollBy(0, by);
 	}
 
 	onMount(() => {
@@ -58,7 +62,8 @@
 			const viewport = currentViewport();
 			const opened = keyboardOpen(viewport) && !compact;
 			compact = keyboardOpen(viewport) || viewport.visualHeight < LOW_WINDOW;
-			footer.style.bottom = `${keyboardInset(viewport)}px`;
+			// A sheet stands on the keyboard itself.
+			footer.style.bottom = footer.closest('dialog') ? '' : `${keyboardInset(viewport)}px`;
 			if (opened) later();
 			void tick().then(() => (loose = footer.offsetHeight > viewport.visualHeight * MOST));
 		};
@@ -86,7 +91,7 @@
 	class={['glass glass-footer footer', compact && 'compact', loose && 'loose']}
 >
 	<div class="inner">
-		<div class="values" role="status">
+		<div class={['values', { three: middle !== undefined }]} role="status">
 			<div>
 				<span class="label">{main.label}</span>
 				<span class="number total">
@@ -94,6 +99,15 @@
 					{#if main.unit}<span class="unit">{main.unit}</span>{/if}
 				</span>
 			</div>
+			{#if middle}
+				<div class="middle">
+					<span class="label">{middle.label}</span>
+					<span class="number second">
+						{middle.value}
+						{#if middle.unit}<span class="unit">{middle.unit}</span>{/if}
+					</span>
+				</div>
+			{/if}
 			{#if side}
 				<div class="side">
 					<span class="label">{side.label}</span>
@@ -104,7 +118,7 @@
 				</div>
 			{/if}
 		</div>
-		{@render children()}
+		<div class="buttons">{@render children()}</div>
 	</div>
 </div>
 
@@ -133,8 +147,18 @@
 	.loose {
 		position: static;
 	}
-	.inner > :global(button) {
+	.buttons {
+		display: flex;
+		gap: var(--space-3);
+	}
+	.buttons > :global(button) {
 		padding-inline: var(--space-3);
+	}
+	/* "Cancel" beside the save button. */
+	.buttons > :global(button:not(:only-child, :last-child)) {
+		flex: none;
+		width: auto;
+		padding-inline: var(--space-4);
 	}
 	/* With the keyboard: one line, the values small next to the button. */
 	.compact {
@@ -166,7 +190,10 @@
 	.compact .unit {
 		font-size: var(--text-caption);
 	}
-	.compact .inner > :global(button) {
+	.compact .buttons {
+		flex: 0 1 auto;
+	}
+	.compact .buttons > :global(button) {
 		flex: 0 1 auto;
 		width: auto;
 		min-height: var(--tap);
@@ -205,5 +232,69 @@
 		font-weight: 700;
 		letter-spacing: 0;
 		color: var(--on-hero-secondary);
+	}
+	/* With a third value in between all three stand on one line, also on a narrow phone, and so do their labels. */
+	.three {
+		align-items: flex-start;
+		gap: 0 var(--space-3);
+	}
+	.three .total {
+		font-size: min(1.625rem, 7vw);
+		line-height: 1.2;
+	}
+	.three .second {
+		font-size: min(1.25rem, 5.4vw);
+	}
+	.three .unit {
+		font-size: var(--text-caption);
+	}
+	/* Beside the button on the keyboard there is room for two. */
+	.compact .middle {
+		display: none;
+	}
+	:global(dialog) .footer {
+		margin-bottom: calc(-1 * (var(--space-3) + var(--safe-bottom)));
+	}
+	/* In a sheet of the desktop: a card at its lower edge, and the values next to each other from the start. */
+	@media (min-width: 1100px) {
+		:global(dialog) .footer {
+			bottom: 0.625rem;
+			margin: auto -0.75rem -0.625rem;
+			padding: 0.875rem 1rem 1rem;
+			border: 1px solid var(--edge-footer);
+			border-radius: 1.375rem;
+		}
+		/* What scrolls by does not come out again below the card. */
+		:global(dialog) .footer::after {
+			content: '';
+			position: absolute;
+			inset: calc(100% + 1px) 0 auto;
+			height: 0.625rem;
+			background: var(--glass-sheet-solid);
+		}
+		:global(dialog) .values {
+			justify-content: flex-start;
+			gap: 0 0.875rem;
+		}
+		:global(dialog) .side {
+			margin-inline-start: 0;
+			text-align: start;
+		}
+		:global(dialog) .values > div + div {
+			padding-inline-start: 0.875rem;
+			border-inline-start: 1px solid var(--hero-divider);
+		}
+		:global(dialog) .values .number {
+			font-size: 1.1875rem;
+			line-height: 1.4;
+			white-space: nowrap;
+		}
+		:global(dialog) .values .side .number {
+			font-size: 1.375rem;
+			line-height: 1.2;
+		}
+		:global(dialog) .unit {
+			font-size: var(--text-caption);
+		}
 	}
 </style>

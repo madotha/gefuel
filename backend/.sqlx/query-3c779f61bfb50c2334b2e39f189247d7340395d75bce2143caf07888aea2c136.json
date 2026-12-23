@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id FROM fuel_stops s, name_search_key($2) AS k(key)\n         WHERE s.vehicle_id = $1 AND s.deleted_at IS NULL AND k.key <> ''\n           AND (strpos(name_search_key(s.station_name), k.key) > 0\n                OR strpos(name_search_key(s.note), k.key) > 0\n                OR EXISTS (SELECT 1 FROM unnest(s.tags) AS t(tag)\n                           WHERE strpos(name_search_key(t.tag), k.key) > 0))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3c779f61bfb50c2334b2e39f189247d7340395d75bce2143caf07888aea2c136"
+}

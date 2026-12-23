@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import Dashboard from '#lib/dashboard/Dashboard.svelte';
+	import Extras from '#lib/dashboard/Extras.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
@@ -11,17 +12,23 @@
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
-	import { Button, EmptyState, Notice, TopBar } from '#lib/ui/index.ts';
+	import { Button, desktop, EmptyState, Notice, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
 	const notice = vehicleNotice.take();
 	const vehicle = $derived(activeVehicle(data.vehicles, data.me?.default_vehicle_id));
+	const priced = $derived(data.vehicles !== null && data.me !== null && pricesEnabled(data.me));
+	/** Seen on one of the vehicles since the page opened. */
+	let hasStop = $state(false);
+	// On the desktop the prices stand beside the last stops, with what belongs to the vehicle.
+	const pricesInside = $derived(desktop.current && vehicle !== null);
 </script>
 
 <!-- Without an account (server not reachable) the layout says what is wrong. -->
 {#if data.me}
-	<main class="page">
+	{#snippet prices()}<PricesRow currency={vehicle?.currency} />{/snippet}
+	<main class="page wide">
 		<TopBar title={m.home_title()}>
 			{#snippet leading()}
 				<VehicleSwitcher vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
@@ -56,12 +63,21 @@
 					{/snippet}
 				</EmptyState>
 			{:else}
-				{#key vehicle.id}<Dashboard {vehicle} />{/key}
+				{#key vehicle.id}<Dashboard
+						{vehicle}
+						onstops={() => (hasStop = true)}
+						prices={priced && pricesInside ? prices : undefined}
+					/>{/key}
 			{/if}
 			<!-- Under every state, also without a vehicle or a stop: it needs neither, and it is there from the first frame. -->
-			{#if data.vehicles !== null && pricesEnabled(data.me)}<PricesRow
-					currency={vehicle?.currency}
-				/>{/if}
+			{#if priced && !pricesInside}{@render prices()}{/if}
+			<!-- Last, so nothing moves when it comes. -->
+			<Extras
+				me={data.me}
+				offline={data.offline}
+				notice={notice !== '' || lastLogin.failedCodeAttempts > 0}
+				{hasStop}
+			/>
 		</div>
 	</main>
 {/if}

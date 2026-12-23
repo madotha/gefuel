@@ -18,6 +18,9 @@ import {
 // by hash (style-src-attr with 'unsafe-hashes') or SvelteKit stops using the attribute.
 const KNOWN_STYLE_VIOLATION =
 	/^(Applying inline style violates the following Content Security Policy|CSP violation: style-src-attr blocked inline)/;
+// Firefox names the hash of what it refused: this one is the announcer's style, any other still fails the test.
+const KNOWN_IN_FIREFOX =
+	/blocked an inline style \(style-src-attr\).*'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo='/;
 
 // WebKit: a test that opens the next page while SvelteKit still loads a style sheet or a script
 // cancels that load, and WebKit reports it as failed, in the console or as an uncaught exception.
@@ -43,6 +46,7 @@ export class Guard {
 			const text = message.text();
 			// Known, see KNOWN_STYLE_VIOLATION below.
 			if (KNOWN_STYLE_VIOLATION.test(text)) return;
+			if (browserName === 'firefox' && KNOWN_IN_FIREFOX.test(text)) return;
 			// WebKit under Playwright: the inspector injects its own inline style sheet, which
 			// the CSP refuses.
 			// The same violation arrives as event; WebKit reports no source for it. An inline <style>
@@ -135,6 +139,17 @@ export const test = base.extend<{ guard: Guard }>({
 
 export { expect };
 
+/** From 1100 px the app has the sidebar, "More" beside its sections, and sheets at the right edge. */
+export const isDesktop = (page: Page): boolean => (page.viewportSize()?.width ?? 0) >= 1100;
+
+/**
+ * For a test about the phone layout that also runs in the desktop's browser: the widest window that still has it. The same
+ * things on the desktop: tests/desktop.spec.ts.
+ */
+export async function phoneLayout(page: Page): Promise<void> {
+	if (isDesktop(page)) await page.setViewportSize({ width: 1099, height: 800 });
+}
+
 const TAP_MINIMUM = 44;
 
 /** Every visible interactive element must be at least 44 x 44 px (rounding tolerance 0.5). */
@@ -180,13 +195,16 @@ export async function expectTapTargets(page: Page): Promise<void> {
 	expect(small, `interactive elements smaller than ${TAP_MINIMUM} x ${TAP_MINIMUM} px`).toEqual([]);
 }
 
+const animationsDone = (page: Page) =>
+	page.evaluate(() =>
+		Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
+	);
+
 /** axe on the current page: no serious or critical findings. */
 export async function expectAccessible(page: Page): Promise<void> {
 	// While something fades in, its colours are not the ones people read: wait until it stands.
 	// An animation that never ends would be a reason to look, so it runs into the test's timeout.
-	await page.evaluate(() =>
-		Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
-	);
+	await animationsDone(page);
 	const results = await new AxeBuilder({ page })
 		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
 		.analyze();
@@ -206,6 +224,10 @@ export async function expectAccessible(page: Page): Promise<void> {
 
 /** Nothing is wider than the window. */
 export async function expectNoOverflow(page: Page, what: string): Promise<void> {
+	// Right after the window became narrower the sidebar is still about to go.
+	if (!isDesktop(page)) await expect(page.locator('nav .places')).toHaveCount(0);
+	// A sheet slides in: until it stands, it lies partly outside the window.
+	await animationsDone(page);
 	const wide = await page.evaluate(() => {
 		const width = document.documentElement.clientWidth;
 		const found = [...document.querySelectorAll('body *')]

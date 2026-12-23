@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { FuelStop, Vehicle } from '#lib/api/client.ts';
 	import type { OutboxEntry } from '#lib/offline/store.ts';
 	import { keptText } from '#lib/offline/texts.ts';
+	import { openAddOver } from '#lib/stops/adding.svelte.ts';
 	import AddStop from '#lib/stops/AddStop.svelte';
 	import { savedText } from '#lib/stops/answers.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
@@ -13,11 +15,23 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo } from '#lib/nav.ts';
 	import { toast } from '#lib/toast.svelte.ts';
-	import { Button, Notice, TopBar } from '#lib/ui/index.ts';
+	import { Button, desktop, Notice, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
 	const back = backTo('/');
+
+	// On the desktop the form is a sheet over a page. Opened by its address there is none yet: the dashboard. A window that
+	// gets wider later keeps the page, and what is typed on it.
+	const sheet = desktop.current;
+	onMount(() => {
+		if (!sheet) return;
+		// Without a vehicle the dashboard says what to do.
+		const open = data.vehicles?.length !== 0;
+		const load = () => goto(resolve('/'), { replace: true });
+		void (open ? openAddOver(load) : load());
+	});
+
 	const vehicle = $derived(activeVehicle(data.vehicles, data.me?.default_vehicle_id));
 
 	// The vehicle can disappear while the form is open (deleted, no longer shared): the form stays, with what is typed.
@@ -46,7 +60,7 @@
 	<VehicleSwitcher vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 {/snippet}
 
-{#if data.me}
+{#if data.me && !sheet}
 	<main class="page">
 		<!-- The vehicle stays in view: a stop must not end up on the wrong one. -->
 		<TopBar

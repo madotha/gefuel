@@ -2,6 +2,7 @@ import type { FuelType, Plate, Vehicle, VehicleKind } from '#lib/api/client.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { IconName } from '#lib/ui/icons.ts';
 import type { PlateSummary } from '#lib/ui/PlateBadge.svelte';
+import type { SidebarVehicle } from '#lib/ui/Sidebar.svelte';
 import type { VehicleChoice } from '#lib/ui/VehicleSheet.svelte';
 
 /**
@@ -99,5 +100,32 @@ export function vehicleChoice(
 		detail: parts.join(' · '),
 		plate: plateSummary(vehicle.plates),
 		badge: roleName(vehicle.role)
+	};
+}
+
+/** A vehicle in the sidebar, where there is room for two short lines: the role counts more than "default". */
+export function sidebarVehicle(
+	vehicle: Vehicle,
+	defaultId: string | null | undefined
+): SidebarVehicle {
+	const second =
+		roleName(vehicle.role) ?? (vehicle.id === defaultId ? m.vehicle_default() : m.vehicle_own());
+	return {
+		id: vehicle.id,
+		name: vehicle.name,
+		icon: vehicleIcon(vehicle.vehicle_kind),
+		detail: `${fuelName(vehicle.fuel_type, vehicle.fuel_type_other)} · ${second}`,
+		plate: plateSummary(vehicle.plates)
+	};
+}
+
+/** A vehicle in the wide list: the type stands in the line, "default" or the role in a pill. */
+export function vehicleRow(vehicle: Vehicle, defaultId: string | null | undefined) {
+	const choice = vehicleChoice(vehicle, null);
+	return {
+		...choice,
+		detail: `${vehicleKindName(vehicle.vehicle_kind)} · ${choice.detail}`,
+		isDefault: vehicle.id === defaultId,
+		readOnly: vehicle.role === 'read_only'
 	};
 }

@@ -17,9 +17,9 @@ pub mod odometer;
 pub mod pricing;
 
 pub use consumption::{
-    ConsumptionStop, PER_100_KM_DECIMALS, PeriodSummary, Segment, StopConsumption, StopResult,
-    per_100_km, period_summary, segments, sort_stops, stop_after_gap, stop_consumptions,
-    stop_order,
+    ConsumptionStop, FlagChanges, PER_100_KM_DECIMALS, PeriodSummary, Segment, StopConsumption,
+    StopResult, flags_after_restore, per_100_km, period_summary, segments, sort_stops,
+    stop_after_gap, stop_consumptions, stop_order, stops_after_gaps,
 };
 pub use fx::{
     EurRate, FX_RATE_DECIMALS, Fx, FxSource, MAX_RATE_AGE_DAYS, convert_to_vehicle, cross_rate,

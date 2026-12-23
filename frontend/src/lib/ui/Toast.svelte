@@ -24,7 +24,7 @@
 			return;
 		}
 		if (left.message !== shown) left = { message: shown, ms: shown.ms ?? 6000 };
-		if (hovered || focused) return;
+		if (hovered || focused || left.ms === Infinity) return;
 		const since = performance.now();
 		const timer = setTimeout(() => onclose(shown), left.ms);
 		return () => {

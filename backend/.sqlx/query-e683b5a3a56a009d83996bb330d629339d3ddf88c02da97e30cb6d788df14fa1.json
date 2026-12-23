@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET news_seen = $2\n         WHERE id = $1 AND (news_seen IS NULL\n             OR string_to_array(news_seen, '.')::int[] < string_to_array($2, '.')::int[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e683b5a3a56a009d83996bb330d629339d3ddf88c02da97e30cb6d788df14fa1"
+}

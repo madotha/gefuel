@@ -8,6 +8,52 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- A layout for the desktop, in windows from 1100 px:
+  - A sidebar with the four places, all vehicles and the button for a new fuel stop. One click on a vehicle shows it. Below 1280 px
+    the sidebar is a rail of icons, with the names as tooltips.
+  - The overview has a larger chart of the pump prices, the last three stops and who the vehicle is shared with.
+  - "More" shows its sections beside the open one, with the settings among them. Appearance, language and signing out are always
+    in view. The export is a section of its own (`/settings/export`), and the defaults for new vehicles stand under "Vehicles".
+  - The administration lists the users in a table; one opens beside it, and the table stays usable.
+  - What comes from the bottom on the phone comes from the right edge here.
+  - The history is a table with a search (station, tag, note) and the years. A fuel stop opens beside it, for reading and for
+    editing, and the arrow keys, Enter and Esc work. Search and year stay in the address.
+  - Several fuel stops at once: tick rows (Shift takes a range, Space ticks with the keyboard) or select all that match, then set
+    their station, export them as CSV or delete them, with undo. If something could not be done, a report says what, why and
+    what you can do. Whether a deletion distorts the consumption is asked once for all of them.
+  - The search and the years can be exported as CSV, too.
+  - A new fuel stop opens beside whatever page is shown, and you stay there after saving. Tab leads through the fields, Enter saves.
+- "What's new": after an update everyone sees the most important changes once, on the overview, and never over the form for a
+  stop. The list stays in "About Gefuel", with those of 0.5.0 and 0.4.0.
+- "Install as an app" under "More": the steps for iPhone and iPad, Android and the computer, your own device first, and "Install now"
+  where the browser offers it. A small card on the overview points to it on phones and tablets, from the second day and once there is
+  a fuel stop; "Not now" counts on all your devices.
+- Admins can change the instance's name, default language and default currency in the administration.
+- The form for a fuel stop shows the consumption while you type, as soon as it can be calculated.
+- API for the history as a table: the list of fuel stops can be filtered by year (`year`) and searched (`q`: station, note and
+  tags, ignoring case and accents), gives up to 200 stops per page (`limit`) and says how many stops, litres and how much
+  money match (`matching`) and which years there are (`years`). The month totals take the same filters.
+- API: `POST /vehicles/{vehicle_id}/fuel-stops/batch` deletes, restores or sets the station of up to 200 fuel stops at once, with
+  a result for every stop. The question whether a deletion distorts the consumption is asked once for all of them, and an
+  undo takes its marks back.
+- API: `POST /vehicles/{vehicle_id}/fuel-stops/gaps` says which stops a deletion of up to 5000 fuel stops would have to mark, and
+  changes nothing.
+- API: `POST /vehicles/{vehicle_id}/export.csv` exports chosen fuel stops as CSV.
+- API: `news_seen` in `GET /me` and `PATCH /me`, the release whose list of changes a person has already seen; `news_releases` in
+  `GET /me`, the releases that have a list.
+- API: `created_at` and `install_hint_closed_at` in `GET /me`, `install_hint_closed` in `PATCH /me`.
+
+### Changed
+
+- Who may sign in with a password (with single sign-on) is now under "Administration" and no longer in the admin's own settings,
+  on the phone too.
+- The job that deletes old deleted entries for good now writes one line to the log at its first run after every start, also
+  when there was nothing to delete, so that you can see that it runs.
+
 ## [0.5.1] - 2026-12-23
 
 ### Fixed

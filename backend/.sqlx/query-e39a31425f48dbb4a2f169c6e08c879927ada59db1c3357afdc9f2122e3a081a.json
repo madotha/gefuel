@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\"\n           FROM fuel_stops s\n           JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1\n           WHERE s.vehicle_id = $2 AND s.deleted_at IS NULL AND s.id = ANY($3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e39a31425f48dbb4a2f169c6e08c879927ada59db1c3357afdc9f2122e3a081a"
+}

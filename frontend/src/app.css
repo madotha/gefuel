@@ -113,6 +113,7 @@
 	--shadow-topbar:
 		0 1px 0 rgb(0 0 0 / 0.08), 0 10px 30px color-mix(in srgb, var(--hero-from) 10%, transparent);
 	--shadow-sheet: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 -12px 40px rgb(0 0 0 / 0.22);
+	--shadow-side: -12px 0 40px rgb(0 0 0 / 0.14); /* the sheet at the right edge */
 	--shadow-footer:
 		inset 0 1px 0 rgb(255 255 255 / 0.18),
 		0 -12px 32px color-mix(in srgb, var(--hero-from) 28%, transparent);
@@ -167,7 +168,9 @@
 	--tap: 44px; /* minimum size of anything tappable */
 	--button-large: 3.375rem;
 	--content-max: 40rem;
-	--nav-width: 0px; /* side navigation, from 1100 px */
+	--nav-width: 0px; /* the sidebar, from 1100 px */
+	--sheet-width: 420px; /* a sheet at the right edge, from 1100 px */
+	--sheet-room: 0px; /* what an open sheet beside the page takes of it */
 	--nav-bottom: 0px; /* room the tab bar needs at the end of a page */
 
 	--safe-top: env(safe-area-inset-top, 0px);
@@ -251,6 +254,7 @@
 	--shadow-tabbar: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -10px 30px rgb(0 0 0 / 0.5);
 	--shadow-topbar: 0 10px 30px rgb(0 0 0 / 0.5);
 	--shadow-sheet: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 -12px 40px rgb(0 0 0 / 0.6);
+	--shadow-side: -12px 0 40px rgb(0 0 0 / 0.5);
 	--shadow-footer: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 -12px 32px rgb(0 0 0 / 0.6);
 	/* ---- End of the finish (dark) ------------------------------------------------- */
 }
@@ -268,11 +272,12 @@ html {
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
 	/* Keyboard focus never ends up under the bars. */
-	scroll-padding-block: calc(4rem + var(--safe-top)) calc(7rem + var(--safe-bottom));
+	scroll-padding-block: calc(4rem + var(--safe-top))
+		max(calc(7rem + var(--safe-bottom)), calc(2.5rem + var(--bar-room, 0px)));
 }
 
-/* The page behind an open sheet does not scroll. */
-html:has(dialog[open]) {
+/* The page behind an open sheet does not scroll; beside one it does. */
+html:has(dialog[open]:not(.beside)) {
 	overflow: hidden;
 }
 
@@ -373,13 +378,13 @@ input {
 	}
 }
 /* Under an open sheet the bars are solid: one blurred layer at a time. */
-html:has(dialog[open]) .glass:not(dialog) {
+html:has(dialog[open]:not(.beside)) .glass:not(dialog) {
 	background: var(--glass-bar-solid);
 	-webkit-backdrop-filter: none;
 	backdrop-filter: none;
 }
 /* Named with both classes: the rule above would win otherwise, and turn the footer light under its white text. */
-html:has(dialog[open]) .glass.glass-footer:not(dialog) {
+html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 	background: linear-gradient(180deg, var(--hero-from), var(--hero-to));
 }
 
@@ -425,15 +430,30 @@ html:has(dialog[open]) .glass.glass-footer:not(dialog) {
 	display: contents;
 }
 
-/* Room for the navigation of the signed-in pages: tab bar, or side navigation. */
+/* Room for the navigation of the signed-in pages: tab bar, or the sidebar (below 1280 px a rail of icons). */
 .with-nav {
 	--nav-bottom: calc(6rem + var(--safe-bottom));
 }
 @media (min-width: 1100px) {
+	:root {
+		--page-side: 2.5rem;
+	}
 	.with-nav {
-		--nav-width: 15rem;
+		--nav-width: 17rem;
 		--nav-bottom: 0px;
 		padding-inline-start: var(--nav-width);
+	}
+	:root:has(dialog.beside[open]) {
+		--sheet-room: var(--sheet-width);
+	}
+}
+@media (min-width: 1100px) and (max-width: 1279.98px) {
+	:root {
+		--page-side: 1.5rem;
+		--sheet-width: 380px;
+	}
+	.with-nav {
+		--nav-width: 5.25rem;
 	}
 }
 
@@ -444,6 +464,59 @@ html:has(dialog[open]) .glass.glass-footer:not(dialog) {
 	padding: calc(var(--space-6) + var(--safe-top)) max(var(--space-4), var(--safe-right))
 		calc(var(--space-6) + max(var(--nav-bottom), var(--safe-bottom)))
 		max(var(--space-4), var(--safe-left));
+}
+
+/* The desktop: pages laid out wide have up to 1120 px (class `wide`), the others keep one column. Both make room for a sheet
+   that is open beside them. */
+@media (min-width: 1100px) {
+	.page,
+	.sections {
+		max-width: calc(var(--content-max) + 2 * var(--page-side));
+		padding: 2.125rem var(--page-side) var(--space-6);
+	}
+	.page.wide,
+	.sections {
+		max-width: calc(70rem + 2 * var(--page-side));
+	}
+	.with-nav {
+		padding-inline-end: var(--sheet-room);
+	}
+	/* "More": the list of its sections, and the open one. */
+	.sections {
+		display: grid;
+		grid-template-columns: 17rem minmax(0, 1fr);
+		align-items: start;
+		gap: 1.75rem;
+		margin-inline: auto;
+	}
+	.sections .page {
+		width: 100%;
+		max-width: none;
+		padding: 0;
+	}
+	/* Two columns of cards. */
+	.columns {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		align-items: start;
+		gap: 1.25rem;
+	}
+	/* The first card stands right below the title. */
+	.sections .page > section:first-of-type,
+	.sections .columns > section,
+	.columns > div > section:first-child,
+	.columns > div > :is(form, div):first-child > section {
+		margin-top: 0;
+	}
+}
+@media (min-width: 1100px) and (max-width: 1279.98px) {
+	.sections {
+		grid-template-columns: 14.75rem minmax(0, 1fr);
+		gap: 1.25rem;
+	}
+	.columns {
+		gap: 0.875rem;
+	}
 }
 
 .page-title {
@@ -515,6 +588,16 @@ html:has(dialog[open]) .glass.glass-footer:not(dialog) {
 }
 .messages > * {
 	pointer-events: auto;
+}
+/* On the desktop in the middle of the page, beside the sidebar and an open sheet. */
+@media (min-width: 1100px) {
+	.messages {
+		left: calc(var(--nav-width) + var(--page-side));
+		right: calc(var(--sheet-room) + var(--page-side));
+		/* Above the bar of a selection (SelectionBar.svelte sets its height). */
+		bottom: calc(1.25rem + var(--bar-room, 0px));
+		max-width: 40rem;
+	}
 }
 
 /* Holds the on-screen keyboard open while a form is on its way (src/lib/ui/keyboard.ts). */

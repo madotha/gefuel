@@ -51,10 +51,19 @@ test('help and about: addresses, a new tab without a referrer, the version @one-
 	) as { version: string };
 	await expect(main(page).getByText(version, { exact: true })).toBeVisible();
 	const link = (name: RegExp) => main(page).getByRole('link', { name });
+	// What's new: the newest list, the older ones behind a tap, and all changes on GitHub.
+	const newest = main(page).getByRole('heading', { level: 2, name: /^Neu in / });
+	await expect(newest).toHaveCount(1);
+	const release = (await newest.innerText()).replace('Neu in ', '');
 	await leavesTheApp(
-		link(/^Was ist neu/),
-		version.includes('-') ? `${project}/releases` : `${project}/releases/tag/v${version}`
+		link(/^Alle Änderungen/),
+		version.includes('-') ? `${project}/releases` : `${project}/releases/tag/v${release}`
 	);
+	const older = main(page).getByRole('heading', { level: 3, name: 'Neu in 0.4.0', exact: true });
+	await expect(older).toBeHidden();
+	await main(page).getByText('Frühere Versionen', { exact: true }).click();
+	await expect(older).toBeVisible();
+	await expect(main(page)).toContainText('Wechselkurse:');
 	await leavesTheApp(link(/^Quellcode/), project);
 	await leavesTheApp(link(/^Lizenz/), `${project}/blob/main/LICENSE`);
 	await leavesTheApp(link(/^Problem melden/), `${project}/issues`);

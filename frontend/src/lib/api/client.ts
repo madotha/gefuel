@@ -62,7 +62,28 @@ export type OdometerNeighbours = Schemas['OdometerNeighbours'];
 /** The stop a deletion with a gap can mark. */
 export type NextStop = Schemas['NextStop'];
 export type FuelStopPage = Schemas['FuelStopPage'];
+/** Number, litres and amount paid of everything that matches a filter. */
+export type Matching = Schemas['Matching'];
+/** A stop as the person saw it. */
+export type StopVersion = Schemas['StopVersion'];
+export type BatchResult = Schemas['BatchResult'];
 export type MonthTotal = Schemas['MonthResponse'];
+
+/** Which stops of a vehicle: of one year, with a text in the station, the note or a tag. */
+export interface StopFilter {
+	year?: number | null;
+	text?: string;
+}
+
+/** The station for several stops; without a pin they have none afterwards. */
+export interface StationChoice {
+	name: string;
+	/** Latitude and longitude as decimal strings. */
+	pin?: { lat: string; lon: string } | null;
+}
+
+/** Most stops `changeFuelStops` takes at once, and the most per page of `fuelStops`. */
+export const BATCH_MAX = 200;
 
 export type Failure =
 	/**
@@ -88,8 +109,10 @@ export type Failure =
 			current?: unknown;
 			/** Only for odometer_out_of_order: the stops the odometer does not fit between. */
 			neighbours?: OdometerNeighbours;
-			/** Only for consumption_gap: the stop to mark. */
+			/** Only for consumption_gap when one stop is deleted: the stop to mark. */
 			nextStop?: NextStop;
+			/** Only for consumption_gap when several stops are deleted: the stops to mark, oldest first. */
+			nextStops?: NextStop[];
 	  }
 	/** No answer at all (offline, server down, blocked). */
 	| { kind: 'network' };
@@ -126,6 +149,7 @@ interface ProblemBody {
 	current?: unknown;
 	neighbours?: unknown;
 	next_stop?: unknown;
+	next_stops?: unknown;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -168,7 +192,10 @@ export function toFailure(status: number, headers: Headers, body: unknown): Fail
 		...(isObject(problem.neighbours)
 			? { neighbours: problem.neighbours as OdometerNeighbours }
 			: {}),
-		...(isObject(problem.next_stop) ? { nextStop: problem.next_stop as NextStop } : {})
+		...(isObject(problem.next_stop) ? { nextStop: problem.next_stop as NextStop } : {}),
+		...(Array.isArray(problem.next_stops)
+			? { nextStops: problem.next_stops.filter(isObject) as NextStop[] }
+			: {})
 	};
 }
 
@@ -245,6 +272,19 @@ export async function request<T>(
 const vehiclePath = (id: string) => `/api/v1/vehicles/${encodeURIComponent(id)}` as const;
 const stopPath = (vehicle: string, id: string) =>
 	`${vehiclePath(vehicle)}/fuel-stops/${encodeURIComponent(id)}` as const;
+
+/** The filter as query parameters; an empty text is no filter. */
+function filterQuery(filter: StopFilter): URLSearchParams {
+	const query = new URLSearchParams();
+	if (filter.year != null) query.set('year', String(filter.year));
+	const text = filter.text?.trim();
+	if (text) query.set('q', text);
+	return query;
+}
+
+const withQuery = (path: `/api/v1/${string}`, query: URLSearchParams): `/api/v1/${string}` =>
+	query.size === 0 ? path : `${path}?${query}`;
+
 const memberPath = (vehicle: string, user: string) =>
 	`${vehiclePath(vehicle)}/members/${encodeURIComponent(user)}` as const;
 
@@ -253,6 +293,22 @@ const PUMP_TIMEOUT_MS = 20_000;
 
 /** What the app asks for at its start: after this the copies on the device stand in, or an error with "try again". */
 const START_TIMEOUT_MS = 10_000;
+
+/** Changing up to 200 stops takes the server longer than one. */
+const BATCH_TIMEOUT_MS = 60_000;
+
+/** The results of a batch, in the order of `body.stops`. */
+const batch = async (vehicle: string, body: Schemas['BatchFuelStops']): Promise<BatchResult[]> => {
+	const path = `${vehiclePath(vehicle)}/fuel-stops/batch` as const;
+	const answer = await request<Schemas['BatchResponse']>(
+		'POST',
+		path,
+		body,
+		undefined,
+		BATCH_TIMEOUT_MS
+	);
+	return answer.results;
+};
 
 /** The endpoints the app uses. `fetchFn` lets SvelteKit load functions pass their own fetch. */
 export const api = {
@@ -268,6 +324,10 @@ export const api = {
 	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
 	/** The theme of the account: system, light or dark. */
 	setColorMode: (color_mode: ThemeMode) => request<Me>('PATCH', '/api/v1/me', { color_mode }),
+	/** The person closed the list of changes of this release (`X.Y.Z`); an older one than the stored one changes nothing. */
+	setNewsSeen: (news_seen: string) => request<Me>('PATCH', '/api/v1/me', { news_seen }),
+	/** No hint to install the app any more, on every device. */
+	closeInstallHint: () => request<Me>('PATCH', '/api/v1/me', { install_hint_closed: true }),
 	/** The vehicles the user can see (own and shared), by name. */
 	vehicles: (fetchFn?: Fetch) =>
 		request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn, START_TIMEOUT_MS),
@@ -362,14 +422,64 @@ export const api = {
 			undefined,
 			PUMP_TIMEOUT_MS
 		),
-	/** One page of a vehicle's stops, newest first; `before`: the `next_cursor` of the page above. */
-	fuelStops: (vehicle: string, before: string | null = null) =>
-		request<FuelStopPage>(
-			'GET',
-			before === null
-				? `${vehiclePath(vehicle)}/fuel-stops`
-				: `${vehiclePath(vehicle)}/fuel-stops?before=${encodeURIComponent(before)}`
-		),
+	/**
+	 * One page of a vehicle's stops, newest first; `before`: the `next_cursor` of the page above, with the same
+	 * filter. `limit`: up to `BATCH_MAX`, 50 unless given.
+	 */
+	fuelStops: (
+		vehicle: string,
+		before: string | null = null,
+		filter: StopFilter = {},
+		limit?: number
+	) => {
+		const query = filterQuery(filter);
+		if (before !== null) query.set('before', before);
+		if (limit !== undefined) query.set('limit', String(limit));
+		return request<FuelStopPage>('GET', withQuery(`${vehiclePath(vehicle)}/fuel-stops`, query));
+	},
+	/**
+	 * Deletes up to `BATCH_MAX` stops; one result per stop. `onGap` as for one stop, for the consumption without all of
+	 * them together: a list of stops marks these along with the deletion.
+	 */
+	deleteFuelStops: (
+		vehicle: string,
+		stops: StopVersion[],
+		onGap: 'ask' | 'just_delete' | NextStop[]
+	) =>
+		batch(vehicle, {
+			action: 'delete',
+			stops,
+			...(onGap === 'just_delete'
+				? {}
+				: onGap === 'ask'
+					? { on_gap: 'ask' }
+					: { on_gap: 'mark', next_stops: onGap.map(({ id, version }) => ({ id, version })) })
+		}),
+	/**
+	 * The stops to mark when all of these are deleted, oldest first, for more than `BATCH_MAX` stops (up to 5000).
+	 * Changes nothing.
+	 */
+	gapsWithout: async (vehicle: string, stops: StopVersion[]): Promise<NextStop[]> =>
+		(
+			await request<Schemas['GapAnswer']>(
+				'POST',
+				`${vehiclePath(vehicle)}/fuel-stops/gaps`,
+				{ stops },
+				undefined,
+				BATCH_TIMEOUT_MS
+			)
+		).next_stops,
+	/** Undoes `deleteFuelStops`: `stops` with the versions its results hold. */
+	restoreFuelStops: (vehicle: string, stops: StopVersion[]) =>
+		batch(vehicle, { action: 'restore', stops }),
+	/** Replaces the station of up to `BATCH_MAX` stops and leaves everything else. */
+	setFuelStopStation: (vehicle: string, stops: StopVersion[], station: StationChoice) =>
+		batch(vehicle, {
+			action: 'set_station',
+			stops,
+			station_name: station.name,
+			...(station.pin ? { station_lat: station.pin.lat, station_lon: station.pin.lon } : {})
+		}),
 	/** The stations the vehicle's stops name, the most visited first; `query`: a part of the name. */
 	stations: (vehicle: string, query: string, limit: number) =>
 		request<Station[]>(
@@ -385,9 +495,12 @@ export const api = {
 			undefined,
 			PUMP_TIMEOUT_MS
 		),
-	/** Count and total of every month with stops, in the vehicle's currency. */
-	fuelStopMonths: (vehicle: string) =>
-		request<MonthTotal[]>('GET', `${vehiclePath(vehicle)}/fuel-stops/months`),
+	/** Count and total of every month with stops, in the vehicle's currency; only of the stops that match the filter. */
+	fuelStopMonths: (vehicle: string, filter: StopFilter = {}) =>
+		request<MonthTotal[]>(
+			'GET',
+			withQuery(`${vehiclePath(vehicle)}/fuel-stops/months`, filterQuery(filter))
+		),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
 	reauthenticate: (password: string) =>
 		request<void>('POST', '/api/v1/me/reauthenticate', { password }),

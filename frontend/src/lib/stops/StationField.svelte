@@ -478,6 +478,19 @@
 		font-size: var(--text-footnote);
 		color: var(--text-secondary);
 	}
+	/* On the desktop it lies over the fields below instead of pushing them down. */
+	@media (min-width: 1100px) {
+		.station {
+			position: relative;
+		}
+		.panel {
+			position: absolute;
+			inset: calc(100% + 0.25rem) 0 auto;
+			z-index: 3;
+			margin: 0;
+			box-shadow: var(--shadow-sheet);
+		}
+	}
 	.panel > * + * {
 		border-top: 0.5px solid var(--separator);
 	}

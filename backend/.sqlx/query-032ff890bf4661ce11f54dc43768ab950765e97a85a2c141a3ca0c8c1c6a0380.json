@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO users (username, display_name, password_hash, is_admin, must_change_password,\n                            initial_password_generated_at)\n         VALUES ($1, $2, $3, true, true, CASE WHEN $4 THEN now() END)\n         RETURNING id",
+  "query": "INSERT INTO users (username, display_name, password_hash, password_changed_at, news_seen)\n         VALUES ($1, $2, $3, CASE WHEN $3::text IS NOT NULL THEN now() END, $4)\n         ON CONFLICT (username) DO NOTHING\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -20,12 +20,12 @@
         "Text",
         "Text",
         "Text",
-        "Bool"
+        "Text"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "9a98fdc8e02cbeeed7e4f437f841738f39b5190fb736773043297e56d05fc2a8"
+  "hash": "032ff890bf4661ce11f54dc43768ab950765e97a85a2c141a3ca0c8c1c6a0380"
 }

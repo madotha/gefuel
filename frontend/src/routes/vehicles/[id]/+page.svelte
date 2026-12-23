@@ -11,14 +11,23 @@
 	import { ownChange } from '#lib/vehicles/access.ts';
 	import VehicleEditor from '#lib/vehicles/VehicleEditor.svelte';
 	import VehicleHead from '#lib/vehicles/VehicleHead.svelte';
-	import { vehicleChoice } from '#lib/vehicles/vehicles.ts';
+	import { vehicleChoice, vehicleRow } from '#lib/vehicles/vehicles.ts';
 	import { vehicleFields, fieldLabel, shownValue } from '#lib/vehicles/form.ts';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import PlateEditor from '#lib/vehicles/PlateEditor.svelte';
 	import PlateList from '#lib/vehicles/PlateList.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo, origin } from '#lib/nav.ts';
-	import { Button, Cell, InfoCard, ListGroup, Notice, Sheet, TopBar } from '#lib/ui/index.ts';
+	import {
+		Button,
+		Cell,
+		desktop,
+		InfoCard,
+		ListGroup,
+		Notice,
+		Sheet,
+		TopBar
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -28,6 +37,10 @@
 	const owner = $derived(vehicle?.role === 'owner');
 	const choice = $derived(vehicle && vehicleChoice(vehicle, data.me?.default_vehicle_id));
 	const isDefault = $derived(vehicle !== null && vehicle.id === data.me?.default_vehicle_id);
+	/** On the desktop the teal card has the name, the type and every plate. */
+	const wideRow = $derived(
+		vehicle !== null && desktop.current ? vehicleRow(vehicle, data.me?.default_vehicle_id) : null
+	);
 	// An empty optional field is worth a row only to the owner, who can fill it in.
 	const rows = $derived(
 		vehicle === null
@@ -178,11 +191,16 @@
 </script>
 
 {#if data.me}
-	<main class="page">
+	{#snippet editButton()}
+		<Button variant="light" onclick={() => show({ view: 'edit' })}>{m.vehicle_edit()}</Button>
+	{/snippet}
+	<!-- The forms keep one column. -->
+	<main class={['page', { wide: !form }]}>
 		<TopBar
 			{title}
 			onback={back}
 			backLabel={vehicle !== null && form ? m.action_cancel() : m.action_back()}
+			titleElsewhere={vehicle !== null && !form}
 		/>
 		{#if data.vehicles === null}
 			<Notice>{m.vehicles_load_failed()}</Notice>
@@ -206,69 +224,88 @@
 		{:else}
 			<VehicleHead
 				icon={choice?.icon ?? 'vehicle'}
-				detail={choice?.detail ?? ''}
+				detail={wideRow
+					? [wideRow.detail, wideRow.isDefault ? m.vehicle_default() : '']
+							.filter(Boolean)
+							.join(' · ')
+					: (choice?.detail ?? '')}
 				plate={choice?.plate}
 				badge={choice?.badge}
+				wide={wideRow
+					? {
+							name: vehicle.name,
+							plates: vehicle.plates.map((other) => other.plate),
+							action: owner ? editButton : undefined
+						}
+					: undefined}
 			/>
 			{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 			{#if message}<Notice>{message}</Notice>{/if}
 
-			<ListGroup
-				header={m.vehicle_details()}
-				footer={owner ? undefined : m.vehicle_only_owner({ name: vehicle.owner_display_name })}
-			>
-				{#each rows as { field, value } (field)}
-					<Cell label={fieldLabel[field]()} value={value ?? m.vehicle_value_none()} />
-				{/each}
-			</ListGroup>
-			{#if owner}
-				<Button variant="tinted" onclick={() => show({ view: 'edit' })}>{m.vehicle_edit()}</Button>
-			{/if}
-
-			{#if owner || vehicle.plates.length > 0}
-				<PlateList
-					plates={vehicle.plates}
-					editable={owner}
-					{busy}
-					onopen={(id) => show({ view: 'plate', plate: id })}
-					onmove={movePlate}
-				/>
-			{/if}
-
-			<Sharing {vehicle} me={data.me} onleft={leaveFor} />
-
-			<ListGroup header={m.export_section()} footer={m.export_csv_footer()}>
-				<ExportRow
-					label={m.export_csv_label()}
-					hint={m.export_csv_hint()}
-					path={csvPath(vehicle.id)}
-					fallbackName="gefuel-vehicle.csv"
-				/>
-			</ListGroup>
-
-			<div class="end">
-				{#if !isDefault}
-					<Button
-						variant="tinted"
-						size="large"
-						disabled={busy}
-						onclick={() => makeDefault(vehicle.id)}
+			<div class="columns level">
+				<div>
+					<ListGroup
+						header={m.vehicle_details()}
+						footer={owner ? undefined : m.vehicle_only_owner({ name: vehicle.owner_display_name })}
 					>
-						{m.vehicle_make_default()}
-					</Button>
-				{/if}
-				{#if owner}
-					<Button
-						variant="danger"
-						size="large"
-						onclick={(event) => {
-							deleteButton = event.currentTarget;
-							show({ view: 'delete' });
-						}}
-					>
-						{m.vehicle_delete()}
-					</Button>
-				{/if}
+						{#each rows as { field, value } (field)}
+							<Cell label={fieldLabel[field]()} value={value ?? m.vehicle_value_none()} />
+						{/each}
+					</ListGroup>
+					{#if owner && !desktop.current}
+						<Button variant="tinted" onclick={() => show({ view: 'edit' })}>
+							{m.vehicle_edit()}
+						</Button>
+					{/if}
+
+					{#if owner || vehicle.plates.length > 0}
+						<PlateList
+							plates={vehicle.plates}
+							editable={owner}
+							{busy}
+							onopen={(id) => show({ view: 'plate', plate: id })}
+							onmove={movePlate}
+						/>
+					{/if}
+				</div>
+				<div>
+					<Sharing {vehicle} me={data.me} onleft={leaveFor} />
+
+					<ListGroup header={m.export_section()} footer={m.export_csv_footer()}>
+						<ExportRow
+							label={m.export_csv_label()}
+							hint={m.export_csv_hint()}
+							path={csvPath(vehicle.id)}
+							fallbackName="gefuel-vehicle.csv"
+						/>
+					</ListGroup>
+
+					<div class="end">
+						{#if !isDefault}
+							<Button
+								variant="tinted"
+								size={desktop.current ? 'normal' : 'large'}
+								disabled={busy}
+								onclick={() => makeDefault(vehicle.id)}
+							>
+								{m.vehicle_make_default()}
+							</Button>
+						{/if}
+						{#if owner}
+							{#if desktop.current}<p>{m.vehicle_delete_text()}</p>{/if}
+							<Button
+								variant="danger"
+								size={desktop.current ? 'normal' : 'large'}
+								onclick={(event) => {
+									deleteButton = event.currentTarget;
+									show({ view: 'delete' });
+								}}
+							>
+								{m.vehicle_delete()}
+							</Button>
+						{/if}
+					</div>
+				</div>
 			</div>
 
 			<Sheet
@@ -302,5 +339,23 @@
 		flex-direction: column;
 		gap: var(--space-3);
 		margin-top: var(--space-6);
+	}
+	@media (min-width: 1100px) {
+		/* The first titles stand on one line, also with buttons beside one of them. */
+		.level > :global(div > section:first-child > h2),
+		.level > :global(div > div:first-child > section > h2),
+		.level > :global(div > div:first-child > section > .line) {
+			display: flex;
+			align-items: center;
+			min-height: 3rem;
+		}
+		.end {
+			align-items: flex-start;
+			padding-inline: var(--space-1);
+		}
+		.end p {
+			font-size: var(--text-footnote);
+			color: var(--text-secondary);
+		}
 	}
 </style>

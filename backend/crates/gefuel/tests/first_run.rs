@@ -531,3 +531,109 @@ async fn the_whole_wizard_ends_with_setup_completed_at(pool: PgPool) {
         json!({"instance_name": "Familie Muster", "default_language": "de", "default_currency": "CHF"})
     );
 }
+
+/// "What's new": new accounts start with the running release, everyone else with nothing, and
+/// what was seen never goes back.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_seen_news_only_move_forward(pool: PgPool) {
+    let running = gefuel::version::running();
+    start(&pool, Some("an initial passphrase")).await;
+    let seen: Option<String> = sqlx::query_scalar("SELECT news_seen FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(seen.as_deref(), Some(running), "the first admin");
+    let invited = gefuel::db::users::create(&pool, "invited", "Invited", None)
+        .await
+        .unwrap();
+    let seen: Option<String> = sqlx::query_scalar("SELECT news_seen FROM users WHERE id = $1")
+        .bind(invited)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(seen.as_deref(), Some(running), "a new account");
+
+    // An account from before: nothing seen yet.
+    create_user(&pool, "driver", "correct horse battery", NewUser::default()).await;
+    let app = app(pool);
+    let token = login(&app, "driver", "correct horse battery").await;
+    let me = get_as("/api/v1/me", &token).send(&app).await;
+    assert_eq!(me.json["news_seen"], Value::Null);
+    // Told only here: the public files of the web app name no version.
+    assert_eq!(me.json["news_releases"], json!(gefuel::version::NEWS));
+    let patch = |body: Value| {
+        call(Method::PATCH, "/api/v1/me")
+            .token(&token)
+            .json(&body)
+            .send(&app)
+    };
+    // Compared as numbers: 0.5.10 is newer than 0.5.9; an older device takes nothing back.
+    for (sent, stored) in [
+        ("0.5.9", "0.5.9"),
+        ("0.5.10", "0.5.10"),
+        ("0.5.9", "0.5.10"),
+        (running, running),
+        ("0.5.10", running),
+    ] {
+        let reply = patch(json!({ "news_seen": sent })).await;
+        reply.assert(StatusCode::OK);
+        assert_eq!(reply.json["news_seen"], stored, "sent {sent}");
+    }
+    let reply = patch(json!({ "color_mode": "dark" })).await;
+    assert_eq!(reply.json["news_seen"], running, "left out: unchanged");
+    for (sent, code) in [
+        ("99999.0.0", "out_of_range"),
+        ("0.6", "invalid"),
+        ("0.6.0-dev", "invalid"),
+        ("", "invalid"),
+    ] {
+        let reply = patch(json!({ "news_seen": sent })).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reply.json["errors"],
+            json!([{ "field": "news_seen", "code": code }]),
+            "{sent}"
+        );
+    }
+}
+
+/// The hint to install the app: closed for good and for this account only, the first time counts.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_install_hint_closes_once_and_for_good(pool: PgPool) {
+    create_user(&pool, "driver", "correct horse battery", NewUser::default()).await;
+    create_user(&pool, "other", "correct horse battery", NewUser::default()).await;
+    let app = app(pool);
+    let token = login(&app, "driver", "correct horse battery").await;
+    let me = get_as("/api/v1/me", &token).send(&app).await;
+    assert_eq!(me.json["install_hint_closed_at"], Value::Null);
+    let created = me.json["created_at"].as_str().unwrap();
+    assert!(created.contains('T'), "an RFC 3339 time: {created}");
+
+    let patch = |body: Value| {
+        call(Method::PATCH, "/api/v1/me")
+            .token(&token)
+            .json(&body)
+            .send(&app)
+    };
+    let refused = patch(json!({ "install_hint_closed": false })).await;
+    refused.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        refused.json["errors"],
+        json!([{ "field": "install_hint_closed", "code": "invalid" }])
+    );
+    let other_field = patch(json!({ "color_mode": "dark" })).await;
+    assert_eq!(other_field.json["install_hint_closed_at"], Value::Null);
+
+    let closed = patch(json!({ "install_hint_closed": true })).await;
+    closed.assert(StatusCode::OK);
+    let at = closed.json["install_hint_closed_at"].clone();
+    assert!(at.is_string());
+    let again = patch(json!({ "install_hint_closed": true })).await;
+    assert_eq!(again.json["install_hint_closed_at"], at);
+    let me = get_as("/api/v1/me", &token).send(&app).await;
+    assert_eq!(me.json["install_hint_closed_at"], at);
+
+    let token = login(&app, "other", "correct horse battery").await;
+    let me = get_as("/api/v1/me", &token).send(&app).await;
+    assert_eq!(me.json["install_hint_closed_at"], Value::Null);
+}

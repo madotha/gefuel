@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { goto, pushState } from '$app/navigation';
+	import { onMount, tick, type Snippet } from 'svelte';
+	import { goto, pushState, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -10,7 +10,9 @@
 		type AdminUserInfo,
 		type InviteNewUsers
 	} from '#lib/api/client.ts';
-	import { failureMessage } from '#lib/api/messages.ts';
+	import InstanceDetails from '#lib/admin/InstanceDetails.svelte';
+	import UserTable from '#lib/admin/UserTable.svelte';
+	import { failureMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -19,7 +21,21 @@
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
 	import PriceSwitch from '#lib/prices/PriceSwitch.svelte';
 	import SharingSwitches from '#lib/sharing/SharingSwitches.svelte';
-	import { Button, Cell, ListGroup, Notice, SegmentedControl, TopBar } from '#lib/ui/index.ts';
+	import { initials } from '#lib/sharing/people.ts';
+	import PasswordLogin from '#lib/sso/PasswordLogin.svelte';
+	import { resume } from '#lib/sso/resume.ts';
+	import {
+		Avatar,
+		Button,
+		Cell,
+		desktop,
+		Icon,
+		ListGroup,
+		Notice,
+		SegmentedControl,
+		Sheet,
+		TopBar
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -36,7 +52,9 @@
 	let oneTimePassword = $state('');
 	let inviteNewUsers = $state<string>('admins');
 	let busy = $state(false);
-	let message = $state('');
+	// Back from the provider without a step-up; the switches for sharing say it themselves (see resume.ts).
+	const refused = page.url.searchParams.get('oidc_error');
+	let message = $state(refused && resume.peek() === null ? oidcErrorMessage(refused) : '');
 	let notice = $state(
 		page.url.searchParams.get('oidc') === 'reauthenticated' ? m.sso_reauthenticated_notice() : ''
 	);
@@ -117,11 +135,59 @@
 		pushState('', { user: id });
 	}
 
+	// ---- The desktop: the user in a sheet beside the table ----
+
+	let sheet = $state<Sheet>();
+	let table = $state<HTMLElement>();
+	const at = $derived(users.findIndex((user) => user.id === selectedId));
+	let lastShown = $state('');
+	/** The row of the user in the sheet gets the focus back. */
+	const row = $derived(
+		table?.querySelector<HTMLElement>(`button[data-user="${selectedId ?? lastShown}"]`) ?? null
+	);
+
+	async function openBeside(id: string) {
+		if (selectedId === null) {
+			lastShown = id;
+			select(id);
+			return;
+		}
+		// One history entry for the sheet, however many users it shows.
+		walk(id);
+		await tick();
+		sheet?.focusTitle();
+	}
+
+	function walk(id: string) {
+		reset();
+		lastShown = id;
+		replaceState('', { user: id });
+	}
+
+	/** The arrows. At the end of the list they are dimmed, not disabled: that would take the focus away. */
+	function step(by: -1 | 1) {
+		const next = users[at + by];
+		if (next) walk(next.id);
+	}
+
+	let closing = false;
+	function close() {
+		// Escape and a click at the same time must not go back twice.
+		if (closing || selectedId === null) return;
+		closing = true;
+		reset();
+		addEventListener('popstate', () => (closing = false), { once: true });
+		history.back();
+	}
+
 	function back() {
-		if (selectedId) {
-			reset();
-			history.back();
-		} else toMore();
+		if (selectedId === null) toMore();
+		else if (!desktop.current) close();
+		// From beside the open sheet: past its history entry, then up.
+		else {
+			addEventListener('popstate', () => setTimeout(toMore), { once: true });
+			close();
+		}
 	}
 
 	const doneText: Record<Action, () => string> = {
@@ -188,6 +254,33 @@
 		return parts.join(' · ');
 	}
 
+	const lastActive = (user: AdminUserInfo): string =>
+		user.last_active_at ? dateTime.format(new Date(user.last_active_at)) : m.admin_never();
+
+	const label: Record<Action, () => string> = {
+		disable: m.admin_disable,
+		enable: m.admin_enable,
+		grant: m.admin_grant,
+		revoke: m.admin_revoke,
+		password: m.admin_password_reset,
+		totp: m.admin_totp_reset
+	};
+
+	/** What an admin may do with a user's account. */
+	function accountActions(user: AdminUserInfo): Action[] {
+		if (user.id === data.me?.id) return user.is_admin ? ['revoke'] : [];
+		return user.disabled ? ['enable'] : ['disable', user.is_admin ? 'revoke' : 'grant'];
+	}
+
+	/** Another admin's password or TOTP: remove the role first (the server refuses too). */
+	function signInActions(user: AdminUserInfo): Action[] {
+		if (user.id === data.me?.id || (user.is_admin && !user.disabled)) return [];
+		const list: Action[] = [];
+		if (user.has_password) list.push('password');
+		if (user.totp_enabled) list.push('totp');
+		return list;
+	}
+
 	const confirmText: Record<Action, () => string> = {
 		disable: () => m.admin_disable_confirm(),
 		enable: () => '',
@@ -205,82 +298,182 @@
 	}
 </script>
 
-<main class="page">
-	<TopBar title={m.admin_title()} onback={back} backLabel={m.action_back()} />
+{#snippet facts(user: AdminUserInfo)}
+	<Cell label={m.profile_username()} value={user.username} />
+	<Cell label={m.admin_role()} value={summary(user)} />
+	<Cell label={m.admin_methods()} value={methods(user)} />
+	<Cell label={m.admin_last_active()} value={lastActive(user)} />
+	{#if user.must_change_password}
+		<Cell label={m.admin_must_change_password()} />
+	{/if}
+{/snippet}
 
-	{#if selected}
-		<ListGroup header={selected.display_name}>
-			<Cell label={m.profile_username()} value={selected.username} />
-			<Cell label={m.admin_role()} value={summary(selected)} />
-			<Cell label={m.admin_methods()} value={methods(selected)} />
-			<Cell
-				label={m.admin_last_active()}
-				value={selected.last_active_at
-					? dateTime.format(new Date(selected.last_active_at))
-					: m.admin_never()}
-			/>
-			{#if selected.must_change_password}
-				<Cell label={m.admin_must_change_password()} />
-			{/if}
+{#snippet buttons(actions: Action[])}
+	{#each actions as action (action)}
+		<Button variant="tinted" onclick={() => ask(action)} disabled={busy}>{label[action]()}</Button>
+	{/each}
+{/snippet}
+
+<!-- What happened, and what is asked; in between the actions of the caller. -->
+{#snippet actions(user: AdminUserInfo, choices: Snippet<[AdminUserInfo]>)}
+	{#if notice}<Notice tone="info">{notice}</Notice>{/if}
+	{#if message}<Notice>{message}</Notice>{/if}
+	{#if oneTimePassword}
+		<ListGroup header={m.admin_one_time_title()} footer={m.admin_one_time_hint()}>
+			<Cell><code class="secret">{oneTimePassword}</code></Cell>
 		</ListGroup>
+	{/if}
 
-		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
-		{#if message}<Notice>{message}</Notice>{/if}
-		{#if oneTimePassword}
-			<ListGroup header={m.admin_one_time_title()} footer={m.admin_one_time_hint()}>
-				<Cell><code class="secret">{oneTimePassword}</code></Cell>
-			</ListGroup>
-		{/if}
+	{#if pending?.section === 'user'}
+		<Reauthenticate returnTo="admin" ondone={pending.retry} oncancel={() => (pending = null)} />
+	{:else if confirming}
+		<Notice>{confirmText[confirming]()}</Notice>
+		<div class="actions">
+			<Button onclick={() => confirming && run(confirming)} disabled={busy}>
+				{m.admin_confirm()}
+			</Button>
+			<Button variant="tinted" onclick={() => (confirming = null)}>{m.action_cancel()}</Button>
+		</div>
+	{:else}
+		{@render choices(user)}
+	{/if}
+{/snippet}
 
-		{#if pending?.section === 'user'}
-			<Reauthenticate returnTo="admin" ondone={pending.retry} oncancel={() => (pending = null)} />
-		{:else if confirming}
-			<Notice>{confirmText[confirming]()}</Notice>
+{#snippet buttonsOnPhone(user: AdminUserInfo)}
+	<div class="actions">
+		{@render buttons([...accountActions(user), ...signInActions(user)])}
+	</div>
+{/snippet}
+
+{#snippet buttonsInSheet(user: AdminUserInfo)}
+	{#if accountActions(user).length > 0}
+		<p class="small-title">{m.home_account_title()}</p>
+		{@render buttons(accountActions(user))}
+	{/if}
+	{#if signInActions(user).length > 0}
+		<p class="small-title">{m.admin_methods()}</p>
+		{@render buttons(signInActions(user))}
+	{/if}
+	{#if user.id !== data.me?.id && !user.disabled}
+		<p class="hint">{m.admin_asks_first()}</p>
+	{/if}
+{/snippet}
+
+{#snippet moreUsers()}
+	{#if nextCursor}
+		<div class="actions">
+			<Button variant="tinted" onclick={() => loadUsers(nextCursor)}>
+				{m.admin_more_users()}
+			</Button>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet instanceChoices()}
+	<InstanceDetails />
+	<form onsubmit={saveInviteNewUsers}>
+		<ListGroup footer={m.invite_new_users_hint()}>
+			<Cell>
+				<SegmentedControl
+					label={m.invite_new_users_label()}
+					options={[
+						{ value: 'admins', label: m.invite_new_users_admins() },
+						{ value: 'everyone', label: m.invite_new_users_everyone() }
+					]}
+					bind:value={inviteNewUsers}
+				/>
+			</Cell>
+		</ListGroup>
+		{#if settingsNotice}<Notice tone="info">{settingsNotice}</Notice>{/if}
+		{#if settingsMessage}<Notice>{settingsMessage}</Notice>{/if}
+		{#if pending?.section !== 'settings'}
 			<div class="actions">
-				<Button onclick={() => confirming && run(confirming)} disabled={busy}>
-					{m.admin_confirm()}
-				</Button>
-				<Button variant="tinted" onclick={() => (confirming = null)}>{m.action_cancel()}</Button>
-			</div>
-		{:else}
-			<div class="actions">
-				{#if selected.id === data.me?.id}
-					{#if selected.is_admin}
-						<Button variant="tinted" onclick={() => ask('revoke')} disabled={busy}>
-							{m.admin_revoke()}
-						</Button>
-					{/if}
-				{:else}
-					{#if selected.disabled}
-						<Button variant="tinted" onclick={() => ask('enable')} disabled={busy}>
-							{m.admin_enable()}
-						</Button>
-					{:else}
-						<Button variant="tinted" onclick={() => ask('disable')} disabled={busy}>
-							{m.admin_disable()}
-						</Button>
-						<Button
-							variant="tinted"
-							onclick={() => ask(selected.is_admin ? 'revoke' : 'grant')}
-							disabled={busy}
-						>
-							{selected.is_admin ? m.admin_revoke() : m.admin_grant()}
-						</Button>
-					{/if}
-					<!-- Another admin's password or TOTP: remove the role first (the server refuses too). -->
-					{#if selected.has_password && !(selected.is_admin && !selected.disabled)}
-						<Button variant="tinted" onclick={() => ask('password')} disabled={busy}>
-							{m.admin_password_reset()}
-						</Button>
-					{/if}
-					{#if selected.totp_enabled && !(selected.is_admin && !selected.disabled)}
-						<Button variant="tinted" onclick={() => ask('totp')} disabled={busy}>
-							{m.admin_totp_reset()}
-						</Button>
-					{/if}
-				{/if}
+				<Button type="submit" disabled={busy}>{m.password_login_save()}</Button>
 			</div>
 		{/if}
+	</form>
+	{#if pending?.section === 'settings'}
+		<Reauthenticate returnTo="admin" ondone={pending.retry} oncancel={() => (pending = null)} />
+	{/if}
+	<PasswordLogin instance={data.instance} />
+{/snippet}
+
+<main class="page wide">
+	<TopBar
+		title={m.admin_title()}
+		onback={back}
+		backLabel={desktop.current ? m.more_title() : m.action_back()}
+	/>
+
+	{#if desktop.current}
+		{#if !selected}
+			{#if notice}<Notice tone="info">{notice}</Notice>{/if}
+			{#if message}<Notice>{message}</Notice>{/if}
+		{/if}
+		<div class={['administration', { narrow: selected !== null }]}>
+			<section bind:this={table}>
+				<div class="line">
+					<h2>{m.admin_users_section()}</h2>
+					<span class="hint">{m.admin_loaded({ count: String(users.length) })}</span>
+				</div>
+				<UserTable
+					{users}
+					me={data.me?.id}
+					openId={selectedId}
+					{methods}
+					{lastActive}
+					onopen={(id) => void openBeside(id)}
+				/>
+				{@render moreUsers()}
+			</section>
+			<div class="rest">
+				<Invitations returnTo="admin" showCreator />
+				{@render instanceChoices()}
+				{#if data.me}<SharingSwitches me={data.me} />{/if}
+				<PriceSwitch />
+			</div>
+		</div>
+		<Sheet
+			bind:this={sheet}
+			beside
+			open={selected !== null}
+			title={selected?.display_name ?? ''}
+			note={selected ? handle(selected) : undefined}
+			closeLabel={m.action_close()}
+			onclose={close}
+			returnFocus={row}
+		>
+			{#snippet lead()}<Avatar text={initials(selected?.display_name ?? '')} />{/snippet}
+			{#snippet tools()}
+				<span class="arrows">
+					<button
+						type="button"
+						aria-label={m.admin_previous()}
+						aria-disabled={at <= 0}
+						onclick={() => step(-1)}
+					>
+						<Icon name="up" size={20} weight={2.4} />
+					</button>
+					<button
+						type="button"
+						aria-label={m.admin_next()}
+						aria-disabled={at === users.length - 1}
+						onclick={() => step(1)}
+					>
+						<Icon name="down" size={20} weight={2.4} />
+					</button>
+				</span>
+			{/snippet}
+			{#if selected}
+				<div class="user">
+					<ListGroup>{@render facts(selected)}</ListGroup>
+					{@render actions(selected, buttonsInSheet)}
+				</div>
+			{/if}
+		</Sheet>
+	{:else if selected}
+		<ListGroup header={selected.display_name}>{@render facts(selected)}</ListGroup>
+		{@render actions(selected, buttonsOnPhone)}
 	{:else}
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 		{#if message}<Notice>{message}</Notice>{/if}
@@ -294,38 +487,8 @@
 				/>
 			{/each}
 		</ListGroup>
-		{#if nextCursor}
-			<div class="actions">
-				<Button variant="tinted" onclick={() => loadUsers(nextCursor)}>
-					{m.admin_more_users()}
-				</Button>
-			</div>
-		{/if}
-
-		<form onsubmit={saveInviteNewUsers}>
-			<ListGroup header={m.admin_section()} footer={m.invite_new_users_hint()}>
-				<Cell>
-					<SegmentedControl
-						label={m.invite_new_users_label()}
-						options={[
-							{ value: 'admins', label: m.invite_new_users_admins() },
-							{ value: 'everyone', label: m.invite_new_users_everyone() }
-						]}
-						bind:value={inviteNewUsers}
-					/>
-				</Cell>
-			</ListGroup>
-			{#if settingsNotice}<Notice tone="info">{settingsNotice}</Notice>{/if}
-			{#if settingsMessage}<Notice>{settingsMessage}</Notice>{/if}
-			{#if pending?.section !== 'settings'}
-				<div class="actions">
-					<Button type="submit" disabled={busy}>{m.password_login_save()}</Button>
-				</div>
-			{/if}
-		</form>
-		{#if pending?.section === 'settings'}
-			<Reauthenticate returnTo="admin" ondone={pending.retry} oncancel={() => (pending = null)} />
-		{/if}
+		{@render moreUsers()}
+		{@render instanceChoices()}
 
 		<PriceSwitch />
 
@@ -338,5 +501,82 @@
 		font-size: var(--input-size);
 		overflow-wrap: anywhere;
 		user-select: all;
+	}
+	/* Everything below is for the desktop. */
+	.administration {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 21.75rem;
+		align-items: start;
+		gap: 1.5rem;
+	}
+	/* No room beside the table: the rest stands below it. */
+	.administration.narrow {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	@media (max-width: 1279.98px) {
+		.administration {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	.line {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: var(--space-3);
+		margin-bottom: var(--space-2);
+		padding-inline: var(--space-1);
+	}
+	h2 {
+		font-size: var(--text-heading);
+		font-weight: 800;
+		letter-spacing: -0.01em;
+	}
+	.hint {
+		font-size: var(--text-footnote);
+		color: var(--text-secondary);
+	}
+	.rest > :global(form:first-child > section) {
+		margin-top: 0;
+	}
+	.arrows {
+		display: flex;
+	}
+	.arrows button {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: var(--tap);
+		height: var(--tap);
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: transparent;
+		color: var(--accent-text-glass);
+		cursor: pointer;
+	}
+	.arrows button[aria-disabled='true'] {
+		color: var(--text-secondary);
+		opacity: 0.45;
+		cursor: default;
+	}
+	.user {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+	}
+	.user > :global(*) {
+		margin-block: 0;
+	}
+	.user :global(.card) {
+		background: var(--card-sheet);
+	}
+	.user > :global(button) {
+		justify-content: flex-start;
+	}
+	.small-title {
+		padding: var(--space-1) 0.375rem 0;
+		font-size: var(--text-footnote);
+		font-weight: 700;
+		color: var(--text-secondary);
 	}
 </style>

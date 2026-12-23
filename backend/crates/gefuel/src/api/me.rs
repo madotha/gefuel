@@ -31,6 +31,7 @@ use crate::{
     currency,
     db::{self, audit::Action, users::Profile},
     error::{ApiError, FieldError, ProblemDoc},
+    version::{self, Release},
     web::AppState,
 };
 
@@ -76,6 +77,20 @@ pub struct MeResponse {
     /// The instance's default currency: what new vehicles get while
     /// `default_currency` is `None`, so a form can prefill it.
     pub instance_currency: String,
+    /// The newest release (`X.Y.Z`) whose list of changes the user has closed; the app
+    /// shows a newer list once. New accounts start with the running release.
+    /// `None`: none closed yet.
+    pub news_seen: Option<String>,
+    /// The releases with a list of changes, newest first; the web app has the lists in the
+    /// same order. (Its files are public and do not name a version.)
+    pub news_releases: Vec<String>,
+    /// When the user closed the hint to install the app (or first opened the installed
+    /// app); it is not shown again on any device. `None`: not yet.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub install_hint_closed_at: Option<OffsetDateTime>,
+    /// When the account was made. The app does not suggest installing it on the first day.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
     /// The version of the running server. Only here, for signed-in users:
     /// nothing public names it (see `/instance` and `/health`).
     pub app_version: String,
@@ -103,7 +118,11 @@ impl MeResponse {
             default_vehicle_id: profile.default_vehicle_id,
             default_currency: profile.default_currency,
             instance_currency: profile.instance_currency,
-            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            news_seen: profile.news_seen,
+            news_releases: version::NEWS.map(str::to_owned).to_vec(),
+            install_hint_closed_at: profile.install_hint_closed_at,
+            created_at: profile.created_at,
+            app_version: version::FULL.to_owned(),
             source_url: config
                 .source_url
                 .clone()
@@ -161,13 +180,32 @@ pub struct UpdateProfile {
     /// The theme: `system` (follow the device), `light` or `dark`.
     #[serde(default)]
     pub color_mode: Option<String>,
+    /// The user closed the list of changes of this release (`X.Y.Z`, at most the
+    /// running one). An older one than the stored one changes nothing.
+    #[serde(default)]
+    pub news_seen: Option<String>,
+    /// `true`: no hint to install the app any more, on every device. There is no way
+    /// back, so `false` is refused.
+    #[serde(default)]
+    pub install_hint_closed: Option<bool>,
+}
+
+/// The release in `news_seen`: not newer than this server, or a list the user has never
+/// seen would stay hidden after the next update.
+fn check_news_seen(typed: &str) -> Result<(), &'static str> {
+    let release = Release::parse(typed).ok_or("invalid")?;
+    if Release::parse(version::running()).is_some_and(|running| release > running) {
+        return Err("out_of_range");
+    }
+    Ok(())
 }
 
 /// The values `color_mode` takes (also the database's `CHECK`).
 const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
 
 /// Changes the signed-in user's display name (the username stays), default
-/// vehicle, default currency and theme; fields left out stay. Needs no step-up:
+/// vehicle, default currency, theme, the list of changes they have seen and the closed hint to
+/// install the app; fields left out stay. Needs no step-up:
 /// it only changes how the name is shown and how the app looks and what it opens
 /// with. Not audited: it is a display preference.
 #[utoipa::path(
@@ -180,7 +218,7 @@ const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
         (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -210,6 +248,12 @@ pub async fn update(
         && !COLOR_MODES.contains(&mode.as_str())
     {
         errors.push(FieldError::new("color_mode", "unknown"));
+    }
+    if let Some(Err(code)) = body.news_seen.as_deref().map(check_news_seen) {
+        errors.push(FieldError::new("news_seen", code));
+    }
+    if body.install_hint_closed == Some(false) {
+        errors.push(FieldError::new("install_hint_closed", "invalid"));
     }
     if !errors.is_empty() {
         return Err(ApiError::Validation(errors));
@@ -243,6 +287,12 @@ pub async fn update(
     }
     if let Some(mode) = &body.color_mode {
         db::users::set_color_mode(&mut *tx, user.id(), mode).await?;
+    }
+    if let Some(release) = &body.news_seen {
+        db::users::set_news_seen(&mut *tx, user.id(), release).await?;
+    }
+    if body.install_hint_closed == Some(true) {
+        db::users::close_install_hint(&mut *tx, user.id()).await?;
     }
     if let Some(vehicle_id) = body.default_vehicle_id {
         db::users::set_default_vehicle(&mut *tx, user.id(), vehicle_id).await?;

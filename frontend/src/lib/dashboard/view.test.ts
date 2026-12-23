@@ -68,6 +68,16 @@ describe('dashboardView', () => {
 		expect(shown.since).toEqual({ value: '9', unit: m.home_days() });
 		expect(shown.recent).toEqual({ value: '1,189.06', unit: 'CHF' });
 		expect(shown.prices?.values).toEqual([1.799, 1.839]);
+		// For the larger chart of the desktop, and the lines below its tiles.
+		expect(shown.prices?.points).toEqual([
+			{ value: 1.799, day: '30 Nov' },
+			{ value: 1.839, day: '13 Dec' }
+		]);
+		expect(shown.prices?.latest).toBe('1.839');
+		expect(shown.wide).toEqual({
+			since: m.home_since_note({ date: '13 Dec' }),
+			recent: m.history_month_count({ count: '2' })
+		});
 		expect(shown.prices?.description).toContain('1.799');
 		expect(shown.prices?.description).toContain('1.839');
 		expect(view({}, 'de-DE').recent.value).toBe('1.189,06');

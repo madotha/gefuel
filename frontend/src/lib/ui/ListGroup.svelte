@@ -6,14 +6,23 @@
 		header?: string;
 		/** Small note below the group. */
 		footer?: string;
+		/** At the end of the header's line, on the desktop: what can be done with the group. */
+		actions?: Snippet;
 		children: Snippet;
 	}
 
-	let { header, footer, children }: Props = $props();
+	let { header, footer, actions, children }: Props = $props();
 </script>
 
 <section>
-	{#if header}<h2>{header}</h2>{/if}
+	{#if header && actions}
+		<div class="line">
+			<h2>{header}</h2>
+			<div class="group-actions">{@render actions()}</div>
+		</div>
+	{:else if header}
+		<h2>{header}</h2>
+	{/if}
 	<ul class="card">{@render children()}</ul>
 	{#if footer}<p>{footer}</p>{/if}
 </section>
@@ -25,6 +34,23 @@
 	h2,
 	p {
 		padding-inline: var(--space-1);
+	}
+	.line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-1) var(--space-3);
+		min-height: var(--tap);
+		margin-bottom: var(--space-2);
+	}
+	.line h2 {
+		margin: 0;
+	}
+	.group-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
 	}
 	h2 {
 		margin-bottom: var(--space-2);

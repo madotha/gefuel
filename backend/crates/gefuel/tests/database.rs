@@ -228,7 +228,8 @@ async fn database_of_0_1_3(pool: &PgPool) {
 /// Every row of a table as text, only the columns 0.1.3 knows.
 async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT (to_jsonb(t) - 'default_vehicle_id' - 'vehicle_id')::text FROM {table} t ORDER BY id"
+        "SELECT (to_jsonb(t) - 'default_vehicle_id' - 'vehicle_id' - 'news_seen'
+           - 'install_hint_closed_at')::text FROM {table} t ORDER BY id"
     )))
     .fetch_all(pool)
     .await

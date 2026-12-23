@@ -4,6 +4,8 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::version;
+
 /// What a login needs to know about a user.
 #[derive(Debug, Clone)]
 pub struct LoginUser {
@@ -57,6 +59,11 @@ pub struct Profile {
     pub default_currency: Option<String>,
     /// The instance's default currency.
     pub instance_currency: String,
+    /// The newest release whose list of changes the user has closed.
+    pub news_seen: Option<String>,
+    /// When the user closed the hint to install the app.
+    pub install_hint_closed_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
 }
 
 pub async fn profile(
@@ -72,7 +79,8 @@ pub async fn profile(
                   s.share_from_list, s.share_by_link, s.fuel_price_links,
                   (SELECT a.vehicle_id FROM vehicle_access a
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
-                  u.default_currency, s.default_currency AS instance_currency
+                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,
+                  u.install_hint_closed_at, u.created_at
            FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
         id,
     )
@@ -159,13 +167,14 @@ pub async fn create_first_admin(
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
         "INSERT INTO users (username, display_name, password_hash, is_admin, must_change_password,
-                            initial_password_generated_at)
-         VALUES ($1, $2, $3, true, true, CASE WHEN $4 THEN now() END)
+                            initial_password_generated_at, news_seen)
+         VALUES ($1, $2, $3, true, true, CASE WHEN $4 THEN now() END, $5)
          RETURNING id",
         username,
         display_name,
         hash,
         generated,
+        version::running(),
     )
     .fetch_one(executor)
     .await
@@ -349,6 +358,40 @@ pub async fn set_color_mode(
     Ok(())
 }
 
+/// The user closed the list of changes of `release` (already checked). An older one than
+/// the stored one changes nothing: another device was further.
+pub async fn set_news_seen(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    release: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET news_seen = $2
+         WHERE id = $1 AND (news_seen IS NULL
+             OR string_to_array(news_seen, '.')::int[] < string_to_array($2, '.')::int[])",
+        id,
+        release,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// The user wants no hint to install the app any more. The first time counts.
+pub async fn close_install_hint(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET install_hint_closed_at = now()
+         WHERE id = $1 AND install_hint_closed_at IS NULL",
+        id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
 /// Creates an account for someone who accepted an invitation (or signed up
 /// through the identity provider): no admin, no forced password change.
 /// `password_hash` `None`: single sign-on only. `None` when the username is
@@ -360,13 +403,14 @@ pub async fn create(
     password_hash: Option<&str>,
 ) -> Result<Option<Uuid>, sqlx::Error> {
     let created = sqlx::query_scalar!(
-        "INSERT INTO users (username, display_name, password_hash, password_changed_at)
-         VALUES ($1, $2, $3, CASE WHEN $3::text IS NOT NULL THEN now() END)
+        "INSERT INTO users (username, display_name, password_hash, password_changed_at, news_seen)
+         VALUES ($1, $2, $3, CASE WHEN $3::text IS NOT NULL THEN now() END, $4)
          ON CONFLICT (username) DO NOTHING
          RETURNING id",
         username,
         display_name,
         password_hash,
+        version::running(),
     )
     .fetch_optional(executor)
     .await?;

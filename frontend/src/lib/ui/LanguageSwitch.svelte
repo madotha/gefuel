@@ -1,26 +1,48 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
+	import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 	import Button from './Button.svelte';
+	import { languages } from './languages.ts';
+	import SegmentedControl from './SegmentedControl.svelte';
 
-	// Language names in their own language, so everyone finds theirs.
-	const names: Record<string, string> = { de: 'Deutsch', en: 'English' };
+	/** `segmented`: with its name above it, like the choice of the theme. */
+	let { segmented = false }: { segmented?: boolean } = $props();
 </script>
 
-<nav aria-label={m.language_label()}>
-	{#each locales as locale (locale)}
-		<Button
-			variant={getLocale() === locale ? 'tinted' : 'plain'}
-			aria-pressed={getLocale() === locale}
-			lang={locale}
-			onclick={() => setLocale(locale)}
-		>
-			{names[locale] ?? locale}
-		</Button>
-	{/each}
-</nav>
+{#if segmented}
+	<div class="segmented">
+		<SegmentedControl
+			label={m.language_label()}
+			name="language"
+			options={languages}
+			bind:value={
+				getLocale,
+				(value) => {
+					const chosen = languages.find((language) => language.value === value);
+					if (chosen) void setLocale(chosen.value);
+				}
+			}
+		/>
+	</div>
+{:else}
+	<nav aria-label={m.language_label()}>
+		{#each languages as { value, label, lang } (value)}
+			<Button
+				variant={getLocale() === value ? 'tinted' : 'plain'}
+				aria-pressed={getLocale() === value}
+				{lang}
+				onclick={() => setLocale(value)}
+			>
+				{label}
+			</Button>
+		{/each}
+	</nav>
+{/if}
 
 <style>
+	.segmented {
+		display: flex;
+	}
 	nav {
 		display: flex;
 		justify-content: center;

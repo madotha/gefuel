@@ -71,64 +71,68 @@
 
 {#if data.me && pricesEnabled(data.me)}
 	<main class="page">
-		<TopBar title={m.prices_title()} onback={back} backLabel={m.more_title()} />
+		<TopBar title={m.prices_title()} onback={back} backLabel={m.more_title()} section />
 
-		<div class="stack">
-			<section class="hero box" aria-labelledby="top-country">
-				<p class="top">
-					<span class="title"><Icon name="pin" size={16} weight={2.3} />{m.prices_check_in()}</span>
-					{#if top !== null}<span class="count">{countText(shown.length)}</span>{/if}
-				</p>
-				<h2 id="top-country">{top === null ? m.prices_pick_title() : countryName(top)}</h2>
-				<p class="why">{reason}</p>
-			</section>
+		<div class="columns">
+			<div class="stack">
+				<section class="hero box" aria-labelledby="top-country">
+					<p class="top">
+						<span class="title">
+							<Icon name="pin" size={16} weight={2.3} />{m.prices_check_in()}
+						</span>
+						{#if top !== null}<span class="count">{countText(shown.length)}</span>{/if}
+					</p>
+					<h2 id="top-country">{top === null ? m.prices_pick_title() : countryName(top)}</h2>
+					<p class="why">{reason}</p>
+				</section>
 
-			{#if top !== null}
-				{#if shown.length > 0}
-					<ul class="card services">
-						{#each shown as service (service.id)}
-							<li>
-								{#if service.link}
-									<!-- eslint-disable svelte/no-navigation-without-resolve -- an address of the provider, not of the app -->
-									<a class="service" href={service.url} target="_blank" rel="noopener noreferrer">
-										{@render details(service)}
-										<span class="visually-hidden">{m.prices_opens()}</span>
-										<span class="out"><Icon name="external" size={22} weight={2.4} /></span>
-									</a>
-									<!-- eslint-enable svelte/no-navigation-without-resolve -->
-								{:else}
-									<div class="service">
-										{@render details(service)}
-										<button type="button" class="copy" onclick={() => copy(service)}>
-											<Icon name="copy" size={20} weight={2.3} />
-											<span class="visually-hidden">{m.prices_copy()}</span>
-										</button>
-									</div>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				{:else}
-					<p class="card none">{m.prices_none()}</p>
+				{#if top !== null}
+					{#if shown.length > 0}
+						<ul class="card services">
+							{#each shown as service (service.id)}
+								<li>
+									{#if service.link}
+										<!-- eslint-disable svelte/no-navigation-without-resolve -- an address of the provider, not of the app -->
+										<a class="service" href={service.url} target="_blank" rel="noopener noreferrer">
+											{@render details(service)}
+											<span class="visually-hidden">{m.prices_opens()}</span>
+											<span class="out"><Icon name="external" size={22} weight={2.4} /></span>
+										</a>
+										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+									{:else}
+										<div class="service">
+											{@render details(service)}
+											<button type="button" class="copy" onclick={() => copy(service)}>
+												<Icon name="copy" size={20} weight={2.3} />
+												<span class="visually-hidden">{m.prices_copy()}</span>
+											</button>
+										</div>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{:else}
+						<p class="card none">{m.prices_none()}</p>
+					{/if}
+
+					<p class="fine">
+						<Icon name="lock" size={16} weight={2.2} />
+						<span>{m.prices_privacy()}</span>
+					</p>
+					<p class="fine plain">{m.prices_independent()}</p>
 				{/if}
+			</div>
 
-				<p class="fine">
-					<Icon name="lock" size={16} weight={2.2} />
-					<span>{m.prices_privacy()}</span>
-				</p>
-				<p class="fine plain">{m.prices_independent()}</p>
-			{/if}
+			<ListGroup header={m.prices_others()} footer={m.prices_others_hint()}>
+				{#each others as country (country)}
+					<Cell
+						label={countryName(country)}
+						hint={servicesLine(country)}
+						onclick={() => choose(country)}
+					/>
+				{/each}
+			</ListGroup>
 		</div>
-
-		<ListGroup header={m.prices_others()} footer={m.prices_others_hint()}>
-			{#each others as country (country)}
-				<Cell
-					label={countryName(country)}
-					hint={servicesLine(country)}
-					onclick={() => choose(country)}
-				/>
-			{/each}
-		</ListGroup>
 	</main>
 {/if}
 

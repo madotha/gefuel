@@ -6,7 +6,7 @@ import {
 	newPassword,
 	signOut,
 	openFromMore,
-	expectMore,
+	backToMore,
 	skipVehicle
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
@@ -15,6 +15,7 @@ import type { Page } from '@playwright/test';
  * An invitation with single sign-on (the test identity provider, see oidc.spec.ts): the page
  * offers the provider and the password as two ways, the provider's name becomes the display
  * name, which can then be changed in the settings, and the account sets a first password.
+ * Before that the admin limits the password form, which would lock out someone without the provider.
  * Needs a fresh database; the strict endpoints allow 10 requests per minute and network.
  */
 const providerOrigin = 'http://oidc:9090';
@@ -24,6 +25,23 @@ async function atProvider(page: Page, who: string): Promise<void> {
 	await expect(page).toHaveURL(new RegExp(`^${providerOrigin}/authorize\\?`));
 	await page.getByLabel('Subject', { exact: true }).fill(who);
 	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+}
+
+async function call(page: Page, path: string, body: unknown) {
+	const { status, json } = await page.evaluate(
+		async ([url, text]) => {
+			const response = await fetch(`/api/v1${url}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: text
+			});
+			const answer = await response.text();
+			return { status: response.status, json: answer ? JSON.parse(answer) : null };
+		},
+		[path, JSON.stringify(body)] as const
+	);
+	expect(status, path).toBeLessThan(300);
+	return json;
 }
 
 test('invitation with single sign-on: two ways, the provider name as display name, a first password', async ({
@@ -40,7 +58,45 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
 	await skipVehicle(page);
 	await expectHome(page);
+
+	// Someone with a password only, made through the API: the admin goes on in the same browser.
+	const session = await page.context().cookies();
+	const invited = await call(page, '/invitations', { note: null });
+	await page.context().clearCookies();
+	await call(page, '/invitations/accept', {
+		token: new URL(invited.link).hash.slice(1),
+		username: 'berta',
+		password: 'a long sentence for berta'
+	});
+	await page.context().clearCookies();
+	await page.context().addCookies(session);
+
+	// Limiting the password form would lock that person out: asked first, and "Cancel" changes nothing.
 	await openFromMore(page, 'Verwaltung');
+	const limit = page
+		.locator('form')
+		.filter({ has: page.getByRole('group', { name: 'Anmeldung mit Passwort', exact: true }) });
+	const choose = async (who: 'Alle' | 'Nur Admins') => {
+		await limit.getByRole('radio', { name: who, exact: true }).check({ force: true });
+		await limit.getByRole('button', { name: 'Speichern', exact: true }).click();
+	};
+	const mode = () =>
+		page.evaluate(async () => (await (await fetch('/api/v1/instance')).json()).password_login);
+	const warning = limit.getByText(/^1 Benutzer ohne Adminrechte .* nicht verbunden/);
+	guard.allowFailedLoad(/^\/api\/v1\/admin\/instance\/password-login$/);
+	await choose('Nur Admins');
+	await expect(warning).toBeVisible();
+	await checkPage(page);
+	await limit.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+	await expect(warning).toHaveCount(0);
+	expect(await mode()).toBe('all');
+	await choose('Nur Admins');
+	await limit.getByRole('button', { name: 'Trotzdem beschränken', exact: true }).click();
+	await expect(limit.getByText('Einstellung gespeichert.', { exact: true })).toBeVisible();
+	expect(await mode()).toBe('break_glass');
+	await choose('Alle');
+	await expect.poll(mode).toBe('all');
+
 	await page.getByRole('button', { name: 'Einladung erstellen', exact: true }).click();
 	const linkField = page.getByLabel('Link', { exact: true });
 	const password = page.getByLabel('Passwort', { exact: true });
@@ -50,8 +106,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 		await page.getByRole('button', { name: 'Bestätigen', exact: true }).click();
 	}
 	const link = new URL(await linkField.inputValue());
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectMore(page);
+	await backToMore(page);
 	await signOut(page);
 
 	// The page: account details, then the provider, then the password way.
@@ -85,7 +140,6 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 
 	// The settings: profile with the username, and the display name can be changed.
 	await openFromMore(page, 'Einstellungen');
-	await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
 	await expect(page.getByText('Profil', { exact: true })).toBeVisible();
 	await expect(page.getByText('alex', { exact: true })).toBeVisible();
 	const displayName = page.getByLabel('Anzeigename', { exact: true });
@@ -109,8 +163,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	await expect(page.getByText(/^Passwort festgelegt\./)).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Passwort ändern', exact: true })).toBeVisible();
 	await checkPage(page);
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectMore(page);
+	await backToMore(page);
 	await signOut(page);
 	await page.getByLabel('Benutzername', { exact: true }).fill('alex');
 	await page.getByLabel('Passwort', { exact: true }).fill('a long sentence for alex');

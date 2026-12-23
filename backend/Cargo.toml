@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/calc", "crates/gefuel"]
 
 [workspace.package]
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 rust-version = "1.100"
@@ -48,7 +48,7 @@ totp-rs = { version = "6.0.0", default-features = false, features = ["std"] }
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "time", "io-util", "sync"] }
 tokio-stream = "0.1.19"
 tower = { version = "0.5.3", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["limit", "fs"] }
+tower-http = { version = "0.7.1", features = ["fs"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std", "json"] }
 utoipa = { version = "6.0.0", features = ["uuid", "time"] }

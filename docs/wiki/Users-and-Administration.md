@@ -30,9 +30,11 @@ Under "More", "Administration":
 - see all accounts with their role, ways to sign in and last activity, but not their vehicles or fuel stops
 - disable and enable accounts, give and take admin rights
 - reset another user's password (a one-time password is shown once) or two-factor sign-in
+- change the name, the default language and the default currency of the instance; existing vehicles keep their currency
 - switch the two ways to share a vehicle on or off: by link (on at first) and from the list of all users (off at first, because every user
   then sees the names of all others)
 - switch the page with links to fuel prices on or off
+- with single sign-on: limit the [password form](Single-Sign-On.md#password-form-for-admins-only) to admins
 
 An admin cannot reset the password or two-factor sign-in of another admin; take away the admin rights first, or use the host. One active
 admin always remains.

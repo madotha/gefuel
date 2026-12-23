@@ -902,6 +902,132 @@ async fn exports_are_recorded_without_contents(pool: PgPool) {
 }
 
 // ---------------------------------------------------------------------------
+// A selection
+
+impl World {
+    async fn selection(&self, vehicle: &str, token: &str, ids: &Value) -> common::Reply {
+        call(
+            axum::http::Method::POST,
+            &format!("/api/v1/vehicles/{vehicle}/export.csv"),
+        )
+        .token(token)
+        .json(&json!({ "ids": ids }))
+        .send(&self.app)
+        .await
+    }
+}
+
+/// The same rows as in the whole file; what vanished, or is another vehicle's, is counted out.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_selection_holds_only_these_stops_and_tells_how_many(pool: PgPool) {
+    let w = world(pool).await;
+    w.golden_vehicle().await;
+    let other = seed_vehicle(&w.pool, V2, w.friend, "Other", "car", "CHF").await;
+    let foreign = "018f0000-0000-7000-8000-0000000000f1";
+    Stop::new(foreign, "2026-01-05T07:15:00Z", "2026-01-05")
+        .insert(&w.pool, other)
+        .await;
+    let token = w.token("owner").await;
+    let stop = |n: u8| format!("018f0000-0000-7000-8000-00000000000{n}");
+    let ids = json!([stop(4), stop(1), stop(5), foreign, Uuid::now_v7(), stop(1)]);
+    let reply = w.selection(V1, &token, &ids).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.headers["x-exported-stops"], "2");
+    assert_eq!(reply.headers["content-type"], "text/csv; charset=utf-8");
+    assert!(reply.headers.contains_key("content-disposition"));
+
+    let selected = String::from_utf8(reply.body).unwrap();
+    let whole = w.csv(V1, &token).await;
+    assert!(!whole.headers.contains_key("x-exported-stops"));
+    let whole = String::from_utf8(whole.body).unwrap();
+    // The oldest stop is on the second line; the newest is the end of the file.
+    let lines: Vec<&str> = whole.split_inclusive("\r\n").collect();
+    let head = format!("{}{}", lines[0], lines[1]);
+    let last = selected
+        .strip_prefix(&head)
+        .expect("header and oldest stop");
+    assert!(!last.is_empty() && whole.ends_with(last));
+    assert!(last.contains("@home") && !last.contains("voll"));
+
+    let details: Vec<Value> = sqlx::query_scalar(
+        "SELECT detail FROM audit_log WHERE action = 'vehicle_exported' ORDER BY id",
+    )
+    .fetch_all(&w.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        details,
+        [
+            json!({ "format": "csv", "selected_stops": 2 }),
+            json!({ "format": "csv" })
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_selection_has_a_limit(pool: PgPool) {
+    let w = world(pool).await;
+    seed_vehicle(&w.pool, V1, w.owner, "Empty", "car", "CHF").await;
+    let token = w.token("owner").await;
+    let many = |n: usize| -> Value { (0..n).map(|_| json!(Uuid::now_v7())).collect() };
+    // Every one of them vanished: the header line alone.
+    let reply = w.selection(V1, &token, &many(5000)).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.headers["x-exported-stops"], "0");
+    golden("empty.csv", &reply.body);
+    for (ids, code) in [(many(5001), "too_many"), (json!([]), "required")] {
+        let reply = w.selection(V1, &token, &ids).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            reply.json["errors"],
+            json!([{ "field": "ids", "code": code }])
+        );
+    }
+    let reply = w.selection(V1, &token, &json!(["nope"])).await;
+    reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// Only two routes take more than 64 KiB, each up to a limit of its own, whether the length is
+/// announced or not.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_body_has_the_limit_of_its_route(pool: PgPool) {
+    let w = world(pool).await;
+    seed_vehicle(&w.pool, V1, w.owner, "Empty", "car", "CHF").await;
+    let token = w.token("owner").await;
+    let selection = format!("/api/v1/vehicles/{V1}/export.csv");
+    let stops = format!("/api/v1/vehicles/{V1}/fuel-stops");
+    let gaps = format!("{stops}/gaps");
+    for (path, kib, refused) in [
+        (&selection, 200, false),
+        (&selection, 257, true),
+        (&gaps, 383, false),
+        (&gaps, 385, true),
+        (&stops, 63, false),
+        (&stops, 65, true),
+    ] {
+        let body = " ".repeat(kib * 1024 - 2) + "{}";
+        for announced in [true, false] {
+            let mut request = call(axum::http::Method::POST, path)
+                .token(&token)
+                .raw_body(Some("application/json"), &body);
+            if announced {
+                request = request.header("content-length", &body.len().to_string());
+            }
+            let reply = request.send(&w.app).await;
+            let expected = if refused {
+                StatusCode::PAYLOAD_TOO_LARGE
+            } else {
+                StatusCode::UNPROCESSABLE_ENTITY
+            };
+            assert_eq!(reply.status, expected, "{path}, {kib} KiB, {announced}");
+            if refused {
+                assert_eq!(reply.code(), "payload_too_large");
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Size
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

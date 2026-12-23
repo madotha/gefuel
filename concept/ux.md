@@ -121,6 +121,111 @@
 - Few fixed breakpoints, tested on a real phone, also sideways.
 - Accessible (contrast, labels), checked automatically in tests.
 
+## Desktop
+
+For windows from 1100 px (0.6.0). Below that everything stays the phone layout, centred.
+
+- **Sidebar** at the left, always visible: the four places of the tab bar (dashboard, history, statistics, more), below
+  them every vehicle, then the button for a new stop. The vehicle list is the switcher: one click shows another
+  vehicle; the chosen one is a teal card with a check mark, its fuel, role or "default", and its first plate. From 1100 to
+  1279 px the sidebar is a rail of icons with their names as tooltips and for screen readers.
+- **History is a table**, and only a table: day, station, litres, price per litre, odometer, consumption, paid. Months are
+  group rows with their number of stops and total. Newest first, no sorting. The numbers are right-aligned with digits of
+  equal width, the station takes the room that is left. When it gets narrow, columns leave in a fixed order: first the
+  odometer, then the price per litre. *Later:* every user chooses the columns, together with their widths, once stops have
+  more fields.
+- **Search and years** stand at the end of the title's line: a field for station, tag and note, and the years with stops (up to
+  three side by side, more in a list). "All" is where it starts, as on the phone. A line says how many stops match, with their
+  litres and total; nothing found is said in plain words with a way back. The filter stands in the address, so a reload, "Back" and a
+  link keep it. The phone has no fields for it yet: with a filter on it says so and offers to show everything.
+- Without a connection the table shows the newest stops of the device and says that searching needs a connection.
+- **A click opens the stop in a sheet at the right edge**, first for reading; "Edit" turns the same sheet into the form. The
+  table stays where it was. The rule for all of the desktop: what is a sheet from the bottom on the phone is a sheet at
+  the right edge here.
+  Questions and sharing keep the page behind them dimmed and out of reach, as on the phone; only what is opened from a table stands
+  beside a page that stays usable.
+- **A new stop** opens in the same sheet, over whatever page is shown; saving leaves the person there. Order of the fields, also
+  when editing: litres, price, odometer, station, full tank, discount, date, more details. Tab follows that order, Enter saves from
+  any field; in the open station list it takes the marked station first. The switch between total and price per litre stands above
+  the first field, so Tab does not stop there. The station list lies over the fields below it.
+- **Unsaved input:** links, another row, another vehicle, Escape, "Back" and the cross ask before changes to a stop are lost. A new stop
+  is a draft: Escape, "Cancel" and the cross ask, "Back" and links close the sheet, keep the draft and say so. The form for a new
+  stop may lie over a form that is open; that one is still there afterwards.
+- **The form shows the consumption while typing**, next to the price per litre and the amount paid, only once it can be
+  calculated from what the server said since the form was opened. Without a connection it is left out: somebody else may have logged a
+  stop in between. While the phone's keyboard is open there is no room for a third value next to the button. The same on the phone (the owner's decision).
+- **"More" has two columns:** the sections at the left, the open one at the right; no separate page for the settings. The
+  account with its sign-in and the export are sections of their own, and "More" opens on the vehicles. Appearance,
+  language and signing out are always in view below the sections. Defaults for new vehicles are under "Vehicles".
+- **Administration:** the users as a table, one opens in the sheet; invitations and the instance's switches beside it, below it when
+  there is no room. The switch for signing in with a password moves here from the admin's own settings, on the phone too, and the
+  instance's name, language and currency can be changed here.
+- **Several stops at once:** a checkbox in each row, one in the head for all loaded rows (a dash while only some are
+  ticked). A teal bar at the bottom says how many are selected, their litres and what was paid, and holds the actions with
+  the number on them: set the station, export as CSV, delete. When all loaded rows are ticked and more match, a line offers
+  to select all that match (up to 5000). Read-only members can select and export; the bar says why there is nothing else. Shift with a click or with
+  Space takes all rows from the last one ticked. Without a connection nothing can be ticked, and the page says why.
+- **What a selection holds** are the stops as they looked when they were ticked, so a change by someone else is noticed. It ends
+  with Escape, its cross, another vehicle, signing out and **another filter**. *Why the filter: the ticked stops would mostly not
+  be on the screen any more, and nobody should delete what they cannot see.* It stays when a stop is opened, more rows
+  are loaded, the list is loaded again or the window changes.
+- **Setting the station** replaces name and place on all selected stops and cannot be undone; the sheet says so before. *Why no undo:
+  the stops had different stations, or none.*
+- **CSV** in the title's line exports what the filter shows, without a filter the whole vehicle.
+- **The answer tells the truth:** all done is one line with undo. Otherwise it is a small report that stays until it is
+  closed, with a word, an icon and the reason for each outcome: done, skipped (the stop changed or vanished after it was
+  selected), refused (the server said no). What was sent without an answer is "not known". Everything that is still there stays selected; for skipped ones "Delete anyway (2)" is one click,
+  after the numbers were loaded again.
+- **Deleting that would distort consumption** gives the same note as for a single stop, once for the whole selection and before anything is
+  deleted. If only some of them were real, the way is to cancel and delete the two kinds separately; the note says so.
+- **Keyboard:** everything works without a mouse. In the table the arrow keys move between rows, Enter opens, Space
+  selects, Esc closes the sheet or ends the selection and gives the focus back. No shortcuts with a single letter and none
+  that the browser uses itself (such as Cmd or Ctrl with a digit). *Why: letters fire by accident and disturb speech
+  input (WCAG 2.1.4); the browser's own keys switch its tabs.*
+- A selection, an open stop and the filter survive resizing the window across the 1100 px line.
+- Selecting several stops on the phone uses the same bar and actions and starts with a button "Select" (after the desktop).
+
+## Installing as an app
+
+- **A small card on the dashboard**, on phones and tablets in the browser only: "Gefuel as an app: without the browser's bars, one
+  tap away at the pump", with "How it works" and "Not now".
+- **Not in the way:** never in the installed app, over a form, before signing in, on the first visit, without a connection, or
+  together with "What's new" (that comes first, the card on a later visit).
+- **At the end of the dashboard**, so nothing moves when it appears.
+- **"Not now" is final** and saved with the account, so it counts on every device. Whoever installs the app sees the card no more:
+  opening the installed app counts like "Not now".
+- **"How it works"** opens the page "Install as an app", always to be found under "More" as well (in the installed app it is not
+  shown there): the steps for iPhone and iPad, for Android and for the desktop, those of the person's own device first, and a
+  button "Install now" where the browser offers it. Safari offers none, so there the steps are the way.
+
+## What's new after an update
+
+- After an update every person sees a sheet once, with the three to five most important changes in plain words, a button "Got
+  it" and a link to all changes (release notes on GitHub, in a new tab). The same list stays in "About Gefuel".
+- **Never in the way:** only on the dashboard and only when nothing else is open; never over the form for a stop, never while a
+  stop waits for the person's attention, never without a connection. Someone who opens the app at the pump and goes straight to
+  the form sees it the next time. It is decided when the dashboard opens; a sheet never comes up later, under a finger that is on its way to
+  something else.
+- **Once per person, not per device:** closing it in any way counts as seen, on the phone and on the desktop.
+- **Only when it is worth it:** a release that only corrects errors has no list and shows nothing. Whoever skipped several
+  releases sees the newest list, with the older ones in "About Gefuel". New accounts see nothing: for them everything is new.
+- Changes that only concern admins are marked and shown to admins only.
+- The texts are part of the app, in both languages. The app asks GitHub nothing.
+
+## Picking a station on a map
+
+For 0.8.0. For a station one is not at.
+
+- In the station field, next to "Nearby", a button "Search on the map". The map opens around the stations the vehicle
+  uses most; no location is needed or asked for.
+- Search by place or station name. Stations are pins; a tap shows name and address, a second one takes it into the form.
+- **Not there?** A long press sets a pin, which then gets a name. A button "Set here" does the same for the middle of the map.
+  *Why: a long press is hard to discover and impossible with a keyboard or a screen reader.* A pin can be moved before it is saved.
+- The search results are also a list, so everything works without seeing the map.
+- Without a map file there is the list alone; without station data and without a connection there is no button. Typing a name
+  always works.
+- OpenStreetMap is credited on the map and in the list.
+
 ## Languages
 
 - German first, English second; others maybe later on demand.
@@ -249,12 +354,13 @@ Chosen on 2026-12-22 from mock-ups.
 
 - Not in the app: help lives in the GitHub wiki. The app only links to it and never asks GitHub for anything itself, not even
   whether there is a new version.
-- **In "More"**, an own group "Help" after the appearance and before the language, with two rows:
+- **In "More"**, an own group "Help" after the appearance and before the language, with these rows:
   - "User guide": the guide in the wiki, in a new tab, with the arrow that says it leaves the app. The guide is in English for
     now; the German app says so on the row.
+  - "Install as an app": the page `/install`, not in the installed app.
   - "About Gefuel": the page `/about`.
-- **About Gefuel** (`/about`): the version, what's new (the release notes of exactly that version; a development version leads to
-  the list of releases), the source code, the licence (AGPL-3.0 or later, without any warranty) and "Report a problem" (the
+- **About Gefuel** (`/about`): the version, what's new (the newest list, the earlier ones behind a tap, and a link to the release
+  notes; a development version leads to the list of releases), the source code, the licence (AGPL-3.0 or later, without any warranty) and "Report a problem" (the
   list of issues). The version stands here and no longer in the settings. It is told to signed-in users only.
 - Each of these links has the same arrow and `rel="noopener noreferrer"`, and its accessible name says that it opens GitHub or
   another website in the browser. A line below says that the links need a connection. *Why a fixed line and not a check: whether the

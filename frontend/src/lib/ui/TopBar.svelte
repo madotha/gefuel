@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { scrollY } from 'svelte/reactivity/window';
+	import { desktop } from './desktop.svelte.ts';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -13,9 +14,27 @@
 		leading?: Snippet;
 		/** End of the bar, instead of the small title: what must stay in view, e.g. the vehicle of a stop. */
 		trailing?: Snippet;
+		/** The page is a section of "More": on the desktop the list beside it takes the place of the back button. */
+		section?: boolean;
+		/** On the desktop at the end of the title's line: the page's main action. */
+		action?: Snippet;
+		/** On the desktop right after the title of such a line, e.g. that the vehicle can only be looked at. */
+		badge?: Snippet;
+		/** On the desktop the page has its title elsewhere, e.g. on its teal card. */
+		titleElsewhere?: boolean;
 	}
 
-	let { title, onback, backLabel, leading, trailing }: Props = $props();
+	let {
+		title,
+		onback,
+		backLabel,
+		leading,
+		trailing,
+		section = false,
+		action,
+		badge,
+		titleElsewhere = false
+	}: Props = $props();
 
 	// At the top the bar is only its buttons on the page's wash; glass as soon as content
 	// scrolls under it, and the small title when the large one is gone.
@@ -23,7 +42,14 @@
 	const titleGone = $derived((scrollY.current ?? 0) > 48);
 </script>
 
-<header class={{ glass: scrolled, scrolled }}>
+<!-- On the desktop the bar scrolls away with the page: the sidebar has the navigation and the vehicles. -->
+<header
+	class={{
+		glass: scrolled && !desktop.current,
+		scrolled,
+		empty: trailing === undefined && (section || onback === undefined)
+	}}
+>
 	<div class="bar">
 		{#if onback}
 			<button type="button" class="back" onclick={onback}>
@@ -31,14 +57,26 @@
 				<span>{backLabel}</span>
 			</button>
 		{:else}
-			{@render leading?.()}
+			<span class="leading">{@render leading?.()}</span>
 		{/if}
 		{#if trailing}
 			{@render trailing()}
 		{:else if titleGone}<span class="small-title" aria-hidden="true">{title}</span>{/if}
 	</div>
 </header>
-<h1 class="page-title">{title}</h1>
+{#if desktop.current && titleElsewhere}
+	<!-- The page's own h1 stands elsewhere. -->
+{:else if desktop.current && action}
+	<div class="title-line">
+		<div class="title-start">
+			<h1 class={['page-title', { section }]}>{title}</h1>
+			{@render badge?.()}
+		</div>
+		{@render action()}
+	</div>
+{:else}
+	<h1 class={['page-title', { section }]}>{title}</h1>
+{/if}
 
 <style>
 	header {
@@ -53,6 +91,9 @@
 	.scrolled {
 		border-bottom-color: var(--edge-bar);
 		box-shadow: var(--shadow-topbar);
+	}
+	.leading {
+		display: contents;
 	}
 	.bar {
 		container-type: inline-size;
@@ -110,5 +151,55 @@
 	}
 	.back:active {
 		opacity: 0.7;
+	}
+	@media (min-width: 1100px) {
+		header {
+			position: static;
+			margin-bottom: var(--space-2);
+			padding: 0;
+			border: 0;
+			box-shadow: none;
+		}
+		.empty,
+		.leading,
+		.small-title {
+			display: none;
+		}
+		.bar {
+			max-width: none;
+		}
+		.back {
+			margin-inline-start: -0.5rem;
+			padding-inline: 0.375rem var(--space-3);
+			border-radius: var(--space-3);
+			background: transparent;
+		}
+		h1 {
+			padding-top: 0;
+		}
+		.section {
+			font-size: 1.75rem;
+			line-height: 1.6;
+		}
+		.title-line {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: var(--space-4);
+			margin-bottom: var(--space-4);
+		}
+		.title-start {
+			display: flex;
+			align-items: center;
+			gap: var(--space-3);
+			min-width: 0;
+		}
+		.title-start > :global(.pill) {
+			flex: none;
+		}
+		.title-line h1 {
+			min-width: 0;
+			margin: 0;
+		}
 	}
 </style>

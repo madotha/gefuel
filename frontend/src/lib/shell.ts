@@ -6,8 +6,10 @@ export type TabPath = (typeof tabPaths)[number];
 const parents: Record<string, TabPath> = {
 	'/vehicles': '/more',
 	'/settings': '/more',
+	'/settings/export': '/more',
 	'/prices': '/more',
 	'/about': '/more',
+	'/install': '/more',
 	'/admin': '/more'
 };
 
@@ -21,13 +23,24 @@ function parentOf(path: string): TabPath | undefined {
 export const isTab = (path: string): path is TabPath =>
 	(tabPaths as readonly string[]).includes(path);
 
+/** Forms that take the whole window of a phone. On the desktop the sidebar stands beside them. */
+const forms = ['/add', '/vehicles/new'];
+
 /**
- * Whether a page shows the navigation (tab bar, or side navigation on wide screens). Not without an account, and not
- * on the forms (/add, /vehicles/new) and the pages before the app starts (/login, /setup, /password, /invite).
+ * Whether a page shows the navigation (tab bar, or the sidebar on the desktop). Not without an account, and not on the
+ * pages before the app starts (/login, /setup, /password, /invite); on the forms only as the sidebar.
  */
-export function hasNavigation(path: string, signedIn: boolean): boolean {
-	return signedIn && (isTab(path) || parentOf(path) !== undefined);
+export function hasNavigation(path: string, signedIn: boolean, desktop = false): boolean {
+	return (
+		signedIn && (isTab(path) || parentOf(path) !== undefined || (desktop && forms.includes(path)))
+	);
 }
+
+/** The pages that are sections of "More" on the desktop: its list stands beside them, and "More" opens on the vehicles. */
+export const isSection = (path: string): boolean =>
+	['/more', '/vehicles', '/prices', '/settings', '/settings/export', '/install', '/about'].includes(
+		path
+	);
 
 /** `aria-current` of a tab: `page` on the tab itself, `true` on a page below it. */
 export function currentTab(tab: TabPath, path: string): 'page' | 'true' | undefined {

@@ -8,6 +8,8 @@ declare global {
 			vehicleSheet?: boolean;
 			/** The kinds of vehicles are open in the form for a vehicle (shallow routing, as above). */
 			vehicleKinds?: boolean;
+			/** The form for a new stop is open in the sheet of the desktop, over the page. */
+			addStop?: boolean;
 			/** The question whether to discard an unsaved stop is open (shallow routing, as above). */
 			discardStop?: boolean;
 			/** The question whether to discard a stop that waits to be sent is open (shallow routing, as above). */
@@ -18,6 +20,8 @@ declare global {
 			stop?: 'edit' | 'discard';
 			/** The question whether a stop to delete was a real one is open (shallow routing, as above). */
 			deleteStop?: boolean;
+			/** What is open about the stops selected in the table: the question before deleting, or the station (as above). */
+			selection?: 'gap' | 'station';
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
 			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
 			/** The open sheet about sharing on a vehicle's page (shallow routing, as above). */

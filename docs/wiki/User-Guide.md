@@ -9,10 +9,12 @@ German version will follow.
 - [Fuel stations and "Nearby"](#fuel-stations-and-nearby)
 - [Without a connection](#without-a-connection)
 - [Correct or delete a stop](#correct-or-delete-a-stop)
+- [On the computer](#on-the-computer)
 - [Vehicles](#vehicles)
 - [Share a vehicle](#share-a-vehicle)
 - [Export](#export)
 - [Your account](#your-account)
+- [Install as an app](#install-as-an-app)
 
 ## Log a fuel stop
 
@@ -86,9 +88,23 @@ Sometimes Gefuel asks first: **"Was this a real fuel stop?"** It does so when th
   no wrong number appears.
 - **No, just delete**: the stop was entered twice or by mistake. Without it the numbers are right.
 
+## On the computer
+
+In a wide window Gefuel has a sidebar with all vehicles; one click switches to another. The history is a table: search for a
+station, a tag or a word of the note, or choose a year. A stop opens beside the table, and so does the form for a new one.
+
+**Several stops at once:** tick them, with Shift for a range, or tick the box at the top and choose all that match. The bar at the bottom then
+sets the station, exports them as CSV or deletes them.
+
+- If someone changed one of the stops meanwhile, it is left out and stays selected. "Delete anyway" deletes it as well.
+- "Undo" brings back what was deleted. Setting the station cannot be undone.
+
+**With the keyboard:** arrow up and down move between the stops, Enter opens one, Space ticks it, Esc closes or ends the selection. In
+the form Tab leads through the fields and Enter saves.
+
 ## Vehicles
 
-The name at the top switches between your vehicles. Under "More", "Vehicles" you add one and change its details and plates. The default
+The name at the top switches between your vehicles; on a wide screen they are all in the bar at the left. Under "More", "Vehicles" you add one and change its details and plates. The default
 vehicle is the one the app opens with.
 
 The currency of a vehicle can be changed only while it has no fuel stops. Deleting a vehicle removes it at once for everyone it is
@@ -120,5 +136,10 @@ cannot import these files yet.
 
 ## Your account
 
-Under "More", "Settings" you change your display name and password, and set up two-factor sign-in with an authenticator app. Keep the
+Under "More", "Settings" (on a wide screen "Account and sign-in") you change your display name and password, and set up two-factor sign-in with an authenticator app. Keep the
 recovery codes: each one signs you in once if you lose the phone. If that fails too, ask whoever runs your Gefuel.
+
+## Install as an app
+
+Gefuel can sit on the home screen like an app and then opens without the browser's bars. "More", "Install as an app" has the steps for
+iPhone and iPad, Android and the computer. In the app you sign in once more.

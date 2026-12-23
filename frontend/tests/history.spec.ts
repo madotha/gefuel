@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
+import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
 import {
 	expectHome,
 	firstRunToTotpStep,
@@ -11,21 +11,39 @@ import {
 
 /**
  * The history and the page of a fuel stop. The tests run in this order on one fresh database (./dev e2e recreates it
- * before this file runs). The stops are made through the API; the form that makes them has its own test file.
+ * before this file runs). The stops are made through the API; the form that makes them has its own test file. On the
+ * desktop the same happens in the table and the sheet beside it; what only those have is in history-table.spec.ts.
  */
 
 const tab = (page: Page, name: string) =>
 	page
 		.getByRole('navigation', { name: 'Hauptnavigation', exact: true })
 		.getByRole('link', { name, exact: true });
+/** A stop's title is the page's on the phone and the sheet's on the desktop. */
 const pageTitle = (page: Page, name: string) =>
-	page.getByRole('heading', { level: 1, name, exact: true });
+	isDesktop(page) && /tankstopp|fuel stop/i.test(name)
+		? page.getByRole('dialog').getByRole('heading', { level: 2, name, exact: true })
+		: page.getByRole('heading', { level: 1, name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 /** The stops in the history. */
-const rows = (page: Page) => page.getByRole('main').locator('a[href^="/history/"]');
+const rows = (page: Page) =>
+	isDesktop(page)
+		? page.locator('tr.stop')
+		: page.getByRole('main').locator('a[href^="/history/"]');
+/** Where a stop's page stands. */
+const stopPage = (page: Page) =>
+	isDesktop(page) ? page.locator('dialog.beside') : page.getByRole('main');
+/** From the stop's page to the history. */
+const leaveStop = (page: Page) =>
+	stopPage(page)
+		.getByRole('button', { name: isDesktop(page) ? 'Schließen' : 'Zurück', exact: true })
+		.click();
+/** A month's number of stops and total. */
+const monthSum = (page: Page, count: number, total: string) =>
+	page.getByText(`${count} Stopps · ${isDesktop(page) ? `${total} CHF` : `CHF ${total}`}`);
 /** A row of a stop's page: its label and what stands next to it. */
 const cell = (page: Page, label: string) =>
-	page.getByRole('main').getByRole('listitem').filter({ hasText: label });
+	stopPage(page).getByRole('listitem').filter({ hasText: label });
 
 /** Calls the API as the signed-in user, as another device of theirs would. */
 async function call(page: Page, method: string, path: string, body?: unknown) {
@@ -77,7 +95,11 @@ async function log(
 
 /** The consumption of every row, or the reason why there is none, newest first. */
 const pills = async (page: Page) =>
-	(await rows(page).locator('.pill').allTextContents()).map((text) => text.trim());
+	(
+		await rows(page)
+			.locator(isDesktop(page) ? '.consumption .pill' : '.pill')
+			.allTextContents()
+	).map((text) => text.trim());
 
 const DAY = 86_400_000;
 /** 60 stops, one every four days from 1 January 2025: more than one page of the list. */
@@ -125,21 +147,28 @@ test('history by month: states, paging with the totals of the server, scroll pos
 	}
 	await page.reload();
 	await expect(rows(page)).toHaveCount(50);
-	await expect(rows(page).first()).toContainText('65.90 CHF');
+	await expect(rows(page).first()).toContainText(/65\.90\s+CHF/);
 	await expect(rows(page).first()).toContainText('7.0 L/100 km');
-	await expect(rows(page).first()).toContainText('35.00 L · 1.883 CHF/L');
+	await expect(rows(page).first()).toContainText(
+		isDesktop(page) ? /35\.00\s+1\.883/ : '35.00 L · 1.883 CHF/L'
+	);
 	await expect(rows(page).first()).toContainText('25. Aug.');
 	await checkPage(page);
 
 	// February is not loaded completely yet, but its header is right: the server counts.
 	const inFebruary = many.filter(({ date }) => date.startsWith('2025-02'));
-	const february = `CHF ${inFebruary.reduce((sum, { total }) => sum + Number(total), 0).toFixed(2)}`;
-	const header = page.locator('div', {
-		has: page.getByRole('heading', { level: 2, name: 'Februar 2025', exact: true })
-	});
+	const february = inFebruary.reduce((sum, { total }) => sum + Number(total), 0).toFixed(2);
+	const month = isDesktop(page)
+		? page.locator('tbody', { hasText: 'Februar 2025' })
+		: page.locator('div', {
+				has: page.getByRole('heading', { level: 2, name: 'Februar 2025', exact: true })
+			});
+	const header = month.filter({ has: monthSum(page, inFebruary.length, february) });
 	const shownFebruary = () =>
-		header.last().locator('xpath=following-sibling::ul[1]').locator('a').count();
-	await expect(header.last()).toContainText(`${inFebruary.length} Stopps · ${february}`);
+		isDesktop(page)
+			? month.locator('a').count()
+			: month.last().locator('xpath=following-sibling::ul[1]').locator('a').count();
+	await expect(header.last()).toBeVisible();
 	expect(await shownFebruary()).toBeLessThan(inFebruary.length);
 
 	// A page that cannot be loaded waits for a tap; afterwards scrolling loads by itself.
@@ -150,7 +179,7 @@ test('history by month: states, paging with the totals of the server, scroll pos
 	await page.unroute('**/fuel-stops?before=*');
 	await button(page, 'Ältere laden').click();
 	await expect(rows(page)).toHaveCount(60);
-	await expect(header.last()).toContainText(`${inFebruary.length} Stopps · ${february}`);
+	await expect(header.last()).toBeVisible();
 	expect(await shownFebruary()).toBe(inFebruary.length);
 	await expect(button(page, 'Ältere laden')).toHaveCount(0);
 	await expect(rows(page).last()).toContainText('Erste Volltankung');
@@ -161,13 +190,14 @@ test('history by month: states, paging with the totals of the server, scroll pos
 
 	// Into a stop and back: the same rows at the same place, with the button and the back gesture.
 	const target = rows(page).nth(54);
-	for (const back of [() => button(page, 'Zurück').click(), () => page.goBack()]) {
+	for (const back of [() => leaveStop(page), () => page.goBack()]) {
 		await target.evaluate((row) => row.scrollIntoView({ block: 'center' }));
 		const before = await page.evaluate(() => window.scrollY);
 		expect(before).toBeGreaterThan(1000);
 		await target.click();
 		await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
-		await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+		// The table stays where it is.
+		await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(isDesktop(page) ? before : 0);
 		await back();
 		await expect(pageTitle(page, 'Verlauf')).toBeVisible();
 		await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 3);
@@ -208,9 +238,11 @@ test('a stop with everything set, in another currency; links to stops of other v
 
 	await tab(page, 'Verlauf').click();
 	await expect(rows(page)).toHaveCount(3);
-	// The row in the stop's currency, the month in the vehicle's.
-	await expect(rows(page).nth(1)).toContainText('21.87 EUR');
-	await expect(page.getByText('3 Stopps · CHF 140.56')).toBeVisible();
+	// The row in the stop's currency (the table: in the vehicle's, with the stop's as a label), the month in the vehicle's.
+	await expect(rows(page).nth(1)).toContainText(
+		isDesktop(page) ? /EUR.*20\.56\s+CHF/s : '21.87 EUR'
+	);
+	await expect(monthSum(page, 3, '140.56')).toBeVisible();
 	await rows(page).nth(1).click();
 	await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
 	await expect(tab(page, 'Verlauf')).toHaveAttribute('aria-current', 'true');
@@ -245,7 +277,7 @@ test('a stop with everything set, in another currency; links to stops of other v
 		await expect(cell(page, label)).toHaveCount(0);
 	}
 	// Opened directly, "Back" leads to the history.
-	await button(page, 'Zurück').click();
+	await leaveStop(page);
 	await expect(page).toHaveURL(/\/history$/);
 
 	// A link to a stop of a vehicle that is not the active one.
@@ -412,8 +444,13 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 	await page.goto('/history');
 	await rows(page).nth(1).click();
 	await button(page, 'Bearbeiten').click();
-	await expect(pageTitle(page, 'Tankstopp bearbeiten')).toBeFocused();
-	await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toHaveCount(0);
+	await expect(pageTitle(page, 'Tankstopp bearbeiten')).toBeVisible();
+	if (isDesktop(page)) await expect(field(page, 'Liter')).toBeFocused();
+	else await expect(pageTitle(page, 'Tankstopp bearbeiten')).toBeFocused();
+	// On the desktop the sidebar stays, and asks before it leads away.
+	await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toHaveCount(
+		isDesktop(page) ? 1 : 0
+	);
 	await expect(field(page, 'Kurs: 1 EUR in CHF')).toHaveValue('0.94');
 	await checkPage(page);
 	const sent = page.waitForRequest((request) => request.method() === 'PUT');
@@ -430,7 +467,7 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 	});
 	await expect(cell(page, 'Notiz')).toContainText('Andere Notiz');
 	// The form's entry is gone: "Back" leads to the history.
-	await button(page, 'Zurück').click();
+	await leaveStop(page);
 	await expect(pageTitle(page, 'Verlauf')).toBeVisible();
 	await rows(page).nth(1).click();
 
@@ -456,7 +493,7 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 	await question(page).getByRole('button', { name: 'Verwerfen', exact: true }).click();
 	await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
 	await expect(cell(page, 'Liter').filter({ hasText: '35.00 L' })).toHaveCount(1);
-	await button(page, 'Zurück').click();
+	await leaveStop(page);
 	await expect(pageTitle(page, 'Verlauf')).toBeVisible();
 	await rows(page).nth(1).click();
 
@@ -646,7 +683,7 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	const whole = ['7.0 L/100 km', '7.0 L/100 km', 'Erste Volltankung'];
 
 	await tab(page, 'Verlauf').click();
-	await expect(page.getByText('3 Stopps · CHF 180.00')).toBeVisible();
+	await expect(monthSum(page, 3, '180.00')).toBeVisible();
 	// The newest one: no question, at once.
 	await rows(page).first().click();
 	await button(page, 'Löschen').click();
@@ -700,13 +737,13 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await expect(pageTitle(page, 'Verlauf')).toBeVisible();
 	await expect(rows(page)).toHaveCount(2);
 	await expect(message(page)).toContainText('Tankstopp vom 10.05.2025 gelöscht.');
-	await expect(page.getByText('2 Stopps · CHF 120.00')).toBeVisible();
+	await expect(monthSum(page, 2, '120.00')).toBeVisible();
 	await expect.poll(() => pills(page)).toEqual(['3.5 L/100 km', 'Erste Volltankung']);
 	await checkPage(page);
 	await undo.click();
 	await expect(message(page)).toContainText('Der Tankstopp ist wieder da.');
 	await expect(rows(page)).toHaveCount(3);
-	await expect(page.getByText('3 Stopps · CHF 180.00')).toBeVisible();
+	await expect(monthSum(page, 3, '180.00')).toBeVisible();
 	await expect.poll(() => pills(page)).toEqual(whole);
 
 	// The message goes after its time; one tap on the back gesture leads to the tab before, not to the deleted stop.
@@ -792,13 +829,18 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	// In English.
 	await useVehicle(page, vehicle);
 	await tab(page, 'Mehr').click();
-	await page.getByRole('button', { name: 'English', exact: true }).click();
+	if (isDesktop(page))
+		await page.getByRole('radio', { name: 'English', exact: true }).check({ force: true });
+	else await page.getByRole('button', { name: 'English', exact: true }).click();
 	await page
 		.getByRole('navigation', { name: 'Main navigation' })
 		.getByRole('link', { name: 'History', exact: true })
 		.click();
-	await expect(page.getByText('2 stops · CHF 120.00')).toBeVisible();
-	await expect(page.getByRole('heading', { level: 2, name: 'May 2025' })).toBeVisible();
+	const both = page.getByText(isDesktop(page) ? '2 stops · 120.00 CHF' : '2 stops · CHF 120.00');
+	await expect(both).toBeVisible();
+	await expect(
+		page.getByRole(isDesktop(page) ? 'rowheader' : 'heading', { name: 'May 2025' })
+	).toBeVisible();
 	await expect(rows(page).last()).toContainText('First full tank');
 	await rows(page).last().click();
 	await expect(pageTitle(page, 'Fuel stop')).toBeVisible();
@@ -815,5 +857,5 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await expect(message(page)).toContainText('deleted.');
 	await message(page).getByRole('button', { name: 'Undo', exact: true }).click();
 	await expect(message(page)).toContainText('The fuel stop is back.');
-	await expect(page.getByText('2 stops · CHF 120.00')).toBeVisible();
+	await expect(both).toBeVisible();
 });

@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchExport, fileNameFrom, share, sizeText, viaShareSheet } from './download.ts';
+import {
+	fetchExport,
+	fetchSelection,
+	fileNameFrom,
+	share,
+	sizeText,
+	viaShareSheet
+} from './download.ts';
 import { ApiError } from '#lib/api/client.ts';
 
 const file = new File(['a'], 'x.csv', { type: 'text/csv' });
@@ -47,6 +54,22 @@ describe('the way out of the installed app', () => {
 		};
 		await expect(share(file, { standalone: true, share: fail })).rejects.toThrow();
 		expect(await share(file, { standalone: true, share: shareFn })).toBe(true);
+	});
+});
+
+describe('fetchSelection', () => {
+	it('sends the IDs and says how many are missing in the file', async () => {
+		const fetchFn = vi.fn(
+			async () => new Response('a\r\n', { headers: { 'x-exported-stops': '1' } })
+		);
+		const ids = ['1', '2', '2', '3'];
+		const { file, missing } = await fetchSelection('v', ids, 'f.csv', () => {}, fetchFn);
+		expect(await file.text()).toBe('a\r\n');
+		expect(missing).toBe(2);
+		expect(fetchFn).toHaveBeenCalledWith(
+			'/api/v1/vehicles/v/export.csv',
+			expect.objectContaining({ method: 'POST', body: JSON.stringify({ ids }) })
+		);
 	});
 });
 

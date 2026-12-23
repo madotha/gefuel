@@ -35,6 +35,21 @@ const dateFormat = (
 export const formatDay = (date: string, locale?: string): string =>
 	dateFormat(`${date}T00:00:00Z`, { weekday: 'short', day: 'numeric', month: 'short' }, locale);
 
+/** "Sa., 12. Dez. 2026, 17:42": the clock on the wall where the stop was made. */
+export const formatMoment = (instant: string, locale?: string): string =>
+	dateFormat(
+		`${instant.slice(0, 16)}:00Z`,
+		{
+			weekday: 'short',
+			day: 'numeric',
+			month: 'short',
+			year: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit'
+		},
+		locale
+	);
+
 /** "Dezember 2026" for "2026-12". */
 export const formatMonth = (month: string, locale?: string): string =>
 	dateFormat(`${month}-01T00:00:00Z`, { month: 'long', year: 'numeric' }, locale);

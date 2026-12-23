@@ -1,4 +1,4 @@
-import { checkPage, expect, initialPassword } from './fixtures.ts';
+import { checkPage, expect, initialPassword, isDesktop } from './fixtures.ts';
 import { newPassword, newUsername } from './flow.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
 import type { Page } from '@playwright/test';
@@ -101,20 +101,59 @@ export async function openMore(page: Page): Promise<void> {
 	await expectMore(page);
 }
 
+/** "More" itself is open: a page of its own on the phone; on the desktop its list, beside the vehicles. */
 export async function expectMore(page: Page): Promise<void> {
 	await expect(page).toHaveURL(/\/more$/);
-	await expect(page.getByRole('heading', { level: 1, name: 'Mehr' })).toBeVisible();
+	const name = isDesktop(page) ? 'Fahrzeuge' : 'Mehr';
+	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+	if (isDesktop(page)) await expect(moreList(page)).toBeVisible();
 }
 
-/** Opens a page below the tab "Mehr": settings or administration. */
+/** The list of the sections of "More" on the desktop. */
+export const moreList = (page: Page) => page.getByRole('navigation', { name: 'Mehr', exact: true });
+
+/** Opens a page below the tab "Mehr": the settings (on the desktop the account's part of them) or the administration. */
 export async function openFromMore(
 	page: Page,
 	name: 'Einstellungen' | 'Verwaltung'
 ): Promise<void> {
 	await openMore(page);
-	await page.getByRole('link', { name, exact: true }).click();
-	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+	const title = isDesktop(page) && name === 'Einstellungen' ? 'Konto und Anmeldung' : name;
+	await page.getByRole('link', { name: title, exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 }
+
+/** Up to "More": with the page's button, or on the desktop with the sidebar. */
+export async function backToMore(page: Page): Promise<void> {
+	if (isDesktop(page)) return openMore(page);
+	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	await expectMore(page);
+}
+
+/** The vehicle the app shows: in the switcher at the top, or the chosen one in the sidebar. */
+export async function expectVehicle(page: Page, name: string): Promise<void> {
+	if (isDesktop(page)) await expect(inSidebar(page, name)).toHaveAttribute('aria-pressed', 'true');
+	else await expect(switcher(page)).toHaveAccessibleName(`${name}: Fahrzeug wechseln`);
+}
+
+/** Shows another vehicle: from the switcher's sheet, or with one click in the sidebar. */
+export async function useVehicle(page: Page, name: string): Promise<void> {
+	if (isDesktop(page)) await inSidebar(page, name).click();
+	else {
+		await switcher(page).click();
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: new RegExp(`^${name}`) })
+			.click();
+	}
+	await expectVehicle(page, name);
+}
+
+const switcher = (page: Page) => page.getByRole('button', { name: /: Fahrzeug wechseln$/ });
+const inSidebar = (page: Page, name: string) =>
+	page
+		.getByRole('navigation', { name: 'Hauptnavigation', exact: true })
+		.getByRole('button', { name: new RegExp(`^${name} `) });
 
 export async function signOut(page: Page): Promise<void> {
 	await openMore(page);

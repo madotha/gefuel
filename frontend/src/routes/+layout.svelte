@@ -1,27 +1,44 @@
 <script lang="ts">
 	import '../app.css';
 	import { untrack } from 'svelte';
-	import { invalidateAll, refreshAll } from '$app/navigation';
+	import { beforeNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { adoptAccount, followSystem } from '#lib/appearance/appearance.svelte.ts';
 	import { redirectFor, type Vehicle } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
+	import { batch } from '#lib/history/batch.svelte.ts';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
+	import { isHeld, leaveThen } from '#lib/leave.ts';
 	import { stockUp } from '#lib/offline/cache.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { reportText } from '#lib/offline/texts.ts';
-	import type { Report } from '#lib/offline/sync.ts';
+	import type { Report as SyncReport } from '#lib/offline/sync.ts';
+	import MoreNav from '#lib/more/MoreNav.svelte';
+	import VehicleNav from '#lib/vehicles/VehicleNav.svelte';
 	import VehiclePicker from '#lib/vehicles/VehiclePicker.svelte';
 	import { accessChanges, ownChange } from '#lib/vehicles/access.ts';
 	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { m } from '#lib/paraglide/messages.js';
+	// Listens for the browser's offer to install the app, which comes once and early.
+	import '#lib/pwa/install.svelte.ts';
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
-	import { currentTab, hasNavigation, type TabPath } from '#lib/shell.ts';
+	import { currentTab, hasNavigation, isSection, type TabPath } from '#lib/shell.ts';
+	import { isAdding, openAdd } from '#lib/stops/adding.svelte.ts';
+	import AddSheet from '#lib/stops/AddSheet.svelte';
 	import { dropDrafts } from '#lib/stops/draft.ts';
 	import { toast } from '#lib/toast.svelte.ts';
-	import { Button, Notice, TabBar, Toast, UpdateNotice, type Tab } from '#lib/ui/index.ts';
+	import {
+		Button,
+		desktop,
+		Notice,
+		Report,
+		TabBar,
+		Toast,
+		UpdateNotice,
+		type Tab
+	} from '#lib/ui/index.ts';
 	import { holdKeyboard } from '#lib/ui/keyboard.ts';
 
 	let { data, children } = $props();
@@ -34,9 +51,13 @@
 	);
 
 	const path = $derived(page.url.pathname);
-	// The form on a stop's page is a form like /add: its footer takes the place of the tab bar.
 	const editing = $derived(page.state.stop !== undefined);
-	const navigation = $derived(hasNavigation(path, data.me !== null) && !editing);
+	// On the phone the form on a stop's page is a form like /add: its footer takes the place of the tab bar.
+	const navigation = $derived(
+		hasNavigation(path, data.me !== null, desktop.current) && (desktop.current || !editing)
+	);
+	/** On the desktop the list of "More" stands beside its sections. */
+	const sections = $derived(navigation && desktop.current && isSection(path));
 	const tab = (to: TabPath, label: string, icon: Tab['icon']): Tab => ({
 		label,
 		icon,
@@ -53,6 +74,23 @@
 
 	$effect(startUpdateWatch);
 
+	// On the desktop the page stays usable beside a form.
+	beforeNavigate(({ type, to, shallow, willUnload, cancel, ...navigation }) => {
+		if (!to || shallow || willUnload || (type !== 'link' && type !== 'goto')) return;
+		// The form for a new stop opens over the page, wherever a link leads to it.
+		if (desktop.current && to.route.id === '/add') {
+			cancel();
+			const clicked = 'event' in navigation ? navigation.event?.target : null;
+			void openAdd(clicked instanceof Element ? clicked.closest('a') : null);
+			return;
+		}
+		// What the app itself opens has asked already; a link closes the form first, which may ask.
+		if (type !== 'link' || !isHeld()) return;
+		cancel();
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- the address of the link
+		leaveThen(() => void goto(to.url));
+	});
+
 	// Someone else signed in on this device: what the last account left unsaved is not theirs to see.
 	const userId = $derived(data.me?.id);
 	$effect(() => {
@@ -65,7 +103,7 @@
 		if (user !== undefined) return untrack(() => outbox.start(user, sent));
 	});
 
-	async function sent({ confirmed, refused, pause }: Report) {
+	async function sent({ confirmed, refused, pause }: SyncReport) {
 		const text = reportText(confirmed.length, refused.length);
 		if (text !== null) toast.show({ text, ms: 12_000 });
 		// Someone else is signed in by now: this tab must not go on as the old account.
@@ -96,7 +134,10 @@
 
 	// Signed out: nothing of the account stays in memory.
 	$effect(() => {
-		if (data.me === null) stopHistory.clear();
+		if (data.me !== null) return;
+		stopHistory.clear();
+		batch.answer(null);
+		toast.report = null;
 	});
 
 	// Access can change while the app is open: whoever loses it is told, instead of seeing a vehicle vanish. Not on the
@@ -143,11 +184,17 @@
 			<Button onclick={() => invalidateAll()}>{m.action_retry()}</Button>
 		</div>
 	{/if}
-	{@render children()}
-	{#if navigation}
+	{#if navigation && desktop.current && data.me}
+		<VehicleNav {tabs} vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
+	{/if}
+	<!-- The same element on both layouts: a window that changes its width keeps what is typed on the page. -->
+	<div class={{ sections }}>
+		{#if sections && data.me}<MoreNav me={data.me} vehicles={data.vehicles} />{/if}
+		{@render children()}
+	</div>
+	{#if navigation && !desktop.current}
 		<TabBar
 			label={m.nav_label()}
-			appName={m.app_name()}
 			{tabs}
 			add={{
 				label: m.nav_add(),
@@ -159,13 +206,21 @@
 	{#if data.me && (navigation || path === resolve('/add'))}
 		<VehiclePicker vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
 	{/if}
+	{#if data.me && !data.me.must_change_password}
+		<AddSheet me={data.me} vehicles={data.vehicles} />
+	{/if}
 	<div class="messages">
+		<Report
+			report={toast.report}
+			closeLabel={m.action_close()}
+			onclose={() => (toast.report = null)}
+		/>
 		<Toast
 			message={toast.current}
 			closeLabel={m.action_close()}
 			onclose={(message) => toast.dismiss(message)}
 		/>
 		<!-- Not over the save button of a stop: an update can wait until it is saved. -->
-		{#if path !== resolve('/add') && !editing}<UpdateNotice />{/if}
+		{#if path !== resolve('/add') && !editing && !isAdding()}<UpdateNotice />{/if}
 	</div>
 </div>

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
+import { checkPage, expect, expectNoOverflow, phoneLayout, test } from './fixtures.ts';
 import {
 	expectHome,
 	expectMore,
@@ -50,6 +50,8 @@ test('tabs, "Back", the states without a vehicle and without stops, and the vehi
 	page
 }) => {
 	test.setTimeout(180_000);
+	// One pixel below the desktop layout everything is as on the phone (the desktop: tests/desktop.spec.ts).
+	await phoneLayout(page);
 	await firstRunToTotpStep(page);
 	await expect(navigation(page)).toHaveCount(0);
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();

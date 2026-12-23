@@ -23,4 +23,5 @@ pub mod security;
 pub mod static_app;
 pub mod stations;
 pub mod text;
+pub mod version;
 pub mod web;

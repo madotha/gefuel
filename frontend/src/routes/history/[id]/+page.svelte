@@ -11,6 +11,8 @@
 		type NextStop
 	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
+	import { batch } from '#lib/history/batch.svelte.ts';
+	import { selection } from '#lib/history/selection.svelte.ts';
 	import { findStop, type FoundStop } from '#lib/history/find.ts';
 	import GapSheet from '#lib/history/GapSheet.svelte';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
@@ -28,7 +30,20 @@
 	import { canLog } from '#lib/vehicles/vehicles.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo, origin } from '#lib/nav.ts';
-	import { Button, InfoCard, Notice, Sheet, TopBar } from '#lib/ui/index.ts';
+	import { closeStop, openStop } from '#lib/history/open.ts';
+	import { rows } from '#lib/history/rows.svelte.ts';
+	import { formatDay, formatMoment } from '#lib/history/stops.ts';
+	import { hold } from '#lib/leave.ts';
+	import {
+		Button,
+		desktop,
+		Icon,
+		InfoCard,
+		Movable,
+		Notice,
+		Sheet,
+		TopBar
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -85,7 +100,7 @@
 		// Not before it is known whether the stop is on the server at all.
 		const here = !outbox.ready || waiting !== null;
 		untrack(() => {
-			if (here || leaving) return;
+			if (here || leaving || batch.hasDeleted(known[0])) return;
 			if (found?.stop.id !== known[0]) found = stopHistory.find(known[1], known[0]) ?? undefined;
 			void load();
 		});
@@ -95,12 +110,16 @@
 
 	const writable = $derived(vehicle !== null && canLog(vehicle));
 	let editing = $state(false);
-	let editor = $state<{ edited: () => boolean }>();
+	let editor = $state<{ edited: () => boolean; focus?: () => void }>();
 	/** The form is closed on purpose: nothing asks any more. */
 	let closing = false;
+	/** Where the user wanted to go when the question came up. */
+	let then: (() => void) | null = null;
 
 	$effect(() => {
 		const view = page.state.stop;
+		// After a reload under the form for a new stop the state is there before the stop is.
+		void writable;
 		untrack(() => {
 			if (view !== undefined) {
 				if (editing) return;
@@ -121,10 +140,46 @@
 		});
 	});
 
-	// Closing or reloading the browser tab with unsaved changes.
-	beforeNavigate(({ type, cancel }) => {
-		if (type === 'leave' && editing && !closing && editor?.edited()) cancel();
+	beforeNavigate((navigation) => {
+		if (!editing || closing || !editor?.edited()) return;
+		// Closing or reloading the browser tab with unsaved changes.
+		if (navigation.type === 'leave') navigation.cancel();
+		// Several steps back at once. One step only closes the form, see above.
+		else if (navigation.type === 'popstate' && navigation.to?.url.pathname !== page.url.pathname) {
+			const { delta } = navigation;
+			navigation.cancel();
+			// The browser has gone already and is sent back; then there is a place for the question.
+			addEventListener('popstate', () => setTimeout(() => ask(() => history.go(delta + 1))), {
+				once: true
+			});
+		}
 	});
+
+	// On the desktop the page beside the form stays usable: links, other rows and vehicles ask here first.
+	$effect(() => {
+		if (editing) return hold(ask);
+	});
+
+	/** Closes the form and goes on; with unsaved changes only when the user says so. */
+	function ask(next: () => void) {
+		if (!editing) next();
+		else if (editor?.edited()) {
+			then = next;
+			pushState('', { ...page.state, stop: 'discard' });
+		} else void closeForm().then(next);
+	}
+
+	function stay() {
+		then = null;
+		history.back();
+	}
+
+	async function discard() {
+		const next = then;
+		then = null;
+		await closeForm();
+		next?.();
+	}
 
 	/** Resolves when the page's own history entry is the current one again. */
 	function closeForm(): Promise<void> {
@@ -137,8 +192,10 @@
 	}
 
 	function back() {
-		if (!editing) leave();
-		else if (editor?.edited()) pushState('', { stop: 'discard' });
+		if (!editing) {
+			if (desktop.current) closeStop();
+			else leave();
+		} else if (editor?.edited()) pushState('', { stop: 'discard' });
 		else void closeForm();
 	}
 
@@ -148,6 +205,11 @@
 		if (editing === shownForm) return;
 		shownForm = editing;
 		void tick().then(() => {
+			if (desktop.current) {
+				if (editing && editor?.focus) editor.focus();
+				else sheet?.focusTitle();
+				return;
+			}
 			const heading = document.querySelector<HTMLElement>('main h1');
 			if (!heading) return;
 			heading.tabIndex = -1;
@@ -162,16 +224,23 @@
 
 	async function saved(stop: FuelStop) {
 		keep(stop);
+		// Their own change is none that somebody else made meanwhile.
+		selection.see(stop);
 		await closeForm();
 		toast.show({ text: savedText(stop) });
 		void reloadStops();
 	}
 
-	/** A corrected stop: like a new one, the dashboard shows what became of it. */
+	/** A corrected stop: like a new one, the dashboard shows what became of it; on the desktop the table. */
 	async function corrected(text: string) {
 		leaving = true;
 		await closeForm();
 		toast.show({ text, ms: 10_000 });
+		if (desktop.current) {
+			closeStop();
+			await reloadStops();
+			return;
+		}
 		await goto(resolve('/'), { replaceState: true, invalidateAll: true });
 	}
 
@@ -179,7 +248,8 @@
 		leaving = true;
 		try {
 			await outbox.discard(entry);
-			await goto(resolve('/history'), { replaceState: true });
+			if (desktop.current) closeStop();
+			else await goto(resolve('/history'), { replaceState: true });
 		} catch {
 			toast.show({ text: m.waiting_store_failed(), ms: 12_000 });
 		}
@@ -263,8 +333,54 @@
 			deleting = false;
 		}
 		// In place of the page, which has nothing to show any more.
-		if (origin() === '/history') history.back();
+		if (desktop.current) {
+			closeStop();
+			// The table was there all the time, with the totals and the consumption from before.
+			void stopHistory.refresh();
+		} else if (origin() === '/history') history.back();
 		else await goto(resolve('/history'), { replaceState: true });
+	}
+
+	// ---- The desktop: the stop in the sheet beside the table ----
+
+	let sheet = $state<Sheet>();
+	/** Where the content stands: in the page, or in the sheet. */
+	let place = $state<HTMLElement>();
+
+	const list = $derived(rows.stops ?? []);
+	const at = $derived(list.findIndex((stop) => stop.id === id));
+	const title = $derived(editing ? m.detail_edit_title() : m.detail_title());
+	const shown = $derived(
+		waiting ? (list[at] ?? null) : found && vehicle && found.stop.id === id ? found.stop : null
+	);
+	const note = $derived.by(() => {
+		if (!shown) return undefined;
+		const name = vehicle?.name ?? waiting?.vehicle_name;
+		if (editing) return [formatDay(shown.local_date), name].filter(Boolean).join(' · ');
+		const other = vehicle !== null && vehicle.id !== stopHistory.vehicle;
+		return other ? `${formatMoment(shown.occurred_at)} · ${name}` : formatMoment(shown.occurred_at);
+	});
+
+	/** The arrows keep the focus; a row that was clicked leads into the sheet. */
+	let stepped = false;
+	let before = untrack(() => id);
+	$effect(() => {
+		if (id === before) return;
+		before = id;
+		message = '';
+		if (!stepped) void tick().then(() => sheet?.focusTitle());
+		stepped = false;
+	});
+
+	async function step(by: -1 | 1) {
+		let next = list[at + by];
+		if (!next && at !== -1 && by === 1 && stopHistory.next !== null) {
+			await stopHistory.more();
+			next = list[at + 1];
+		}
+		if (!next || at === -1) return;
+		stepped = true;
+		openStop(next.id);
 	}
 </script>
 
@@ -273,21 +389,39 @@
 		open={page.state.stop === 'discard'}
 		title={m.detail_discard_title()}
 		closeLabel={m.action_close()}
-		onclose={() => history.back()}
+		onclose={stay}
 	>
 		<p>{m.detail_discard_text()}</p>
-		<Button variant="danger" onclick={closeForm}>{m.action_discard()}</Button>
-		<Button variant="tinted" onclick={() => history.back()}>{m.stop_discard_stay()}</Button>
+		<Button variant="danger" onclick={discard}>{m.action_discard()}</Button>
+		<Button variant="tinted" onclick={stay}>{m.stop_discard_stay()}</Button>
 	</Sheet>
 {/snippet}
 
+{#snippet arrows()}
+	{#if !editing}
+		<span class="arrows">
+			<button
+				type="button"
+				aria-label={m.detail_newer()}
+				aria-disabled={at <= 0}
+				onclick={() => step(-1)}
+			>
+				<Icon name="up" size={20} weight={2.4} />
+			</button>
+			<button
+				type="button"
+				aria-label={m.detail_older()}
+				aria-disabled={at === -1 || (at === list.length - 1 && stopHistory.next === null)}
+				onclick={() => step(1)}
+			>
+				<Icon name="down" size={20} weight={2.4} />
+			</button>
+		</span>
+	{/if}
+{/snippet}
+
 {#if data.me}
-	<main class="page">
-		<TopBar
-			title={editing ? m.detail_edit_title() : m.detail_title()}
-			onback={back}
-			backLabel={editing ? m.action_cancel() : m.action_back()}
-		/>
+	<Movable to={place}>
 		{#if correcting && editing}
 			<CorrectStop
 				bind:this={editor}
@@ -295,8 +429,8 @@
 				vehicles={vehicles ?? []}
 				onsaved={(stop) => corrected(stop ? savedText(stop) : m.sync_done_one())}
 				onkept={(entry) => corrected(keptText(entry))}
+				oncancel={desktop.current ? back : undefined}
 			/>
-			{@render discardQuestion()}
 		{:else if waiting}
 			<WaitingDetails
 				entry={waiting}
@@ -330,8 +464,8 @@
 					onstale={keep}
 					ongone={lost}
 					onleave={() => (closing = true)}
+					oncancel={desktop.current ? back : undefined}
 				/>
-				{@render discardQuestion()}
 			{:else if found && vehicle}
 				<StopDetails stop={found.stop} {vehicle} />
 				{#if writable}
@@ -352,31 +486,54 @@
 							{m.detail_delete()}
 						</Button>
 					</div>
-					{#if gap}
-						<GapSheet
-							open={asking}
-							next={gap.next}
-							again={gap.again}
-							returnFocus={deleteButton}
-							onanswer={answer}
-							oncancel={closeGap}
-						/>
-					{/if}
 				{:else}
-					<p>{m.detail_read_only()}</p>
+					<p class="quiet">{m.detail_read_only()}</p>
 				{/if}
 			{:else if !failure}
-				<p role="status">{m.detail_loading()}</p>
+				<p class="quiet" role="status">{m.detail_loading()}</p>
 			{/if}
 		{/if}
-	</main>
+	</Movable>
+
+	{#if desktop.current}
+		<Sheet
+			bind:this={sheet}
+			open
+			beside
+			{title}
+			{note}
+			tools={arrows}
+			closeLabel={m.action_close()}
+			onclose={back}
+		>
+			<div class="place" bind:this={place}></div>
+		</Sheet>
+	{:else}
+		<main class="page">
+			<TopBar {title} onback={back} backLabel={editing ? m.action_cancel() : m.action_back()} />
+			<div bind:this={place}></div>
+		</main>
+	{/if}
+
+	<!-- Outside of what moves: an open question would lose its place above the page. -->
+	{@render discardQuestion()}
+	{#if gap}
+		<GapSheet
+			open={asking}
+			next={gap.next}
+			again={gap.again}
+			returnFocus={deleteButton}
+			onanswer={answer}
+			oncancel={closeGap}
+		/>
+	{/if}
 {/if}
 
 <style>
 	.actions {
 		margin-bottom: var(--space-4);
 	}
-	main > p {
+	.quiet {
 		padding-inline: var(--space-1);
 		color: var(--text-secondary);
 	}
@@ -385,5 +542,47 @@
 		flex-direction: column;
 		gap: var(--space-3);
 		margin-top: var(--space-5);
+	}
+	.place {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+	}
+	.arrows {
+		display: flex;
+	}
+	.arrows button {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: var(--tap);
+		height: var(--tap);
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: transparent;
+		color: var(--accent-text-glass);
+		cursor: pointer;
+	}
+	.arrows button[aria-disabled='true'] {
+		opacity: 0.4;
+		cursor: not-allowed;
+	}
+	/* At the lower edge of the sheet, always in view. */
+	@media (min-width: 1100px) {
+		.end {
+			position: sticky;
+			bottom: 0;
+			z-index: 2;
+			flex-direction: row;
+			margin: auto -1.375rem -1.25rem;
+			padding: 0.875rem 1.375rem;
+			border-top: 1px solid var(--separator);
+			background: var(--glass-sheet-solid);
+		}
+		.end > :global(.danger) {
+			flex: 0 0 auto;
+			width: auto;
+		}
 	}
 </style>

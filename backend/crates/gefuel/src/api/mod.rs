@@ -130,11 +130,13 @@ fn authenticated() -> OpenApiRouter<AppState> {
             fuel_stops::remove
         ))
         .routes(routes!(fuel_stops::restore))
+        .routes(routes!(fuel_stops::batch))
+        .routes(routes!(fuel_stops::gaps))
         .routes(routes!(exchange_rates::show))
         .routes(routes!(summary::months))
         .routes(routes!(stations::list))
         .routes(routes!(summary::summary))
-        .routes(routes!(export::vehicle_csv))
+        .routes(routes!(export::vehicle_csv, export::selection_csv))
         .routes(routes!(export::backup))
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons.ts';
 
@@ -21,9 +22,14 @@
 		stats?: Stat[];
 		/** Makes the card a link to its details. The caller passes a resolved address. */
 		href?: string;
+		/** On the desktop: a second half, beside a larger value. The link is the first half only. */
+		beside?: Snippet;
 	}
 
-	let { icon, title, meta, value, unit, stats = [], href }: Props = $props();
+	let { icon, title, meta, value, unit, stats = [], href, beside }: Props = $props();
+
+	/** The value of the wide card gets smaller with its length, and never wraps. */
+	const size = $derived(value.length > 8 ? 'small' : value.length > 6 ? 'middle' : 'big');
 </script>
 
 {#snippet content()}
@@ -58,7 +64,17 @@
 	{/if}
 {/snippet}
 
-{#if href !== undefined}
+{#if beside}
+	<div class="hero halves">
+		{#if href !== undefined}
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
+			<a class={['half', size]} {href}>{@render content()}</a>
+		{:else}
+			<div class={['half', size]}>{@render content()}</div>
+		{/if}
+		{@render beside()}
+	</div>
+{:else if href !== undefined}
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
 	<a class="hero box" {href}>{@render content()}</a>
 {:else}
@@ -148,5 +164,76 @@
 		font-weight: 600;
 		letter-spacing: 0;
 		color: var(--on-hero-secondary);
+	}
+	/* The wide card of the desktop. */
+	.halves {
+		--big: 6.5rem;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		align-items: center;
+		gap: 1.75rem;
+		padding: 1.5rem 1.75rem;
+	}
+	.half {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		min-width: 0;
+		border-radius: var(--radius);
+		color: inherit;
+		text-decoration: none;
+	}
+	.half:focus-visible {
+		outline-offset: 6px;
+	}
+	.half .top {
+		justify-content: flex-start;
+	}
+	.half .main {
+		flex-wrap: nowrap;
+	}
+	.half .value {
+		font-size: var(--big);
+		line-height: 1;
+		letter-spacing: -0.035em;
+		white-space: nowrap;
+	}
+	.middle .value {
+		font-size: calc(var(--big) * 0.77);
+	}
+	.small .value {
+		font-size: calc(var(--big) * 0.6);
+	}
+	.half .stats {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2) 1.375rem;
+	}
+	.half .stat + .stat {
+		padding-inline-start: 1.375rem;
+	}
+	.half .stat-value {
+		font-size: 1.375rem;
+		white-space: nowrap;
+	}
+	.half .stat-label,
+	.half .stat-unit {
+		font-size: var(--text-footnote);
+	}
+	@media (max-width: 1279.98px) {
+		.halves {
+			--big: 5.25rem;
+			gap: 1.125rem;
+			padding: 1.25rem 1.375rem;
+		}
+		.half .stats {
+			gap: var(--space-2) 0.875rem;
+		}
+		.half .stat + .stat {
+			padding-inline-start: 0.875rem;
+		}
+		.half .stat-value {
+			font-size: 1.1875rem;
+		}
 	}
 </style>

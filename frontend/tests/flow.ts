@@ -1,4 +1,4 @@
-import { checkPage, expect, initialPassword } from './fixtures.ts';
+import { checkPage, expect, initialPassword, isDesktop } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 export interface Words {
@@ -172,5 +172,7 @@ async function openMore(page: Page, t: Words): Promise<void> {
 		.getByRole('link', { name: t.more, exact: true })
 		.click();
 	await expect(page).toHaveURL(/\/more$/);
-	await expect(page.getByRole('heading', { level: 1, name: t.more })).toBeVisible();
+	// On the desktop a list beside its first section, with a name of its own.
+	if (isDesktop(page)) await expect(page.getByRole('navigation', { name: t.more })).toBeVisible();
+	else await expect(page.getByRole('heading', { level: 1, name: t.more })).toBeVisible();
 }

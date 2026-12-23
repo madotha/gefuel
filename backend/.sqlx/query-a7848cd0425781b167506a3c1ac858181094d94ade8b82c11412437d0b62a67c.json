@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET install_hint_closed_at = now()\n         WHERE id = $1 AND install_hint_closed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7848cd0425781b167506a3c1ac858181094d94ade8b82c11412437d0b62a67c"
+}

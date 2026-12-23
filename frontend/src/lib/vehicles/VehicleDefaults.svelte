@@ -19,11 +19,14 @@
 	interface Props {
 		me: Me;
 		vehicles: Vehicle[] | null;
+		title?: string;
 	}
 
-	let { me, vehicles }: Props = $props();
+	let { me, vehicles, title = m.vehicles_title() }: Props = $props();
 
-	let vehicleId = $state(untrack(() => me.default_vehicle_id ?? ''));
+	// Chosen elsewhere meanwhile (the sidebar stands beside this form): saving must not turn it back.
+	const current = $derived(me.default_vehicle_id ?? '');
+	let vehicleId = $derived(current);
 	let currency = $state(untrack(() => me.default_currency ?? ''));
 	let busy = $state(false);
 	let message = $state('');
@@ -79,7 +82,7 @@
 </script>
 
 <form onsubmit={save}>
-	<ListGroup header={m.vehicles_title()}>
+	<ListGroup header={title}>
 		{#if choice}
 			<Cell>
 				<SelectField
@@ -115,3 +118,17 @@
 		<Button type="submit" disabled={busy}>{m.defaults_save()}</Button>
 	</div>
 </form>
+
+<style>
+	/* The two fields side by side. */
+	@media (min-width: 1100px) {
+		form :global(ul) {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			align-items: start;
+		}
+		form :global(li::before) {
+			display: none;
+		}
+	}
+</style>

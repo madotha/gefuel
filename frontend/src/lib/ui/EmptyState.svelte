@@ -41,4 +41,9 @@
 	.action {
 		margin-top: var(--space-2);
 	}
+	@media (min-width: 1100px) {
+		.action {
+			max-width: 20rem;
+		}
+	}
 </style>

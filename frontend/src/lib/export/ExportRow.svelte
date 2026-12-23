@@ -7,18 +7,20 @@
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { Button, Cell } from '#lib/ui/index.ts';
+	import { Button, Cell, type IconName } from '#lib/ui/index.ts';
 	import { fetchExport, saveAsDownload, share, sizeText, viaShareSheet } from './download.ts';
 
 	interface Props {
 		label: string;
 		hint?: string;
+		/** On a tinted square, e.g. the type of the vehicle. */
+		icon?: IconName;
 		path: `/api/v1/${string}`;
 		/** The name used when the server sends none. */
 		fallbackName: string;
 	}
 
-	let { label, hint, path, fallbackName }: Props = $props();
+	let { label, hint, icon, path, fallbackName }: Props = $props();
 
 	type State =
 		| { step: 'idle' }
@@ -81,7 +83,7 @@
 	const size = (file: File) => sizeText(file.size, getLocale());
 </script>
 
-<Cell {label} {hint} onclick={start} />
+<Cell {icon} slot={icon !== undefined} {label} {hint} onclick={start} />
 {#if phase.step === 'loading'}
 	<Cell>
 		<div class="status" role="status">

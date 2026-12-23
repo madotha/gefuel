@@ -564,7 +564,8 @@ export interface paths {
         head?: never;
         /**
          * Changes the signed-in user's display name (the username stays), default
-         *     vehicle, default currency and theme; fields left out stay. Needs no step-up:
+         *     vehicle, default currency, theme, the list of changes they have seen and the closed hint to
+         *     install the app; fields left out stay. Needs no step-up:
          *     it only changes how the name is shown and how the app looks and what it opens
          *     with. Not audited: it is a display preference.
          */
@@ -947,7 +948,12 @@ export interface paths {
          */
         get: operations["vehicle_csv"];
         put?: never;
-        post?: never;
+        /**
+         * The CSV of some stops of one vehicle: the same file as `GET`, with only these
+         *     stops. A stop that is deleted by now (or was never on this vehicle) is left out;
+         *     the header `X-Exported-Stops` tells how many the file holds.
+         */
+        post: operations["export_selected_fuel_stops"];
         delete?: never;
         options?: never;
         head?: never;
@@ -962,8 +968,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The vehicle's fuel stops, newest first (by `occurred_at`), 50 per page, each
-         *     with the consumption it closes.
+         * The vehicle's fuel stops, newest first (by `occurred_at`), each with the consumption it
+         *     closes. `year` and `q` choose the stops; the consumption is always calculated from
+         *     all stops of the vehicle.
          */
         get: operations["list_fuel_stops"];
         put?: never;
@@ -983,6 +990,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deletes, restores or sets the station of up to 200 stops (members and the owner).
+         * @description Every stop has its own result: `done`, `skipped` (it is not as the client saw it) or
+         *     `refused` (a rule says no, as for this stop alone); one that is skipped or refused does
+         *     not hold up the others. All in one transaction: after an error nothing was done.
+         *     A repeat is harmless: stops that the first request deleted are `skipped` with `gone`,
+         *     stops it restored or gave the station are `done`.
+         *
+         *     `on_gap` is about the consumption without all of the deleted stops together, as for one
+         *     stop: `ask` answers `409 consumption_gap` with every stop to mark in `next_stops`
+         *     and deletes nothing, `mark` deletes and marks them. Restoring takes the marks back
+         *     where no stop of the same deletion is missing any more, unless a marked stop was changed
+         *     since.
+         */
+        post: operations["change_fuel_stops"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/fuel-stops/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Would the consumption look too low without all of these stops together? Changes nothing.
+         * @description For a selection that takes several `batch` requests to delete: the question is asked once,
+         *     before the first one. Stops that are not as the client saw them count as staying, as in
+         *     `batch`.
+         */
+        post: operations["find_gaps_without_fuel_stops"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/fuel-stops/months": {
         parameters: {
             query?: never;
@@ -990,7 +1049,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Number of stops and amount paid of every month with a stop, newest first. */
+        /**
+         * Number of stops and amount paid of every month with a stop, newest first. With `year`
+         *     and `q` only the stops that the list then shows count, so a month never says more than the
+         *     rows below it.
+         */
         get: operations["months"];
         put?: never;
         post?: never;
@@ -1406,6 +1469,58 @@ export interface components {
              */
             to: string;
         };
+        /**
+         * @description What a batch does with its stops.
+         * @enum {string}
+         */
+        BatchAction: "delete" | "restore" | "set_station";
+        BatchFuelStops: {
+            action: components["schemas"]["BatchAction"];
+            /** @description Only with `on_gap` `mark`: the `next_stops` of the answer to `ask`. */
+            next_stops?: components["schemas"]["StopVersion"][] | null;
+            on_gap?: components["schemas"]["OnGap"] | null;
+            /**
+             * @description Only with `set_station`: as for one stop. Left out: the stops have no pin any
+             *     more, the old one belonged to another station.
+             */
+            station_lat?: string | null;
+            station_lon?: string | null;
+            /** @description Only with `set_station`, and required there: up to 100 characters. */
+            station_name?: string | null;
+            /**
+             * @description 1 to 200 stops, each once. For `restore` the versions that the deletion answered
+             *     (one more than the version it was sent).
+             */
+            stops: components["schemas"]["StopVersion"][];
+        };
+        /**
+         * @description What became of one stop of a batch.
+         * @enum {string}
+         */
+        BatchOutcome: "done" | "skipped" | "refused";
+        BatchResponse: {
+            /** @description One per stop, in the order of the request. */
+            results: components["schemas"]["BatchResult"][];
+        };
+        BatchResult: {
+            /**
+             * @description Why not. `skipped`: `changed` or `gone` (deleted or purged; for `restore`: purged, or
+             *     deleted again since). `refused`: the code of the request for this stop alone, e.g.
+             *     `odometer_out_of_order`.
+             */
+            code?: string | null;
+            current?: components["schemas"]["FuelStopResponse"] | null;
+            /** Format: uuid */
+            id: string;
+            neighbours?: components["schemas"]["OdometerNeighbours"] | null;
+            outcome: components["schemas"]["BatchOutcome"];
+            /**
+             * Format: int32
+             * @description Only for `done`: the version now (for a deleted stop the one to restore it
+             *     with).
+             */
+            version?: number | null;
+        };
         ChangePassword: {
             /**
              * @description Required, unless the account has no password yet (sign-in through the
@@ -1590,19 +1705,31 @@ export interface components {
             code: string;
             password: string;
         };
+        /** @description The stops to export. */
+        ExportSelection: {
+            /** @description 1 to 5000 fuel stops of the vehicle; an ID sent twice counts once. */
+            ids: string[];
+        };
         /** @description A rejected field in a validation error. */
         FieldError: {
             code: string;
             field: string;
         };
         FuelStopPage: {
+            matching: components["schemas"]["Matching"];
             /**
              * Format: uuid
-             * @description Pass as `before` for the next page; `null` on the last page.
+             * @description Pass as `before` for the next page (with the same `year` and `q`); `null` on
+             *     the last page.
              */
             next_cursor?: string | null;
             /** @description Newest first. */
             stops: components["schemas"]["FuelStopResponse"][];
+            /**
+             * @description Every year in which the vehicle has stops, newest first, whatever `year` and `q`
+             *     say (dates as entered).
+             */
+            years: number[];
         };
         /**
          * @description A fuel stop. Decimals are strings: money with its currency's decimals,
@@ -1680,6 +1807,17 @@ export interface components {
          * @enum {string}
          */
         FxSourceKind: "same" | "ecb" | "manual";
+        GapAnswer: {
+            /**
+             * @description The stops to mark when all of these are deleted, oldest first. Empty: the consumption stays
+             *     right without them.
+             */
+            next_stops: components["schemas"]["NextStop"][];
+        };
+        GapQuestion: {
+            /** @description 1 to 5000 stops as the client saw them, each once. */
+            stops: components["schemas"]["StopVersion"][];
+        };
         Health: {
             /** @description Always `ok`. */
             status: string;
@@ -1821,6 +1959,16 @@ export interface components {
             password: string;
             username: string;
         };
+        /** @description Everything that matches `year` and `q`, on all pages together. */
+        Matching: {
+            /** @description ISO 4217 code of the vehicle. */
+            currency: string;
+            /** @description Amount paid, in the vehicle's currency. */
+            paid_total: string;
+            stop_count: number;
+            /** @description Litres. */
+            volume_l: string;
+        };
         /** @description The signed-in user's own account. */
         MeResponse: {
             /**
@@ -1835,6 +1983,11 @@ export interface components {
             can_invite: boolean;
             /** @description The theme: `system`, `light` or `dark`. */
             color_mode: string;
+            /**
+             * Format: date-time
+             * @description When the account was made. The app does not suggest installing it on the first day.
+             */
+            created_at: string;
             /** @description The currency new vehicles get (ISO 4217). `None`: the instance's default. */
             default_currency?: string | null;
             /**
@@ -1856,6 +2009,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
+             * Format: date-time
+             * @description When the user closed the hint to install the app (or first opened the installed
+             *     app); it is not shown again on any device. `None`: not yet.
+             */
+            install_hint_closed_at?: string | null;
+            /**
              * @description The instance's default currency: what new vehicles get while
              *     `default_currency` is `None`, so a form can prefill it.
              */
@@ -1864,6 +2023,17 @@ export interface components {
             /** @description `None`: the instance default. */
             language?: string | null;
             must_change_password: boolean;
+            /**
+             * @description The releases with a list of changes, newest first; the web app has the lists in the
+             *     same order. (Its files are public and do not name a version.)
+             */
+            news_releases: string[];
+            /**
+             * @description The newest release (`X.Y.Z`) whose list of changes the user has closed; the app
+             *     shows a newer list once. New accounts start with the running release.
+             *     `None`: none closed yet.
+             */
+            news_seen?: string | null;
             /**
              * @description An instance admin, and the first-run setup is not finished: the app
              *     shows the setup wizard.
@@ -1962,6 +2132,11 @@ export interface components {
             next?: components["schemas"]["OdometerNeighbour"] | null;
             previous?: components["schemas"]["OdometerNeighbour"] | null;
         };
+        /**
+         * @description What a deletion does when the consumption would look too low without the stop.
+         * @enum {string}
+         */
+        OnGap: "ask" | "mark";
         /** @description A one-time password, shown once. */
         OneTimePassword: {
             /**
@@ -2020,6 +2195,11 @@ export interface components {
             errors?: components["schemas"]["FieldError"][] | null;
             neighbours?: components["schemas"]["OdometerNeighbours"] | null;
             next_stop?: components["schemas"]["NextStop"] | null;
+            /**
+             * @description Only for `consumption_gap` when several stops are deleted: the stops that
+             *     can be marked, oldest first.
+             */
+            next_stops?: components["schemas"]["NextStop"][] | null;
             /** @description Only for `internal`: quote it when reporting the problem. */
             request_id?: string | null;
             /** Format: int32 */
@@ -2124,6 +2304,13 @@ export interface components {
             name: string;
             /** @description Stops of the group, not deleted ones. */
             visits: number;
+        };
+        /** @description A stop as the client saw it. */
+        StopVersion: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            version: number;
         };
         /** @description A vehicle at a glance. Decimals are strings. */
         SummaryResponse: {
@@ -2297,6 +2484,16 @@ export interface components {
              *     characters; empty means the username. The same rules as at sign-up.
              */
             display_name?: string | null;
+            /**
+             * @description `true`: no hint to install the app any more, on every device. There is no way
+             *     back, so `false` is refused.
+             */
+            install_hint_closed?: boolean | null;
+            /**
+             * @description The user closed the list of changes of this release (`X.Y.Z`, at most the
+             *     running one). An older one than the stored one changes nothing.
+             */
+            news_seen?: string | null;
         };
         /** @description All editable fields of a vehicle, and the version they replace. */
         UpdateVehicle: {
@@ -3763,7 +3960,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`) */
+            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4812,11 +5009,95 @@ export interface operations {
             };
         };
     };
+    export_selected_fuel_stops: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportSelection"];
+            };
+        };
+        responses: {
+            /** @description The CSV file (attachment, `no-store`) */
+            200: {
+                headers: {
+                    /** @description How many stops the file holds */
+                    "X-Exported-Stops"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `payload_too_large`: more than 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ids`: `required`, `too_many`; `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: other exports are running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_fuel_stops: {
         parameters: {
             query?: {
                 /** @description Cursor: the `next_cursor` of the previous page. */
                 before?: string;
+                /** @description Stops per page, 1 to 200, default 50. */
+                limit?: number;
+                /** @description Only the stops of this year (dates as entered). */
+                year?: number;
+                /**
+                 * @description Only the stops with this text in the station name, the note or a tag, ignoring
+                 *     case, accents and repeated spaces; `%`, `_` and every other character stand
+                 *     for themselves. Up to 100 characters; empty: every stop.
+                 */
+                q?: string;
             };
             header?: never;
             path: {
@@ -4854,7 +5135,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `before`: `invalid` */
+            /** @description `before`: `invalid` (also for an unknown parameter); `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4946,9 +5227,158 @@ export interface operations {
             };
         };
     };
-    months: {
+    change_fuel_stops: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchFuelStops"];
+            };
+        };
+        responses: {
+            /** @description One result per stop, in the order of the request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members change no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `consumption_gap`: nothing is deleted; `next_stops` are the stops to mark. With `on_gap` `mark`: they are not all among those sent, or not in that version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    find_gaps_without_fuel_stops: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GapQuestion"];
+            };
+        };
+        responses: {
+            /** @description The stops to mark */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapAnswer"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members change no stops */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `payload_too_large`: more than 384 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `stops`: `required`, `too_many`, `duplicate`; `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    months: {
+        parameters: {
+            query?: {
+                /** @description As for the list of stops. */
+                year?: number;
+                /** @description As for the list of stops. */
+                q?: string;
+            };
             header?: never;
             path: {
                 /** @description The vehicle */
@@ -4978,6 +5408,15 @@ export interface operations {
             };
             /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

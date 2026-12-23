@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, newDevice, test } from './fixtures.ts';
+import { checkPage, expect, expectNoOverflow, isDesktop, newDevice, test } from './fixtures.ts';
 import { countStrict, roomFor } from './limits.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
 import {
@@ -357,11 +357,14 @@ test('from the list: the other person has the vehicle at once and logs a stop', 
 	await input('Gesamtpreis').fill('72');
 	await input('Kilometerstand').fill('12000');
 	await page.locator('.footer button[type=submit]').click();
+	await expect(page.locator('.footer')).toHaveCount(0);
 	await expectHome(page);
 
 	// Mia sees it.
 	await become(page, mia, '/history');
-	const stops = page.getByRole('main').locator('a[href^="/history/"]');
+	const stops = isDesktop(page)
+		? page.locator('tr.stop')
+		: page.getByRole('main').locator('a[href^="/history/"]');
 	await expect(stops).toHaveCount(1);
 	await expect(stops.first()).toContainText('72.00');
 });
@@ -406,7 +409,9 @@ test('change a role, remove, leave and hand over, while the others have the app 
 	const his = await device(browser, jonas, '/history');
 	await his.getByRole('main').locator('a[href^="/history/"]').first().click();
 	await button(his, 'Bearbeiten').click();
-	await expect(pageTitle(his, 'Tankstopp bearbeiten')).toBeVisible();
+	await expect(
+		his.getByRole('heading', { name: 'Tankstopp bearbeiten', exact: true })
+	).toBeVisible();
 
 	await memberRow(page, 'Jonas Example').click();
 	await expect(sheetTitle(page, 'Zugriff ändern')).toBeVisible();

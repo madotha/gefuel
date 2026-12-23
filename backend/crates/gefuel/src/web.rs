@@ -3,15 +3,14 @@
 use std::{net::SocketAddr, sync::Arc, time::Instant};
 
 use axum::{
-    Extension, Router,
-    extract::{MatchedPath, Request},
-    http::{HeaderValue, StatusCode},
+    Extension, RequestExt, Router,
+    extract::{DefaultBodyLimit, MatchedPath, Request},
+    http::{HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
 use sqlx::PgPool;
 use tokio::net::TcpListener;
-use tower_http::limit::RequestBodyLimitLayer;
 use uuid::Uuid;
 
 use crate::{
@@ -29,6 +28,11 @@ use crate::{
 
 /// JSON bodies are small; anything bigger is refused.
 const BODY_LIMIT: usize = 64 * 1024;
+/// The routes with a bigger body, up to 5000 fuel stops, and their limits: IDs, and IDs with versions.
+const BIGGER_BODIES: [(&str, usize); 2] = [
+    ("/api/v1/vehicles/{vehicle_id}/export.csv", 256 * 1024),
+    ("/api/v1/vehicles/{vehicle_id}/fuel-stops/gaps", 384 * 1024),
+];
 
 #[derive(Clone)]
 pub struct AppState {
@@ -85,10 +89,32 @@ pub fn try_router(state: AppState) -> std::io::Result<Router> {
         app.fallback(api::not_found)
     };
     Ok(app
-        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .layer(middleware::from_fn(limit_body))
         .layer(middleware::from_fn(request_context))
         .layer(middleware::from_fn_with_state(policy, security::middleware))
         .with_state(state))
+}
+
+/// Refuses a body above the route's limit: at once when its length is announced, else as
+/// soon as that much was read.
+async fn limit_body(mut request: Request, next: Next) -> Response {
+    let route = request.extensions().get::<MatchedPath>();
+    let limit = route
+        .and_then(|route| {
+            BIGGER_BODIES
+                .iter()
+                .find(|(path, _)| *path == route.as_str())
+        })
+        .map_or(BODY_LIMIT, |(_, limit)| *limit);
+    let announced = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
+    if announced.is_some_and(|length| length > limit) {
+        return ApiError::PayloadTooLarge.into_response();
+    }
+    DefaultBodyLimit::max(limit).apply(&mut request);
+    next.run(request.with_limited_body()).await
 }
 
 /// Gives every request an ID (never taken from the client), returns it in

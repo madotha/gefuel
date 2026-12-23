@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	ApiError,
+	api,
 	failureOf,
 	fieldErrors,
 	parseRetryAfter,
@@ -189,5 +190,59 @@ describe('request', () => {
 			);
 		}
 		expect(fetchFn).not.toHaveBeenCalled();
+	});
+});
+
+describe('several fuel stops', () => {
+	const stop = { id: 'a', version: 3 };
+	const next = { id: 'b', version: 1, local_date: '2026-03-07' };
+
+	/** The path and the body of what `run` sends. */
+	async function sent(answer: unknown, run: () => Promise<unknown>) {
+		const fetchFn = vi.fn<typeof fetch>(async () => Response.json(answer));
+		vi.stubGlobal('fetch', fetchFn);
+		try {
+			const result = await run();
+			const [path, init] = fetchFn.mock.calls[0];
+			return { result, path, body: init?.body ? JSON.parse(init.body as string) : undefined };
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	}
+
+	it('sends only the filters that are set', async () => {
+		expect((await sent({}, () => api.fuelStops('v'))).path).toBe('/api/v1/vehicles/v/fuel-stops');
+		const filter = { year: 2026, text: ' 100% & mehr ' };
+		expect((await sent({}, () => api.fuelStops('v', 'c', filter, 200))).path).toBe(
+			'/api/v1/vehicles/v/fuel-stops?year=2026&q=100%25+%26+mehr&before=c&limit=200'
+		);
+		const empty = { year: null, text: ' ' };
+		expect((await sent([], () => api.fuelStopMonths('v', empty))).path).toBe(
+			'/api/v1/vehicles/v/fuel-stops/months'
+		);
+	});
+	it('asks, marks or just deletes', async () => {
+		const results = [{ id: 'a', outcome: 'done' }];
+		const ask = await sent({ results }, () => api.deleteFuelStops('v', [stop], 'ask'));
+		expect(ask.path).toBe('/api/v1/vehicles/v/fuel-stops/batch');
+		expect(ask.body).toEqual({ action: 'delete', stops: [stop], on_gap: 'ask' });
+		expect(ask.result).toEqual(results);
+		const mark = await sent({ results }, () => api.deleteFuelStops('v', [stop], [next]));
+		expect(mark.body).toEqual({
+			action: 'delete',
+			stops: [stop],
+			on_gap: 'mark',
+			next_stops: [{ id: 'b', version: 1 }]
+		});
+		const just = await sent({ results }, () => api.deleteFuelStops('v', [stop], 'just_delete'));
+		expect(just.body).toEqual({ action: 'delete', stops: [stop] });
+	});
+	it('names every stop to mark', () => {
+		const failure = toFailure(
+			409,
+			headers(),
+			problem(409, 'consumption_gap', { next_stops: [next] })
+		);
+		expect(failure).toMatchObject({ code: 'consumption_gap', nextStops: [next] });
 	});
 });

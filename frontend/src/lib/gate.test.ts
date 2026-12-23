@@ -18,7 +18,9 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	default_vehicle_id: null,
 	default_currency: null,
 	instance_currency: 'EUR',
+	created_at: '2026-01-01T00:00:00Z',
 	app_version: '1.2.3',
+	news_releases: [],
 	source_url: 'https://github.com/madotha/gefuel',
 	...overrides
 });

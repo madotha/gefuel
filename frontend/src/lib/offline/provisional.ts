@@ -31,7 +31,7 @@ const padded = (value: Decimal, scale: number): string =>
 			: { units: value.units * 10n ** BigInt(scale - value.scale), scale }
 	);
 
-const timelineOf = (
+export const timelineOf = (
 	stop: Pick<FuelStop, 'id' | 'occurred_at' | 'is_full' | 'volume_l'> & {
 		odometer_km?: string | null;
 		missed_previous?: boolean;

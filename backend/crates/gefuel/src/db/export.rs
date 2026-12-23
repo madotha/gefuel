@@ -56,8 +56,13 @@ pub struct ExportStop {
 pub type StopStream<'e> = Pin<Box<dyn Stream<Item = Result<ExportStop, sqlx::Error>> + Send + 'e>>;
 
 /// The stops of one vehicle that are not deleted, oldest first, for a user who
-/// has a role for it.
-pub fn stops(conn: &mut PgConnection, user_id: Uuid, vehicle_id: Uuid) -> StopStream<'_> {
+/// has a role for it; with `ids` only those.
+pub fn stops<'e>(
+    conn: &'e mut PgConnection,
+    user_id: Uuid,
+    vehicle_id: Uuid,
+    ids: Option<&[Uuid]>,
+) -> StopStream<'e> {
     sqlx::query_as!(
         ExportStop,
         r#"SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km,
@@ -71,11 +76,33 @@ pub fn stops(conn: &mut PgConnection, user_id: Uuid, vehicle_id: Uuid) -> StopSt
            JOIN vehicles c ON c.id = s.vehicle_id
            JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1
            WHERE s.vehicle_id = $2 AND s.deleted_at IS NULL
+             AND ($3::uuid[] IS NULL OR s.id = ANY($3))
            ORDER BY s.occurred_at, s.id"#,
         user_id,
         vehicle_id,
+        ids,
     )
     .fetch(conn)
+}
+
+/// How many stops [`stops`] gives for these IDs, in the same transaction.
+pub async fn count(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    vehicle_id: Uuid,
+    ids: &[Uuid],
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!"
+           FROM fuel_stops s
+           JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1
+           WHERE s.vehicle_id = $2 AND s.deleted_at IS NULL AND s.id = ANY($3)"#,
+        user_id,
+        vehicle_id,
+        ids,
+    )
+    .fetch_one(conn)
+    .await
 }
 
 /// The signed-in user's name and display name.

@@ -3,17 +3,20 @@
 	import { currencyDecimals } from '#lib/currency.ts';
 	import { formatDecimals } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { formatConsumption } from '#lib/history/stops.ts';
 	import { FormFooter } from '#lib/ui/index.ts';
 	import { currencyOf, preview, type StopValues } from './form.ts';
 
 	interface Props {
 		values: StopValues;
 		vehicleCurrency: string;
+		/** L/100 km once it can be calculated; its place is left out before. */
+		consumption?: string | null;
 		/** The save button. */
 		children: Snippet;
 	}
 
-	let { values, vehicleCurrency, children }: Props = $props();
+	let { values, vehicleCurrency, consumption = null, children }: Props = $props();
 
 	const currency = $derived(currencyOf(values) || vehicleCurrency);
 	const result = $derived(preview(values, vehicleCurrency));
@@ -30,6 +33,13 @@
 				unit: `${currency}/${m.unit_litre()}`
 			}
 		: { label: m.stop_total(), value: money(result?.pumpTotal), unit: currency }}
+	middle={consumption === null
+		? undefined
+		: {
+				label: m.detail_consumption(),
+				value: formatConsumption(consumption),
+				unit: 'L/100 km'
+			}}
 	side={{ label: m.stop_paid(), value: money(result?.paid), unit: currency }}
 	{children}
 />

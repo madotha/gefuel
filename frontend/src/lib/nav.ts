@@ -30,10 +30,15 @@ export function backTo(
 	parent: TabPath | '/vehicles',
 	{ from: others = [], replace = false }: BackOptions = {}
 ): () => void {
-	afterNavigate(({ from, to, type }) => {
+	afterNavigate(({ from, to, type, shallow }) => {
 		const path = to?.url.pathname;
-		if (path === undefined || (type === 'popstate' && path in openedFrom)) return;
-		openedFrom[path] = from?.url.pathname;
+		const before = from?.url.pathname;
+		// Something opened on the page, or the page's own filter changed: it is still the same page.
+		if (path === undefined || shallow || path === before) return;
+		if (type === 'popstate' && path in openedFrom) return;
+		// From one stop to the next beside the table, each in place of the one before: they share the way back.
+		const next = from?.route.id === '/history/[id]' && to?.route.id === '/history/[id]';
+		openedFrom[path] = next && before !== undefined ? openedFrom[before] : before;
 	});
 	return () => {
 		const opener = origin();

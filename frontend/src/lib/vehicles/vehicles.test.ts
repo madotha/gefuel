@@ -4,10 +4,12 @@ import {
 	activeVehicle,
 	canLog,
 	plateSummary,
+	sidebarVehicle,
 	vehicleChoice,
 	vehicleIcon,
 	vehicleKindName,
-	vehicleKinds
+	vehicleKinds,
+	vehicleRow
 } from './vehicles.ts';
 
 const vehicle = (overrides: Partial<Vehicle> = {}): Vehicle => ({
@@ -67,6 +69,29 @@ describe('vehicleChoice', () => {
 		const parts = (defaultId: string) =>
 			vehicleChoice(vehicle(), defaultId).detail.split(' · ').length;
 		expect(parts('a')).toBe(parts('b') + 1);
+	});
+});
+
+describe('sidebarVehicle', () => {
+	it('names the role of a shared vehicle, also of the default, else "default" or "your vehicle"', () => {
+		const second = (role: Vehicle['role'], defaultId: string | null) =>
+			sidebarVehicle(vehicle({ role }), defaultId).detail;
+		expect(second('owner', 'a')).toBe('Benzin · Standard');
+		expect(second('owner', 'b')).toBe('Benzin · dein Fahrzeug');
+		expect(second('member', 'a')).toBe('Benzin · Mitglied');
+		expect(second('read_only', null)).toBe('Benzin · Nur lesen');
+	});
+});
+
+describe('vehicleRow', () => {
+	it('has the type in its line, and "default" apart from it', () => {
+		const row = vehicleRow(vehicle(), 'a');
+		expect(row.detail).toBe('Auto · Benzin · dein Fahrzeug');
+		expect(row).toMatchObject({ isDefault: true, readOnly: false });
+		expect(vehicleRow(vehicle({ role: 'read_only' }), 'b')).toMatchObject({
+			isDefault: false,
+			readOnly: true
+		});
 	});
 });
 

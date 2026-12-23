@@ -7,6 +7,7 @@
  * app is installed and the device can share files, the share sheet offers "Save to Files";
  * in a browser the file is saved like any download.
  */
+import { isStandalone } from '#lib/pwa/device.ts';
 import { ApiError, toFailure } from '#lib/api/client.ts';
 
 const vehiclePath = (id: string) => `/api/v1/vehicles/${encodeURIComponent(id)}` as const;
@@ -42,9 +43,50 @@ export async function fetchExport(
 	onProgress: (bytes: number) => void,
 	fetchFn: typeof fetch = fetch
 ): Promise<File> {
+	return (await fetchFile(path, {}, fallbackName, onProgress, fetchFn)).file;
+}
+
+/** Most stops one selection may have. */
+export const SELECTION_MAX = 5000;
+
+/**
+ * Fetches the CSV of some stops of a vehicle (up to `SELECTION_MAX`). `missing`: how many of them are not in the
+ * file, because they were deleted since they were selected.
+ */
+export async function fetchSelection(
+	vehicleId: string,
+	ids: string[],
+	fallbackName: string,
+	onProgress: (bytes: number) => void,
+	fetchFn: typeof fetch = fetch
+): Promise<{ file: File; missing: number }> {
+	const init = {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ ids })
+	};
+	const { file, headers } = await fetchFile(
+		csvPath(vehicleId),
+		init,
+		fallbackName,
+		onProgress,
+		fetchFn
+	);
+	const written = Number(headers.get('x-exported-stops') ?? ids.length);
+	return { file, missing: Math.max(0, new Set(ids).size - written) };
+}
+
+async function fetchFile(
+	path: `/api/v1/${string}`,
+	init: RequestInit,
+	fallbackName: string,
+	onProgress: (bytes: number) => void,
+	fetchFn: typeof fetch
+): Promise<{ file: File; headers: Headers }> {
 	let response: Response;
 	try {
 		response = await fetchFn(path, {
+			...init,
 			credentials: 'same-origin',
 			cache: 'no-store',
 			redirect: 'error'
@@ -83,11 +125,12 @@ export async function fetchExport(
 		throw new ApiError({ kind: 'network' });
 	}
 	const type = (response.headers.get('content-type') ?? '').split(';')[0].trim();
-	return new File(
+	const file = new File(
 		parts as BlobPart[],
 		fileNameFrom(response.headers.get('content-disposition'), fallbackName),
 		{ type: type || 'application/octet-stream' }
 	);
+	return { file, headers: response.headers };
 }
 
 interface ShareEnvironment {
@@ -99,12 +142,9 @@ interface ShareEnvironment {
 /** What the browser tells about the app being installed and sharing files. */
 export function environment(): ShareEnvironment {
 	if (typeof navigator === 'undefined') return { standalone: false };
-	const nav = navigator as Navigator & { standalone?: boolean };
-	const standalone =
-		nav.standalone === true ||
-		(typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches);
+	const nav = navigator;
 	return {
-		standalone,
+		standalone: isStandalone(),
 		canShare: typeof nav.canShare === 'function' ? nav.canShare.bind(nav) : undefined,
 		share: typeof nav.share === 'function' ? nav.share.bind(nav) : undefined
 	};

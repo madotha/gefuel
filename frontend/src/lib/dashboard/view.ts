@@ -1,5 +1,6 @@
 import type { VehicleSummary } from '#lib/api/client.ts';
 import { decimalsOf, formatFixed, regionLocale } from '#lib/number.ts';
+import { stopCount } from '#lib/history/stops.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** What the dashboard shows, as texts. Numbers come from the server; nothing is calculated here but days. */
@@ -25,7 +26,16 @@ export interface DashboardView {
 	since: Shown;
 	recent: Shown;
 	/** None below two prices: one point is no line. */
-	prices: { note: string; values: number[]; description: string } | null;
+	prices: {
+		note: string;
+		values: number[];
+		description: string;
+		/** For the larger chart of the desktop: the day of each value, and the newest value. */
+		points: { value: number; day: string }[];
+		latest: string;
+	} | null;
+	/** Small lines below the numbers, where the desktop has room for them. */
+	wide: { since: string; recent: string };
 }
 
 /** The date of the device, `YYYY-MM-DD`. */
@@ -121,6 +131,10 @@ export function dashboardView(
 				? { value: m.home_today() }
 				: { value: number(String(days)), unit: days === 1 ? m.home_day() : m.home_days() },
 		recent: { value: number(recent.paid_total), unit: summary.currency },
+		wide: {
+			since: m.home_since_note({ date: date(last.local_date) }),
+			recent: stopCount(recent.stop_count)
+		},
 		prices:
 			prices.length < 2
 				? null
@@ -131,6 +145,12 @@ export function dashboardView(
 						}),
 						// Only for drawing the line.
 						values: prices.map((price) => Number(price.price_per_l)),
+						// Without the year: there is no room for it below the points.
+						points: prices.map((price) => ({
+							value: Number(price.price_per_l),
+							day: dateText(price.local_date, { day: 'numeric', month: 'short' }, locale)
+						})),
+						latest: number(prices[prices.length - 1].price_per_l),
 						description: m.home_prices_spoken({
 							currency: prices[0].currency,
 							prices: prices
@@ -168,6 +188,13 @@ export function placeholderView(currency: string): DashboardView {
 		cost: average('00.00', currency),
 		since: { value: '0', unit: m.home_days() },
 		recent: { value: '000.00', unit: currency },
-		prices: { note: m.home_prices_note({ count: '6', currency }), values: [], description: '' }
+		wide: { since: '00.', recent: '0' },
+		prices: {
+			note: m.home_prices_note({ count: '6', currency }),
+			values: [],
+			description: '',
+			points: [],
+			latest: ''
+		}
 	};
 }

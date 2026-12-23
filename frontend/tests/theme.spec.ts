@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { checkPage, expect, test } from './fixtures.ts';
+import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import {
 	expectHome,
 	firstRunToTotpStep,
@@ -324,14 +324,19 @@ test('every page follows the choice, light on a dark system and dark on a light 
 			await expectTheme(page, mode);
 			await checkPage(page);
 		}
-		// The sheet, and the stop's page.
-		await page.goto('/');
-		await page.getByRole('button', { name: /: Fahrzeug wechseln$/ }).click();
-		const sheet = page.getByRole('dialog', { name: 'Fahrzeug wählen', exact: true });
+		// The sheet with the vehicles; on the desktop, which has none, the one with the form.
+		await page.goto('/add');
+		const wide = isDesktop(page);
+		if (!wide) await page.getByRole('button', { name: /: Fahrzeug wechseln$/ }).click();
+		const sheet = page.getByRole('dialog', {
+			name: wide ? 'Neuer Tankstopp' : 'Fahrzeug wählen',
+			exact: true
+		});
 		await expect(sheet).toBeVisible();
 		await checkPage(page);
 		await page.keyboard.press('Escape');
 		await expect(sheet).toHaveCount(0);
+		await page.goto('/');
 
 		// Signed out: the login page, with the device's choice.
 		await signOut(page);

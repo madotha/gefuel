@@ -15,7 +15,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { resume, type ResumeAction } from '#lib/sso/resume.ts';
 	import { toast } from '#lib/toast.svelte.ts';
-	import { Button, Icon, ListGroup, Notice, Sheet } from '#lib/ui/index.ts';
+	import { Button, desktop, Icon, ListGroup, Notice, Sheet } from '#lib/ui/index.ts';
 	import { ownChange } from '#lib/vehicles/access.ts';
 	import { ServerAction } from './action.svelte.ts';
 	import AddPerson from './AddPerson.svelte';
@@ -38,6 +38,8 @@
 	let { vehicle, me, onleft }: Props = $props();
 
 	const owner = $derived(vehicle.role === 'owner');
+	/** The owner has a way to share, as the admin has set it. */
+	const canShare = $derived(owner && (me.share_from_list || me.share_by_link));
 	let members = $state.raw<MemberInfo[] | null>(null);
 	let problem = $state('');
 	let request = 0;
@@ -237,8 +239,36 @@
 	});
 </script>
 
+{#snippet ways()}
+	{#if me.share_from_list}
+		<Button
+			size={desktop.current ? 'normal' : 'large'}
+			aria-haspopup="dialog"
+			onclick={(event) => show({ view: 'add' }, event.currentTarget)}
+		>
+			<Icon name="user-plus" size={20} weight={2.4} />
+			{m.sharing_add()}
+		</Button>
+	{/if}
+	{#if me.share_by_link}
+		<Button
+			variant={me.share_from_list ? 'tinted' : 'filled'}
+			size={desktop.current ? 'normal' : 'large'}
+			aria-haspopup="dialog"
+			onclick={(event) => show({ view: 'link' }, event.currentTarget)}
+		>
+			<Icon name="link" size={20} weight={2.4} />
+			{m.sharing_create_link()}
+		</Button>
+	{/if}
+{/snippet}
+
 <div bind:this={section} class="sharing">
-	<ListGroup header={m.sharing_title()} {footer}>
+	<ListGroup
+		header={m.sharing_title()}
+		{footer}
+		actions={desktop.current && canShare ? ways : undefined}
+	>
 		{#each people as person (person.id ?? 'owner')}
 			<PersonRow
 				{person}
@@ -257,37 +287,17 @@
 		<div class="buttons">
 			<Button
 				variant="danger"
-				size="large"
+				size={desktop.current ? 'normal' : 'large'}
 				onclick={(event) => show({ view: 'leave' }, event.currentTarget)}
 			>
 				{m.sharing_leave()}
 			</Button>
 			<p>{m.sharing_leave_hint()}</p>
 		</div>
-	{:else if me.share_from_list || me.share_by_link}
-		<div class="buttons">
-			{#if me.share_from_list}
-				<Button
-					size="large"
-					aria-haspopup="dialog"
-					onclick={(event) => show({ view: 'add' }, event.currentTarget)}
-				>
-					<Icon name="user-plus" size={20} weight={2.4} />
-					{m.sharing_add()}
-				</Button>
-			{/if}
-			{#if me.share_by_link}
-				<Button
-					variant={me.share_from_list ? 'tinted' : 'filled'}
-					size="large"
-					aria-haspopup="dialog"
-					onclick={(event) => show({ view: 'link' }, event.currentTarget)}
-				>
-					<Icon name="link" size={20} weight={2.4} />
-					{m.sharing_create_link()}
-				</Button>
-			{/if}
-		</div>
+	{:else if canShare}
+		{#if !desktop.current}<div class="buttons">
+				{@render ways()}
+			</div>{/if}
 	{:else}
 		<div class="off">
 			<Icon name="info" size={20} />
@@ -354,6 +364,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+	}
+	@media (min-width: 1100px) {
+		.buttons {
+			align-items: flex-start;
+		}
 	}
 	.buttons > p {
 		padding-inline: var(--space-1);

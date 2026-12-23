@@ -318,7 +318,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | Table | Columns (key ones) | Notes |
 |---|---|---|
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services) | Typed columns, not key/value |
-| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
+| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
@@ -412,7 +412,7 @@ is fetched later can change a saved stop.*
   of their common transaction). Any change of the marked stop since then moves its `updated_at`, and the mark stays.
   *Why so: it needs no column and nothing from the client, so it also works when the answer to the deletion got lost.
   When in doubt the mark stays: a stretch without a value is better than a wrong one.*
-- The list is ordered like the calculations, newest first, 50 per page; the cursor is the last stop's ID and keeps
+- The list is ordered like the calculations, newest first, 50 per page unless `limit` says otherwise; the cursor is the last stop's ID and keeps
   working when that stop is deleted. Consumption is calculated from all stops of the vehicle for every answer.
 - Audit entries (`fuel_stop_created`, `_updated`, `_deleted`, `_restored`) hold the stop's and the vehicle's ID and
   the names of changed fields.
@@ -430,8 +430,11 @@ is fetched later can change a saved stop.*
   Waiting for a row longer than 10 seconds ends the run without any change.
 - Until the purge has run a restore works, also after more than 30 days. After it the vehicle's currency can be changed
   again if no stop is left.
-- The log and the audit log (`deleted_data_purged`, without actor and target) hold two counts, vehicles and stops, and only
-  when something was deleted. Older audit entries keep the IDs of what is gone; they never held contents.
+- The first run after each start that got through writes one `info` line with both counts, also when nothing was deleted;
+  later runs without anything to delete only a `debug` line and never an audit entry. *Why: a job that never says anything
+  looks like one that does not run.*
+- The log and the audit log (`deleted_data_purged`, without actor and target) hold two counts, vehicles and stops, and nothing
+  else; the audit entry only when something was deleted. Older audit entries keep the IDs of what is gone; they never held contents.
 - It runs hourly, for the first time 15 minutes after a start. *Why: whoever sees after an update or a restored backup that
   something is wrong can still stop the app; and `./dev migrate-check` compares row counts right after a start.*
 
@@ -607,6 +610,36 @@ deleting a duplicate corrects it. The app cannot tell them apart, so it asks, bu
 - Only the server evaluates the rule (`stop_after_gap`), so there is no TypeScript twin. *Why: the history is paged and the
   copy on the device has 50 stops; the browser would have to guess.* Stops that wait on a device do not count.
 
+### Deleting several stops
+
+For 0.6.0. The same question as for one stop, asked once, about the consumption without **all** of the stops together.
+
+- **What counts are the stops that are really deleted.** The server first sorts out, under the lock, which stops are as the
+  client saw them. Only these are taken out of the timeline; a stop that is skipped because it changed stays in it and can
+  itself be the one to mark, one that is already gone was decided when it was deleted. A deletion is never refused by a
+  rule, so this is known before anything is written, and asking writes nothing.
+- **Every place gets its own mark:** deleted stops next to each other are one place, and the stop right after it is marked
+  if the segment there would count (rules D1 to D8, applied to the stops that are left). *Why not one mark per segment,
+  which would be enough for the numbers: the mark says "a stop before this one is missing", which is true at every
+  place, and a partial undo can then take back each one alone.*
+
+| # | Deleted stops | Marks |
+|---|---|---|
+| M1 | Neighbours, also across a full tank | one, on the stop after the last of them |
+| M2 | Several places, in one segment or in several | one per place |
+| M3 | One of the segments is void anyway | none there |
+| M4 | The only break goes too | yes: the segment would count again |
+| M5 | The first anchor (or all before the place) goes too | none: no segment runs there any more |
+| M6 | The newest stops go too | none for them (D4) |
+
+- **Undoing it** (`flags_after_restore`): a mark that the deletion set goes when no stop of the same deletion is missing in its
+  segment any more. If only a part comes back, for example because one stop no longer fits, the other marks stay. If a
+  restored full tank then separates a missing stop from its mark, the restored stop after the missing one is marked instead.
+  Marked stops that were changed since are left alone, as for one stop. The same rule serves the restore of a single stop.
+- **Limit, accepted:** where the deletion had nothing to ask (M3, M5, M6) or the answer was "just delete", a partial
+  undo marks nothing, because nobody said that a real stop is missing. Undoing everything is always exact.
+- Tested against brute force: every line of up to five stops with every set of deleted stops, and every partial undo.
+
 ### Functions
 
 In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`), mirrored in camelCase in
@@ -621,6 +654,8 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `segments` | the vehicle's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_vehicle`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
 | `stop_consumptions` | the vehicle's stops | every stop in order with none, `void` or its L/100 km |
 | `stop_after_gap` (server only) | the vehicle's stops, the ID of the one to delete | the stop to mark as "a stop before this one is missing", or none when the deletion distorts nothing |
+| `stops_after_gaps` (server only) | the vehicle's stops, the IDs of those to delete together | the stops to mark, oldest first |
+| `flags_after_restore` (server only) | the stops as they are after a restore, those of the same deletion still missing, the stops with its marks, the restored ones | marks to take back, restored stops to mark |
 | `check_odometer_order` | the vehicle's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
 | `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above, with the number of measured segments |
 
@@ -641,7 +676,9 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
   - `recent_prices`: pump prices of up to 6 of the newest stops in the currency of the last stop, oldest first, so a
     line never mixes currencies.
 - `GET /vehicles/{vehicle_id}/fuel-stops/months`: stops and amount paid per calendar month, newest first. *Why from the
-  server: the history is paged, so the client cannot add up a month.*
+  server: the history is paged, so the client cannot add up a month.* It takes the filters `year` and `q` of the list
+  (0.6.0); the months then count only the stops that match, and months without any are left out. *Why: a head that says
+  "5 stops" above two rows looks like an error, and so the months always add up to `matching`.*
 - Totals and averages are in the vehicle's currency and use the amount paid.
 
 ### Stations (API, 11b)
@@ -690,6 +727,67 @@ the endpoints in `src/api/export.rs`.
   vehicles); never contents. *Why: an export of everything is something an admin may need to see when an account is
   taken over.*
 - **No migration.** Everything is read from existing tables. Every `fx_source` value is written as stored.
+
+### Several stops at once (API, 0.6.0)
+
+One endpoint, `POST /vehicles/{vehicle_id}/fuel-stops/batch` (`VehicleAccess<Write>`), for the actions on a selection:
+
+- Request: `action` (`delete`, `restore`, `set_station`), `stops` (1 to 200 pairs of `id` and `version`, no ID twice), for
+  `set_station` the station fields of a stop, for `delete` `on_gap` and `next_stops`. Unknown actions and more than 200
+  stops are `422`, and so is a field that belongs to another action.
+- Answer: `200` with one result per stop, in the order of the request: `done` (with the new `version`), `skipped`
+  (`changed` with the present stop, or `gone`) or `refused` (with the code the single endpoint gives, e.g.
+  `odometer_out_of_order` with the neighbours). A request that is wrong as a whole (sign-in, access, shape) and the question
+  about consumption (`409`) are ordinary errors, and nothing was done.
+- One transaction with the vehicle's lock, one savepoint per stop. *Why: a stop that is refused must not undo the others,
+  and a crash must not leave half an answer.* The database decides stop by stop with the same functions as the single endpoints:
+  no second set of rules. The vehicle's stops are read once and kept up to date in memory, not read again for every stop.
+- Each stop gets its own audit entry, like a single action, and so does each mark.
+- **Delete**: only a stop in exactly the version sent. `on_gap` as for one stop, see "Deleting several stops":
+  `ask` answers `409 consumption_gap` with `next_stops` (every stop to mark, oldest first) and changes nothing; `mark` with these
+  `next_stops` deletes and marks in the same transaction. If a stop that needs a mark now is not among those sent, or not in
+  that version, the answer is `409` again with the present list and nothing is done; one that needs no mark any more is ignored.
+- **Restore** (undo) with exactly the stops that were `done` and the versions the deletion answered, from the oldest stop to the
+  newest. A stop that no longer fits is `refused` and stays deleted. One that is there already is `done` as it is, like in the
+  single endpoint. One that was deleted *again* since (another version) is `gone`: that was somebody's later decision.
+- **Set station**: replaces name and pin and nothing else; without coordinates the old pin goes, it belonged to the other
+  station. A name is required, so a forgotten field cannot empty 200 stations. A stop that has exactly this station already is
+  `done` without a new version, also when its version is another one: there is nothing to overwrite.
+- **A repeat after a lost answer is harmless**: stops that the first request deleted are `skipped`/`gone` (a deletion always
+  raises the version by one, so the undo is still possible with the sent version plus one), restored ones and those with the
+  new station are `done`.
+- The client always sends the IDs and versions it means, never "everything that matches". *Why: what the person saw and
+  counted is what changes, also when somebody else logs a stop meanwhile.* "Select all that match" therefore first loads
+  the missing pages (at most 200 per page) and more than 200 go in several requests, one after the other, with the results
+  added up. The first request that fails ends it: the rest is not tried, and what got no answer is reported as not known, not as failed.
+- **The question for more than 200 stops** is asked once, before the first deletion: `POST /vehicles/{vehicle_id}/fuel-stops/gaps`
+  (`VehicleAccess<Write>`, 1 to 5000 pairs of `id` and `version`) answers with the `next_stops` of a deletion of all of them and changes
+  nothing. *Why its own request: `ask` deletes when there is nothing to ask, so the question for the second part would come
+  after the first part is gone.* The answer then holds for every part, and the parts go **from the newest to the oldest**:
+  - "Leave them out": every part marks what it needs itself (`ask`, and at `409` `mark` with the list in the answer), so the consumption is
+    right after every part, also when the next one fails. In this order a mark never lands on a stop that a later part deletes. The marks can differ
+    from those of one single deletion (one more on a stop that ends up as the first, or one fewer in a stretch that is left out
+    already); the numbers are the same.
+  - "Only delete", or nothing to ask: the parts go without marks. If nothing was asked and it breaks off in between, the report
+    says that the consumption may look too low until the rest is gone too.
+  - The undo goes the other way round, from the oldest part to the newest, so the part that set a mark takes it back last. A stop that is
+    refused in one part is not known to the marks of another: then a stretch may count that should not (rare; more
+    than 200 stops, and a stop logged in between).
+- **An answer that got lost**: the app remembers which versions it sent. When the next attempt finds these stops gone, they count as
+  deleted by it, and the undo includes them.
+- Duration, measured on a vehicle with 2,000 stops (release build, database on the same machine): the question 10 ms; 200 stops
+  deleted with 200 marks 0.6 s, restored with them 0.45 s, given a station 0.4 s. That long another *write* to the same vehicle
+  waits; reading and other vehicles do not. `tests/history.rs` has the measurement (ignored in normal runs).
+- CSV of a selection: `POST /vehicles/{vehicle_id}/export.csv` (`VehicleAccess<Read>`) with `ids`, 1 to 5000; same columns, limits,
+  breaking off and audit entry as the whole export (with the number of stops). A stop that vanished is missing in the
+  file; the header `X-Exported-Stops` says how many are in it, counted in the same snapshot, and the app tells the difference.
+  This route takes a body of up to 256 KiB and `gaps` one of up to 384 KiB, every other one 64 KiB.
+- The list gets the filters `year` (dates as entered) and `q` (part of the station name, the note or a tag) and `limit` up to
+  200. `q` ignores case, accents and repeated spaces (`name_search_key`, as for people); there is no pattern behind it, so `%`
+  and `_` are ordinary characters. "ß" and "ss" are different.
+  - `matching`: number, litres and amount paid (vehicle's currency) of everything that matches, on every page.
+  - `years`: every year with stops, newest first, whatever the filter says: the choices the page offers.
+  - Consumption is always calculated from all stops of the vehicle, never from the filtered ones.
 
 ### Test tables
 
@@ -907,7 +1005,7 @@ edge cases; `testdata/calc/*.json` is the full list.
   always, and a correct one leads to a clear message instead of a dead end.*
 - Switching to `break_glass` while enabled users without admin rights have no linked identity answers
   `409 users_without_single_sign_on` with their number (`affected_users`) unless the request says
-  `confirm: true`; the settings show the number and ask. Sessions that are open stay open (also those of
+  `confirm: true`; the administration shows the number and asks. Sessions that are open stay open (also those of
   users signed in with a password); only new password sign-ins of non-admins are refused.
 - `gefuel admin enable-password-login` sets `password_login` back to `all` from the host (audit log).
 - Admin user list (`/admin`, `GET /admin/users`, 100 per page in username order): role, disabled, the sign-in
@@ -1191,7 +1289,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 ### Routes
 
 `/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
-`/prices`, `/settings`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
+`/prices`, `/settings`, `/settings/export`, `/install`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
 - The page of price links (`/prices`) is switched on or off for the instance by an admin (`instance_settings.fuel_price_links`,
   `PUT /admin/instance`, no step-up: it only hides links; signed-in users read it in `GET /me`, nothing public names it). The
@@ -1200,15 +1298,15 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   or `/setup`. This is convenience only; the server decides. Vehicles that could not be loaded are `null`, which the
   pages show as an error, never as "no vehicle".
 - Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the vehicle
-  switcher. From 1100 px the same navigation stands at the side, plain for now: a detailed desktop design comes later.
+  switcher. From 1100 px the sidebar takes the place of both (see "Desktop layout").
 - "More" leads to the vehicles, the settings, the administration (admins only), signing out, the appearance, the help and
   "About Gefuel", and the language.
-- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/prices`, `/settings`, `/about`, `/admin`),
-  not on the forms (`/add`, `/vehicles/new`) and the pages before the app starts (`/login`, `/setup`, `/password`,
+- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/prices`, `/settings`, `/install`, `/about`, `/admin`),
+  on the forms (`/add`, `/vehicles/new`) only as the sidebar of the desktop, and not on the pages before the app starts (`/login`, `/setup`, `/password`,
   `/invite`). `src/lib/shell.ts` decides it in one place.
 - "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
-  `/prices`, `/settings`, `/about` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
+  `/prices`, `/settings`, `/install`, `/about` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
   The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
   change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a new stop always
   leads to the dashboard, in place of the form. A view inside a page (an opened list item, such as a user in the
@@ -1353,6 +1451,84 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   icons (the names stay for screen readers).
 - Two fixed breakpoints: 700 px and 1100 px.
 
+### What's new (0.6.0)
+
+What people see: [ux.md](ux.md), "What's new after an update".
+
+- `src/lib/news/news.ts`: one list per release with news (message keys, a mark for "admins only"), newest first, at most five lines. The
+  texts are ordinary messages, so the test for equal keys in both languages covers them.
+- **Which release a list belongs to is told by the server**: `news_releases` in `GET /me`, from `NEWS` in `version.rs`, in the same order;
+  `scripts/repo-check.sh` compares the numbers of both. *Why: the app's files are public and must not name its version (section 7).* App and
+  server can be of different releases for a while: the lists are put side by side from the oldest one, and what only one side has is left
+  out.
+- Column `users.news_seen` (text, nullable; expand only): the newest version whose list the person has closed. `GET /me` has it,
+  `PATCH /me` sets it: a plain `X.Y.Z`, never newer than the running release (`422 out_of_range`), and an older one than the
+  stored one changes nothing (a device that was not updated yet must not bring an old list back). Accounts made from now on
+  start with the running version (without `-dev`). For existing accounts it is empty, so
+  they see the list of the release that brings this. *Why in the account: on the device alone the sheet would come again on every
+  phone and browser, and after clearing the browser's data.*
+- Shown when the newest entry is newer than `news_seen`, but no entry newer than the running server. A version in preparation
+  (`0.6.0-dev`) counts as the release it becomes. Versions are compared as numbers, never as text. When saving "seen" fails, the
+  sheet stays closed until the app is opened again.
+
+### Installing as an app (0.6.0)
+
+What people see: [ux.md](ux.md), "Installing as an app".
+
+- `beforeinstallprompt` is kept from the first moment (it comes once, early) and used on the button's tap; `appinstalled` and
+  `display-mode: standalone` (iOS: `navigator.standalone`) say that it is installed. Route `/install`, inside the shell.
+- Column `users.install_hint_closed_at` (timestamptz, nullable; expand only), in `GET /me`, set through `PATCH /me`. *Why in the
+  account: "Not now" would otherwise come back on every device and after clearing the browser's data.*
+- `PATCH /me` takes `install_hint_closed: true` and the server sets the time, the first one counts; `false` is refused (`422 invalid`).
+  The installed app sends it at its first start.
+- "Not on the first visit": the account is older than a day (`created_at` in `GET /me`) and the vehicle shown has a stop. *Why: no counter of visits is needed, and
+  who has logged a stop knows what the app is for.*
+- One place decides what the dashboard shows besides its content: a stop that needs attention, then "What's new", then this card;
+  never two at once. A pure function with unit tests (`src/lib/dashboard/extra.ts`).
+
+### Desktop layout (0.6.0)
+
+What it looks like and why: [ux.md](ux.md), "Desktop".
+
+- The line is 1100 px, read in one place (`src/lib/ui/desktop.svelte.ts`, `matchMedia`; CSS for everything that needs no other
+  markup). Below 1280 px the sidebar is the rail. The addresses are the same on phone and desktop: `/history/{id}` is a page on the
+  phone and the table with an open sheet on the desktop, so links, reload and "Back" work on both.
+- **"More"** (`src/lib/more/MoreNav.svelte`): the root layout puts the list of the sections beside `/vehicles`, `/prices`,
+  `/settings`, `/settings/export`, `/install` and `/about`; the pages stay the same. `/more` itself shows the vehicles there, without
+  a redirect, so "Back" and a narrower window find the phone's page under the same address. `/settings/export` is new, because the
+  export is a section of its own; on the phone it stays part of the settings and nothing links to that address. The layout keeps
+  the same elements on both sides of the line, so what is typed on a page survives a change of the window.
+- **The sidebar's choice** changes the default vehicle like the vehicle sheet (`src/lib/vehicles/pick.svelte.ts`). A vehicle's page
+  goes along to the chosen vehicle, a stop's page to the history: neither may show one vehicle while the sidebar marks another.
+- **The history** is drawn by the layout of `/history` and `/history/{id}` (`History.svelte`), so the table stays while stops open
+  and close. `/history/{id}` puts the same content into the page or into the sheet; `Movable.svelte` moves the elements when the
+  window crosses the line. *Why move instead of drawing anew: what is typed, unfolded or on its way stays without every form
+  having to hand its state up.*
+- However many stops are shown one after the other in the sheet, they are one step in the browser's history (`src/lib/history/open.ts`).
+- **The filter** (`year`, `q`) lives in `history.svelte.ts` and in the address of both pages. The first change is a step in the
+  browser's history, the next ones replace it. The search asks 250 ms after the last key; an overtaken answer is dropped.
+- **Leaving a form beside the page** (`src/lib/leave.ts`): open forms register, and links, rows and the vehicles ask them first. One
+  `beforeNavigate` in the root layout covers all links.
+- **The new stop** is `AddSheet.svelte` in the root layout, open while `page.state.addStop` is set; this state survives a reload. On
+  the desktop every link to `/add` opens it over the current page. `/add` itself, opened by its address, goes to the dashboard and
+  opens it there; a window that only gets wider keeps the page. *Why the address does not say `/add` while the sheet is open: a
+  reload would then lose the page behind it.* Below 1100 px an open sheet becomes one from the bottom.
+- **Editing a vehicle or a plate** takes the place of the page, in one column, as on the phone.
+- **The administration** opens a user as a history entry of its own (`page.state.user`) on both layouts; walking from one to the
+  next replaces it.
+- Selection, filter and the open stop live above the two layouts, so a resize keeps them. Changing the vehicle or signing out
+  clears the selection.
+- The table is a real `<table>` with row headers and one tab stop: arrow keys move the focus (roving `tabindex`), the
+  checkbox stays a real checkbox. The selection bar is a `toolbar`. Rows load 50 at a time as today; no virtual list. *Why: a few
+  hundred rows are no problem for a browser, and find-in-page and screen readers keep working.*
+- `Sheet.svelte` stays one component and gets the right edge as its place on the desktop, modal with the scrim as on the phone
+  (questions, sharing) or, with `beside`, next to the page. A sheet next to the table is not
+  modal (the table stays usable); a form with unsaved input asks before another stop is opened, as on the phone.
+- The columns come from one list (`columns.ts`: key, title, width, order of leaving). A column leaves by the measured width of the table and
+  the longest text of each column, so large numbers are never cut. *Why: the later choice of columns per user then changes
+  data, not components.*
+- No connection: the table shows what the device has, without selecting; the bar says why.
+
 ### Number inputs
 
 - The number row (`NumberInput`): `<input type="text" inputmode="decimal">` (odometer: `inputmode="numeric"`), never
@@ -1364,7 +1540,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - Litres, prices, coupon and rate use `amountText` instead: a single comma or point is always the decimal separator,
   whatever follows. *Why: a price of 1.859 and 42.200 litres have three decimals.*
 - `enterkeyhint` moves through the form (litres, price, odometer, save); the Enter key does nothing else, so it never saves
-  a half-filled form. Date and time use the native picker (`datetime-local`), sent with the device's offset on that day.
+  a half-filled form. From 1100 px Enter saves from any field (`enter.ts`): there Tab leads through the form, and what is missing is
+  said at its field. Date and time use the native picker (`datetime-local`), sent with the device's offset on that day.
 
 ### Form for a fuel stop
 
@@ -1383,6 +1560,10 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   (keep, or an edit with the typed ones). After `stop_deleted` and `id_taken` it can be saved with a new ID.
 - Changing the vehicle takes the typed values and the ID along, unless that vehicle has a draft of its own; then that one
   opens and the first one stays where it is.
+- The consumption while typing (`consumption.ts`, 0.6.0) uses the same calculation as everywhere, with the vehicle's stops loaded when
+  the form opens (when editing: those before the stop) and the ones that wait on this device. No value when a stop may be missing:
+  no answer from the server, no full tank among the loaded stops, a refused stop on this device in between, or a time after the
+  edited stop. `ON_THE_PHONE` there switches it off on the phone.
 - The hints come from `GET /vehicles/{id}/summary`, without a connection from its cached copy; without them the form works, only the comparisons are missing. The
   consumption can be judged before saving only when the last stop was a full one with a reading.
 - **Keyboard**: iOS and Android lay the keyboard over the page. The footer follows `visualViewport` and stands on it.
@@ -1681,13 +1862,15 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
     field was left meanwhile, nothing opens; the answer is there when it is reached again.
   - While an earlier send may have arrived (retry), the button is hidden, so the request stays the same.
   - Without a secure context or `navigator.geolocation` there is no button.
-- M3 direction (provider details stay open until then):
+- Direction for the map (0.8.0; prices stay in M3; provider details stay open until K1):
   - Stations: a local extract of OpenStreetMap fuel stations in a `stations` table (`osm_id`, `name`, `brand`,
     `lat`, `lon`, `country`, `updated_at`), loaded by an admin command; nearest-station queries run on our server.
     A stop stores the OSM ID and a copy of the name. OpenStreetMap is credited (ODbL) wherever the data is shown.
   - Maps: a self-hosted vector tile file (PMTiles) from a read-only mounted folder, served by the app with range
     requests and drawn with MapLibre GL JS in its CSP build, so `worker-src 'self'` also stays. Without a map file
     the app shows coordinates and a pin without a background map.
+  - An own pin is not a row in `stations`: it is the name and the place on the stop, as today. So everyone who shares the
+    vehicle gets it as a suggestion and in "Nearby", other vehicles do not, and nothing goes to OpenStreetMap.
   - Prices: optional server-side providers per country, off by default, keys in `.env`.
 
 ## 11. M0 build order
@@ -1770,6 +1953,45 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 | 15 | Export: CSV per vehicle and full JSON backup (format version, explicit units), from the settings and (CSV) the vehicle's page | Golden-file tests of both formats; the JSON backup validates against its schema (section 5, "Export"; section 8, "Downloads") |
 | 15b | "Nearby" in the station field of `/add` (section 10): the location on a tap, the vehicle's own stations by distance on the device, the phone's place for a new name unless it is inexact or the stop is not from now | Unit tests for distance, order, the 5 km, 200 m and one hour limits; browser tests with a set location: pick, new name, refused, inexact; no request carries the location before the stop is saved |
 | 16 | Release 0.4.0 | M1 is done once real stops have been logged for two weeks |
+
+**Release 0.6.0: desktop**
+
+| # | Step | Done when |
+|---|---|---|
+| D1 | Design of the missing pages: form for a new stop, "More" with the settings, administration | Approved by the owner |
+| D2 | Sidebar and rail, sheets at the right edge, dashboard, vehicle pages, "More", settings and administration in their desktop layout | Browser tests at 1440 and 1100 px; at 1099 px the phone layout is unchanged |
+| D3 | API: filters, `matching`, batch, CSV of a selection | API tests per outcome (done, skipped, refused), rights matrix, rollback of a refused stop, repeat after a lost answer |
+| D4 | History as a table with the sheet for a stop, the form for a new stop, filter by year and search | Keyboard path and focus tested in the browser; axe; long names and large amounts |
+| D5 | Selecting several stops: bar, "select all that match", report, undo, the note about consumption | One browser test per outcome of the report; a read-only member can only export |
+| D6 | "What's new" in "About Gefuel" and once per person after an update; the instance's name, language and currency in the administration (the password sign-in switch moved there with D2) | Unit tests for when it shows; one browser test: shown once, not over the form, not again on a second device |
+| D6b | Install card on the dashboard and the page "Install as an app" | Unit tests for when the card shows; one browser test: card, steps, "Not now" also on a second device, nothing in the installed app |
+| D7 | Release 0.6.0 | Real screenshots of all pages, phone and desktop, light and dark |
+
+D2 and D3 do not touch the same files and can be built at the same time; D4 needs D2, D5 needs D3 and D4. Selecting on the
+phone follows after 0.6.0.
+
+**Release 0.7.0: the form as each user needs it** (decided 2026-12-23; details follow before building)
+
+- Every user chooses per field: in the form, under "More details", or hidden. Litres, price, odometer and full tank stay.
+- Trip meters A and B, off by default, compared with the odometer.
+- An amount paid above the pump total is a warning, no longer refused; the stop's page shows discount and rounding as amounts.
+- One hint "is a stop missing before this one?"; kilometres, consumption and cost per 100 km per year.
+
+**Release 0.8.0: stations on a map** (moved forward from M3; decided 2026-12-23)
+
+| # | Step | Done when |
+|---|---|---|
+| K1 | Research and decision: size, source and renewal of the station extract, place names and map file; what an admin has to do | Written down in section 10, with measured sizes |
+| K2 | `stations` table, place names, loading them with one admin command; search by name or place and by map area, on our server only | API tests; no request to a third party while the app is used |
+| K3 | Map file served by the app, map in the station field: pick a station, set and name an own pin | Browser tests: pick, own pin, keyboard, no map file, no connection |
+| K4 | Release 0.8.0 | |
+
+
+**Release 0.9.0: import from spreadsheets** (moved forward from M4; decided 2026-12-23; details follow before building)
+
+- CSV and XLSX, ODS if it comes cheaply; several sheets into several vehicles at once; columns matched by name and by their values, to correct
+  before anything is stored; the whole import can be undone. Read in the browser, checked on the server like typed stops.
+- The imports from other apps (M4) become ready-made mappings of the same importer.
 
 Notes:
 

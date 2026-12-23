@@ -8,7 +8,6 @@ import {
 	signOut,
 	openFromMore,
 	openMore,
-	expectMore,
 	skipVehicle
 } from './totp-flow.ts';
 import type { Locator, Page } from '@playwright/test';
@@ -31,8 +30,8 @@ async function atProvider(page: Page, who: string): Promise<void> {
 }
 
 /** Clicks `button` until `result` shows; if the server asks for the password again first, types it. */
-async function withStepUp(page: Page, button: string, result: Locator): Promise<void> {
-	await page.getByRole('button', { name: button, exact: true }).click();
+async function withStepUp(page: Page, button: Locator, result: Locator): Promise<void> {
+	await button.click();
 	const password = page.getByLabel('Passwort', { exact: true });
 	await expect(password.or(result)).toBeVisible();
 	if (await password.isVisible()) {
@@ -74,14 +73,22 @@ test('single sign-on: linked in the wizard, signs in without the password, break
 	await openMore(page);
 	await expect(page.getByText(`@${newUsername}`, { exact: true })).toBeVisible();
 
-	// The settings show the link; the admin limits the password form to admins.
+	// The settings show the link; the admin limits the password form to admins, in the administration.
 	await openFromMore(page, 'Einstellungen');
 	await expect(page.getByText(new RegExp(`^${subject}, verbunden seit `))).toBeVisible();
+	await expect(page.getByRole('group', { name: 'Anmeldung mit Passwort' })).toHaveCount(0);
 	await checkPage(page);
-	await page.getByRole('radio', { name: 'Nur Admins', exact: true }).check({ force: true });
-	await withStepUp(page, 'Speichern', page.getByText('Einstellung gespeichert.', { exact: true }));
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
-	await expectMore(page);
+	await openFromMore(page, 'Verwaltung');
+	const form = page
+		.locator('form')
+		.filter({ has: page.getByRole('group', { name: 'Anmeldung mit Passwort', exact: true }) });
+	await form.getByRole('radio', { name: 'Nur Admins', exact: true }).check({ force: true });
+	await checkPage(page);
+	await withStepUp(
+		page,
+		form.getByRole('button', { name: 'Speichern', exact: true }),
+		page.getByText('Einstellung gespeichert.', { exact: true })
+	);
 
 	// Signed out: the password form hides behind the admins' button. A provider account
 	// that is linked to nobody does not sign in.
@@ -112,7 +119,7 @@ test('single sign-on: linked in the wizard, signs in without the password, break
 	await openFromMore(page, 'Einstellungen');
 	await withStepUp(
 		page,
-		`${provider} trennen`,
+		page.getByRole('button', { name: `${provider} trennen`, exact: true }),
 		page.getByText(`${provider} ist getrennt.`, { exact: true })
 	);
 	await expect(page.getByText('Nicht verbunden', { exact: true })).toBeVisible();
