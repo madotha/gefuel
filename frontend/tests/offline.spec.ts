@@ -59,7 +59,15 @@ const stop = (days: number, km: string) => ({
 async function readyForOffline(page: Page): Promise<void> {
 	await page.goto('/');
 	await expectHome(page);
-	await page.evaluate(() => navigator.serviceWorker.ready);
+	// A page that opens in the very moment the worker takes over can miss it: then the next opening has it, as for a person.
+	const controlled = await page.evaluate(async () => {
+		await navigator.serviceWorker.ready;
+		return navigator.serviceWorker.controller !== null;
+	});
+	if (!controlled) {
+		await page.reload();
+		await expectHome(page);
+	}
 	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 	await expect
 		.poll(() =>

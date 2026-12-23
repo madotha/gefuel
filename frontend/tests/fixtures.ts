@@ -226,20 +226,22 @@ export async function expectAccessible(page: Page): Promise<void> {
 export async function expectNoOverflow(page: Page, what: string): Promise<void> {
 	// Right after the window became narrower the sidebar is still about to go.
 	if (!isDesktop(page)) await expect(page.locator('nav .places')).toHaveCount(0);
-	// A sheet slides in: until it stands, it lies partly outside the window.
+	// A sheet slides in, sometimes only a moment after the window has changed: until it stands, it lies partly outside. What
+	// stays outside fails.
+	const wide = () =>
+		page.evaluate(() => {
+			const width = document.documentElement.clientWidth;
+			const found = [...document.querySelectorAll('body *')]
+				.filter((element) => {
+					if (element.closest('.visually-hidden, #svelte-announcer, svg')) return false;
+					const box = element.getBoundingClientRect();
+					return box.width > 0 && (box.right > width + 1 || box.left < -1);
+				})
+				.map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 30)}`);
+			return { found, scroll: document.documentElement.scrollWidth - width };
+		});
 	await animationsDone(page);
-	const wide = await page.evaluate(() => {
-		const width = document.documentElement.clientWidth;
-		const found = [...document.querySelectorAll('body *')]
-			.filter((element) => {
-				if (element.closest('.visually-hidden, #svelte-announcer, svg')) return false;
-				const box = element.getBoundingClientRect();
-				return box.width > 0 && (box.right > width + 1 || box.left < -1);
-			})
-			.map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 30)}`);
-		return { found, scroll: document.documentElement.scrollWidth - width };
-	});
-	expect(wide, what).toEqual({ found: [], scroll: 0 });
+	await expect.poll(wide, { message: what }).toEqual({ found: [], scroll: 0 });
 }
 
 /** The checks every visited page goes through. */
