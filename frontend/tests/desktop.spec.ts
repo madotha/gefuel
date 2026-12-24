@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
 import {
+	acceptElsewhere,
 	expectHome,
 	expectMore,
 	expectVehicle,
@@ -55,17 +56,11 @@ async function call(page: Page, method: string, path: string, body?: unknown) {
 async function addUser(page: Page, username: string, name: string): Promise<void> {
 	const invited = await call(page, 'POST', '/invitations', { note: null });
 	expect(invited.status).toBe(201);
-	const session = await page.context().cookies();
-	await page.context().clearCookies();
-	const accepted = await call(page, 'POST', '/invitations/accept', {
-		token: new URL(invited.json.link).hash.slice(1),
+	await acceptElsewhere(page, invited.json.link, {
 		username,
 		display_name: name,
 		password: `a long sentence for ${username}`
 	});
-	expect(accepted.status, JSON.stringify(accepted.json)).toBeLessThan(300);
-	await page.context().clearCookies();
-	await page.context().addCookies(session);
 }
 
 const box = async (page: Page, selector: string) => {

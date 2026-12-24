@@ -3,6 +3,7 @@ import { checkPage, expect, expectNoOverflow, isDesktop, newDevice, test } from 
 import { countStrict, roomFor } from './limits.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
 import {
+	dropSession,
 	expectHome,
 	firstRunToTotpStep,
 	newPassword,
@@ -98,7 +99,7 @@ async function become(page: Page, who: Account, path = '/'): Promise<void> {
 	// that was still loading then got a 401.
 	if (who.session.length > 0) await page.context().addCookies(who.session);
 	else {
-		await page.context().clearCookies();
+		await dropSession(page);
 		// A failed test starts a new worker, which knows nothing of the first one.
 		await page.goto('/login');
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -640,7 +641,7 @@ test('a link opened signed out: password and code first, then accept', async ({ 
 	page.on('request', (request) =>
 		requested.push(`${request.url()} ${request.headers().referer ?? ''}`)
 	);
-	await page.context().clearCookies();
+	await dropSession(page);
 	await page.goto(`/invite${link.hash}`);
 	await expect(page.getByText('Melde dich an, um es anzunehmen.')).toBeVisible();
 	await expect(page.getByText('Dieser Link legt keines an.', { exact: false })).toBeVisible();

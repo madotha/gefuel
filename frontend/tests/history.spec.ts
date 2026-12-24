@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
 import {
+	dropSession,
 	expectHome,
 	firstRunToTotpStep,
 	newPassword,
@@ -815,7 +816,7 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 		await tokenOf(`/vehicles/${borrowed.json.id}/invitations`, { role: 'read_only' })
 	];
 	const owner = await page.context().cookies();
-	await page.context().clearCookies();
+	await dropSession(page);
 	await page.goto('/login');
 	await expect(pageTitle(page, 'Anmelden')).toBeVisible();
 	const reader = { username: 'reader', password: 'a long sentence for the reader' };

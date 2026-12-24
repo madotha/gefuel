@@ -1,12 +1,13 @@
 import { expect, test } from './fixtures.ts';
 import {
+	acceptElsewhere,
+	backToMore,
 	checkPage,
 	expectHome,
 	firstRunToTotpStep,
 	newPassword,
-	signOut,
 	openFromMore,
-	backToMore,
+	signOut,
 	skipVehicle
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
@@ -60,16 +61,11 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	await expectHome(page);
 
 	// Someone with a password only, made through the API: the admin goes on in the same browser.
-	const session = await page.context().cookies();
 	const invited = await call(page, '/invitations', { note: null });
-	await page.context().clearCookies();
-	await call(page, '/invitations/accept', {
-		token: new URL(invited.link).hash.slice(1),
+	await acceptElsewhere(page, invited.link, {
 		username: 'berta',
 		password: 'a long sentence for berta'
 	});
-	await page.context().clearCookies();
-	await page.context().addCookies(session);
 
 	// Limiting the password form would lock that person out: asked first, and "Cancel" changes nothing.
 	await openFromMore(page, 'Verwaltung');

@@ -87,6 +87,37 @@ export async function signIn(page: Page, username: string, password: string): Pr
 	await expectHome(page);
 }
 
+/**
+ * This browser has no session any more. The page is left first: it may still be loading something (also the page behind
+ * a link the pointer happens to rest on), and that would get a 401.
+ */
+export async function dropSession(page: Page): Promise<void> {
+	await page.goto('about:blank');
+	await page.context().clearCookies();
+}
+
+/** Someone else takes an invitation, made through the API: the page keeps its session. */
+export async function acceptElsewhere(
+	page: Page,
+	link: string,
+	account: { username: string; display_name?: string; password: string }
+): Promise<void> {
+	const answer = await page.evaluate(
+		async (body) => {
+			const response = await fetch('/api/v1/invitations/accept', {
+				method: 'POST',
+				// Neither sends the session nor takes the new one.
+				credentials: 'omit',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+			return { status: response.status, text: await response.text() };
+		},
+		{ token: new URL(link).hash.slice(1), ...account }
+	);
+	expect(answer.status, answer.text).toBe(200);
+}
+
 export async function expectHome(page: Page): Promise<void> {
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();

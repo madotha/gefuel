@@ -2,14 +2,15 @@ import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, phoneLayout, test } from './fixtures.ts';
 import {
+	backToMore,
+	dropSession,
 	expectHome,
 	expectMore,
+	expectVehicle,
 	firstRunToTotpStep,
+	moreList,
 	newPassword,
 	newUsername,
-	backToMore,
-	expectVehicle,
-	moreList,
 	openFromMore,
 	openMore,
 	signIn
@@ -863,7 +864,7 @@ test('members and read-only members see a shared vehicle without the owner’s c
 	const shared = await call(page, 'POST', `${path}/invitations`, { role: 'member' });
 	expect(shared.status).toBe(201);
 	const sessions = { driver: await page.context().cookies() };
-	await page.context().clearCookies();
+	await dropSession(page);
 	await signIn(page, newUsername, newPassword);
 	const token = new URL(shared.json.link).hash.slice(1);
 	expect((await call(page, 'POST', '/invitations/join', { token })).status).toBe(200);
