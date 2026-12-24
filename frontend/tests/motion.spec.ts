@@ -1,0 +1,279 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, isDesktop, test } from './fixtures.ts';
+import {
+	expectHome,
+	firstRunToTotpStep,
+	newPassword,
+	newUsername,
+	signIn,
+	skipVehicle
+} from './totp-flow.ts';
+
+/**
+ * The movements, which are off in every other file (tests/fixtures.ts). No test waits by time: what has to be looked at on its way
+ * takes a minute here (`pace`), so it is still there. The curves and decisions: src/lib/motion/motion.test.ts. The tests run in this
+ * order on one fresh database: the first one signs up.
+ */
+
+const SLOW = '60s';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const tab = (page: Page, name: string) =>
+	page
+		.getByRole('navigation', { name: 'Hauptnavigation', exact: true })
+		.getByRole('link', { name, exact: true });
+const pill = (page: Page) => page.getByRole('button', { name: /: Fahrzeug wechseln$/ });
+const picker = (page: Page) => page.getByRole('dialog', { name: 'Fahrzeug wählen', exact: true });
+const leaving = (page: Page, kind: string) => page.locator(`[data-leaving="${kind}"]`);
+
+/** Sets values of app.css for this page. */
+const pace = (page: Page, values: Record<string, string>) =>
+	page.evaluate((all) => {
+		for (const [name, value] of Object.entries(all))
+			document.documentElement.style.setProperty(`--motion-${name}`, value);
+	}, values);
+
+const top = async (what: Locator) => (await what.boundingBox())?.y ?? NaN;
+const left = async (what: Locator) => (await what.boundingBox())?.x ?? NaN;
+/** It stands: nothing moves it any more. */
+const stands = (sheet: Locator) => expect(sheet).not.toHaveAttribute('data-moving');
+
+/** The finger goes down on `what`, by `way` px, and stays there. */
+async function pull(page: Page, what: Locator, way: number, steps = 5): Promise<void> {
+	const box = await what.boundingBox();
+	if (!box) throw new Error('nothing to pull at');
+	const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x, y + way, { steps });
+}
+/** Only the way counts, however fast the test's finger is; or only the speed. */
+const byWay = { 'pull-fast': '1000' };
+const bySpeed = { 'pull-far': '9' };
+
+async function call(page: Page, path: string, body: unknown): Promise<{ id: string }> {
+	const { status, json } = await page.evaluate(
+		async ([url, data]) => {
+			const response = await fetch(`/api/v1${url}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(data)
+			});
+			return { status: response.status, json: await response.json() };
+		},
+		[path, body] as const
+	);
+	expect(status).toBe(201);
+	return json;
+}
+
+test('signs up; the marker of the navigation glides, and the page does not wait for it', async ({
+	page
+}) => {
+	await firstRunToTotpStep(page);
+	await button(page, 'Überspringen').click();
+	await skipVehicle(page);
+	await expectHome(page);
+	const { id } = await call(page, '/vehicles', {
+		name: 'Kombi',
+		fuel_type: 'diesel',
+		currency: 'CHF'
+	});
+	await call(page, '/vehicles', { name: 'Roadster', fuel_type: 'petrol', currency: 'CHF' });
+	for (const [day, km] of [
+		['01', '10000'],
+		['08', '10600']
+	])
+		await call(page, `/vehicles/${id}/fuel-stops`, {
+			occurred_at: `2026-03-${day}T08:00:00+01:00`,
+			odometer_km: km,
+			volume_l: '40',
+			price_entry: 'total',
+			pump_total: '70.00',
+			station_name: 'Tankhof Lindenau'
+		});
+	await page.reload();
+	await expectHome(page);
+
+	await pace(page, { 'glide-time': SLOW });
+	const marker = page.locator('nav [data-gliding] > .marker');
+	await tab(page, 'Statistik').click();
+	await expect(page).toHaveURL(/\/stats$/);
+	await expect(marker).toBeVisible();
+	// The next one takes over, and at the normal pace it comes to its end.
+	await pace(page, { 'glide-time': '50ms' });
+	await tab(page, 'Verlauf').click();
+	await expect(page).toHaveURL(/\/history$/);
+	await expect(marker).toHaveCount(0);
+});
+
+test.describe('the phone', () => {
+	test.beforeEach(async ({ page }) => {
+		test.skip(isDesktop(page), 'sheets from the bottom');
+		await signIn(page, newUsername, newPassword);
+	});
+
+	test('a sheet is pulled down: a little, far, fast; its content does not pull it', async ({
+		page
+	}) => {
+		await pace(page, byWay);
+		const sheet = picker(page);
+		const title = sheet.getByRole('heading', { level: 2 });
+		await pill(page).click();
+		await stands(sheet);
+		const rest = await top(sheet);
+
+		await pull(page, title, 40);
+		expect(await top(sheet)).toBeCloseTo(rest + 40, 0);
+		await page.mouse.up();
+		await stands(sheet);
+		expect(await top(sheet)).toBeCloseTo(rest, 0);
+
+		await pull(page, sheet.getByText('Roadster', { exact: true }), 60);
+		expect(await top(sheet)).toBeCloseTo(rest, 0);
+		await page.mouse.up();
+		await expect(sheet).toBeVisible();
+
+		// From the close button too, and that is no tap on it.
+		await pull(page, button(page, 'Schließen'), 30);
+		await page.mouse.up();
+		await stands(sheet);
+		await expect(sheet).toBeVisible();
+
+		await pull(page, title, 200);
+		await page.mouse.up();
+		await expect(sheet).toHaveCount(0);
+		await expect(pill(page)).toBeFocused();
+		await expect(leaving(page, 'bottom')).toHaveCount(0);
+
+		await pace(page, { 'pull-fast': '0.6', ...bySpeed });
+		await pill(page).click();
+		await stands(sheet);
+		await pull(page, title, 50, 2);
+		await page.mouse.up();
+		await expect(sheet).toHaveCount(0);
+		// It went back in the browser's history once, like with the button: the page is still there.
+		await expectHome(page);
+	});
+
+	test('on its way out it holds nothing, and it comes back from where it is', async ({ page }) => {
+		await tab(page, 'Verlauf').click();
+		await expect(page).toHaveURL(/\/history$/);
+		const sheet = picker(page);
+		await pill(page).click();
+		await stands(sheet);
+		const rest = await top(sheet);
+
+		await pace(page, { 'out-time': SLOW, 'in-time': SLOW });
+		await page.keyboard.press('Escape');
+		await expect(sheet).toHaveCount(0);
+		await expect(leaving(page, 'bottom')).toBeVisible();
+		await expect(pill(page)).toBeFocused();
+		// Opened again: not from below the window. Only one is there.
+		await pill(page).click();
+		await expect(sheet).toBeVisible();
+		await expect(leaving(page, 'bottom')).toHaveCount(0);
+		expect(await top(sheet)).toBeLessThan(rest + 40);
+
+		// The back gesture closes it with the same movement; one more during it goes back a page.
+		await page.goBack();
+		await expect(sheet).toHaveCount(0);
+		await expect(leaving(page, 'bottom')).toBeVisible();
+		await page.goBack();
+		await expectHome(page);
+		await expect(leaving(page, 'bottom')).toBeVisible();
+		await tab(page, 'Statistik').click();
+		await expect(page).toHaveURL(/\/stats$/);
+	});
+
+	test('with something typed the question comes, and the sheet goes back into place', async ({
+		page
+	}) => {
+		// The form is a sheet on the desktop, and stays one when the window gets narrow.
+		const phone = page.viewportSize();
+		await page.setViewportSize({ width: 1200, height: 800 });
+		await tab(page, 'Tankstopp erfassen').click();
+		const form = page.getByRole('dialog', { name: 'Neuer Tankstopp', exact: true });
+		await form.getByLabel('Liter', { exact: true }).fill('41');
+		if (phone) await page.setViewportSize(phone);
+		await stands(form);
+		await pace(page, byWay);
+		const rest = await top(form);
+
+		await pull(page, form.getByRole('heading', { level: 2, name: 'Neuer Tankstopp' }), 400);
+		await page.mouse.up();
+		const question = page.getByRole('dialog', { name: 'Eingaben verwerfen?', exact: true });
+		await expect(question).toBeVisible();
+		await stands(form);
+		expect(await top(page.locator('dialog[open]').first())).toBeCloseTo(rest, 0);
+		// The question can be pulled away, too: that is "stay".
+		await stands(question);
+		await pull(page, question.getByRole('heading', { level: 2 }), 200);
+		await page.mouse.up();
+		await expect(question).toHaveCount(0);
+		await expect(form.getByLabel('Liter', { exact: true })).toHaveValue('41');
+	});
+
+	test('with reduced motion everything is where it ends at once', async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await pace(page, { ...byWay, 'in-time': SLOW, 'out-time': SLOW, 'glide-time': SLOW });
+		const sheet = picker(page);
+		await pill(page).click();
+		await stands(sheet);
+		const rest = await top(sheet);
+		const title = sheet.getByRole('heading', { level: 2 });
+		await pull(page, title, 40);
+		await page.mouse.up();
+		await stands(sheet);
+		expect(await top(sheet)).toBeCloseTo(rest, 0);
+		await pull(page, title, 200);
+		await page.mouse.up();
+		await expect(sheet).toHaveCount(0);
+		await expect(leaving(page, 'bottom')).toHaveCount(0);
+		await tab(page, 'Verlauf').click();
+		await expect(page).toHaveURL(/\/history$/);
+		await expect(page.locator('[data-gliding]')).toHaveCount(0);
+	});
+});
+
+test('the desktop: a stop slides in and out at the right edge, messages leave, nothing is pulled', async ({
+	page
+}) => {
+	test.skip(!isDesktop(page), 'sheets at the right edge');
+	await signIn(page, newUsername, newPassword);
+	await tab(page, 'Verlauf').click();
+	const row = page.locator('table a[data-stop]').first();
+	const sheet = page.locator('dialog.beside[open]');
+	await row.click();
+	await expect(sheet).toContainText('Tankhof Lindenau');
+	await stands(sheet);
+	const rest = await left(sheet);
+	await pull(page, sheet.getByRole('heading', { level: 2 }).first(), 300);
+	await page.mouse.up();
+	await expect(sheet).toBeVisible();
+	expect(await top(sheet)).toBe(0);
+
+	// Its page is gone at once; the picture that slides out still shows the stop, and the table is usable.
+	await pace(page, { 'out-time': SLOW, 'in-time': SLOW });
+	await page.keyboard.press('Escape');
+	await expect(page).toHaveURL(/\/history$/);
+	await expect(sheet).toHaveCount(0);
+	await expect(leaving(page, 'right')).toContainText('Tankhof Lindenau');
+	await row.click();
+	await expect(sheet).toBeVisible();
+	await expect(leaving(page, 'right')).toHaveCount(0);
+	expect(await left(sheet)).toBeLessThan(rest + 40);
+
+	// A message leaves the same way. The sheet has to stand for the tap on its button.
+	await pace(page, { 'in-time': '50ms', 'out-time': '50ms' });
+	await page.keyboard.press('Escape');
+	await row.click();
+	await stands(sheet);
+	await pace(page, { 'out-time': SLOW });
+	await sheet.getByRole('button', { name: 'Löschen', exact: true }).click();
+	const messages = page.locator('.messages');
+	await expect(messages.getByRole('button', { name: 'Rückgängig', exact: true })).toBeVisible();
+	await messages.getByRole('button', { name: 'Schließen', exact: true }).click();
+	await expect(messages.getByRole('button')).toHaveCount(0);
+	await expect(leaving(page, 'toast')).toBeVisible();
+});

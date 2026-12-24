@@ -4,6 +4,7 @@ import {
 	test as base,
 	type Browser,
 	type BrowserContext,
+	type BrowserContextOptions,
 	type Page
 } from '@playwright/test';
 
@@ -28,8 +29,14 @@ const KNOWN_IN_FIREFOX =
 const CANCELLED_PRELOAD =
 	/^(Error: Unable to preload CSS for |TypeError: Importing a module script failed\.)/;
 
+// Firefox reports the same cancelled load as an object without a readable text. It counts as known only as often as
+// Firefox really cancelled a load of the app's own files.
+const UNREADABLE = 'JSHandle@object';
+
 export class Guard {
 	readonly problems: string[] = [];
+	private readonly unreadable: string[] = [];
+	private cancelledLoads = 0;
 	private readonly allowedLoads: RegExp[] = [];
 	private readonly allowedOrigins: string[] = [];
 
@@ -41,9 +48,18 @@ export class Guard {
 			if (url.origin !== origin && !this.allowedOrigins.includes(url.origin))
 				this.problems.push(`request to another origin: ${request.url()}`);
 		});
+		page.on('requestfailed', (request) => {
+			if (browserName !== 'firefox' || request.failure()?.errorText !== 'NS_BINDING_ABORTED')
+				return;
+			if (new URL(request.url()).pathname.startsWith('/_app/immutable/')) this.cancelledLoads += 1;
+		});
 		page.on('console', (message) => {
 			if (message.type() !== 'error') return;
 			const text = message.text();
+			if (browserName === 'firefox' && text === UNREADABLE) {
+				this.unreadable.push(`console error: ${text} (${message.location().url})`);
+				return;
+			}
 			// Known, see KNOWN_STYLE_VIOLATION below.
 			if (KNOWN_STYLE_VIOLATION.test(text)) return;
 			if (browserName === 'firefox' && KNOWN_IN_FIREFOX.test(text)) return;
@@ -82,6 +98,11 @@ export class Guard {
 		});
 	}
 
+	/** At the end of a test: everything that was not expected. */
+	all(): string[] {
+		return [...this.problems, ...this.unreadable.slice(this.cancelledLoads)];
+	}
+
 	/** Requests to this origin are expected in this test (e.g. a test identity provider). */
 	allowOrigin(origin: string): void {
 		this.allowedOrigins.push(origin);
@@ -100,6 +121,13 @@ export class Guard {
  */
 const KEEPS_BLUR = /[\\/](shell|stations)\.spec\.ts$/;
 
+/**
+ * Nothing moves in the tests, the way the app itself does it for people who ask for less motion: axe never measures in the
+ * middle of a fade. Only `motion` looks at the movements.
+ */
+const stillness = (): BrowserContextOptions =>
+	/[\\/]motion\.spec\.ts$/.test(test.info().file) ? {} : { reducedMotion: 'reduce' };
+
 async function withoutBlur(context: BrowserContext): Promise<void> {
 	if (process.env.E2E_REAL_LOOK === 'on' || KEEPS_BLUR.test(test.info().file)) return;
 	// A style sheet made by a script: the CSP (style-src 'self') stays as it is and allows it.
@@ -114,12 +142,15 @@ async function withoutBlur(context: BrowserContext): Promise<void> {
 
 /** Another device: a context like the test's own. Use this instead of browser.newContext(). */
 export async function newDevice(browser: Browser): Promise<BrowserContext> {
-	const context = await browser.newContext(test.info().project.use);
+	const context = await browser.newContext({ ...test.info().project.use, ...stillness() });
 	await withoutBlur(context);
 	return context;
 }
 
 export const test = base.extend<{ guard: Guard }>({
+	contextOptions: async ({ contextOptions }, use) => {
+		await use({ ...contextOptions, ...stillness() });
+	},
 	context: async ({ context }, use) => {
 		await withoutBlur(context);
 		await use(context);
@@ -131,7 +162,7 @@ export const test = base.extend<{ guard: Guard }>({
 			// password must change): that is the protocol, not an error.
 			guard.allowFailedLoad(/^\/api\/v1\/me$/);
 			await use(guard);
-			expect(guard.problems, 'requests, CSP violations and console errors').toEqual([]);
+			expect(guard.all(), 'requests, CSP violations and console errors').toEqual([]);
 		},
 		{ auto: true }
 	]

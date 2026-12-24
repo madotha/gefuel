@@ -28,9 +28,9 @@
 
 {#if href !== undefined}
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
-	<a class={[variant, size]} {href}>{@render children()}</a>
+	<a class={['give', variant, size]} {href}>{@render children()}</a>
 {:else}
-	<button class={[variant, size]} {type} {...rest}>{@render children()}</button>
+	<button class={['give', variant, size]} {type} {...rest}>{@render children()}</button>
 {/if}
 
 <style>
@@ -98,10 +98,6 @@
 		background: var(--surface);
 		color: var(--danger);
 		box-shadow: inset 0 0 0 1.5px var(--danger);
-	}
-	button:active:not(:disabled),
-	a:active {
-		opacity: 0.7;
 	}
 	button:disabled {
 		opacity: 0.45;

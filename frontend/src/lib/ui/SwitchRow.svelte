@@ -72,13 +72,29 @@
 		border-radius: 50%;
 		background: #ffffff;
 		box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
-		transition: transform 0.2s;
+		transition: transform var(--motion-touch-time) var(--motion-touch-curve);
 	}
 	input:checked {
 		background: var(--accent);
 	}
 	input:checked::before {
 		transform: translateX(20px);
+	}
+	/* The thumb gives under the finger, like a drop. */
+	input:active:not(:disabled)::before {
+		transform: scale(var(--motion-press-round));
+		transition-duration: var(--motion-press-time);
+	}
+	input:checked:active:not(:disabled)::before {
+		transform: translateX(20px) scale(var(--motion-press-round));
+	}
+	@media (prefers-reduced-motion: reduce) {
+		input:active:not(:disabled)::before {
+			transform: none;
+		}
+		input:checked:active:not(:disabled)::before {
+			transform: translateX(20px);
+		}
 	}
 	input:disabled {
 		opacity: 0.45;

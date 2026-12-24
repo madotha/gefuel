@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { follow } from '#lib/motion/index.ts';
+
 	interface Option {
 		value: string;
 		label: string;
@@ -21,12 +23,21 @@
 	let { label, options, value = $bindable(''), name, error, quiet = false }: Props = $props();
 
 	const id = $props.id();
+
+	let marker: HTMLElement;
+	let glideTo: ReturnType<typeof follow>;
+	$effect(() => {
+		void value;
+		glideTo ??= follow(marker);
+		glideTo(marker.parentElement?.querySelector('label:has(input:checked)') ?? null);
+	});
 </script>
 
 <!-- Native radio buttons: keyboard and screen readers work without extra code. -->
 <fieldset aria-describedby={error ? `${id}-error` : undefined}>
 	<legend class={{ 'visually-hidden': quiet }}>{label}</legend>
 	<div class="segments">
+		<span class="marker" bind:this={marker}></span>
 		{#each options as option (option.value)}
 			<label lang={option.lang}>
 				<input type="radio" name={name ?? id} value={option.value} bind:group={value} />
@@ -52,6 +63,8 @@
 		color: var(--text-secondary);
 	}
 	.segments {
+		position: relative;
+		isolation: isolate;
 		display: flex;
 		flex-wrap: wrap;
 		gap: 2px;
@@ -86,9 +99,15 @@
 		color: var(--danger);
 	}
 	label:has(input:checked) {
-		background: var(--control-thumb);
 		font-weight: 600;
+	}
+	.marker,
+	.segments:not(:global([data-gliding])) label:has(input:checked) {
+		background: var(--control-thumb);
 		box-shadow: var(--shadow-control);
+	}
+	.marker {
+		border-radius: calc(var(--radius-control) - 2px);
 	}
 	label:has(input:focus-visible) {
 		outline: 3px solid var(--focus);

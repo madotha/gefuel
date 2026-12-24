@@ -8,6 +8,18 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.6.1] - 2026-12-24
+
+### Added
+
+- Movement: buttons and switches give under the finger, the marker of the navigation glides to the new place, and sheets and messages
+  also leave with a movement. Nothing waits for it, and with "reduce motion" in the system nothing moves by itself.
+- On the phone a sheet can be pulled down at its top to close it. If something typed would be lost, the app asks first.
+
+### Fixed
+
+- A station marked with the arrow keys stays marked when the list is refreshed a moment later.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

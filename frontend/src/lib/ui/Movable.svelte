@@ -33,9 +33,10 @@
 		if (back) void tick().then(() => back.focus({ preventScroll: true }));
 	});
 
-	// It is elsewhere in the page by then, where its component does not look for it.
+	// It is elsewhere in the page by then, where its component does not look for it. When its place is gone already, it
+	// stays there: the sheet that slides out still shows it.
 	// eslint-disable-next-line svelte/no-dom-manipulating -- nothing changes inside it, and moving it is what this is for
-	$effect(() => () => content.remove());
+	$effect(() => () => content.isConnected && content.remove());
 </script>
 
 <div hidden>

@@ -1,8 +1,21 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
+	import {
+		amount,
+		closes,
+		feel,
+		halt,
+		leave,
+		move,
+		pullable,
+		takeOver,
+		time,
+		whereIs
+	} from '#lib/motion/index.ts';
 	import { desktop } from './desktop.svelte.ts';
 	import Icon from './Icon.svelte';
 	import { currentViewport, keyboardInset } from './keyboard.ts';
+	import { roomChanged } from './room.ts';
 
 	interface Props {
 		open: boolean;
@@ -58,10 +71,142 @@
 		heading?.focus();
 	}
 
+	// ---- Movement: from the bottom on the phone, from the right edge on the desktop ----
+
+	type Side = 'bottom' | 'right';
+	const sideNow = (): Side => (desktop.current ? 'right' : 'bottom');
+	/** Null: it is closed. */
+	let side: Side | null = null;
+	let scrolled = 0;
+	let veil: Animation | null = null;
+
+	const shift = (at: Side, px: number | string) =>
+		`translate${at === 'right' ? 'X' : 'Y'}(${typeof px === 'number' ? `${px}px` : px})`;
+
+	/** The scrim while the sheet is on its way. Not every browser can move it: there it is just there. */
+	function fadeScrim(from: number) {
+		veil?.cancel();
+		const come = feel('in');
+		if (!openedModal || !come) return;
+		try {
+			veil = dialog.animate([{ opacity: from }, { opacity: 1 }], {
+				...come,
+				pseudoElement: '::backdrop'
+			});
+		} catch {
+			veil = null;
+		}
+	}
+	function scrimNow(): number {
+		if (!openedModal) return 0;
+		const opacity = Number.parseFloat(getComputedStyle(dialog, '::backdrop').opacity);
+		return Number.isNaN(opacity) ? 1 : opacity;
+	}
+
+	/** To its place, from `px` below it or beside it. */
+	function slideIn(at: Side, px: number, scrim: number) {
+		dialog.style.transform = '';
+		dialog.style.removeProperty('--veil');
+		dialog.setAttribute('data-moving', '');
+		fadeScrim(scrim);
+		void move(dialog, [{ transform: shift(at, px) }, { transform: 'none' }], feel('in')).then(
+			(ended) => {
+				if (ended) dialog?.removeAttribute('data-moving');
+			}
+		);
+	}
+
+	function arrive() {
+		const at = sideNow();
+		side = at;
+		scrolled = 0;
+		// Opened while the last one is on its way out: it comes back from there.
+		const last = takeOver(at);
+		const size = at === 'right' ? dialog.offsetWidth : dialog.offsetHeight;
+		const seen = last ? (at === 'right' ? last.width - last.x : last.height - last.y) : 0;
+		slideIn(at, Math.max(0, size - seen), last?.veil ?? 0);
+	}
+
+	/** The dialog is closed at once; what slides out is a picture of it. `there`: it is still in the page. */
+	function depart(element: HTMLDialogElement, there: boolean) {
+		const at = side;
+		side = null;
+		// The window has changed its layout: the content stands elsewhere now.
+		if (at === null || at !== sideNow()) return;
+		const place = there ? whereIs(element) : { x: 0, y: 0 };
+		const from = at === 'right' ? place.x : place.y;
+		element.setAttribute('data-moving', '');
+		leave(element, {
+			kind: at,
+			scroll: scrolled,
+			frames: [{ transform: shift(at, from) }, { transform: shift(at, '100%') }],
+			veil: openedModal ? { background: 'var(--scrim)', from: there ? scrimNow() : 1 } : undefined
+		});
+	}
+
+	// Before its content is taken out of the page.
+	$effect.pre(() => {
+		if (!open && dialog?.open) untrack(() => depart(dialog, true));
+	});
+	// Taken out as a whole, e.g. with the page of a fuel stop.
+	$effect(() => {
+		const element = dialog;
+		return () => {
+			clearTimeout(asked);
+			halt(element);
+			if (side !== null && element.open) depart(element, false);
+			if (element.classList.contains('beside')) roomChanged();
+		};
+	});
+
+	// ---- Pulled down, only from the bottom ----
+
+	let asked: ReturnType<typeof setTimeout> | undefined;
+
+	function springBack() {
+		const { y } = whereIs(dialog);
+		slideIn('bottom', y, scrimNow());
+	}
+
+	const pull = (handle: HTMLElement) =>
+		pullable(handle, {
+			enabled: () => side === 'bottom' && sideNow() === 'bottom',
+			take: () => {
+				clearTimeout(asked);
+				const { y } = whereIs(dialog);
+				halt(dialog);
+				veil?.cancel();
+				dialog.setAttribute('data-moving', '');
+				return y;
+			},
+			move: (offset) => {
+				if (!open) return;
+				dialog.style.transform = shift('bottom', offset);
+				dialog.style.setProperty(
+					'--veil',
+					String(Math.min(1, Math.max(0, 1 - offset / dialog.offsetHeight)))
+				);
+			},
+			release: (offset, speed) => {
+				if (!open) return;
+				const limits = { far: amount('pull-far'), fast: amount('pull-fast') };
+				if (speed === null || !closes(offset, dialog.offsetHeight, speed, limits)) {
+					springBack();
+					return;
+				}
+				// The caller closes it, or asks first, or cannot now: then it goes back into place.
+				asked = setTimeout(() => {
+					if (open) springBack();
+				}, time('pull-wait'));
+				onclose();
+			}
+		});
+
 	// A native dialog. Modal: the page behind it is inert and it lies above everything else.
 	$effect(() => {
 		if (open && (!dialog.open || openedModal !== modal)) {
-			const inside = dialog.open ? document.activeElement : null;
+			const wasOpen = dialog.open;
+			const inside = wasOpen ? document.activeElement : null;
 			if (dialog.open) dialog.close();
 			openedModal = modal;
 			if (modal) dialog.showModal();
@@ -70,6 +215,9 @@
 			// tap on a phone shows no focus ring. After a change of the window it stays where it was.
 			if (inside instanceof HTMLElement && dialog.contains(inside)) inside.focus();
 			else heading?.focus();
+			if (wasOpen) side = sideNow();
+			else untrack(arrive);
+			roomChanged();
 		} else if (!open && dialog.open) {
 			// Beside the page the user may have gone on there: the focus is not taken away.
 			const elsewhere =
@@ -77,6 +225,12 @@
 				document.activeElement !== document.body &&
 				!dialog.contains(document.activeElement);
 			dialog.close();
+			clearTimeout(asked);
+			halt(dialog);
+			dialog.removeAttribute('data-moving');
+			dialog.style.transform = '';
+			dialog.style.removeProperty('--veil');
+			roomChanged();
 			if (!elsewhere) returnFocus?.focus();
 		}
 	});
@@ -146,6 +300,7 @@
 	class={['glass glass-sheet', { beside: !modal, over: over && !modal }]}
 	aria-labelledby="{id}-title"
 	onkeydown={keepFocus}
+	onscroll={() => (scrolled = dialog.scrollTop)}
 	oncancel={(event) => {
 		event.preventDefault();
 		onclose();
@@ -160,17 +315,19 @@
 >
 	{#if open}
 		<div class="panel">
-			<div class="handle"></div>
-			<div class="head">
-				{@render lead?.()}
-				<div class="names">
-					<h2 bind:this={heading} id="{id}-title" tabindex="-1">{title}</h2>
-					{#if note}<p class="note">{note}</p>{/if}
+			<div class="top" {@attach pull}>
+				<div class="handle"></div>
+				<div class="head">
+					{@render lead?.()}
+					<div class="names">
+						<h2 bind:this={heading} id="{id}-title" tabindex="-1">{title}</h2>
+						{#if note}<p class="note">{note}</p>{/if}
+					</div>
+					{@render tools?.()}
+					<button type="button" class="close give round" aria-label={closeLabel} onclick={onclose}>
+						<Icon name="close" size={20} weight={2.6} />
+					</button>
 				</div>
-				{@render tools?.()}
-				<button type="button" class="close" aria-label={closeLabel} onclick={onclose}>
-					<Icon name="close" size={20} weight={2.6} />
-				</button>
 			</div>
 			{@render children()}
 		</div>
@@ -195,17 +352,20 @@
 	dialog:global(.on-keyboard) {
 		max-height: var(--room);
 	}
-	dialog[open] {
-		animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+	/* No blur on the way: solid, and with something below its lower edge when it is pulled up. */
+	dialog:global([data-moving]) {
+		background: var(--glass-sheet-solid);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		box-shadow:
+			var(--shadow-sheet),
+			0 1.5rem 0 var(--glass-sheet-solid);
+		will-change: transform;
 	}
 	/* Older browsers do not pass custom properties on to the backdrop. */
 	dialog::backdrop {
 		background: var(--scrim, rgb(0 0 0 / 0.45));
-	}
-	@keyframes rise {
-		from {
-			transform: translateY(100%);
-		}
+		opacity: var(--veil, 1);
 	}
 	.panel {
 		display: flex;
@@ -213,6 +373,11 @@
 		gap: var(--space-3);
 		padding: var(--space-2) max(var(--space-4), var(--safe-right))
 			calc(var(--space-3) + var(--safe-bottom)) max(var(--space-4), var(--safe-left));
+	}
+	.top {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
 	}
 	.handle {
 		align-self: center;
@@ -283,14 +448,11 @@
 		/* Under it nothing can be reached, and nothing is lost. */
 		:global(:root:has(dialog.over[open])) dialog.beside:not(.over) {
 			visibility: hidden;
+			/* Only when the other one stands. */
+			transition: visibility 0s var(--motion-in-time);
 		}
-		@keyframes slide {
-			from {
-				transform: translateX(100%);
-			}
-		}
-		dialog[open] {
-			animation-name: slide;
+		dialog:global([data-moving]) {
+			box-shadow: var(--shadow-side);
 		}
 		/* The whole height, so a click below the content is not one on the scrim. */
 		.panel {
@@ -299,6 +461,17 @@
 		}
 		.handle {
 			display: none;
+		}
+	}
+	/* Here the finger pulls the sheet, it does not scroll. */
+	@media (max-width: 1099.98px) {
+		.top {
+			touch-action: none;
+			-webkit-user-select: none;
+			user-select: none;
+			/* Also what is above the grabber and beside the title. */
+			margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4)) 0;
+			padding: var(--space-2) var(--space-4) 0;
 		}
 	}
 </style>

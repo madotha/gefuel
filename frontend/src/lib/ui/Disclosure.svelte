@@ -58,7 +58,7 @@
 	.chevron {
 		display: flex;
 		color: var(--accent-text);
-		transition: transform 0.2s;
+		transition: transform var(--motion-touch-time) var(--motion-touch-curve);
 	}
 	details[open] .chevron {
 		transform: rotate(180deg);

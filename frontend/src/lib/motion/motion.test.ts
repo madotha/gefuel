@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { glideFrames } from './glide.ts';
+import { move, whereIs } from './move.ts';
+import { closes, Pull } from './pull.ts';
+import { feel, milliseconds } from './values.ts';
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+describe('values', () => {
+	const styles = (values: Record<string, string>, reduced = false) => {
+		vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+		vi.stubGlobal('document', { documentElement: {} });
+		vi.stubGlobal('getComputedStyle', () => ({
+			getPropertyValue: (name: string) => values[name] ?? ''
+		}));
+	};
+	const sheet = { '--motion-in-time': '.24s', '--motion-in-curve': 'ease-out' };
+
+	it('reads both units a build may write', () => {
+		expect(['240ms', ' .24s ', '1s', '', 'fast'].map(milliseconds)).toEqual([240, 240, 1000, 0, 0]);
+	});
+	it('takes the way of moving from the styles', () => {
+		styles(sheet);
+		expect(feel('in')).toEqual({ duration: 240, easing: 'ease-out' });
+		expect(feel('unknown')).toBeNull();
+	});
+	it('has none when less motion is asked for', () => {
+		styles(sheet, true);
+		expect(feel('in')).toBeNull();
+	});
+});
+
+describe('move', () => {
+	const feels = { duration: 200, easing: 'linear' };
+	/** An element whose animations never tell that they are over, as sometimes in Safari. */
+	function silent() {
+		const animations: { cancel: ReturnType<typeof vi.fn> }[] = [];
+		const animate = vi.fn(() => {
+			const animation = { finished: new Promise(() => {}), cancel: vi.fn() };
+			animations.push(animation);
+			return animation;
+		});
+		return { element: { animate } as unknown as Element, animate, animations };
+	}
+	beforeEach(() => void vi.useFakeTimers());
+
+	it('ends by the clock when the browser does not say so', async () => {
+		const { element, animations } = silent();
+		const ended = move(element, [], feels);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(await ended).toBe(true);
+		expect(animations[0]?.cancel).toHaveBeenCalledOnce();
+	});
+	it('gives way to a newer movement of the same element', async () => {
+		const { element, animations } = silent();
+		const first = move(element, [], feels);
+		await vi.advanceTimersByTimeAsync(100);
+		const second = move(element, [], feels);
+		expect(animations[0]?.cancel).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(300);
+		expect([await first, await second]).toEqual([false, true]);
+	});
+	it('without a way of moving it is at its end at once, also from the middle of a movement', async () => {
+		const { element, animate, animations } = silent();
+		const first = move(element, [], feels);
+		expect(await move(element, [], null)).toBe(true);
+		expect(animate).toHaveBeenCalledOnce();
+		expect(animations[0]?.cancel).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(300);
+		expect(await first).toBe(false);
+	});
+	it('reads where an element is', () => {
+		const at = (transform: string) => {
+			vi.stubGlobal('getComputedStyle', () => ({ transform, opacity: '0.5' }));
+			return whereIs({} as Element);
+		};
+		expect(at('matrix(1, 0, 0, 1, 12, -3.5)')).toEqual({ x: 12, y: -3.5, opacity: 0.5 });
+		expect(at('none')).toEqual({ x: 0, y: 0, opacity: 0.5 });
+	});
+});
+
+describe('pulling', () => {
+	const limits = { far: 0.35, fast: 0.6 };
+
+	it('follows the finger down, and gives only a little upwards', () => {
+		const pull = new Pull(100, 0);
+		expect(pull.to(160, 16)).toBe(60);
+		expect(pull.to(70, 32)).toBe(-5);
+		expect(pull.to(-900, 48)).toBe(-24);
+	});
+	it('goes on from where it was taken', () => {
+		expect(new Pull(100, 0, 80).to(110, 16)).toBe(90);
+	});
+	it('knows a flick from a finger that rested before it let go', () => {
+		const pull = new Pull(0, 0);
+		pull.to(20, 20);
+		expect(pull.speed(25)).toBe(1);
+		expect(pull.speed(200)).toBe(0);
+	});
+	it.each([
+		['a little', 60, 0.1, false],
+		['far', 150, 0, true],
+		['a short flick', 30, 0.9, true],
+		['far, but flicked back up', 150, -0.9, false],
+		['upwards', -20, 0.9, false]
+	])('%s', (_, offset, speed, expected) => {
+		expect(closes(offset, 400, speed, limits)).toBe(expected);
+	});
+});
+
+describe('a gliding marker', () => {
+	const box = (left: number, top = 0) => ({ left, top, width: 100, height: 40 });
+	const edges = (frames: Keyframe[]) =>
+		frames.map(({ left, width }) => {
+			const start = Number.parseFloat(String(left));
+			return [start, start + Number.parseFloat(String(width))];
+		});
+
+	it('stretches with its front edge ahead, goes a little too far and settles', () => {
+		expect(edges(glideFrames(box(0), box(200), 0.3, 0.02))).toEqual([
+			[0, 100],
+			[60, 300],
+			[204, 304],
+			[200, 300]
+		]);
+	});
+	it('the same way back, and without overshoot when the app wants none', () => {
+		expect(edges(glideFrames(box(200), box(0), 0.3, 0))).toEqual([
+			[200, 300],
+			[0, 240],
+			[0, 100],
+			[0, 100]
+		]);
+	});
+	it('goes down like it goes across', () => {
+		const [, stretched] = glideFrames(box(0), box(0, 100), 0.3, 0);
+		expect(stretched).toMatchObject({ left: '0px', width: '100px', top: '30px', height: '110px' });
+	});
+});

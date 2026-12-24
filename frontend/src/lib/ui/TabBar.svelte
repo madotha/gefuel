@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+	import { follow } from '#lib/motion/index.ts';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -24,6 +25,14 @@
 	}
 
 	let { label, tabs, add }: Props = $props();
+
+	let marker: HTMLElement;
+	let glideTo: ReturnType<typeof follow>;
+	$effect(() => {
+		void tabs.map(({ current }) => current);
+		glideTo ??= follow(marker);
+		glideTo(marker.parentElement?.querySelector('[aria-current] .capsule') ?? null);
+	});
 </script>
 
 {#snippet tab(item: Tab)}
@@ -39,6 +48,7 @@
 <!-- The navigation below 1100 px; from there on it is the Sidebar. -->
 <nav class="glass" aria-label={label}>
 	<div class="items">
+		<span class="marker" bind:this={marker}></span>
 		{@render tab(tabs[0])}
 		{@render tab(tabs[1])}
 		{#if add.href === null}
@@ -48,7 +58,7 @@
 			</a>
 		{:else}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
-			<a class="add" href={add.href} aria-label={add.label} onclick={add.onclick}>
+			<a class="add give round" href={add.href} aria-label={add.label} onclick={add.onclick}>
 				<Icon name="plus" size={30} weight={2.8} />
 			</a>
 		{/if}
@@ -68,6 +78,8 @@
 		box-shadow: var(--shadow-tabbar);
 	}
 	.items {
+		position: relative;
+		isolation: isolate;
 		display: flex;
 		align-items: flex-start;
 		max-width: var(--content-max);
@@ -107,8 +119,12 @@
 		color: var(--accent-text);
 		font-weight: 700;
 	}
-	[aria-current] .capsule {
+	.marker,
+	.items:not(:global([data-gliding])) [aria-current] .capsule {
 		background: var(--tab-active);
+	}
+	.marker {
+		border-radius: 0.875rem;
 	}
 	/* Very large text on a narrow phone: the icons stay, the names are for screen readers. */
 	@container (max-width: 19rem) {
@@ -138,9 +154,6 @@
 	.add :global(svg) {
 		width: 30px;
 		height: 30px;
-	}
-	.add:active:not([aria-disabled]) {
-		transform: scale(0.96);
 	}
 	.add[aria-disabled] {
 		opacity: 0.45;

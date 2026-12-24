@@ -164,6 +164,32 @@
 	--radius-tabbar: 1.625rem;
 	--radius-pill: 999px;
 
+	/* Motion: read here and by src/lib/motion. Liquid for what is touched, calm for what appears. */
+	--motion-spring: cubic-bezier(0.25, 1.05, 0.4, 1); /* the real one is below */
+	/* A control gives under the finger (across, down) and springs back. */
+	--motion-press: 1.02, 0.965;
+	--motion-press-round: 1.05, 0.93;
+	--motion-press-time: 60ms;
+	--motion-touch-time: 380ms;
+	--motion-touch-curve: var(--motion-spring);
+	/* A marker glides to the next choice: its back edge trails behind (share of the way), then it goes a little too far. */
+	--motion-glide-time: 420ms;
+	--motion-glide-curve: cubic-bezier(0.3, 0.1, 0.2, 1);
+	--motion-glide-trail: 0.3;
+	--motion-glide-over: 0.02;
+	/* Sheets and messages */
+	--motion-in-time: 240ms;
+	--motion-in-curve: cubic-bezier(0.16, 1, 0.3, 1);
+	--motion-out-time: 180ms;
+	--motion-out-curve: cubic-bezier(0.4, 0, 1, 1);
+	--motion-rise: 0.75rem;
+	--motion-room-fade: 1; /* below 1 what gets another width beside a sheet fades in; here it would flicker with every stop */
+	/* Pulling a sheet: it closes from this share of its height or this speed (px per ms); how long it then waits for the
+	   answer before it goes back into place. */
+	--motion-pull-far: 0.35;
+	--motion-pull-fast: 0.6;
+	--motion-pull-wait: 100ms;
+
 	/* Phone rules */
 	--tap: 44px; /* minimum size of anything tappable */
 	--button-large: 3.375rem;
@@ -177,6 +203,39 @@
 	--safe-right: env(safe-area-inset-right, 0px);
 	--safe-bottom: env(safe-area-inset-bottom, 0px);
 	--safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* A soft spring: 1.5 % too far, then it settles. */
+@supports (transition-timing-function: linear(0, 1)) {
+	:root {
+		--motion-spring: linear(
+			0,
+			0.049,
+			0.164,
+			0.306,
+			0.45,
+			0.583,
+			0.697,
+			0.791,
+			0.863,
+			0.918,
+			0.956,
+			0.982,
+			0.999,
+			1.009,
+			1.014,
+			1.015,
+			1.015,
+			1.013,
+			1.011,
+			1.009,
+			1.007,
+			1.005,
+			1.003,
+			1.002,
+			1
+		);
+	}
 }
 
 /* The accent turned by 28 degrees; browsers without relative colours keep the accent itself. */
@@ -415,12 +474,42 @@ html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 	line-height: 1.15;
 }
 
+/* ---- Motion --------------------------------------------------------------------------- */
+
+/* Whatever is tapped gives a little and springs back. */
+.give {
+	transition: transform var(--motion-touch-time) var(--motion-touch-curve);
+}
+.give:active:not(:disabled, [aria-disabled='true']) {
+	transform: scale(var(--motion-press));
+	transition-duration: var(--motion-press-time);
+}
+.give.round:active:not(:disabled, [aria-disabled='true']) {
+	transform: scale(var(--motion-press-round));
+}
+
+/* The marker of a choice, only there on its way from one to the next (src/lib/motion/glide.ts). */
+.marker {
+	position: absolute;
+	z-index: -1;
+	display: none;
+	pointer-events: none;
+}
+[data-gliding] > .marker {
+	display: block;
+}
+
 @media (prefers-reduced-motion: reduce) {
+	.give:active:not(:disabled, [aria-disabled='true']) {
+		transform: none !important;
+		opacity: 0.7;
+	}
 	*,
 	*::before,
 	*::after {
-		animation-duration: 0.01ms !important;
-		transition-duration: 0.01ms !important;
+		/* None at all: a very short one would apply to every property, and the layout would be a frame late. */
+		animation: none !important;
+		transition: none !important;
 	}
 }
 

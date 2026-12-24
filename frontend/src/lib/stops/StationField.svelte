@@ -98,10 +98,12 @@
 
 	async function load(query: string) {
 		const mine = ++answered;
-		const before = found[active];
+		// The keys may be quicker than the answer: what is marked by then stays marked.
+		let before: Station | undefined;
 		try {
 			const answer = await stationsOf(page.data.me?.id, vehicleId, query, SUGGESTIONS);
 			if (mine !== answered) return;
+			before = found[active];
 			found = answer;
 		} catch {
 			if (mine !== answered) return;
@@ -109,8 +111,8 @@
 		}
 		// The stations nearby are on the screen meanwhile.
 		if (nearby?.result) return;
-		// The keys may have been quicker than the answer: the same station stays marked.
-		active = before ? found.findIndex((station) => keyOf(station) === keyOf(before)) : -1;
+		const marked = before && keyOf(before);
+		active = marked ? found.findIndex((station) => keyOf(station) === marked) : -1;
 		if (shown && !nearby?.problem) announced = countText(found.length);
 		if (popup) await reveal();
 	}

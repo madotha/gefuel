@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Report } from '#lib/toast.svelte.ts';
+	import { comeIn, goOut } from '#lib/motion/index.ts';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -11,6 +12,16 @@
 	let { report, closeLabel, onclose }: Props = $props();
 
 	const id = $props.id();
+
+	let box = $state<HTMLElement>();
+	const there = $derived(report !== null);
+	// Before it is taken out of the page.
+	$effect.pre(() => {
+		if (!there && box) goOut(box, 'report');
+	});
+	$effect(() => {
+		if (there && box) comeIn(box, 'report');
+	});
 
 	/** What was clicked goes with the report. */
 	function close(run?: () => void | Promise<void>) {
@@ -24,11 +35,11 @@
 <!-- An alert is announced at once when it appears. -->
 {#if report}
 	<div role="alert">
-		<section class="report" aria-labelledby="{id}-title">
+		<section bind:this={box} class="report" aria-labelledby="{id}-title">
 			<div class="head">
 				<Icon name="alert" size={20} weight={2.2} />
 				<h2 id="{id}-title">{report.title}</h2>
-				<button type="button" class="close" aria-label={closeLabel} onclick={() => close()}>
+				<button type="button" class="close give" aria-label={closeLabel} onclick={() => close()}>
 					<Icon name="close" size={18} weight={2.6} />
 				</button>
 			</div>
@@ -41,7 +52,7 @@
 							<p>{line.text}</p>
 						</div>
 						{#if line.action}
-							<button type="button" class="action" onclick={() => close(line.action?.run)}>
+							<button type="button" class="action give" onclick={() => close(line.action?.run)}>
 								{#if line.action.icon}<Icon name={line.action.icon} size={18} weight={2.4} />{/if}
 								{line.action.label}
 							</button>
@@ -62,7 +73,6 @@
 		background: var(--surface);
 		color: var(--text);
 		box-shadow: var(--shadow-sheet);
-		animation: appear 0.24s ease-out;
 	}
 	.head,
 	li {
@@ -126,16 +136,5 @@
 	}
 	button:active {
 		opacity: 0.7;
-	}
-	@keyframes appear {
-		from {
-			opacity: 0;
-			transform: translateY(0.75rem);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.report {
-			animation: none;
-		}
 	}
 </style>

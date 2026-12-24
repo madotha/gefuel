@@ -1426,6 +1426,19 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   time). `prefers-reduced-transparency: reduce` and browsers without `backdrop-filter` get solid surfaces,
   `prefers-reduced-motion: reduce` no transitions. The blur itself is written out in the `.glass` rule, not in a token,
   because older Safari versions ignore custom properties in `-webkit-backdrop-filter`.
+- **Motion** (0.6.1; what moves and why: [ux.md](ux.md), "Motion"): `src/lib/motion` knows nothing of this app, so another SvelteKit app
+  can take the folder over. Every duration, curve and strength is a custom property `--motion-...` in `app.css`, which the
+  components' styles and the helpers read; another app sets its own values there (heavier: longer times; no overshoot: another
+  `--motion-spring`, and `--motion-glide-over: 0`). It also needs the classes `give` and `marker` from `app.css`.
+  - `move()`: one movement per element, a newer one takes over from where the old one is (`whereIs()`). Its end also comes from a clock,
+    because Safari does not always resolve `animation.finished`.
+  - `leave()`: what closes is closed at once, and an inert copy of it slides out in the top layer. *Why a copy: a dialog kept
+    open for its way out would hold the focus and the taps, and a page that is left would have to stay.* `takeOver()`: opened again meanwhile,
+    it starts where the copy is.
+  - `follow()`: the gliding marker; at rest the chosen element has its mark from the styles, so nothing is measured. `pullable()`:
+    pulling down.
+  - Sheets move with `transform` and `opacity` only, and are solid while they move (no moving blur).
+  - The browser tests run with reduced motion, set in `tests/fixtures.ts`; only `tests/motion.spec.ts` has the movements.
 - **Contrast**: WCAG AA everywhere, AAA for key numbers, against the worst case behind the glass (black in light mode,
   white in dark mode). axe checks the pages but cannot judge text over glass or gradients, so
   `src/lib/theme.test.ts` reads the tokens from `app.css` and computes every text and surface pair in both modes.
@@ -1759,9 +1772,11 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
   is unclear what a change touches, more runs, not less. Changed texts count as changes of the files that use them.
 - Sign-in, sharing and invitation code also selects `oidc-invite`, `oidc-sharing`, `totp-recovery` and `totp-settings`.
 - Each run prints its times and the five slowest tests, and the short one what it left out and where that runs. It
-  warns above 15 minutes of test time and fails above 20 (`DEV_CI_WARN_MIN`, `DEV_CI_FAIL_MIN`); builds and the wait
-  for the build lock do not count. A run whose changes select all files only warns: it is long by design, and failing
-  it would punish careful testing of shared parts.
+  warns above 15 minutes of test time and loudly above 20 (`DEV_CI_WARN_MIN`, `DEV_CI_MOST_MIN`), together with the machine's load; builds
+  and the wait for the build lock do not count. The time alone never fails it (changed 2026-12-23). *Why: a run that passed proves
+  what it should, however busy the machine was; running it again proves nothing more. A warning that comes back is a reason
+  to move tests.*
+- A file marked with a star in the table runs on that size when it is selected, e.g. the table's tests on `desktop`.
 
 ### Rules for new tests
 

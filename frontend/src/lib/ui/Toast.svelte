@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ToastMessage } from '#lib/toast.svelte.ts';
+	import { comeIn, goOut } from '#lib/motion/index.ts';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -10,6 +11,16 @@
 	}
 
 	let { message, closeLabel, onclose }: Props = $props();
+
+	let box = $state<HTMLElement>();
+	const there = $derived(message !== null);
+	// Before it is taken out of the page.
+	$effect.pre(() => {
+		if (!there && box) goOut(box, 'toast');
+	});
+	$effect(() => {
+		if (there && box) comeIn(box, 'toast');
+	});
 
 	let hovered = $state(false);
 	let focused = $state(false);
@@ -46,6 +57,7 @@
 	{#if message}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
+			bind:this={box}
 			class="toast"
 			onpointerenter={(event) => (hovered = event.pointerType === 'mouse')}
 			onpointerleave={() => (hovered = false)}
@@ -56,13 +68,13 @@
 			<p>{message.text}</p>
 			<div class="buttons">
 				{#if message.action}
-					<button type="button" class="action" onclick={act}>
+					<button type="button" class="action give" onclick={act}>
 						{message.action.label}
 					</button>
 				{/if}
 				<button
 					type="button"
-					class="close"
+					class="close give"
 					aria-label={closeLabel}
 					onclick={() => message && onclose(message)}
 				>
@@ -85,7 +97,6 @@
 		background: var(--surface);
 		color: var(--text);
 		box-shadow: var(--shadow-sheet);
-		animation: appear 0.24s ease-out;
 	}
 	p {
 		flex: 1 1 10rem;
@@ -116,19 +127,5 @@
 	.close {
 		padding: 0;
 		color: var(--text-secondary);
-	}
-	button:active {
-		opacity: 0.7;
-	}
-	@keyframes appear {
-		from {
-			opacity: 0;
-			transform: translateY(0.75rem);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.toast {
-			animation: none;
-		}
 	}
 </style>

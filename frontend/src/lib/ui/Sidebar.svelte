@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+	import { follow } from '#lib/motion/index.ts';
 	import { rail } from './desktop.svelte.ts';
 	import Icon from './Icon.svelte';
 	import IconSlot from './IconSlot.svelte';
@@ -57,6 +58,14 @@
 		tip = { text: target.dataset.tip ?? '', top: box.top + box.height / 2 };
 	}
 	const hideTip = () => (tip = null);
+
+	let marker: HTMLElement;
+	let glideTo: ReturnType<typeof follow>;
+	$effect(() => {
+		void tabs.map(({ current }) => current);
+		glideTo ??= follow(marker);
+		glideTo(marker.parentElement?.querySelector('[aria-current]') ?? null);
+	});
 </script>
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && hideTip()} />
@@ -74,6 +83,7 @@
 
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- the caller resolves them -->
 		<div class="places">
+			<span class="marker" bind:this={marker}></span>
 			{#each tabs as item (item.href)}
 				<a class="place" href={item.href} aria-current={item.current} data-tip={item.label}>
 					<Icon name={item.icon} weight={2.1} />
@@ -174,6 +184,8 @@
 		overflow-wrap: anywhere;
 	}
 	.places {
+		position: relative;
+		isolation: isolate;
 		display: flex;
 		flex: none;
 		flex-direction: column;
@@ -193,8 +205,17 @@
 	.place:hover {
 		background: color-mix(in srgb, var(--tab-active) 55%, transparent);
 	}
-	.place[aria-current] {
+	.marker,
+	.places:not(:global([data-gliding])) .place[aria-current] {
 		background: var(--tab-active);
+	}
+	.places:global([data-gliding]) .place[aria-current] {
+		background: none;
+	}
+	.marker {
+		border-radius: var(--space-3);
+	}
+	.place[aria-current] {
 		color: var(--accent-text);
 		font-weight: 700;
 	}
@@ -344,8 +365,18 @@
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
+	.round {
+		transition: transform var(--motion-touch-time) var(--motion-touch-curve);
+	}
 	.add:active:not([aria-disabled]) .round {
-		transform: scale(0.96);
+		transform: scale(var(--motion-press-round));
+		transition-duration: var(--motion-press-time);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.add:active:not([aria-disabled]) .round {
+			transform: none;
+			opacity: 0.7;
+		}
 	}
 	.add[aria-disabled] {
 		cursor: not-allowed;

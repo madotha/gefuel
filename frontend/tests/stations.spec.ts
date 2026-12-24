@@ -217,6 +217,32 @@ test('the most visited stations are one tap away, told apart by their last visit
 	await expectHome(page);
 });
 
+test('a station marked with the keys stays marked when the answer comes later', async ({
+	page
+}) => {
+	await start(page);
+	await station(page).click();
+	await expect(options(page)).toHaveCount(4);
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => (answer = resolve));
+	await page.route(/\/stations/, async (route) => {
+		await held;
+		await route.continue();
+	});
+	const asked = page.waitForRequest(/\/stations/);
+	await station(page).fill('ALPHA');
+	await asked;
+	await station(page).press('ArrowDown');
+	await expect(options(page).first()).toHaveClass(/active/);
+	answer();
+	// The answer is on the screen: only the stations with this name are left.
+	await expect(options(page)).toHaveCount(2);
+	await expect(options(page).first()).toHaveClass(/active/);
+	await page.unroute(/\/stations/);
+	await station(page).press('Escape');
+	await discard(page);
+});
+
 test('typing narrows the list; another name drops the place; the keyboard and Escape work', async ({
 	page
 }) => {

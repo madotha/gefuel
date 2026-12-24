@@ -113,6 +113,22 @@
   screen readers, stays about 6 seconds, waits while it is hovered or focused, can be closed and may have one button
   (undo).
 
+## Motion
+
+Movement shows where something comes from and where it goes, and that a tap has arrived. Two characters (0.6.1):
+
+- **Liquid for what is touched**: buttons, switches and checkboxes give under the finger and spring back; the marker of the
+  tab bar, the sidebar and the segmented control glides to the new choice and stretches on the way like a drop.
+- **Calm for what appears**: sheets and messages come in within 240 ms and leave within 180 ms, without a bounce.
+- **Sheets** slide in from the bottom on the phone and can be pulled down at their top (grabber and title). A short pull springs
+  back; a third of the height or a flick closes, the same way as the close button. If something typed would be lost, the question comes
+  and the sheet goes back into place. The content scrolls and never pulls the sheet. On the desktop a sheet slides in at the right edge;
+  the page beside it gets its new width at once, and what stands on it moves over; a table keeps its place and does not fade, or it would flicker with every stop that is opened. *Why not width by width: a
+  table laid out anew for every frame stutters.*
+- **Limits**: nobody waits for a movement. What was closed is gone at once, for taps and for the keyboard, and only a picture of it
+  slides out. About a quarter of a second for what appears, at most 0.42 s until a marker has settled.
+- With "reduce motion" in the system nothing moves by itself. A sheet still follows the finger that pulls it.
+
 ## Phone rules
 
 - Mobile-first, installable PWA from the first version (own icon, no browser bars).

@@ -93,6 +93,16 @@
 		stroke-linecap: round;
 		stroke-linejoin: round;
 		pointer-events: none;
+		transition: transform var(--motion-touch-time) var(--motion-touch-curve);
+	}
+	input:active:not(:disabled) + svg {
+		transform: scale(var(--motion-press-round));
+		transition-duration: var(--motion-press-time);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		input:active:not(:disabled) + svg {
+			transform: none;
+		}
 	}
 	input:is(:checked, :indeterminate) + svg {
 		border-color: var(--accent);
