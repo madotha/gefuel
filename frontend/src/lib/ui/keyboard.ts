@@ -34,6 +34,13 @@ export function currentViewport(): Viewport {
 	};
 }
 
+/** Above this line the bar at the top covers what scrolls: the page's, or that of the sheet `element` is in. */
+export function topEdge(element: Element): number {
+	const sheet = element.closest('dialog');
+	const free = getComputedStyle(sheet ?? document.documentElement).scrollPaddingTop;
+	return (sheet ? sheet.getBoundingClientRect().top + 8 : 0) + (parseFloat(free) || 0);
+}
+
 /**
  * For a tap that leads to a form with a focused number field. iOS opens the keyboard only for a focus inside the tap
  * itself, and keeps it open when the focus moves on: an invisible field takes it until the form is there.

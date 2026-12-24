@@ -8,9 +8,9 @@
 
 	let { data } = $props();
 
-	// Back to where "add a vehicle" was tapped: the dashboard, the form for a stop, the list of vehicles. Every page loads the
+	// Back to where "add a vehicle" was tapped: the dashboard, with the form for a stop over it, the list of vehicles. Every page loads the
 	// vehicles again when it opens, so the new one is there.
-	const back = backTo('/vehicles', { from: ['/add', '/vehicles'], replace: true });
+	const back = backTo('/vehicles', { from: ['/vehicles'], replace: true });
 
 	function added(vehicle: Vehicle) {
 		vehicleNotice.leave(m.vehicle_added({ name: vehicle.name }));

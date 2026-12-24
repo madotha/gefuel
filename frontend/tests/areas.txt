@@ -58,8 +58,8 @@ when frontend/tests/areas.txt : none
 # Fuel stops
 when frontend/tests/finger.ts : history-select-phone offline
 when frontend/src/lib/offline/* : offline add-stop history dashboard stations vehicles shell login
-when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop missing-stop stop-fields offline stations history dashboard history-table
-when frontend/src/routes/add/* : add-stop offline stations vehicles shell history-table
+when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop motion missing-stop stop-fields offline stations history dashboard history-table
+when frontend/src/routes/add/* : add-stop offline stations vehicles shell news history-table
 when frontend/src/lib/history/* frontend/src/routes/history/* : history stop-fields offline stations shell history-table history-select history-select-phone
 when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles news
 when frontend/src/routes/stats/* : stats shell theme

@@ -189,6 +189,8 @@ def main() -> None:
                 browser.wait("document.querySelector('.hero .value')")
                 browser.picture(f"overview-{theme}")
                 browser.go(address + "/add")
+                # The form slides up over the overview.
+                browser.wait("document.querySelector('dialog[open] input[type=text]')")
                 for label, value in (("Litres", "38.4"), ("Price paid", "66.40"),
                                      ("Odometer", str(browser.last_km + 648))):
                     browser.run(fill(label, value))

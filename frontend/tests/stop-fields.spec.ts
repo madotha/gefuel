@@ -104,7 +104,7 @@ test('a user takes the trip meter into the form, and it is compared with the odo
 	await expect(page.getByRole('dialog', { name: 'Datum und Uhrzeit' })).toHaveCount(0);
 
 	// Back in the form what was typed is still there, and now the trip meter too.
-	if (isDesktop(page)) await page.goto('/add');
+	if (isDesktop(page)) await page.goBack();
 	else await button(page, 'Zurück').click();
 	await expect(field(page, 'Liter')).toHaveValue('38.4');
 	await fill(page, '10662', '541.6');

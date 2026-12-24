@@ -126,6 +126,30 @@
 		padding: 0.25rem 0.25rem 0.1875rem;
 		border-radius: 0.875rem;
 	}
+	/* The tab gives under the finger like every button; its icon hops when it becomes the chosen one, while the marker arrives. */
+	.capsule {
+		transition: transform var(--motion-touch-time) var(--motion-touch-curve);
+	}
+	.tab:active .capsule {
+		transform: scale(var(--motion-press-round));
+		transition-duration: var(--motion-press-time);
+	}
+	.items:global([data-gliding]) [aria-current] .capsule :global(svg) {
+		animation: hop var(--motion-hop-time) var(--motion-hop-curve);
+	}
+	@keyframes hop {
+		30% {
+			transform: translateY(1px) scale(0.84);
+		}
+		65% {
+			transform: translateY(-3px) scale(1.16);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.tab:active .capsule {
+			transform: none;
+		}
+	}
 	[aria-current] {
 		color: var(--accent-text);
 		font-weight: 700;

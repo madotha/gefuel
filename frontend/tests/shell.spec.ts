@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, phoneLayout, test } from './fixtures.ts';
 import {
+	addForm,
 	expectHome,
 	expectMore,
 	firstRunToTotpStep,
@@ -127,15 +128,14 @@ test('tabs, "Back", the states without a vehicle and without stops, and the vehi
 	await expect(add).not.toHaveAttribute('aria-disabled');
 	await checkPage(page);
 
-	// The labelled button and the add button lead to the form, which has no navigation.
+	// The labelled button and the add button open the form over the page, which stays where it is.
 	for (const button of [
 		page.getByRole('main').getByRole('link', { name: 'Tankstopp erfassen', exact: true }),
 		add
 	]) {
 		await button.click();
-		await expect(page).toHaveURL(/\/add$/);
-		await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
-		await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toHaveCount(0);
+		await expect(addForm(page)).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
 		await checkPage(page);
 		await page.getByRole('button', { name: 'Abbrechen', exact: true }).click();
 		await expectHome(page);
@@ -213,6 +213,29 @@ test('tabs, "Back", the states without a vehicle and without stops, and the vehi
 	await expect(sheet(page)).toBeHidden();
 });
 
+test('the tapped tab is marked before its page is there', async ({ page }) => {
+	await page.goto('/login');
+	await page.getByLabel('Benutzername', { exact: true }).fill(newUsername);
+	await page.getByLabel('Passwort', { exact: true }).fill(newPassword);
+	await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+	await expectHome(page);
+	// The page's own files do not arrive yet.
+	let arrive = () => {};
+	const held = new Promise<void>((resolve) => (arrive = resolve));
+	await page.route('**/_app/immutable/**', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await tab(page, 'Statistik').click();
+	await expect(tab(page, 'Statistik')).toHaveAttribute('aria-current', 'page');
+	await expect(navigation(page).locator('[aria-current]')).toHaveCount(1);
+	await expect(pageTitle(page, 'Übersicht')).toBeVisible();
+	arrive();
+	await expect(pageTitle(page, 'Statistik')).toBeVisible();
+	await expect(tab(page, 'Statistik')).toHaveAttribute('aria-current', 'page');
+	await page.unrouteAll({ behavior: 'wait' });
+});
+
 test('small windows, very large text and less transparency', async ({ page, browserName }) => {
 	await page.goto('/login');
 	await page.getByLabel('Benutzername', { exact: true }).fill(newUsername);
@@ -240,11 +263,15 @@ test('small windows, very large text and less transparency', async ({ page, brow
 			const what = `${path} at ${width}x${height}, text ${text}`;
 			await page.goto(path);
 			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+			if (path === '/add') await expect(addForm(page)).toBeVisible();
 			await page.evaluate((size) => {
 				document.documentElement.style.fontSize = size;
 			}, text);
 			await expectNoOverflow(page, what);
 		}
+		// The form would still be there after loading the page again.
+		await page.keyboard.press('Escape');
+		await expect(addForm(page)).toHaveCount(0);
 		await page.goto('/');
 		await page.evaluate((size) => {
 			document.documentElement.style.fontSize = size;

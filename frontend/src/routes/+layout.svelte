@@ -3,13 +3,13 @@
 	import { untrack } from 'svelte';
 	import { beforeNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { adoptAccount, followSystem } from '#lib/appearance/appearance.svelte.ts';
 	import { redirectFor, type Vehicle } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { batch } from '#lib/history/batch.svelte.ts';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
-	import { isHeld, leaveThen } from '#lib/leave.ts';
+	import { isHeld, leadsBack, leaveThen } from '#lib/leave.ts';
 	import { stockUp } from '#lib/offline/cache.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { reportText } from '#lib/offline/texts.ts';
@@ -26,7 +26,7 @@
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
 	import { movePages } from '#lib/nav.ts';
 	import { currentTab, hasNavigation, isSection, type TabPath } from '#lib/shell.ts';
-	import { isAdding, openAdd } from '#lib/stops/adding.svelte.ts';
+	import { addComesFirst, isAdding, openAdd } from '#lib/stops/adding.svelte.ts';
 	import AddSheet from '#lib/stops/AddSheet.svelte';
 	import { dropDrafts } from '#lib/stops/draft.ts';
 	import { toast } from '#lib/toast.svelte.ts';
@@ -53,7 +53,7 @@
 
 	const path = $derived(page.url.pathname);
 	const editing = $derived(page.state.stop !== undefined);
-	// On the phone the form on a stop's page is a form like /add: its footer takes the place of the tab bar. So does the bar
+	// On the phone the form on a stop's page takes the whole window: its footer takes the place of the tab bar. So does the bar
 	// of a selection in the history.
 	const navigation = $derived(
 		hasNavigation(path, data.me !== null, desktop.current) &&
@@ -61,11 +61,15 @@
 	);
 	/** On the desktop the list of "More" stands beside its sections. */
 	const sections = $derived(navigation && desktop.current && isSection(path));
+	// The tapped tab is marked at once, not only when its page has loaded. If the way there is given up, the mark goes back.
+	const heading = $derived(
+		navigating.to && !navigating.willUnload ? navigating.to.url.pathname : path
+	);
 	const tab = (to: TabPath, label: string, icon: Tab['icon']): Tab => ({
 		label,
 		icon,
 		href: resolve(to),
-		current: currentTab(to, path)
+		current: currentTab(to, heading)
 	});
 	const tabs: [Tab, Tab, Tab, Tab] = $derived([
 		tab('/', m.home_title(), 'home'),
@@ -78,18 +82,19 @@
 	$effect(startUpdateWatch);
 	movePages();
 
-	// On the desktop the page stays usable beside a form.
+	// A form opens over the page, and on the desktop the page stays usable beside it.
 	beforeNavigate(({ type, to, shallow, willUnload, cancel, ...navigation }) => {
 		if (!to || shallow || willUnload || (type !== 'link' && type !== 'goto')) return;
+		const clicked = 'event' in navigation ? navigation.event?.target : null;
+		const link = clicked instanceof Element ? clicked.closest('a') : null;
 		// The form for a new stop opens over the page, wherever a link leads to it.
-		if (desktop.current && to.route.id === '/add') {
+		if (to.route.id === '/add') {
 			cancel();
-			const clicked = 'event' in navigation ? navigation.event?.target : null;
-			void openAdd(clicked instanceof Element ? clicked.closest('a') : null);
+			void openAdd(link);
 			return;
 		}
 		// What the app itself opens has asked already; a link closes the form first, which may ask.
-		if (type !== 'link' || !isHeld()) return;
+		if (type !== 'link' || !isHeld() || (link && leadsBack(link))) return;
 		cancel();
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- the address of the link
 		leaveThen(() => void goto(to.url));
@@ -157,8 +162,7 @@
 			const news = accessChanges(before, vehicles).filter(({ id }) => !ownChange.take(id));
 			const gone = (id: string) => !vehicles.some((vehicle) => vehicle.id === id);
 			const told = news.find(
-				({ id }) =>
-					!gone(id) || (path !== resolve('/add') && path !== resolve('/vehicles/[id]', { id }))
+				({ id }) => !gone(id) || (!isAdding() && path !== resolve('/vehicles/[id]', { id }))
 			);
 			if (told) toast.show({ text: told.text, ms: 12_000 });
 		});
@@ -210,7 +214,7 @@
 			}}
 		/>
 	{/if}
-	{#if data.me && (navigation || path === resolve('/add'))}
+	{#if data.me && navigation}
 		<VehiclePicker vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
 	{/if}
 	{#if data.me && !data.me.must_change_password}
@@ -228,6 +232,6 @@
 			onclose={(message) => toast.dismiss(message)}
 		/>
 		<!-- Not over the save button of a stop: an update can wait until it is saved. -->
-		{#if path !== resolve('/add') && !editing && !isAdding()}<UpdateNotice />{/if}
+		{#if !editing && !addComesFirst()}<UpdateNotice />{/if}
 	</div>
 </div>

@@ -2,8 +2,8 @@ import { goto } from '$app/navigation';
 import { page } from '$app/state';
 
 /**
- * The form for a new stop on the desktop: a sheet over whatever page is shown (AddSheet in the root layout). It is a step
- * of its own in the browser's history, on top of what is open on the page, and it is still there after a reload.
+ * The form for a new stop: a sheet over whatever page is shown (AddSheet in the root layout). It is a step of its own in
+ * the browser's history, on top of what is open on the page, and it is still there after a reload.
  */
 
 let opener: HTMLElement | null = null;

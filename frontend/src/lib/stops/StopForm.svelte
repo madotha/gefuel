@@ -50,7 +50,7 @@
 		stopId?: string;
 		/** Editing: the stop as it is stored. */
 		stored?: FuelStop | null;
-		/** In a sheet: "Cancel" stands next to the save button. */
+		/** In the sheet of the desktop: "Cancel" stands next to the save button. */
 		oncancel?: () => void;
 	}
 
@@ -172,10 +172,10 @@
 
 	const settle = () => (settled = $state.snapshot(values));
 
+	export const first = () => form.querySelector<HTMLElement>('input:not([type=radio])');
+
 	/** Puts the cursor into the first field. */
-	export function focus() {
-		form.querySelector<HTMLElement>('input:not([type=radio])')?.focus({ preventScroll: true });
-	}
+	export const focus = () => first()?.focus({ preventScroll: true });
 
 	/** Takes the message of the last attempt away. */
 	export function clear() {
@@ -253,7 +253,7 @@
 		{keptRate}
 	/>
 
-	<div bind:this={problems}>
+	<div class="problems" bind:this={problems}>
 		{#if message}<Notice>{message}</Notice>{/if}
 		{@render choices?.(busy)}
 	</div>
@@ -274,6 +274,11 @@
 		display: flex;
 		flex: 1;
 		flex-direction: column;
+	}
+	@media (max-width: 1099.98px) {
+		:global(dialog) .problems {
+			flex: 1;
+		}
 	}
 	@media (min-width: 1100px) {
 		:global(dialog) form :global(:is(section, .notice)) {

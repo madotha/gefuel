@@ -42,12 +42,14 @@ function historySheet(key: 'vehicleSheet' | 'vehicleKinds', fallback?: () => HTM
 
 /**
  * The user's vehicles, drawn once by VehiclePicker in the root layout. If the button that opened it is gone (a vehicle
- * was chosen), the focus goes to the vehicle switcher, on the desktop to the chosen vehicle in the sidebar.
+ * was chosen), the focus goes to the vehicle switcher, that of an open form first, on the desktop to the chosen vehicle in the
+ * sidebar.
  */
 export const vehicleSheet = historySheet(
 	'vehicleSheet',
 	() =>
 		document.querySelector<HTMLElement>('nav button[aria-pressed="true"][data-tip]') ??
+		document.querySelector<HTMLElement>('dialog.tall[open] [aria-haspopup="dialog"]') ??
 		document.querySelector<HTMLElement>('header [aria-haspopup="dialog"]')
 );
 

@@ -97,6 +97,7 @@ async function start(page: Page, path = '/add'): Promise<void> {
 	await page.context().addCookies(session);
 	await page.goto(path);
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+	if (path === '/add') await expect(page.locator('.footer')).toBeVisible();
 }
 
 /** The draft of the form as it is stored on the device. */
@@ -495,18 +496,21 @@ test('small windows and very large text: the list is not covered and nothing ove
 		}, size);
 		await station(page).click();
 		await expect.poll(() => options(page).count()).toBeGreaterThanOrEqual(4);
-		// The field is in view below the top bar. The list stands above the footer when both fit between the two; in
+		// The field is in view below the top of the form's sheet. The list stands above the footer when both fit between the two; in
 		// a window too small for that, the field stays at the top and the list scrolls.
 		const bar = await page.locator('.footer').boundingBox();
 		const input = await station(page).boundingBox();
 		const last = await options(page).last().boundingBox();
 		const label = await page.getByText('Tankstelle', { exact: true }).boundingBox();
-		if (!bar || !input || !last || !label) throw new Error('not on the screen');
-		expect(input.y, `${what}: the field stands under the top bar`).toBeGreaterThanOrEqual(44);
-		// 64 px are kept free at the top (scroll-padding), 8 px above the footer.
+		const head = await page.locator('dialog .top').boundingBox();
+		if (!bar || !input || !last || !label || !head) throw new Error('not on the screen');
+		const top = head.y + head.height;
+		expect(input.y, `${what}: the field stands under the top bar`).toBeGreaterThanOrEqual(top);
+		// Kept free: some px below the top (scroll-padding), 8 px above the footer.
 		const needs = last.y + last.height - label.y;
-		if (width === 390 && size === '100%') expect(needs).toBeLessThanOrEqual(bar.y - 72);
-		if (needs <= bar.y - 72) {
+		const room = bar.y - 8 - (top + 24);
+		if (width === 390 && size === '100%') expect(needs).toBeLessThanOrEqual(room);
+		if (needs <= room) {
 			expect(last.y + last.height, `${what}: the list stands under the footer`).toBeLessThanOrEqual(
 				bar.y + 1
 			);
@@ -520,7 +524,7 @@ test('small windows and very large text: the list is not covered and nothing ove
 		expect(
 			(await station(page).boundingBox())?.y ?? 0,
 			`${what}: the footer pushed the field away`
-		).toBeGreaterThanOrEqual(44);
+		).toBeGreaterThanOrEqual(top);
 		for (const option of await options(page).all()) {
 			expect((await option.boundingBox())?.height ?? 0, what).toBeGreaterThanOrEqual(44);
 		}
@@ -758,9 +762,18 @@ test('nearby: an inexact location saves only the name; a late answer changes not
 	await discard(page);
 });
 
-/** On the desktop the short list ends on a switch, half of which it covers while it is open: axe takes that for a small target. */
+/**
+ * On the desktop the short list ends on a switch, half of which it covers while it is open: axe takes that for a small target. On the phone
+ * so it does with a field that is half under the top of the form: the group with the station goes right below that.
+ */
 const checkOpenList = async (page: Page) => {
-	if (!isDesktop(page)) await checkPage(page);
+	if (isDesktop(page)) return;
+	await station(page).evaluate((field) => {
+		const sheet = field.closest('dialog');
+		const top = sheet?.querySelector('.top')?.getBoundingClientRect().bottom ?? 0;
+		sheet?.scrollBy(0, (field.closest('ul')?.getBoundingClientRect().top ?? 0) - top - 4);
+	});
+	await checkPage(page);
 };
 
 test('nearby: refused, a vehicle without stations, and a browser without a location', async ({

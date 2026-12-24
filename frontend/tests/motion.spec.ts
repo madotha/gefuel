@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { swipe } from './finger.ts';
 import { expect, isDesktop, test } from './fixtures.ts';
 import {
+	addForm,
 	expectHome,
 	firstRunToTotpStep,
 	newPassword,
@@ -244,34 +245,6 @@ test.describe('the phone', () => {
 		await expect(page).toHaveURL(/\/stats$/);
 	});
 
-	test('with something typed the question comes, and the sheet goes back into place', async ({
-		page
-	}) => {
-		// The form is a sheet on the desktop, and stays one when the window gets narrow.
-		const phone = page.viewportSize();
-		await page.setViewportSize({ width: 1200, height: 800 });
-		await tab(page, 'Tankstopp erfassen').click();
-		const form = page.getByRole('dialog', { name: 'Neuer Tankstopp', exact: true });
-		await form.getByLabel('Liter', { exact: true }).fill('41');
-		if (phone) await page.setViewportSize(phone);
-		await stands(form);
-		await pace(page, byWay);
-		const rest = await top(form);
-
-		await pull(page, form.getByRole('heading', { level: 2, name: 'Neuer Tankstopp' }), 400);
-		await page.mouse.up();
-		const question = page.getByRole('dialog', { name: 'Eingaben verwerfen?', exact: true });
-		await expect(question).toBeVisible();
-		await stands(form);
-		expect(await top(page.locator('dialog[open]').first())).toBeCloseTo(rest, 0);
-		// The question can be pulled away, too: that is "stay".
-		await stands(question);
-		await pull(page, question.getByRole('heading', { level: 2 }), 200);
-		await page.mouse.up();
-		await expect(question).toHaveCount(0);
-		await expect(form.getByLabel('Liter', { exact: true })).toHaveValue('41');
-	});
-
 	test('a deleted entry of the history closes its gap; brought back, the others make room', async ({
 		page
 	}) => {
@@ -377,6 +350,110 @@ test.describe('the phone', () => {
 		await expect(page.locator('[data-gliding]')).toHaveCount(0);
 		expect(await turning(page)).toEqual([]);
 	});
+
+	test('the form for a new stop is pulled down anywhere: empty it closes, with something typed it asks', async ({
+		page
+	}) => {
+		await tab(page, 'Statistik').click();
+		await expect(page).toHaveURL(/\/stats$/);
+		const form = addForm(page);
+		const litres = form.getByLabel('Liter', { exact: true });
+		// From the tap to the first field the focus is never on anything without a keyboard: iOS would close it.
+		await page.evaluate(() => {
+			const seen = ((window as unknown as { seen: string[] }).seen = []) as string[];
+			addEventListener('focusin', ({ target }) => seen.push((target as Element).tagName));
+		});
+		await tab(page, 'Tankstopp erfassen').click();
+		await expect(litres).toBeFocused();
+		expect(
+			await page.evaluate(() =>
+				(window as unknown as { seen: string[] }).seen.filter((name) => name !== 'A')
+			)
+		).toEqual(['INPUT', 'INPUT']);
+		await stands(form);
+		// The page is still there, and in sight above it.
+		await expect(page).toHaveURL(/\/stats$/);
+		const rest = await top(form);
+		expect(rest).toBeGreaterThan(20);
+		expect(rest).toBeLessThan(60);
+
+		await pace(page, byWay);
+		await swipe(litres, 0, 400);
+		await expect(form).toHaveCount(0);
+		await expect(page).toHaveURL(/\/stats$/);
+		await expect(tab(page, 'Tankstopp erfassen')).toBeFocused();
+
+		await tab(page, 'Tankstopp erfassen').click();
+		await litres.fill('41');
+		await stands(form);
+		// Further down the same way is one back to its top, also at its title bar.
+		await form.evaluate((sheet) => sheet.scrollTo(0, 120));
+		for (const part of [form.getByRole('switch').first(), form.locator('.top')]) {
+			await swipe(part, 0, 400);
+			await expect(form).not.toHaveAttribute('data-moving');
+			expect(await top(form)).toBeCloseTo(rest, 0);
+		}
+		await form.evaluate((sheet) => sheet.scrollTo(0, 0));
+		await swipe(form.getByRole('switch').first(), 0, 400);
+		const question = page.getByRole('dialog', { name: 'Eingaben verwerfen?', exact: true });
+		await expect(question).toBeVisible();
+		await stands(form);
+		expect(await top(form)).toBeCloseTo(rest, 0);
+		// The question can be pulled away, too: that is "stay".
+		await stands(question);
+		await pull(page, question.getByRole('heading', { level: 2 }), 200);
+		expect(await top(form)).toBeCloseTo(rest, 0);
+		await page.mouse.up();
+		await expect(question).toHaveCount(0);
+		await expect(litres).toHaveValue('41');
+
+		// Saved, it leads to the dashboard, wherever it was opened.
+		await form.getByRole('textbox', { name: 'Bezahlter Preis', exact: true }).fill('72');
+		await form.getByLabel('Kilometerstand', { exact: true }).fill('11200');
+		await form.getByRole('button', { name: 'Speichern', exact: true }).click();
+		await expectHome(page);
+		await expect(page.locator('.messages').getByText(/^Gespeichert: 72[.,]00 CHF/)).toBeVisible();
+	});
+});
+
+test('a real finger scrolls the form for a new stop, and pulls it down only from its very top', async ({
+	page,
+	browserName
+}) => {
+	test.skip(!isDesktop(page) || browserName !== 'chromium', 'only here the test has a real finger');
+	await page.setViewportSize({ width: 390, height: 700 });
+	await signIn(page, newUsername, newPassword);
+	const session = await page.context().newCDPSession(page);
+	await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+	const finger = async (from: number, to: number) => {
+		const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+			session.send('Input.dispatchTouchEvent', {
+				type,
+				touchPoints: y === undefined ? [] : [{ x: 60, y }]
+			});
+		await send('touchStart', from);
+		for (let step = 1; step <= 10; step += 1)
+			await send('touchMove', from + ((to - from) * step) / 10);
+		await send('touchEnd');
+	};
+	const form = addForm(page);
+	const scrolled = () => form.evaluate((sheet) => sheet.scrollTop);
+	await tab(page, 'Tankstopp erfassen').click();
+	await stands(form);
+	const rest = await top(form);
+	// Only the way counts, however fast the test's finger is.
+	await pace(page, byWay);
+	await finger(480, 180);
+	await expect.poll(scrolled).toBeGreaterThan(150);
+	const down = await scrolled();
+	await finger(200, 300);
+	await expect.poll(scrolled).toBeLessThan(down - 50);
+	expect(await scrolled()).toBeGreaterThan(0);
+	expect(await top(form)).toBeCloseTo(rest, 0);
+	await form.evaluate((sheet) => sheet.scrollTo(0, 0));
+	await finger(200, 500);
+	await expect(form).toHaveCount(0);
+	await expectHome(page);
 });
 
 test('the desktop: a stop slides in and out at the right edge, messages leave, nothing is pulled', async ({

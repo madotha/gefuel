@@ -326,7 +326,6 @@
 	"home_prices_note": "last {count} fuel stops in {currency}",
 	"home_prices_spoken": "Price per litre at the pump in {currency}: {prices}",
 	"home_price_on": "{price} on {date}",
-	"add_title": "Fuel stop",
 	"more_title": "More",
 	"error_version_conflict": "This was changed in the meantime. Please reload the page and try again.",
 	"error_currency_locked": "The currency can no longer be changed because the vehicle has fuel stops.",

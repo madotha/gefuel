@@ -97,7 +97,13 @@
   With very large text on a small phone it would hide the form: then it stands at the end of the form instead.
 - Hints and warnings appear when a field is left, not at every key. Errors stand at their fields, the first one gets the
   focus; an odometer that does not fit names the stops before and after it with date and reading.
-- The vehicle stays in the top bar while scrolling.
+- **On the phone it is a sheet from the bottom, too** (0.7.2, the owner's decision): almost to the top edge, the page it was opened from stays in
+  sight above it. It is solid, not glass: numbers are typed here. At its top "Cancel" and the vehicle with its switcher stay while the form scrolls; the footer stands at its lower edge.
+  - The whole block can be pulled down, wherever the finger is, but only while the form stands at its very top; further down the same way
+    scrolls. A finger on the save button never pulls. Nothing typed: it closes at once. Something typed: the same question as "Cancel".
+  - "Back" closes it, keeps what is typed and says so. "Adjust fields" leads to its page, and "Back" from there to the form again.
+  - After saving the phone still goes to the dashboard, to its top, wherever the form was opened: the new stop and its consumption are there.
+  - Editing a stop on its page stays a page.
 
 ## Stops that are not synced yet
 
@@ -144,22 +150,23 @@
 Movement shows where something comes from and where it goes, and that a tap has arrived. Two characters (0.6.1):
 
 - **Liquid for what is touched**: buttons, switches and checkboxes give under the finger and spring back; the marker of the
-  tab bar, the sidebar and the segmented control glides to the new choice and stretches on the way like a drop.
+  tab bar, the sidebar and the segmented control glides to the new choice and stretches on the way like a drop. A tab of the tab bar gives
+  too, its mark starts with the tap and not only when the page has loaded, and its icon hops once (0.7.2).
 - **Calm for what appears**: sheets and messages come in within 240 ms and leave within 180 ms, without a bounce.
 - **Sheets** slide in from the bottom on the phone and can be pulled down at their top (grabber and title). A short pull springs
   back; a third of the height or a flick closes, the same way as the close button. If something typed would be lost, the question comes
-  and the sheet goes back into place. The content scrolls and never pulls the sheet. On the desktop a sheet slides in at the right edge;
+  and the sheet goes back into place. The content scrolls and never pulls the sheet, except in the form for a new stop. On the desktop a sheet slides in at the right edge;
   the page beside it gets its new width at once, and what stands on it moves over; a table keeps its place and does not fade, or it would flicker with every stop that is opened. *Why not width by width: a
   table laid out anew for every frame stutters.*
 - **Pages** (0.7.1): only the new page moves; the old one is gone at once, and the frame (tab bar, sidebar, messages) stands still. Into a page it
-  comes a short way from the right (3 rem, on wide windows 0.75 rem; 220 ms), back a short way from the left (200 ms), both out of a fade.
-  Between pages beside each other it only fades (150 ms): the four tabs, a tap on the tab of another area, from stop to stop, and signing in,
+  comes a short way from the right (3 rem, on wide windows 0.75 rem; 300 ms), back a short way from the left (280 ms), both out of a fade.
+  Between pages beside each other it only fades (210 ms): the four tabs, a tap on the tab of another area, from stop to stop, and signing in,
   setup and signing out. *Why not both pages: a picture of the old one costs time and memory, and is one more thing that can be tapped by mistake.*
-  - What lies below what: a stop below the history; the form for a new stop below the page it was opened from; vehicles, prices, settings,
+  - What lies below what: a stop below the history; vehicles, prices, settings,
     administration, install and about below "More"; a vehicle and the form for a new one below the vehicles; the fields of the form and the
     export below the settings. A step back turns the way around that led there, so a stop opened from the dashboard goes back to it from the left.
   - On the desktop the sections of "More" are beside each other and their list stands still. A stop beside the table, a sheet, the selection and
-    the form over a page change no page: nothing moves then.
+    the form for a new stop (on the phone from 0.7.2) change no page: nothing moves then.
   - A swipe back that the system has shown itself (iPhone) is not shown again.
 - **Lists** (0.7.0): in the phone's history the entries close the gap of one that goes and make room for one that comes back (300 ms,
   without a bounce); what is new or loaded at the end fades in at its place. The deleted entry itself is gone at once. What changes above
@@ -167,7 +174,7 @@ Movement shows where something comes from and where it goes, and that a tap has 
 - **Charts** (0.7.0): the line of the prices draws itself once (420 ms) when the page is opened, points and area fade in with it. New numbers in
   the same chart are just there.
 - **Limits**: nobody waits for a movement. What was closed is gone at once, for taps and for the keyboard, and only a picture of it
-  slides out. About a quarter of a second for what appears, at most 0.42 s until a marker has settled.
+  slides out. About a quarter of a second for what appears, 0.3 s for a page (0.22 s felt rushed on a phone), at most 0.42 s until a marker has settled.
 - With "reduce motion" in the system nothing moves by itself. A sheet still follows the finger that pulls it.
 
 ## Phone rules
@@ -285,7 +292,7 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
   opening the installed app counts like "Not now".
 - **"How it works"** opens the page "Install as an app", always to be found under "More" as well (in the installed app it is not
   shown there): the steps for iPhone and iPad, for Android and for the desktop, those of the person's own device first, and a
-  button "Install now" where the browser offers it. Safari offers none, so there the steps are the way.
+  button "Install now" where the browser offers it, in one card with the logo and what it is good for (0.7.2). Safari offers none, so there the steps are the way.
 
 ## What's new after an update
 

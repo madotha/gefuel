@@ -90,7 +90,12 @@ export async function signIn(page: Page, username: string, password: string): Pr
 export async function expectHome(page: Page): Promise<void> {
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible();
+	await expect(addForm(page)).toHaveCount(0);
 }
+
+/** The form for a new stop, a sheet over the page it was opened from; its address (/add) opens it over the dashboard. */
+export const addForm = (page: Page) =>
+	page.getByRole('dialog', { name: 'Neuer Tankstopp', exact: true });
 
 /** Opens the tab "Mehr" with the navigation. */
 export async function openMore(page: Page): Promise<void> {
@@ -149,7 +154,8 @@ export async function useVehicle(page: Page, name: string): Promise<void> {
 	await expectVehicle(page, name);
 }
 
-const switcher = (page: Page) => page.getByRole('button', { name: /: Fahrzeug wechseln$/ });
+/** The form for a new stop has one of its own, over that of the page. */
+const switcher = (page: Page) => page.getByRole('button', { name: /: Fahrzeug wechseln$/ }).last();
 const inSidebar = (page: Page, name: string) =>
 	page
 		.getByRole('navigation', { name: 'Hauptnavigation', exact: true })

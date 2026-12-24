@@ -19,7 +19,7 @@
 	import type { NewEntry, OutboxEntry } from '#lib/offline/store.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
-	import { Button, Notice, Sheet } from '#lib/ui/index.ts';
+	import { Button, desktop, Notice, Sheet } from '#lib/ui/index.ts';
 	import { uuidv7 } from '#lib/uuid.ts';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
@@ -63,22 +63,11 @@
 		onkept: (entry: OutboxEntry) => void | Promise<void>;
 		/** Cancelled, and nothing is left behind. */
 		oncancel: () => void;
-		/** In the sheet of the desktop, with "Cancel" next to the save button. */
-		inSheet?: boolean;
 		/** The form was left with "Back" or a link, and what is typed stays as a draft. */
-		onleft?: () => void;
+		onleft: () => void;
 	}
 
-	let {
-		userId,
-		vehicle,
-		gone = false,
-		onsaved,
-		onkept,
-		oncancel,
-		inSheet = false,
-		onleft
-	}: Props = $props();
+	let { userId, vehicle, gone = false, onsaved, onkept, oncancel, onleft }: Props = $props();
 
 	/** The form for one vehicle: empty, or its draft. */
 	function open(target: Vehicle) {
@@ -122,7 +111,7 @@
 	let drafted = true;
 	onDestroy(() => {
 		here = false;
-		if (!done && !held && !away && touched && drafted) onleft?.();
+		if (!done && !held && !away && touched && drafted) onleft();
 	});
 
 	let form = $state<StopForm>();
@@ -230,14 +219,12 @@
 
 	onMount(() => {
 		void loadSummary(vehicleId);
-		// Ready for typing; not over a restored draft, whose note comes first.
-		if (!restored && writable) {
-			// A sheet opens only after its content is drawn.
-			if (inSheet) void tick().then(() => form?.focus());
-			else form?.focus();
-		}
 		if (restored) void leaveToOutbox(restored.id);
 	});
+
+	/** Ready for typing when it opens: the first field; not over a restored draft, whose note comes first. */
+	export const firstField = (): HTMLElement | null =>
+		!restored && writable ? (form?.first() ?? null) : null;
 
 	/** The app was closed just as the stop went into the outbox: it is there, so the draft is of no use any more. */
 	async function leaveToOutbox(draft: string) {
@@ -308,7 +295,7 @@
 				if (pause === 'signed-out' || pause === 'other-account') {
 					toast.show({ text: m.waiting_signed_out(), ms: 12_000 });
 					// The sheet is a step on top of its page, which must not be replaced.
-					if (inSheet) await closeAdd();
+					await closeAdd();
 					await goto(resolve('/'), { replaceState: true, invalidateAll: true });
 				} else if (safe.entry) await onkept(safe.entry);
 				return null;
@@ -410,7 +397,7 @@
 		vehicleSheet.show(button);
 	}
 
-	/** The page's "Cancel": asks when something would be lost. The back gesture only leaves; the draft stays. */
+	/** "Cancel", and the sheet pulled down: asks when something would be lost. The back gesture only leaves; the draft stays. */
 	export function cancel() {
 		// Being saved: there is nothing to discard any more.
 		if (held) oncancel();
@@ -471,7 +458,7 @@
 		exactAt={sentAt}
 		{nearby}
 		stopId={id}
-		oncancel={inSheet ? cancel : undefined}
+		oncancel={desktop.current ? cancel : undefined}
 		saveLabel={problem === 'lost' ? m.action_retry() : undefined}
 		disabled={!writable}
 		onsend={send}
@@ -485,7 +472,6 @@
 	title={m.stop_discard_title()}
 	closeLabel={m.action_close()}
 	onclose={() => history.back()}
-	returnFocus={inSheet ? null : document.querySelector<HTMLElement>('header button')}
 >
 	<p>{sentAt === null ? m.stop_discard_text() : m.stop_discard_sent()}</p>
 	<Button variant="danger" onclick={discard}>{m.action_discard()}</Button>

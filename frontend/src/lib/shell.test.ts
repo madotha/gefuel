@@ -5,6 +5,8 @@ describe('navigation of the app shell', () => {
 	it('shows on the tabs and the pages below them', () => {
 		for (const path of [
 			'/',
+			// About to be the dashboard, with the form over it.
+			'/add',
 			'/history',
 			'/history/0190f5d4',
 			'/stats',
@@ -24,24 +26,14 @@ describe('navigation of the app shell', () => {
 	});
 
 	it('hides on the form and on the pages before the app starts', () => {
-		for (const path of [
-			'/add',
-			'/vehicles/new',
-			'/login',
-			'/setup',
-			'/password',
-			'/invite',
-			'/unknown'
-		]) {
+		for (const path of ['/vehicles/new', '/login', '/setup', '/password', '/invite', '/unknown']) {
 			expect(hasNavigation(path, true), path).toBe(false);
 		}
 	});
 
 	it('stands beside the forms on the desktop, not beside the pages before the app starts', () => {
-		for (const path of ['/add', '/vehicles/new']) {
-			expect(hasNavigation(path, true, true), path).toBe(true);
-			expect(hasNavigation(path, false, true), path).toBe(false);
-		}
+		expect(hasNavigation('/vehicles/new', true, true)).toBe(true);
+		expect(hasNavigation('/vehicles/new', false, true)).toBe(false);
 		for (const path of ['/login', '/setup', '/password', '/invite', '/unknown']) {
 			expect(hasNavigation(path, true, true), path).toBe(false);
 		}
@@ -87,8 +79,7 @@ describe('which page is deeper', () => {
 		['/history/1', '/history', 'out', null],
 		// The tab of another area is not the way back.
 		['/history/1', '/stats', 'across', 'across'],
-		['/stats', '/add', 'in', 'across'],
-		['/add', '/', 'out', 'across'],
+		['/add', '/', 'across', 'across'],
 		['/more', '/settings', 'in', 'across'],
 		['/settings', '/settings/fields', 'in', 'across'],
 		['/settings/fields', '/settings', 'out', 'across'],
@@ -108,7 +99,7 @@ describe('which page is deeper', () => {
 	it('a step back turns the way around that led there', () => {
 		expect(wayBy(-1, '/history/1', '/', false)).toBe('out');
 		expect(wayBy(1, '/', '/history/1', false)).toBe('in');
-		expect(wayBy(-1, '/add', '/stats', false)).toBe('out');
+		expect(wayBy(-1, '/settings', '/stats', false)).toBe('out');
 		expect(wayBy(-1, '/stats', '/history/1', false)).toBe('across');
 		expect(wayBy(-1, '/history/1', '/history', true)).toBeNull();
 	});

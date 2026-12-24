@@ -57,7 +57,12 @@ export function closes(
 
 export interface Pulled {
 	/** Asked at the first touch. */
-	enabled: () => boolean;
+	enabled: (event: PointerEvent) => boolean;
+	/**
+	 * The handle holds what scrolls: only a way down takes it, any other is left to the browser, which must not start to scroll on
+	 * a way down (`enabled` says that there is nothing to scroll back to). `touch-action` stays as it is for scrolling.
+	 */
+	scrolls?: boolean;
 	/** The finger takes it: returns where it is. */
 	take: () => number;
 	move: (offset: number) => void;
@@ -65,21 +70,33 @@ export interface Pulled {
 	release: (offset: number, speed: number | null) => void;
 }
 
-/** Pulling down at `handle`, which needs `touch-action: none`. Taps on buttons in it stay taps. Returns what ends it. */
+/** Pulling down at `handle`, which needs `touch-action: none`, unless it `scrolls`. Taps on buttons in it stay taps. Returns what ends it. */
 export function pullable(handle: HTMLElement, pulled: Pulled): () => void {
 	let stop: (() => void) | null = null;
+	/** Whether the finger, now at this place, is the pull's; null: it has hardly moved. */
+	let ours: ((x: number, y: number) => boolean | null) | null = null;
 
 	function down(event: PointerEvent) {
-		if (stop || !event.isPrimary || event.button !== 0 || !pulled.enabled()) return;
+		if (stop || !event.isPrimary || event.button !== 0 || !pulled.enabled(event)) return;
 		const id = event.pointerId;
 		const start = event.clientY;
 		let pull: Pull | null = null;
+		ours = (x, y) => {
+			if (pull) return true;
+			const [across, way] = [Math.abs(x - event.clientX), y - start];
+			if (Math.max(across, Math.abs(way)) < SLOP) return null;
+			return way > 0 && way >= across;
+		};
 		let offset = 0;
 
 		const moved = (next: PointerEvent) => {
 			if (next.pointerId !== id) return;
 			if (!pull) {
-				if (Math.abs(next.clientY - start) < SLOP) return;
+				if (pulled.scrolls) {
+					const mine = ours?.(next.clientX, next.clientY) ?? null;
+					if (mine === false) stop?.();
+					if (!mine) return;
+				} else if (Math.abs(next.clientY - start) < SLOP) return;
 				pull = new Pull(start, event.timeStamp, pulled.take());
 			}
 			offset = pull.to(next.clientY, next.timeStamp);
@@ -103,15 +120,36 @@ export function pullable(handle: HTMLElement, pulled: Pulled): () => void {
 		addEventListener('pointercancel', ended);
 		stop = () => {
 			stop = null;
+			ours = null;
 			removeEventListener('pointermove', moved);
 			removeEventListener('pointerup', ended);
 			removeEventListener('pointercancel', ended);
 		};
 	}
 
+	/**
+	 * Safari decides about scrolling at the first of these, however short the way: so already the first bit down holds it back.
+	 * And it listens only to one that was there before the touch.
+	 */
+	let from: Touch | undefined;
+	const touched = (event: TouchEvent) => (from = event.touches[0]);
+	const keep = (event: TouchEvent) => {
+		const [finger, second] = event.touches;
+		if (!ours || !finger || second || !from || !event.cancelable) return;
+		const way = finger.clientY - from.clientY;
+		const down = way > 0 && way >= Math.abs(finger.clientX - from.clientX);
+		if (ours(finger.clientX, finger.clientY) ?? down) event.preventDefault();
+	};
+
 	handle.addEventListener('pointerdown', down);
+	if (pulled.scrolls) {
+		handle.addEventListener('touchstart', touched, { passive: true });
+		handle.addEventListener('touchmove', keep, { passive: false });
+	}
 	return () => {
 		stop?.();
+		handle.removeEventListener('touchstart', touched);
+		handle.removeEventListener('touchmove', keep);
 		handle.removeEventListener('pointerdown', down);
 	};
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, type Snippet } from 'svelte';
-	import { currentViewport, keyboardInset, keyboardOpen } from './keyboard.ts';
+	import { currentViewport, keyboardInset, keyboardOpen, topEdge } from './keyboard.ts';
 
 	interface Computed {
 		label: string;
@@ -40,15 +40,12 @@
 		const row = (field.closest('li') ?? field).getBoundingClientRect();
 		const hidden = row.bottom + 8 - footer.getBoundingClientRect().top;
 		// A row can be taller than the room (an open list of suggestions): the field with its label stays below the top bar.
-		const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
 		const label = field instanceof HTMLInputElement ? field.labels?.[0] : undefined;
 		const start = Math.min(
 			...[field, label ?? field].map((part) => part.getBoundingClientRect().top)
 		);
-		// In a sheet that scrolls by itself, its own edge counts.
-		const sheet = footer.closest('dialog');
-		const by = Math.min(hidden, start - (sheet ? sheet.getBoundingClientRect().top + 8 : top));
-		if (by > 0) (sheet ?? window).scrollBy(0, by);
+		const by = Math.min(hidden, start - topEdge(footer));
+		if (by > 0) (footer.closest('dialog') ?? window).scrollBy(0, by);
 	}
 
 	onMount(() => {

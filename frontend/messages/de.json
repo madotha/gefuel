@@ -326,7 +326,6 @@
 	"home_prices_note": "letzte {count} Tankstopps in {currency}",
 	"home_prices_spoken": "Preis pro Liter an der Säule in {currency}: {prices}",
 	"home_price_on": "{price} am {date}",
-	"add_title": "Tankstopp",
 	"more_title": "Mehr",
 	"error_version_conflict": "Das wurde inzwischen geändert. Bitte lade die Seite neu und versuche es erneut.",
 	"error_currency_locked": "Die Währung lässt sich nicht mehr ändern, weil das Fahrzeug schon Tankstopps hat.",

@@ -1,6 +1,7 @@
 import type { BrowserContext, Page, Request } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, newDevice, test } from './fixtures.ts';
 import {
+	addForm,
 	expectHome,
 	firstRunToTotpStep,
 	newPassword,
@@ -105,14 +106,11 @@ test('the news once per person and not over the form; then the card, its steps, 
 	await page.goto('/add');
 	await expect(page.getByLabel('Liter', { exact: true })).toBeVisible();
 	await expect(news(page)).toHaveCount(0);
-	// On the desktop the form is a sheet over the dashboard and would still be there after loading it again.
-	const form = page.getByRole('dialog', { name: 'Neuer Tankstopp', exact: true });
-	if (await form.isVisible()) {
-		await page.keyboard.press('Escape');
-		await expect(form).toBeHidden();
-		// Not now either: it would come under a finger that is on its way to something else.
-		await expect(news(page)).toHaveCount(0);
-	}
+	// The form is a sheet over the dashboard and would still be there after loading it again.
+	await page.keyboard.press('Escape');
+	await expect(addForm(page)).toHaveCount(0);
+	// Not now either: it would come under a finger that is on its way to something else.
+	await expect(news(page)).toHaveCount(0);
 
 	await page.goto('/');
 	await expect(news(page)).toBeVisible();

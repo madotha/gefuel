@@ -8,6 +8,17 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.7.2] - 2026-12-24
+
+### Changed
+
+- On the phone the form for a fuel stop slides up over the page you are on. Pull it down to cancel, wherever your finger is, as long as the form
+  stands at its top. If you have typed something, Gefuel asks first, as with "Cancel".
+- "Back" from "Adjust fields" leads to the form again on the computer too.
+- The tab bar answers the tap: the tab gives under the finger, it is marked at once and not only when its page has loaded, and its icon
+  hops. Pages take a little longer to come in.
+- "Install as an app": the logo, what it is good for and "Install now" (where the browser offers it) stand together in one card, on the computer too.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added

@@ -6,6 +6,7 @@
 	import { stationsOf } from '#lib/offline/cache.ts';
 	import { problemText } from '#lib/history/position.ts';
 	import { Button, Icon, TextField } from '#lib/ui/index.ts';
+	import { topEdge } from '#lib/ui/keyboard.ts';
 	import { distanceText, judge } from './nearby.ts';
 	import type { Nearby } from './nearby.svelte.ts';
 	import { countText, nameKey, pick, SUGGESTIONS, typeName, visitsText } from './stations.ts';
@@ -214,9 +215,9 @@
 	function intoView() {
 		if (!open || !panel) return;
 		panel.scrollIntoView({ block: 'nearest' });
-		const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
 		// A list taller than the room: its start with the field counts more than its end, which scrolls into view.
-		if (wrapper.getBoundingClientRect().top < top) wrapper.scrollIntoView({ block: 'start' });
+		if (wrapper.getBoundingClientRect().top < topEdge(wrapper))
+			wrapper.scrollIntoView({ block: 'start' });
 	}
 
 	// Another vehicle has other stations.

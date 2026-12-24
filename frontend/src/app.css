@@ -179,6 +179,9 @@
 	--motion-glide-curve: cubic-bezier(0.3, 0.1, 0.2, 1);
 	--motion-glide-trail: 0.3;
 	--motion-glide-over: 0.02;
+	/* The icon of a tab that was chosen, while the marker is on its way: not longer than it */
+	--motion-hop-time: 400ms;
+	--motion-hop-curve: ease-in-out;
 	/* Sheets and messages */
 	--motion-in-time: 240ms;
 	--motion-in-curve: cubic-bezier(0.16, 1, 0.3, 1);
@@ -205,11 +208,11 @@
 	/* The next page: deeper from the right, back up from the left (how far, how visible it starts), beside it only a fade */
 	--motion-page-way: 3rem;
 	--motion-page-from: 0.3;
-	--motion-page-in-time: 220ms;
+	--motion-page-in-time: 300ms;
 	--motion-page-in-curve: cubic-bezier(0.15, 0.85, 0.25, 1);
-	--motion-page-out-time: 200ms;
+	--motion-page-out-time: 280ms;
 	--motion-page-out-curve: cubic-bezier(0.15, 0.85, 0.25, 1);
-	--motion-page-across-time: 150ms;
+	--motion-page-across-time: 210ms;
 	--motion-page-across-curve: ease-out;
 
 	/* Phone rules */

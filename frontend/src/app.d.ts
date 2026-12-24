@@ -8,7 +8,7 @@ declare global {
 			vehicleSheet?: boolean;
 			/** The kinds of vehicles are open in the form for a vehicle (shallow routing, as above). */
 			vehicleKinds?: boolean;
-			/** The form for a new stop is open in the sheet of the desktop, over the page. */
+			/** The form for a new stop is open in its sheet, over the page. */
 			addStop?: boolean;
 			/** The question whether to discard an unsaved stop is open (shallow routing, as above). */
 			discardStop?: boolean;

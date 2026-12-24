@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import {
+	addForm,
 	expectHome,
 	firstRunToTotpStep,
 	newPassword,
@@ -321,13 +322,17 @@ test('every page follows the choice, light on a dark system and dark on a light 
 		for (const path of ['/', '/add', '/history', '/stats', '/settings', '/more']) {
 			await page.goto(path);
 			await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+			if (path === '/add') await expect(addForm(page)).toBeVisible();
 			await expectTheme(page, mode);
 			await checkPage(page);
 		}
 		// The sheet with the vehicles; on the desktop, which has none, the one with the form.
 		await page.goto('/add');
 		const wide = isDesktop(page);
-		if (!wide) await page.getByRole('button', { name: /: Fahrzeug wechseln$/ }).click();
+		if (!wide)
+			await addForm(page)
+				.getByRole('button', { name: /: Fahrzeug wechseln$/ })
+				.click();
 		const sheet = page.getByRole('dialog', {
 			name: wide ? 'Neuer Tankstopp' : 'Fahrzeug wählen',
 			exact: true
@@ -336,6 +341,9 @@ test('every page follows the choice, light on a dark system and dark on a light 
 		await checkPage(page);
 		await page.keyboard.press('Escape');
 		await expect(sheet).toHaveCount(0);
+		// The form would still be there after loading the page again.
+		if (!wide) await page.keyboard.press('Escape');
+		await expect(addForm(page)).toHaveCount(0);
 		await page.goto('/');
 
 		// Signed out: the login page, with the device's choice.

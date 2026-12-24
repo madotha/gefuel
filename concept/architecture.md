@@ -1360,14 +1360,14 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - "More" leads to the vehicles, the settings, the administration (admins only), signing out, the appearance, the help and
   "About Gefuel", and the language.
 - The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/prices`, `/settings`, `/install`, `/about`, `/admin`),
-  on the forms (`/add`, `/vehicles/new`) only as the sidebar of the desktop, and not on the pages before the app starts (`/login`, `/setup`, `/password`,
+  on the form `/vehicles/new` only as the sidebar of the desktop, and not on the pages before the app starts (`/login`, `/setup`, `/password`,
   `/invite`). `src/lib/shell.ts` decides it in one place.
 - "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
-  `/prices`, `/settings`, `/install`, `/about` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`, `/add` to the dashboard).
+  `/prices`, `/settings`, `/install`, `/about` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`).
   The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
   change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a new stop always
-  leads to the dashboard, in place of the form. A view inside a page (an opened list item, such as a user in the
+  leads to the dashboard on the phone (on the desktop whoever saves stays). A view inside a page (an opened list item, such as a user in the
   administration, the form or the delete question on a vehicle's page, the form on a stop's page, the vehicle sheet, or
   the sheet with the vehicle types)
   is a history entry of its own, so the phone's back gesture and the button lead to the same place.
@@ -1396,7 +1396,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   coming back from a stop finds the same rows and scroll position; they are loaded again in the background, also when
   the app comes to the foreground. Pages of 50 load shortly before the end scrolls into view, with a button as
   fallback. Counts and totals of the months always come from `GET .../fuel-stops/months`, never from the loaded rows.
-- **Editing a stop** is a view inside its page with a history entry of its own and `StopForm`; like `/add` it has no
+- **Editing a stop** is a view inside its page with a history entry of its own and `StopForm`, on the phone without the
   navigation. With unsaved changes "Cancel" and the back gesture lead to the question whether to discard them. There is
   no draft for an edit.
   - What the form does not show is sent back as stored: a tag with a comma in it while the tags are untouched. The exchange rate is left out unless it or the currency changed, so the stop keeps its rate and source; an emptied typed rate and the button for another day's rate send `refresh_fx_rate`.
@@ -1496,7 +1496,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
     open for its way out would hold the focus and the taps, and a page that is left would have to stay.* `takeOver()`: opened again meanwhile,
     it starts where the copy is. Passwords and chosen files are not in the copy, and pictures are painted, not loaded again.
   - `follow()`: the gliding marker; at rest the chosen element has its mark from the styles, so nothing is measured. `pullable()`:
-    pulling down.
+    pulling down. With `scrolls` the handle is what scrolls: `touch-action` allows scrolling, and `touchmove` is prevented from the first bit of
+    a way down on. *Why the first: Safari decides about scrolling there, and knows no `touch-action` for one direction.*
   - `Gaps`: a list of groups with entries (the history's months). `before()` right before the change measures where everything stands, `after()`
     lets what has another place come from the old one; `stepsOf()` decides that without a browser. Only entries in view are moved, a group
     moves as a whole, and what is on its way goes on from there. `--motion-gap-...`
@@ -1593,10 +1594,17 @@ What it looks like and why: [ux.md](ux.md), "Desktop".
   browser's history, the next ones replace it. The search asks 250 ms after the last key; an overtaken answer is dropped.
 - **Leaving a form beside the page** (`src/lib/leave.ts`): open forms register, and links, rows and the vehicles ask them first. One
   `beforeNavigate` in the root layout covers all links.
-- **The new stop** is `AddSheet.svelte` in the root layout, open while `page.state.addStop` is set; this state survives a reload. On
-  the desktop every link to `/add` opens it over the current page. `/add` itself, opened by its address, goes to the dashboard and
-  opens it there; a window that only gets wider keeps the page. *Why the address does not say `/add` while the sheet is open: a
-  reload would then lose the page behind it.* Below 1100 px an open sheet becomes one from the bottom.
+- **The new stop** is `AddSheet.svelte` in the root layout, open while `page.state.addStop` is set; this state survives a reload. Every link
+  to `/add` opens it over the current page, on the phone too (0.7.2). `/add` itself, opened by its address, goes to the dashboard and
+  opens it there; without any vehicle only the dashboard, which says what to do. *Why the address does not say `/add` while the sheet is open:
+  a reload would then lose the page behind it.*
+  - Below 1100 px it is a modal sheet from the bottom, `tall` in `Sheet.svelte`: its height, the top that stays, a solid
+    ground (no glass: numbers are typed over a whole page, and it scrolls), and pulling anywhere. With the keyboard open
+    it stands on it, below the status bar.
+  - The first field gets the focus from `showModal()` itself (`start`, `autofocus`), straight from the invisible field that holds the
+    keyboard. *Why: with the title in between iOS may close the keyboard, and opens it again only for a tap.*
+  - A link inside the form that leads back to it ("Adjust fields") does not close it first (`leadsBack` in `leave.ts`): the history entry keeps
+    its state, and "Back" opens the form with its draft.
 - **Editing a vehicle or a plate** takes the place of the page, in one column, as on the phone.
 - **The administration** opens a user as a history entry of its own (`page.state.user`) on both layouts; walking from one to the
   next replaces it.

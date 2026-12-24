@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hold, isHeld, leaveThen } from './leave.ts';
+import { hold, isHeld, leadsBack, leaveThen } from './leave.ts';
 
 describe('leaving open forms', () => {
 	it('goes on at once when nothing is open', () => {
@@ -27,5 +27,20 @@ describe('leaving open forms', () => {
 		expect(seen).toEqual(['new', 'edit', 'edit', 'gone']);
 		releaseEdit();
 		expect(isHeld()).toBe(false);
+	});
+
+	it('stays open for a link only when the form on top says so', () => {
+		const link = {} as Element;
+		expect(leadsBack(link)).toBe(false);
+		const release = hold(
+			() => {},
+			(one) => one === link
+		);
+		expect(leadsBack(link)).toBe(true);
+		expect(leadsBack({} as Element)).toBe(false);
+		const releaseTop = hold(() => {});
+		expect(leadsBack(link)).toBe(false);
+		releaseTop();
+		release();
 	});
 });

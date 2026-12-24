@@ -277,7 +277,7 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 	await expect(page.getByText('Roller / Moped', { exact: true })).toBeVisible();
 	await expect(page.getByText('Anderer Treibstoff', { exact: true })).toHaveCount(0);
 
-	// From the form for a stop, without any vehicle.
+	// The address of the form for a stop, without any vehicle: the dashboard, which says so.
 	const vehicles = await call(page, 'GET', '/vehicles');
 	for (const vehicle of vehicles.json) {
 		expect((await call(page, 'DELETE', `/vehicles/${vehicle.id}`)).status).toBe(204);
@@ -287,8 +287,7 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 	await field(page, 'Name').fill('Kombi');
 	await chooseFuel(page, 'Benzin');
 	await button(page, 'Fahrzeug hinzufügen').click();
-	// On the desktop the form is a sheet: without a vehicle /add leads to the dashboard, which says the same.
-	await expect(page).toHaveURL(isDesktop(page) ? /\/$/ : /\/add$/);
+	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Fahrzeug' })).toHaveCount(0);
 });
 

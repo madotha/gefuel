@@ -1,6 +1,6 @@
 import type { Way } from './motion/index.ts';
 
-/** The four tabs; the add button in the middle leads to /add. */
+/** The four tabs; the add button in the middle opens the form for a new stop over the page. */
 export const tabPaths = ['/', '/history', '/stats', '/more'] as const;
 export type TabPath = (typeof tabPaths)[number];
 
@@ -27,7 +27,10 @@ export const isTab = (path: string): path is TabPath =>
 	(tabPaths as readonly string[]).includes(path);
 
 /** Forms that take the whole window of a phone. On the desktop the sidebar stands beside them. */
-const forms = ['/add', '/vehicles/new'];
+const forms = ['/vehicles/new'];
+
+/** The address of the form for a new stop: about to be the dashboard with the form over it (src/routes/add). */
+const ADD = '/add';
 
 /**
  * Whether a page shows the navigation (tab bar, or the sidebar on the desktop). Not without an account, and not on the
@@ -35,7 +38,11 @@ const forms = ['/add', '/vehicles/new'];
  */
 export function hasNavigation(path: string, signedIn: boolean, desktop = false): boolean {
 	return (
-		signedIn && (isTab(path) || parentOf(path) !== undefined || (desktop && forms.includes(path)))
+		signedIn &&
+		(isTab(path) ||
+			path === ADD ||
+			parentOf(path) !== undefined ||
+			(desktop && forms.includes(path)))
 	);
 }
 
@@ -60,10 +67,9 @@ export function currentTab(tab: TabPath, path: string): 'page' | 'true' | undefi
 
 /** The pages a page lies below, the nearest last; none for the pages beside each other. Null: before the app starts. */
 function above(path: string, wide: boolean): string[] | null {
-	if (isTab(path)) return [];
-	// On the desktop a stop is open beside the table, the form over a page, and the sections of "More" beside its list.
-	if (wide && (path === '/add' || parentOf(path) === '/history' || isSection(path))) return [];
-	if (path === '/add') return ['/'];
+	if (isTab(path) || path === ADD) return [];
+	// On the desktop a stop is open beside the table, and the sections of "More" beside its list.
+	if (wide && (parentOf(path) === '/history' || isSection(path))) return [];
 	if (/^\/vehicles\/[^/]+$/.test(path)) return ['/more', '/vehicles'];
 	const tab = parentOf(path);
 	if (tab === undefined) return null;

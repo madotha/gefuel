@@ -2,6 +2,7 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
 import { countGeneral, sessionFresh, sessionTight } from './limits.ts';
 import {
+	addForm,
 	expectHome,
 	expectVehicle,
 	firstRunToTotpStep,
@@ -15,8 +16,8 @@ import { newUsername } from './flow.ts';
 /**
  * Logging a fuel stop. The tests run in this order on one fresh database (./dev e2e recreates it before this file runs);
  * each one logs its stops a day or more after those of the test before, so the odometer keeps rising. The session of the
- * first test is used again: signing in is limited to a few requests per minute. On the desktop the form is a sheet over the
- * dashboard; the keyboard there and other pages behind it are tested in history-table.spec.ts.
+ * first test is used again: signing in is limited to a few requests per minute. The form is a sheet over the dashboard; on the
+ * desktop the keyboard and other pages behind it are tested in history-table.spec.ts, pulling it down in motion.spec.ts.
  */
 
 type Cookies = Awaited<ReturnType<BrowserContext['cookies']>>;
@@ -86,6 +87,7 @@ async function start(page: Page, path = '/'): Promise<void> {
 	await page.goto(path);
 	// Leaving while the page still loads its files would be reported as an error.
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+	if (path === '/add') await expect(page.locator('.footer')).toBeVisible();
 }
 
 async function openForm(page: Page): Promise<void> {
@@ -487,7 +489,8 @@ test('the draft: after a reload, for another vehicle, discarded, and gone after 
 	expect((await keys())[0]).toContain(moped);
 
 	// The back gesture leaves and keeps the draft; "Cancel" asks.
-	await page.goto('/');
+	await page.goBack();
+	await expectHome(page);
 	await page.getByRole('navigation').getByRole('link', { name: 'Tankstopp erfassen' }).click();
 	await expect(field(page, 'Liter')).toHaveValue('33,3');
 	await page.goBack();
@@ -511,7 +514,7 @@ test('the draft: after a reload, for another vehicle, discarded, and gone after 
 	await field(page, 'Liter').fill('12');
 	await expect.poll(keys).toHaveLength(1);
 	expect((await call(page, 'PATCH', '/me', { default_vehicle_id: kombi })).status).toBe(200);
-	await page.goto('/');
+	await page.goBack();
 	await signOut(page);
 	expect(await keys()).toEqual([]);
 	await signIn(page, newUsername, newPassword);
@@ -537,9 +540,12 @@ test('the keyboard, small windows and very large text', async ({ page, browserNa
 			await more(page);
 		await expectNoOverflow(page, what);
 		await checkPage(page);
-		// Which vehicle it is stays in view, also at the end of the page.
+		// Which vehicle it is stays in view, also at the end of the form.
 		await field(page, 'Notiz').scrollIntoViewIfNeeded();
-		const pill = button(page, 'Kombi: Fahrzeug wechseln');
+		const pill = addForm(page).getByRole('button', {
+			name: 'Kombi: Fahrzeug wechseln',
+			exact: true
+		});
 		await expect(pill).toBeInViewport({ ratio: 1 });
 		const cut = await pill.locator('span').evaluate((name) => name.scrollWidth - name.clientWidth);
 		// Firefox sets this name a little wider: at the most extreme size its last letter gives way to the dots.
@@ -569,10 +575,12 @@ test('the keyboard, small windows and very large text', async ({ page, browserNa
 				const input = await field(page, name).boundingBox();
 				const bar = await page.locator('.footer').boundingBox();
 				const action = await save(page).boundingBox();
-				if (!input || !bar || !action) return 'missing';
+				const head = await addForm(page).locator('.top').boundingBox();
+				if (!input || !bar || !action || !head) return 'missing';
 				if (action.y + action.height > 367) return 'save button under the keyboard';
 				if (input.y + input.height > bar.y) return `${name} under the footer`;
-				return input.y < 44 ? `${name} under the top bar` : 'visible';
+				if (head.y < 0) return 'the top out of the window';
+				return input.y < head.y + head.height ? `${name} under the top bar` : 'visible';
 			})
 			.toBe('visible');
 	}

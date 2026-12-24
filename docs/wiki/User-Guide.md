@@ -30,6 +30,9 @@ Date and time are filled in. Everything under "More details" is optional: curren
 If something looks unusual, such as more litres than the tank holds or clearly more paid than calculated, the form says so and asks once. It never refuses because of
 that. What you typed and did not save is still there the next time.
 
+Changed your mind? Tap "Cancel", or on the phone pull the whole form down. If you have scrolled, go back to its top first. If you have
+typed something, Gefuel asks before it is lost.
+
 ### Your own form
 
 Under "More", "Settings", **"Fields for a fuel stop"** you choose for each field: in the form, under "More details", or hidden. The link

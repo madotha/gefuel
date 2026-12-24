@@ -3,7 +3,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { thisDevice, type DeviceKind } from '#lib/pwa/device.ts';
 	import { install, installNow } from '#lib/pwa/install.svelte.ts';
-	import { Button, desktop, Logo, Notice, TopBar } from '#lib/ui/index.ts';
+	import { Button, Logo, Notice, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -41,13 +41,15 @@
 		<TopBar title={m.install_title()} onback={back} backLabel={m.action_back()} section />
 
 		<section class="card intro">
-			{#if !desktop.current}<span class="logo"><Logo size={48} /></span>{/if}
-			<p>{m.install_intro()}</p>
+			<span class="logo"><Logo size={56} /></span>
+			<div>
+				<p>{m.install_intro()}</p>
+				{#if install.prompt}
+					<Button onclick={() => void installNow()}>{m.install_now()}</Button>
+				{/if}
+			</div>
 		</section>
 		{#if install.installed}<Notice tone="info">{m.install_done()}</Notice>{/if}
-		{#if install.prompt}
-			<Button size="large" onclick={() => void installNow()}>{m.install_now()}</Button>
-		{/if}
 
 		{#each order as { kind, name, list, note } (kind)}
 			<section class="steps" aria-labelledby="install-{kind}">
@@ -76,7 +78,11 @@
 		flex: none;
 		color: var(--accent-text);
 	}
-	.intro p {
+	.intro div {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-3);
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}

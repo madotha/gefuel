@@ -36,6 +36,13 @@
 		beside?: boolean;
 		/** Beside the page, and over another sheet there: that one stays as it is and comes back when this one closes. */
 		over?: boolean;
+		/**
+		 * From the bottom it reaches almost to the top edge, for a form: what closes it (then named in words) and `tools` stay at its top
+		 * while the content scrolls. At its very top a finger pulls it down anywhere; further down the same way scrolls.
+		 */
+		tall?: boolean;
+		/** What gets the focus on opening instead of the title: a field to type in, which keeps an open keyboard open. */
+		start?: () => HTMLElement | null | undefined;
 		/** Before the title, e.g. an avatar. */
 		lead?: Snippet;
 		/** A small line below the title. */
@@ -53,6 +60,8 @@
 		returnFocus = null,
 		beside = false,
 		over = false,
+		tall = false,
+		start,
 		lead,
 		note,
 		tools,
@@ -79,6 +88,8 @@
 	/** Null: it is closed. */
 	let side: Side | null = null;
 	let scrolled = 0;
+	/** The content goes on under the top of a tall one. */
+	let under = $state(false);
 	let veil: Animation | null = null;
 
 	const shift = (at: Side, px: number | string) =>
@@ -121,6 +132,7 @@
 		const at = sideNow();
 		side = at;
 		scrolled = 0;
+		under = false;
 		// Opened while the last one is on its way out: it comes back from there.
 		const last = takeOver(at);
 		const size = at === 'right' ? dialog.offsetWidth : dialog.offsetHeight;
@@ -169,9 +181,24 @@
 		slideIn('bottom', y, scrimNow());
 	}
 
+	/** Is the finger on something that can be pulled? In a tall sheet: only where nothing can be scrolled back. */
+	function pulls({ target, pointerType }: PointerEvent): boolean {
+		// A question over the form stands inside it, and is pulled away alone.
+		if (!(target instanceof Element) || target.closest('dialog') !== dialog) return false;
+		// A mouse marks text; and a tap that was not quite still has to save.
+		if (pointerType !== 'touch' && !target.closest('.top')) return false;
+		if (target.closest('[type="submit"]')) return false;
+		for (let part: Element | null = target; part; part = part.parentElement) {
+			if (part.scrollTop > 0) return false;
+			if (part === dialog) break;
+		}
+		return true;
+	}
+
 	const pull = (handle: HTMLElement) =>
 		pullable(handle, {
-			enabled: () => side === 'bottom' && sideNow() === 'bottom',
+			enabled: (event) => side === 'bottom' && sideNow() === 'bottom' && (!tall || pulls(event)),
+			scrolls: tall,
 			take: () => {
 				clearTimeout(asked);
 				const { y } = whereIs(dialog);
@@ -210,6 +237,9 @@
 			const inside = wasOpen ? document.activeElement : null;
 			if (dialog.open) dialog.close();
 			openedModal = modal;
+			// The browser then puts the focus there itself: with a step in between iOS would close the keyboard.
+			const first = wasOpen ? null : start?.();
+			first?.setAttribute('autofocus', '');
 			if (modal) dialog.showModal();
 			else {
 				// It is fixed to the window, which a page on its way would not let it be.
@@ -219,7 +249,7 @@
 			// On the title, not on the first button: a screen reader starts at the top, and a
 			// tap on a phone shows no focus ring. After a change of the window it stays where it was.
 			if (inside instanceof HTMLElement && dialog.contains(inside)) inside.focus();
-			else heading?.focus();
+			else (first ?? heading)?.focus({ preventScroll: true });
 			if (wasOpen) side = sideNow();
 			else untrack(arrive);
 			roomChanged();
@@ -298,14 +328,24 @@
 
 <svelte:window onkeydown={escape} />
 
+{#snippet names()}
+	<div class="names">
+		<h2 bind:this={heading} id="{id}-title" tabindex="-1">{title}</h2>
+		{#if note}<p class="note">{note}</p>{/if}
+	</div>
+{/snippet}
+
 <!-- A click on the dialog itself is a click on the scrim: the panel covers the rest. The
      keyboard has Escape and the close button. -->
 <dialog
 	bind:this={dialog}
-	class={['glass glass-sheet', { beside: !modal, over: over && !modal }]}
+	class={['glass glass-sheet', { beside: !modal, over: over && !modal, tall }]}
 	aria-labelledby="{id}-title"
 	onkeydown={keepFocus}
-	onscroll={() => (scrolled = dialog.scrollTop)}
+	onscroll={() => {
+		scrolled = dialog.scrollTop;
+		under = scrolled > 0;
+	}}
 	oncancel={(event) => {
 		event.preventDefault();
 		onclose();
@@ -319,21 +359,32 @@
 	}}
 >
 	{#if open}
-		<div class="panel">
-			<div class="top" {@attach pull}>
+		<div class="panel" {@attach tall ? pull : undefined}>
+			<div class={['top', { under }]} {@attach tall ? undefined : pull}>
 				<div class="handle"></div>
 				<div class="head">
-					{@render lead?.()}
-					<div class="names">
-						<h2 bind:this={heading} id="{id}-title" tabindex="-1">{title}</h2>
-						{#if note}<p class="note">{note}</p>{/if}
-					</div>
-					{@render tools?.()}
-					<button type="button" class="close give round" aria-label={closeLabel} onclick={onclose}>
-						<Icon name="close" size={20} weight={2.6} />
-					</button>
+					{#if tall && !desktop.current}
+						<button type="button" class="cancel" onclick={onclose}>
+							<Icon name="close" size={20} weight={2.6} />
+							<span>{closeLabel}</span>
+						</button>
+						{@render tools?.()}
+					{:else}
+						{@render lead?.()}
+						{@render names()}
+						{@render tools?.()}
+						<button
+							type="button"
+							class="close give round"
+							aria-label={closeLabel}
+							onclick={onclose}
+						>
+							<Icon name="close" size={20} weight={2.6} />
+						</button>
+					{/if}
 				</div>
 			</div>
+			{#if tall && !desktop.current}{@render names()}{/if}
 			{@render children()}
 		</div>
 	{/if}
@@ -477,6 +528,89 @@
 			/* Also what is above the grabber and beside the title. */
 			margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4)) 0;
 			padding: var(--space-2) var(--space-4) 0;
+		}
+		.tall {
+			/* What is behind it stays in sight. */
+			height: calc(100dvh - var(--safe-top) - 32px);
+			max-height: none;
+			/* Solid: numbers are typed here, with a whole page behind it, and it scrolls. */
+			background: var(--glass-sheet-solid);
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+			/* Nothing gives at its ends: there the finger pulls. */
+			overscroll-behavior: none;
+			/* What gets the focus stands clear of its top and of a form's footer. */
+			scroll-padding-block: calc(var(--tap) + 2rem) 7rem;
+		}
+		.tall:global(.on-keyboard) {
+			height: calc(var(--room) - var(--safe-top));
+			max-height: none;
+		}
+		.tall .panel {
+			min-height: 100%;
+			padding-top: 0;
+		}
+		.tall .names {
+			flex: none;
+		}
+		.tall .top {
+			position: sticky;
+			top: 0;
+			z-index: 6;
+			gap: var(--space-2);
+			margin: 0 calc(-1 * max(var(--space-4), var(--safe-right))) 0
+				calc(-1 * max(var(--space-4), var(--safe-left)));
+			padding: var(--space-2) max(var(--space-4), var(--safe-right)) var(--space-2)
+				max(var(--space-4), var(--safe-left));
+			border-bottom: 1px solid transparent;
+			background: var(--glass-sheet-solid);
+			touch-action: pan-y;
+		}
+		.tall .under {
+			border-bottom-color: var(--separator);
+		}
+		.tall .head {
+			container-type: inline-size;
+		}
+		.cancel {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			flex: none;
+			min-height: var(--tap);
+			padding: 0 var(--space-4);
+			border: 0;
+			border-radius: var(--radius-pill);
+			background: var(--tint);
+			color: var(--accent-text);
+			font-weight: 700;
+			cursor: pointer;
+		}
+		.cancel:active {
+			opacity: 0.7;
+		}
+		.cancel :global(svg) {
+			display: none;
+		}
+		/* Very large text on a narrow phone: the cross alone, as in the bar of a page (TopBar.svelte). */
+		@container (max-width: 15rem) {
+			.cancel {
+				width: var(--tap);
+				padding: 0;
+			}
+			.cancel :global(svg) {
+				display: block;
+			}
+			.cancel span {
+				position: absolute;
+				width: 1px;
+				height: 1px;
+				overflow: hidden;
+				clip-path: inset(50%);
+			}
+			.cancel ~ :global(button > svg:first-child) {
+				display: none;
+			}
 		}
 	}
 </style>
