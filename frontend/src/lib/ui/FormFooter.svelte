@@ -31,7 +31,7 @@
 	/** Very large text on a small phone: a fixed footer would hide the form, so it stands at its end. */
 	let loose = $state(false);
 
-	/** The focused field never lies under the footer. */
+	/** The focused field never lies under the footer, and in a sheet not under its top either. */
 	function reveal() {
 		const field = document.activeElement;
 		if (!(field instanceof HTMLElement) || footer.contains(field)) return;
@@ -44,8 +44,11 @@
 		const start = Math.min(
 			...[field, label ?? field].map((part) => part.getBoundingClientRect().top)
 		);
-		const by = Math.min(hidden, start - topEdge(footer));
-		if (by > 0) (footer.closest('dialog') ?? window).scrollBy(0, by);
+		const sheet = footer.closest('dialog');
+		const free = start - topEdge(footer);
+		const by = Math.min(hidden, free);
+		if (by > 0) (sheet ?? window).scrollBy(0, by);
+		else if (free < 0) sheet?.scrollBy(0, free);
 	}
 
 	onMount(() => {

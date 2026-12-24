@@ -8,6 +8,14 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.7.3] - 2026-12-25
+
+### Fixed
+
+- On the iPhone the form for a fuel stop could open with its first field and "Cancel" out of sight above the window, because iOS moves the window up
+  for the keyboard. The form now stands in the part that is left, with the field you type in in view.
+- Going back to an earlier field of the form no longer leaves it hidden under the bar with "Cancel".
+
 ## [0.7.2] - 2026-12-24
 
 ### Changed

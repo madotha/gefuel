@@ -563,26 +563,32 @@ test('the keyboard, small windows and very large text', async ({ page, browserNa
 	// No browser under test has an on-screen keyboard: the visible part of the window is made smaller by hand.
 	await page.setViewportSize({ width: 375, height: 667 });
 	await openForm(page);
-	await page.evaluate(() => {
-		const visual = window.visualViewport as VisualViewport;
-		Object.defineProperty(visual, 'height', { configurable: true, get: () => 367 });
-		visual.dispatchEvent(new Event('resize'));
-	});
-	for (const name of ['Liter', 'Bezahlter Preis', 'Kilometerstand']) {
-		await field(page, name).focus();
-		await expect
-			.poll(async () => {
-				const input = await field(page, name).boundingBox();
-				const bar = await page.locator('.footer').boundingBox();
-				const action = await save(page).boundingBox();
-				const head = await addForm(page).locator('.top').boundingBox();
-				if (!input || !bar || !action || !head) return 'missing';
-				if (action.y + action.height > 367) return 'save button under the keyboard';
-				if (input.y + input.height > bar.y) return `${name} under the footer`;
-				if (head.y < 0) return 'the top out of the window';
-				return input.y < head.y + head.height ? `${name} under the top bar` : 'visible';
-			})
-			.toBe('visible');
+	// iOS may also move the whole window up for the field, by a part of the keyboard's height or all of it.
+	for (const moved of [300, 0, 120]) {
+		await page.evaluate((offset) => {
+			const visual = window.visualViewport as VisualViewport;
+			Object.defineProperty(visual, 'height', { configurable: true, get: () => 367 });
+			Object.defineProperty(visual, 'offsetTop', { configurable: true, get: () => offset });
+			visual.dispatchEvent(new Event('resize'));
+		}, moved);
+		for (const name of ['Liter', 'Bezahlter Preis', 'Kilometerstand']) {
+			// The first one has the focus since the form opened.
+			if (moved === 300 && name === 'Liter') await expect(field(page, name)).toBeFocused();
+			else await field(page, name).focus();
+			await expect
+				.poll(async () => {
+					const input = await field(page, name).boundingBox();
+					const bar = await page.locator('.footer').boundingBox();
+					const action = await save(page).boundingBox();
+					const head = await addForm(page).locator('.top').boundingBox();
+					if (!input || !bar || !action || !head) return 'missing';
+					if (action.y + action.height > moved + 367) return 'save button under the keyboard';
+					if (input.y + input.height > bar.y) return `${name} under the footer`;
+					if (head.y < moved) return 'the top out of the window';
+					return input.y < head.y + head.height ? `${name} under the top bar` : 'visible';
+				}, `moved by ${moved}: ${name}`)
+				.toBe('visible');
+		}
 	}
 });
 

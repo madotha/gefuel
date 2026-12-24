@@ -15,7 +15,7 @@
 	} from '#lib/motion/index.ts';
 	import { desktop } from './desktop.svelte.ts';
 	import Icon from './Icon.svelte';
-	import { currentViewport, keyboardInset } from './keyboard.ts';
+	import { currentViewport, keyboardInset, keyboardOpen } from './keyboard.ts';
 	import { roomChanged } from './room.ts';
 
 	interface Props {
@@ -281,18 +281,20 @@
 	}
 
 	// The sheet stands on the on-screen keyboard, in the part of the window that is left. `--room`: its largest height,
-	// for a long list inside that scrolls by itself.
+	// for a long list inside that scrolls by itself. iOS may have moved the window up by the whole keyboard: then there is
+	// nothing to stand on, but still only this part to be seen.
 	$effect(() => {
 		if (!open) return;
 		const visual = window.visualViewport;
 		const follow = () => {
 			const viewport = currentViewport();
 			const inset = keyboardInset(viewport);
+			const typing = keyboardOpen(viewport);
 			const share = desktop.current ? 1 : 0.88;
-			const room = inset > 0 ? viewport.visualHeight - 8 : viewport.visualHeight * share;
+			const room = typing ? viewport.visualHeight - 8 : viewport.visualHeight * share;
 			dialog.style.setProperty('--room', `${room}px`);
 			dialog.style.marginBottom = inset > 0 ? `${inset}px` : '';
-			dialog.classList.toggle('on-keyboard', inset > 0);
+			dialog.classList.toggle('on-keyboard', typing);
 		};
 		follow();
 		visual?.addEventListener('resize', follow);
