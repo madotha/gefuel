@@ -504,3 +504,61 @@ async fn today_is_checked(pool: PgPool) {
         assert_eq!(error(&reply), ("today", code), "{query}");
     }
 }
+
+/// Money and litres go by the stop's year, consumption and kilometres by the year in which the
+/// stretch ends; a stretch with a missing stop was driven, but is not measured.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn numbers_per_year(pool: PgPool) {
+    let s = setup(pool).await;
+    let years = async || {
+        let reply = s.get(s.vehicle, "years").await;
+        reply.assert(StatusCode::OK);
+        reply.json
+    };
+    assert_eq!(years().await, json!({ "currency": "CHF", "years": [] }));
+
+    let litres = |volume: &str, total: &str| json!({ "volume_l": volume, "pump_total": total });
+    // The only stop of its year: nothing driven, nothing measured.
+    s.stop("2023-12-01", Some("10000"), litres("40", "80.00"))
+        .await;
+    // Over two New Years: all of it counts in 2025.
+    s.stop("2025-01-10", Some("10500"), litres("30", "60.00"))
+        .await;
+    // A short, thirsty stretch: 40 L on 1000 km together, not the mean of 6 and 2 L.
+    s.stop("2025-12-31", Some("11000"), litres("10", "20.00"))
+        .await;
+    s.stop(
+        "2026-01-01",
+        Some("11200"),
+        json!({ "volume_l": "20", "pump_total": "50.00", "is_full": false }),
+    )
+    .await;
+    s.stop(
+        "2026-02-01",
+        Some("11900"),
+        json!({ "volume_l": "40", "pump_total": "70.00", "missed_previous": true }),
+    )
+    .await;
+    s.stop("2026-03-01", Some("12150.5"), litres("15.03", "30.05"))
+        .await;
+    let gone = s.stop("2026-03-02", Some("13000"), json!({})).await;
+    s.delete(&gone).await;
+
+    assert_eq!(
+        years().await,
+        json!({ "currency": "CHF", "years": [
+            {
+                "year": 2026, "stop_count": 3, "volume_l": "75.03", "paid_total": "150.05",
+                "driven_km": "1150.5", "l_per_100km": "6.00", "cost_per_100km": "12.00"
+            },
+            {
+                "year": 2025, "stop_count": 2, "volume_l": "40", "paid_total": "80.00",
+                "driven_km": "1000", "l_per_100km": "4.00", "cost_per_100km": "8.00"
+            },
+            {
+                "year": 2023, "stop_count": 1, "volume_l": "40", "paid_total": "80.00",
+                "driven_km": null, "l_per_100km": null, "cost_per_100km": null
+            }
+        ]})
+    );
+}

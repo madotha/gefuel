@@ -85,6 +85,8 @@ struct Stop {
     pin: Option<(&'static str, &'static str)>,
     tags: Vec<&'static str>,
     note: Option<&'static str>,
+    trip_a: Option<&'static str>,
+    trip_b: Option<&'static str>,
     deleted: bool,
 }
 
@@ -116,6 +118,8 @@ impl Stop {
             pin: None,
             tags: vec![],
             note: None,
+            trip_a: None,
+            trip_b: None,
             deleted: false,
         }
     }
@@ -127,12 +131,13 @@ impl Stop {
                  missed_previous, volume_l, price_entry, pump_total, pump_price_per_l, coupon_per_l,
                  paid_entry, paid_total, currency, fx_rate, fx_source, fx_rate_date,
                  paid_total_vehicle, fuel_type, fuel_type_other, station_name, station_lat,
-                 station_lon, tags, note, deleted_at, created_at, updated_at)
+                 station_lon, tags, note, deleted_at, created_at, updated_at, trip_a_km, trip_b_km)
              VALUES ($1::uuid, $2, $3::timestamptz, $4::date, $5, $6::numeric, $7, $8, $9::numeric,
                  $10, $11::numeric, $12::numeric, $13::numeric, $14, $15::numeric, $16,
                  $17::numeric, $18, $19::date, $20::numeric, $21, $22, $23, $24::numeric,
                  $25::numeric, $26, $27, CASE WHEN $28 THEN timestamptz '2026-04-01Z' END,
-                 timestamptz '2026-03-09T10:00:00Z', timestamptz '2026-03-09T10:00:00Z')",
+                 timestamptz '2026-03-09T10:00:00Z', timestamptz '2026-03-09T10:00:00Z',
+                 $29::numeric, $30::numeric)",
         )
         .bind(self.id)
         .bind(vehicle)
@@ -162,6 +167,8 @@ impl Stop {
         .bind(&self.tags)
         .bind(self.note)
         .bind(self.deleted)
+        .bind(self.trip_a)
+        .bind(self.trip_b)
         .execute(pool)
         .await
         .unwrap();
@@ -261,6 +268,8 @@ fn golden_stops() -> Vec<Stop> {
     );
     s.offset = 60;
     s.odometer = Some("10500.5");
+    s.trip_a = Some("500.5");
+    s.trip_b = Some("12034.0");
     s.full = false;
     s.volume = "20.500";
     s.entry = "unit";
@@ -472,8 +481,8 @@ async fn text_that_looks_like_a_formula_is_neutralised_in_text_columns_only(pool
         text.contains(",\"'=HYPERLINK(\"\"http://example.invalid\"\",\"\"x\"\")\","),
         "{text}"
     );
-    assert!(text.contains(",'-1,'@home\r\n"), "{text}");
-    assert!(text.contains(",'-5 degrees\r\n"), "{text}");
+    assert!(text.contains(",'-1,'@home,,\r\n"), "{text}");
+    assert!(text.contains(",'-5 degrees,,\r\n"), "{text}");
     // No cell of any column starts with a formula character: numbers are never touched, and
     // there are none to touch (every stored number is positive).
     let records = parse_csv(&text);
@@ -526,8 +535,8 @@ async fn the_csv_reads_back_as_the_stored_values(pool: PgPool) {
     let token = w.token("owner").await;
     let records = parse_csv(&String::from_utf8(w.csv(V1, &token).await.body).unwrap());
     let header = &records[0];
-    assert_eq!(header.len(), 25);
-    assert!(records.iter().all(|r| r.len() == 25));
+    assert_eq!(header.len(), 27);
+    assert!(records.iter().all(|r| r.len() == 27));
     // Four stops (the deleted one is left out), oldest first.
     assert_eq!(records.len(), 5);
     let column = |name: &str| header.iter().position(|h| h == name).unwrap();
@@ -551,6 +560,8 @@ async fn the_csv_reads_back_as_the_stored_values(pool: PgPool) {
         second[column("note")],
         "Tank \"voll\", Kühlwasser\nauch nachgefüllt 😀"
     );
+    assert_eq!(second[column("trip_a_km")], "500.5");
+    assert_eq!(second[column("trip_b_km")], "12034");
     assert_eq!(second[column("tags")], "a\\;b;back\\\\slash;plain");
     assert_eq!(
         records[1][column("station_name")],
@@ -835,7 +846,8 @@ async fn the_backup_holds_every_stored_field_of_a_stop(pool: PgPool) {
         "occurred_at": "2026-03-09T08:00:00+01:00", "odometer_km": "10500.5", "volume_l": "40.25",
         "price_entry": "unit", "pump_price_per_l": "1.899", "coupon_per_l": "0.05",
         "currency": "EUR", "fx_rate": "0.9341", "station_name": "Test", "station_lat": "47.1",
-        "station_lon": "8.2", "tags": ["x"], "note": "n", "is_full": false
+        "station_lon": "8.2", "tags": ["x"], "note": "n", "is_full": false,
+        "trip_a_km": "500.4", "trip_b_km": "0"
     }))
     .send(&w.app)
     .await;
@@ -869,6 +881,8 @@ async fn the_backup_holds_every_stored_field_of_a_stop(pool: PgPool) {
         ("station_lon", "station_lon"),
         ("tags", "tags"),
         ("note", "note"),
+        ("trip_a_km", "trip_a_km"),
+        ("trip_b_km", "trip_b_km"),
     ] {
         assert_eq!(exported[key], stop[api_key], "{key}");
     }

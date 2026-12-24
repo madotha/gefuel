@@ -16,6 +16,21 @@
 - Stations: check free services to find the nearest station from the stop's location (later).
 - All costs use the amount paid, in the vehicle's currency.
 
+### Numbers per year (0.7.0)
+
+The first part of the statistics page. For each year with a stop, newest first: amount paid, kilometres, consumption, cost per 100 km, litres,
+number of stops. Cards on the phone, a table on the desktop. The current year is marked "so far" ("bisher"), by the user's date.
+
+- **Year** = the date as entered. Litres, money and the number of stops are those of every stop of the year; money is the amount paid, in the
+  vehicle's currency.
+- **Consumption and cost per 100 km**: litres (money) by kilometres of all measured stretches that end in the year, never a mean of the stops.
+- **A stretch over New Year belongs to the year in which it ends**, for the kilometres too. *Why: the reading on 31 December is not known, and
+  a guess would be an invented number.*
+- **Kilometres** go by the odometer, from reading to reading, also where a stop is missing: they were driven. So litres and kilometres
+  of a year do not give exactly the consumption beside them, and a line below says so. No two readings: a dash.
+- Without a stop the page says what will be here, with the button to log the first one. It needs a connection.
+- *Later (M3):* tiles that each user can choose; the years become one of them (`src/lib/stats/Years.svelte` stands alone for that).
+
 ## Station prices (M3)
 
 - Shows what fuel costs at stations, from the fuel stops of all users of the instance: price per litre at the pump

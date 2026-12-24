@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { swipe } from './finger.ts';
 import { expect, isDesktop, test } from './fixtures.ts';
 import {
 	expectHome,
@@ -39,13 +40,44 @@ const left = async (what: Locator) => (await what.boundingBox())?.x ?? NaN;
 const stands = (sheet: Locator) => expect(sheet).not.toHaveAttribute('data-moving');
 
 /** The finger goes down on `what`, by `way` px, and stays there. */
-async function pull(page: Page, what: Locator, way: number, steps = 5): Promise<void> {
+async function pull(page: Page, what: Locator, way: number): Promise<void> {
 	const box = await what.boundingBox();
 	if (!box) throw new Error('nothing to pull at');
 	const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
 	await page.mouse.move(x, y);
 	await page.mouse.down();
-	await page.mouse.move(x, y + way, { steps });
+	await page.mouse.move(x, y + way, { steps: 5 });
+}
+/**
+ * A short, fast pull that lets go at once. The page plays it itself: from outside, every step waits for the machine, and on a busy one the finger
+ * is too slow for a flick, or rests before it lets go.
+ */
+async function flick(what: Locator, way: number): Promise<void> {
+	await what.evaluate(async (element, down) => {
+		const { left: x, top: y } = element.getBoundingClientRect();
+		const send = (type: string, by: number) =>
+			element.dispatchEvent(
+				new PointerEvent(type, {
+					bubbles: true,
+					cancelable: true,
+					pointerId: 7,
+					pointerType: 'touch',
+					isPrimary: true,
+					clientX: x + 5,
+					clientY: y + 5 + by
+				})
+			);
+		const passed = (ms: number) => {
+			const start = performance.now();
+			while (performance.now() - start < ms);
+		};
+		send('pointerdown', 0);
+		passed(4);
+		send('pointermove', down / 2);
+		passed(4);
+		send('pointermove', down);
+		send('pointerup', down);
+	}, way);
 }
 /** Only the way counts, however fast the test's finger is; or only the speed. */
 const byWay = { 'pull-fast': '1000' };
@@ -149,8 +181,7 @@ test.describe('the phone', () => {
 		await pace(page, { 'pull-fast': '0.6', ...bySpeed });
 		await pill(page).click();
 		await stands(sheet);
-		await pull(page, title, 50, 2);
-		await page.mouse.up();
+		await flick(title, 50);
 		await expect(sheet).toHaveCount(0);
 		// It went back in the browser's history once, like with the button: the page is still there.
 		await expectHome(page);
@@ -212,6 +243,28 @@ test.describe('the phone', () => {
 		await page.mouse.up();
 		await expect(question).toHaveCount(0);
 		await expect(form.getByLabel('Liter', { exact: true })).toHaveValue('41');
+	});
+
+	test('a deleted entry of the history closes its gap; brought back, the others make room', async ({
+		page
+	}) => {
+		await tab(page, 'Verlauf').click();
+		const entries = page.getByRole('main').locator('li a');
+		await expect(entries).toHaveCount(2);
+		const below = await top(entries.last());
+		await pace(page, { 'gap-time': SLOW });
+		await swipe(entries.first(), -160);
+		await button(page, 'Löschen').click();
+		await expect(entries).toHaveCount(1);
+		// It has only begun to move up. The rows are loaded again meanwhile, which does not put it anywhere else.
+		const undo = button(page, 'Rückgängig');
+		await expect(undo).toBeVisible();
+		expect(Math.abs((await top(entries)) - below)).toBeLessThan(20);
+		// The newer movement takes over and comes to its end.
+		await pace(page, { 'gap-time': '50ms' });
+		await undo.click();
+		await expect(entries).toHaveCount(2);
+		await expect.poll(async () => Math.round((await top(entries.last())) - below)).toBe(0);
 	});
 
 	test('with reduced motion everything is where it ends at once', async ({ page }) => {

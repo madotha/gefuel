@@ -32,7 +32,7 @@ pub const BACKUP_FORMAT_VERSION: u32 = 1;
 
 /// The columns of the CSV, in this order. Part of the contract: a column is
 /// never moved or renamed; a new one is added at the end.
-pub const CSV_COLUMNS: [&str; 25] = [
+pub const CSV_COLUMNS: [&str; 27] = [
     "stop_id",
     "occurred_at",
     "odometer_km",
@@ -58,6 +58,8 @@ pub const CSV_COLUMNS: [&str; 25] = [
     "station_lon",
     "tags",
     "note",
+    "trip_a_km",
+    "trip_b_km",
 ];
 
 /// The UTF-8 byte order mark at the start of the CSV, so that spreadsheets
@@ -155,7 +157,7 @@ pub fn csv_header() -> String {
 /// One stop as a CSV line (ends with CRLF).
 #[must_use]
 pub fn csv_row(stop: &ExportStop) -> String {
-    let cells: [Cow<'_, str>; 25] = [
+    let cells: [Cow<'_, str>; 27] = [
         Cow::Owned(stop.id.to_string()),
         Cow::Owned(iso(as_entered(stop.occurred_at, stop.utc_offset_minutes))),
         opt(stop.odometer_km.map(plain)),
@@ -185,6 +187,8 @@ pub fn csv_row(stop: &ExportStop) -> String {
             Cow::Owned(neutralise(&tags_cell(&stop.tags)).into_owned())
         },
         text(stop.note.as_deref()),
+        opt(stop.trip_a_km.map(plain)),
+        opt(stop.trip_b_km.map(plain)),
     ];
     let mut line = String::new();
     for (index, cell) in cells.iter().enumerate() {
@@ -359,6 +363,8 @@ struct BackupStop<'a> {
     station_osm_id: Option<&'a str>,
     tags: &'a [String],
     note: Option<&'a str>,
+    trip_a_km: Option<String>,
+    trip_b_km: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -467,6 +473,8 @@ pub fn backup_stop(first: bool, stop: &ExportStop) -> Result<String, serde_json:
         station_osm_id: stop.station_osm_id.as_deref(),
         tags: &stop.tags,
         note: stop.note.as_deref(),
+        trip_a_km: stop.trip_a_km.map(plain),
+        trip_b_km: stop.trip_b_km.map(plain),
         created_at: stop.created_at,
         updated_at: stop.updated_at,
     };

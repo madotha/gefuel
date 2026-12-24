@@ -136,6 +136,7 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(summary::months))
         .routes(routes!(stations::list))
         .routes(routes!(summary::summary))
+        .routes(routes!(summary::years))
         .routes(routes!(export::vehicle_csv, export::selection_csv))
         .routes(routes!(export::backup))
 }

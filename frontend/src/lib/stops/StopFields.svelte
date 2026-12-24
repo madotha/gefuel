@@ -1,14 +1,17 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { resolve } from '$app/paths';
 	import type { Vehicle, VehicleSummary } from '#lib/api/client.ts';
 	import { compare, dec, formatDecimal } from '#lib/calc/index.ts';
 	import { currencyDecimals } from '#lib/currency.ts';
-	import { formatNumber } from '#lib/number.ts';
+	import { formatDecimals, formatNumber } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
+		Button,
 		Cell,
 		desktop,
 		Disclosure,
+		Icon,
 		ListGroup,
 		Notice,
 		NumberInput,
@@ -21,11 +24,15 @@
 	import CurrencyField from '#lib/vehicles/CurrencyField.svelte';
 	import { fuelName, fuelTypes } from '#lib/vehicles/vehicles.ts';
 	import { warningText } from './answers.ts';
-	import { couponStart, currencyOf, type StopValues } from './form.ts';
+	import { fieldKeys, moreHint, type FieldKey, type Place, type Places } from './fields.ts';
+	import { couponStart, currencyOf, preview, type StopValues } from './form.ts';
+	import MissingStop from './MissingStop.svelte';
 	import type { Nearby } from './nearby.svelte.ts';
+	import { roundingOf } from './prices.ts';
 	import type { KeptRate } from './rate.ts';
 	import RateField from './RateField.svelte';
 	import StationField from './StationField.svelte';
+	import { apartText, doubtQuestion, kilometres, type TripComparison } from './trips.ts';
 	import { odometerHint, type StopWarning } from './warnings.ts';
 
 	interface Props {
@@ -33,9 +40,15 @@
 		/** Field to text, see answers.ts. */
 		errors: Record<string, string>;
 		warnings: StopWarning[];
+		/** What suggests that a stop before is missing, without trip A; null: nothing. */
+		missing?: string | null;
 		vehicle: Pick<Vehicle, 'id' | 'currency' | 'fuel_type' | 'fuel_type_other'>;
 		/** For the hints; the form works without it. */
 		summary: VehicleSummary | null;
+		/** Where the fields stand, for this user and these values. */
+		places: Places;
+		/** The trip meters against the odometer; null: not known. */
+		trips: TripComparison | null;
 		/** The optional fields are unfolded. */
 		moreOpen: boolean;
 		/** Cells below the station's name (editing: its coordinates). */
@@ -50,13 +63,57 @@
 		values = $bindable(),
 		errors,
 		warnings,
+		missing = null,
 		vehicle,
 		summary,
+		places,
+		trips,
 		moreOpen = $bindable(),
 		station,
 		nearby,
 		keptRate = null
 	}: Props = $props();
+
+	const a = $derived(trips?.a);
+	const b = $derived(trips?.b);
+
+	const cells: Record<FieldKey, Snippet> = {
+		effective,
+		trip_a: tripA,
+		trip_b: tripB,
+		station: stationName,
+		coupon,
+		date,
+		currency: currencyAndRate,
+		odometer_unknown: odometerUnknown,
+		missed_previous: missedPrevious,
+		fuel,
+		tags,
+		note
+	};
+	const tripKeys: FieldKey[] = ['trip_a', 'trip_b'];
+	const otherKeys = fieldKeys.filter(
+		(key) => !tripKeys.includes(key) && key !== 'station' && key !== 'effective'
+	);
+	/** Below "more details" what belongs together stands together, the currency before the amount in it. */
+	const moreGroups: FieldKey[][] = [
+		tripKeys,
+		['station'],
+		['coupon', 'date', 'currency', 'effective'],
+		['odometer_unknown', 'missed_previous'],
+		['fuel', 'tags', 'note']
+	];
+	const result = $derived(preview(values, vehicle.currency));
+	/** Paid against the effective price, below the two. */
+	const rounding = $derived.by(() => {
+		if (!result?.paid || !result.effective) return undefined;
+		const found = roundingOf(result.paid, result.effective, currency);
+		if (found === null) return undefined;
+		const text = found.small ? m.stop_rounding : m.stop_difference;
+		return text({ amount: found.amount, currency });
+	});
+	/** The field stands in the form. */
+	const at = (key: FieldKey) => places[key] === 'form';
 
 	const currency = $derived(currencyOf(values) || vehicle.currency);
 	const foreign = $derived(currency !== vehicle.currency);
@@ -102,6 +159,129 @@
 	</Cell>
 {/snippet}
 
+{#snippet tripA()}
+	<Cell>
+		<div class="trip">
+			<NumberInput
+				label={m.stop_trip_a()}
+				unit="km"
+				decimals={3}
+				enterkeyhint={at('trip_a') ? (at('trip_b') ? 'next' : 'send') : 'done'}
+				bind:value={values.trip_a_km}
+				note={a && !a.doubt ? m.stop_trip_match({ km: kilometres(a.difference) }) : undefined}
+				hint={a?.doubt && a.marked && !values.missed_previous
+					? apartText(a.doubt, a.difference)
+					: undefined}
+				error={errors.trip_a_km}
+			/>
+			{#if a?.doubt && (values.missed_previous || !a.marked)}
+				{#if a.doubt === 'missing'}
+					<MissingStop
+						text={apartText(a.doubt, a.difference)}
+						bind:marked={values.missed_previous}
+					/>
+				{:else if values.missed_previous}
+					<p role="status">{apartText(a.doubt, a.difference)}</p>
+				{:else}
+					<Notice tone="warning">
+						{apartText(a.doubt, a.difference)}
+						{doubtQuestion(a.doubt)}
+					</Notice>
+				{/if}
+			{/if}
+		</div>
+	</Cell>
+{/snippet}
+
+{#snippet tripB()}
+	<Cell>
+		<NumberInput
+			label={m.stop_trip_b()}
+			unit="km"
+			decimals={3}
+			enterkeyhint={at('trip_b') ? 'send' : 'done'}
+			bind:value={values.trip_b_km}
+			note={b ? m.stop_trip_b_since({ km: kilometres(b.increase) }) : undefined}
+			hint={b?.apart && !a?.doubt ? m.stop_trip_b_apart({ km: kilometres(b.apart) }) : undefined}
+			error={errors.trip_b_km}
+		/>
+	</Cell>
+{/snippet}
+
+{#snippet stationName()}
+	<Cell>
+		<StationField
+			vehicleId={vehicle.id}
+			bind:name={values.station_name}
+			bind:lat={values.station_lat}
+			bind:lon={values.station_lon}
+			own={station !== undefined}
+			{nearby}
+			occurredAt={values.occurred_at}
+			error={errors.station_name}
+		/>
+	</Cell>
+	{@render station?.()}
+{/snippet}
+
+{#snippet coupon()}
+	<Cell>
+		<SwitchRow label={m.stop_coupon()} bind:checked={() => values.coupon, setCoupon} />
+	</Cell>
+	{#if values.coupon}
+		<Cell>
+			<NumberInput
+				label={m.stop_coupon_per_l()}
+				unit="{currency}/{m.unit_litre()}"
+				decimals={4}
+				enterkeyhint="done"
+				bind:value={values.coupon_per_l}
+				error={errors.coupon_per_l}
+			/>
+		</Cell>
+	{/if}
+{/snippet}
+
+{#snippet effective()}
+	{#if values.price_entry === 'total'}
+		<Cell>
+			<div class="wide">
+				<NumberInput
+					label={m.stop_effective()}
+					unit={currency}
+					decimals={currencyDecimals(currency)}
+					enterkeyhint={at('effective') ? 'next' : 'done'}
+					bind:value={values.effective}
+					hint={m.stop_effective_hint()}
+					note={rounding}
+					error={errors.effective}
+				/>
+			</div>
+		</Cell>
+	{:else}
+		<Cell>
+			<div class="wide">
+				<NumberInput
+					label={m.stop_total()}
+					unit={currency}
+					decimals={currencyDecimals(currency)}
+					enterkeyhint={at('effective') ? 'next' : 'done'}
+					bind:value={values.paid_total}
+					hint={m.stop_paid_typed_hint()}
+					error={errors.paid_total}
+				/>
+			</div>
+		</Cell>
+		<Cell
+			label={m.stop_effective()}
+			hint={rounding ?? m.detail_calculated()}
+			value={result?.effective
+				? `${formatDecimals(result.effective, currencyDecimals(currency))} ${currency}`
+				: '–'}
+		/>
+	{/if}
+{/snippet}
+
 {#snippet date()}
 	<Cell>
 		<TextField
@@ -112,6 +292,94 @@
 			error={errors.occurred_at}
 		/>
 	</Cell>
+{/snippet}
+
+{#snippet currencyAndRate()}
+	<Cell>
+		<CurrencyField label={m.stop_currency()} bind:value={values.currency} error={errors.currency} />
+	</Cell>
+	{#if foreign}
+		<Cell>
+			<RateField
+				bind:values
+				vehicleCurrency={vehicle.currency}
+				kept={keptRate}
+				error={errors.fx_rate}
+			/>
+		</Cell>
+	{/if}
+{/snippet}
+
+{#snippet odometerUnknown()}
+	<Cell>
+		<SwitchRow
+			label={m.stop_odometer_unknown()}
+			hint={m.stop_odometer_unknown_hint()}
+			bind:checked={values.odometer_unknown}
+		/>
+	</Cell>
+{/snippet}
+
+{#snippet missedPrevious()}
+	<Cell>
+		<SwitchRow
+			label={m.stop_missed()}
+			hint={m.stop_missed_hint()}
+			bind:checked={values.missed_previous}
+		/>
+	</Cell>
+{/snippet}
+
+{#snippet fuel()}
+	<Cell>
+		<SelectField
+			label={m.vehicle_fuel_type()}
+			options={fuels}
+			bind:value={values.fuel_type}
+			error={errors.fuel_type}
+		/>
+	</Cell>
+	{#if values.fuel_type === 'other'}
+		<Cell>
+			<TextField
+				label={m.vehicle_fuel_type_other()}
+				bind:value={values.fuel_type_other}
+				maxlength={50}
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				enterkeyhint="done"
+				hint={m.vehicle_fuel_type_other_hint()}
+				error={errors.fuel_type_other}
+			/>
+		</Cell>
+	{/if}
+{/snippet}
+
+{#snippet tags()}
+	<Cell>
+		<TextField
+			label={m.stop_tags()}
+			bind:value={values.tags}
+			autocomplete="off"
+			enterkeyhint="done"
+			hint={m.stop_tags_hint()}
+			error={errors.tags}
+		/>
+	</Cell>
+{/snippet}
+
+{#snippet note()}
+	<Cell>
+		<TextArea label={m.stop_note()} bind:value={values.note} maxlength={1000} error={errors.note} />
+	</Cell>
+{/snippet}
+
+<!-- Those of the fields that stand at this place, in this order. -->
+{#snippet fieldsAt(place: Place, keys: FieldKey[])}
+	{#each keys.filter((key) => places[key] === place) as key (key)}
+		{@render cells[key]()}
+	{/each}
 {/snippet}
 
 <div class="on-sheet numbers">
@@ -134,8 +402,9 @@
 					label={m.stop_total()}
 					unit={currency}
 					decimals={currencyDecimals(currency)}
-					bind:value={values.pump_total}
-					error={errors.pump_total}
+					bind:value={values.paid}
+					hint={values.coupon ? m.stop_paid_after_discount() : undefined}
+					error={errors.paid}
 				/>
 			{:else}
 				<NumberInput
@@ -147,6 +416,7 @@
 				/>
 			{/if}
 		</Cell>
+		{@render fieldsAt('form', ['effective'])}
 		{#if values.odometer_unknown}
 			<Cell label={m.stop_odometer()} value={m.stop_odometer_none()} />
 		{:else}
@@ -156,7 +426,7 @@
 					unit="km"
 					mode="numeric"
 					decimals={3}
-					enterkeyhint="send"
+					enterkeyhint={at('trip_a') || at('trip_b') ? 'next' : 'send'}
 					bind:value={values.odometer_km}
 					hint={hint ? m.stop_odometer_last({ km: formatNumber(hint.last) }) : undefined}
 					note={difference}
@@ -164,150 +434,80 @@
 				/>
 			</Cell>
 		{/if}
+		{#if !desktop.current}{@render fieldsAt('form', tripKeys)}{/if}
 	</ListGroup>
 </div>
+{#if desktop.current && tripKeys.some(at)}
+	<div class="on-sheet numbers">
+		<ListGroup>{@render fieldsAt('form', tripKeys)}</ListGroup>
+	</div>
+{/if}
 
+{#if missing}
+	<div class="missing">
+		<MissingStop text={missing} bind:marked={values.missed_previous} />
+	</div>
+{/if}
 {#each warnings as warning (warning.kind)}
 	<Notice tone="warning">{warningText(warning)}</Notice>
 {/each}
 
 <!-- Outside the fold: the stations used before are one tap away, and the field does not push the save button. -->
-<div class="on-sheet">
-	<ListGroup>
-		<Cell>
-			<StationField
-				vehicleId={vehicle.id}
-				bind:name={values.station_name}
-				bind:lat={values.station_lat}
-				bind:lon={values.station_lon}
-				own={station !== undefined}
-				{nearby}
-				occurredAt={values.occurred_at}
-				error={errors.station_name}
-			/>
-		</Cell>
-		{@render station?.()}
-	</ListGroup>
-</div>
+{#if at('station')}
+	<div class="on-sheet"><ListGroup>{@render stationName()}</ListGroup></div>
+{/if}
 
 <ListGroup>
 	<Cell>
 		<SwitchRow label={m.stop_full()} hint={m.stop_full_hint()} bind:checked={values.is_full} />
 	</Cell>
-	<Cell>
-		<SwitchRow label={m.stop_coupon()} bind:checked={() => values.coupon, setCoupon} />
-	</Cell>
-	{#if values.coupon}
-		<Cell>
-			<NumberInput
-				label={m.stop_coupon_per_l()}
-				unit="{currency}/{m.unit_litre()}"
-				decimals={4}
-				enterkeyhint="done"
-				bind:value={values.coupon_per_l}
-				error={errors.coupon_per_l}
-			/>
-		</Cell>
-	{/if}
-	{#if !desktop.current}{@render date()}{/if}
+	{@render fieldsAt(
+		'form',
+		desktop.current ? otherKeys.filter((key) => key !== 'date') : otherKeys
+	)}
 </ListGroup>
-{#if desktop.current}
+{#if desktop.current && at('date')}
 	<div class="on-sheet"><ListGroup>{@render date()}</ListGroup></div>
 {/if}
 
-<Disclosure label={m.stop_more()} hint={m.stop_more_hint()} bind:open={moreOpen}>
-	<ListGroup>
-		<Cell>
-			<CurrencyField
-				label={m.stop_currency()}
-				bind:value={values.currency}
-				error={errors.currency}
-			/>
-		</Cell>
-		{#if foreign}
-			<Cell>
-				<RateField
-					bind:values
-					vehicleCurrency={vehicle.currency}
-					kept={keptRate}
-					error={errors.fx_rate}
-				/>
-			</Cell>
-		{/if}
-		<Cell>
-			<NumberInput
-				label={m.stop_paid_typed()}
-				unit={currency}
-				decimals={currencyDecimals(currency)}
-				enterkeyhint="done"
-				bind:value={values.paid_total}
-				hint={m.stop_paid_typed_hint()}
-				error={errors.paid_total}
-			/>
-		</Cell>
-	</ListGroup>
-	<ListGroup>
-		<Cell>
-			<SwitchRow
-				label={m.stop_odometer_unknown()}
-				hint={m.stop_odometer_unknown_hint()}
-				bind:checked={values.odometer_unknown}
-			/>
-		</Cell>
-		<Cell>
-			<SwitchRow
-				label={m.stop_missed()}
-				hint={m.stop_missed_hint()}
-				bind:checked={values.missed_previous}
-			/>
-		</Cell>
-	</ListGroup>
-	<ListGroup>
-		<Cell>
-			<SelectField
-				label={m.vehicle_fuel_type()}
-				options={fuels}
-				bind:value={values.fuel_type}
-				error={errors.fuel_type}
-			/>
-		</Cell>
-		{#if values.fuel_type === 'other'}
-			<Cell>
-				<TextField
-					label={m.vehicle_fuel_type_other()}
-					bind:value={values.fuel_type_other}
-					maxlength={50}
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					enterkeyhint="done"
-					hint={m.vehicle_fuel_type_other_hint()}
-					error={errors.fuel_type_other}
-				/>
-			</Cell>
-		{/if}
-		<Cell>
-			<TextField
-				label={m.stop_tags()}
-				bind:value={values.tags}
-				autocomplete="off"
-				enterkeyhint="done"
-				hint={m.stop_tags_hint()}
-				error={errors.tags}
-			/>
-		</Cell>
-		<Cell>
-			<TextArea
-				label={m.stop_note()}
-				bind:value={values.note}
-				maxlength={1000}
-				error={errors.note}
-			/>
-		</Cell>
-	</ListGroup>
-</Disclosure>
+{#snippet adjust()}
+	<Button variant="plain" href={resolve('/settings/fields')}>
+		<Icon name="settings" size={20} />
+		{m.fields_adjust()}
+	</Button>
+{/snippet}
+
+{#if fieldKeys.some((key) => places[key] === 'more')}
+	<Disclosure label={m.stop_more()} hint={moreHint(places)} bind:open={moreOpen}>
+		{#each moreGroups as keys (keys[0])}
+			{#if keys.some((key) => places[key] === 'more')}
+				<ListGroup>{@render fieldsAt('more', keys)}</ListGroup>
+			{/if}
+		{/each}
+		{@render adjust()}
+	</Disclosure>
+{:else}
+	{@render adjust()}
+{/if}
 
 <style>
+	.wide,
+	.trip {
+		flex: 1;
+		min-width: 0;
+	}
+	.trip :global(.notice),
+	.missing :global(.notice) {
+		margin-block: var(--space-2);
+	}
+	.missing {
+		margin-block: var(--space-4);
+	}
+	.trip p {
+		margin-block: var(--space-2);
+		font-size: var(--text-footnote);
+		color: var(--text-secondary);
+	}
 	/* On the desktop these fields stand on the sheet itself, each with its own border and its label above it. */
 	@media (min-width: 1100px) {
 		.on-sheet :global(ul.card) {
@@ -334,7 +534,7 @@
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			align-items: start;
 		}
-		.numbers :global(li:is(:first-child, :last-child)) {
+		.numbers :global(li:is(:first-child, :last-child, :has(.wide), :has(.wide) + li)) {
 			grid-column: 1 / -1;
 		}
 		.numbers :global(.field .row) {

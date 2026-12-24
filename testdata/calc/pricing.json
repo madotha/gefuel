@@ -1,5 +1,5 @@
 {
-	"description": "Pricing and coupon vectors (concept/architecture.md, section 5, table P). All decimals are strings. Each case has id, name, input and expected or errors. Input: volume_l, price_entry ('total' with pump_total, or 'unit' with pump_price_per_l), optional coupon_per_l, paid_entry ('calculated' or 'typed' with paid_total; default calculated), currency_decimals. Output: either 'expected' with all four values, compared as strings (derived prices have 3 decimals, derived totals currency_decimals; typed values unchanged), or 'errors' as [{field, code}] in input order.",
+	"description": "Pricing and coupon vectors (concept/architecture.md, section 5, table P). All decimals are strings. Each case has id, name, input and expected or errors. Input: volume_l, price_entry ('total' with pump_total, or 'unit' with pump_price_per_l), optional coupon_per_l, paid_entry ('calculated' or 'typed' with paid_total; default calculated), currency_decimals. Output: either 'expected' with all four values, compared as strings (derived prices have 3 decimals, derived totals currency_decimals; typed values unchanged), or 'errors' as [{field, code}] in input order. 'savings' (table R) has the cases of the function of that name. 'before_coupon' (table B): the pump total for an amount after the discount; the amount calculated from it must be 'after' again.",
 	"cases": [
 		{
 			"id": "P1",
@@ -182,9 +182,9 @@
 		},
 		{
 			"id": "P11a",
-			"name": "typed amount paid above the pump total",
-			"input": { "volume_l": "42.37", "price_entry": "total", "pump_total": "78.81", "paid_entry": "typed", "paid_total": "78.82", "currency_decimals": 2 },
-			"errors": [{ "field": "paid_total", "code": "paid_above_total" }]
+			"name": "typed amount paid above the pump total is allowed (the app asks)",
+			"input": { "volume_l": "42.37", "price_entry": "total", "pump_total": "78.81", "paid_entry": "typed", "paid_total": "80.70", "currency_decimals": 2 },
+			"expected": { "pump_total": "78.81", "pump_price_per_l": "1.860", "paid_total": "80.70", "paid_price_per_l": "1.905" }
 		},
 		{
 			"id": "P11b",
@@ -207,8 +207,102 @@
 		{
 			"id": "P11e",
 			"name": "typed amount paid above a derived pump total (78.77)",
-			"input": { "volume_l": "42.37", "price_entry": "unit", "pump_price_per_l": "1.859", "paid_entry": "typed", "paid_total": "78.78", "currency_decimals": 2 },
-			"errors": [{ "field": "paid_total", "code": "paid_above_total" }]
+			"input": { "volume_l": "42.37", "price_entry": "unit", "pump_price_per_l": "1.859", "paid_entry": "typed", "paid_total": "78.80", "currency_decimals": 2 },
+			"expected": { "pump_total": "78.77", "pump_price_per_l": "1.859", "paid_total": "78.80", "paid_price_per_l": "1.860" }
+		}
+	],
+	"savings": [
+		{
+			"id": "R1",
+			"name": "discount and rounding (50.00 - 1.00 = 49.00, paid 48.95)",
+			"input": { "volume_l": "25.00", "pump_total": "50.00", "coupon_per_l": "0.04", "paid_total": "48.95", "currency_decimals": 2 },
+			"expected": { "discount": "1.00", "rest": "0.05" }
+		},
+		{
+			"id": "R2",
+			"name": "calculated amount paid: the discount alone",
+			"input": { "volume_l": "25.00", "pump_total": "50.00", "coupon_per_l": "0.04", "paid_total": "49.00", "currency_decimals": 2 },
+			"expected": { "discount": "1.00", "rest": "0.00" }
+		},
+		{
+			"id": "R3",
+			"name": "discount on a midpoint (2.015) is rounded with the amount paid (67.99)",
+			"input": { "volume_l": "40.30", "pump_total": "70.00", "coupon_per_l": "0.05", "paid_total": "67.99", "currency_decimals": 2 },
+			"expected": { "discount": "2.01", "rest": "0.00" }
+		},
+		{
+			"id": "R4",
+			"name": "discount, but paid more than calculated",
+			"input": { "volume_l": "25.00", "pump_total": "50.00", "coupon_per_l": "0.04", "paid_total": "49.02", "currency_decimals": 2 },
+			"expected": { "discount": "1.00", "rest": "-0.02" }
+		},
+		{
+			"id": "R5",
+			"name": "no discount, paid less",
+			"input": { "volume_l": "30.00", "pump_total": "55.52", "paid_total": "55.50", "currency_decimals": 2 },
+			"expected": { "discount": "0.00", "rest": "0.02" }
+		},
+		{
+			"id": "R6",
+			"name": "no discount, paid more than at the pump",
+			"input": { "volume_l": "30.00", "pump_total": "55.52", "paid_total": "57", "currency_decimals": 2 },
+			"expected": { "discount": "0.00", "rest": "-1.48" }
+		},
+		{
+			"id": "R7",
+			"name": "nothing to say: paid = total, with other trailing zeros",
+			"input": { "volume_l": "30.00", "pump_total": "55.500", "paid_total": "55.5", "currency_decimals": 2 },
+			"expected": { "discount": "0.00", "rest": "0.00" }
+		},
+		{
+			"id": "R8",
+			"name": "currency with 0 decimals",
+			"input": { "volume_l": "30.55", "pump_total": "5224", "coupon_per_l": "2", "paid_total": "5165", "currency_decimals": 0 },
+			"expected": { "discount": "61", "rest": "-2" }
+		}
+	],
+	"before_coupon": [
+		{
+			"id": "B1",
+			"name": "no discount: the same amount",
+			"input": { "volume_l": "40.00", "after": "72.90", "currency_decimals": 2 },
+			"expected": "72.90"
+		},
+		{
+			"id": "B2",
+			"name": "discount added (40 x 0.05 = 2.00)",
+			"input": { "volume_l": "40.00", "coupon_per_l": "0.05", "after": "72.90", "currency_decimals": 2 },
+			"expected": "74.90"
+		},
+		{
+			"id": "B3",
+			"name": "discount rounded (12.34 x 0.03 = 0.3702)",
+			"input": { "volume_l": "12.34", "coupon_per_l": "0.03", "after": "20.00", "currency_decimals": 2 },
+			"expected": "20.37"
+		},
+		{
+			"id": "B4",
+			"name": "half a cent (40.3 x 0.05 = 2.015): 70.02 would give 68.01, so it is 70.01",
+			"input": { "volume_l": "40.30", "coupon_per_l": "0.05", "after": "68.00", "currency_decimals": 2 },
+			"expected": "70.01"
+		},
+		{
+			"id": "B5",
+			"name": "half a cent (12.5 x 0.05 = 0.625)",
+			"input": { "volume_l": "12.5", "coupon_per_l": "0.05", "after": "21.87", "currency_decimals": 2 },
+			"expected": "22.49"
+		},
+		{
+			"id": "B6",
+			"name": "currency with 0 decimals, half a unit (30.5 x 3 = 91.5)",
+			"input": { "volume_l": "30.5", "coupon_per_l": "3", "after": "5000", "currency_decimals": 0 },
+			"expected": "5091"
+		},
+		{
+			"id": "B7",
+			"name": "currency with 3 decimals (10.5 x 0.0250 = 0.2625)",
+			"input": { "volume_l": "10.5", "coupon_per_l": "0.0250", "after": "6.000", "currency_decimals": 3 },
+			"expected": "6.262"
 		}
 	]
 }

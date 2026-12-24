@@ -79,8 +79,6 @@ pub enum ErrorCode {
     TooLarge,
     /// The coupon makes the calculated amount paid zero or negative.
     CouponTooLarge,
-    /// A typed amount paid above the pump total.
-    PaidAboveTotal,
     /// Currency decimals outside 0 to 3 (a programming error, not user input).
     OutOfRange,
     /// No automatic exchange rate for the stop's date; the user must type one.
@@ -95,7 +93,6 @@ impl ErrorCode {
             Self::TooManyDecimals => "too_many_decimals",
             Self::TooLarge => "too_large",
             Self::CouponTooLarge => "coupon_too_large",
-            Self::PaidAboveTotal => "paid_above_total",
             Self::OutOfRange => "out_of_range",
             Self::FxRateRequired => "fx_rate_required",
         }
@@ -183,6 +180,54 @@ pub fn paid_total_with_coupon(
     round_half_away(pump_total - discount, decimals)
 }
 
+/// The pump total that belongs to an amount after the discount, so that
+/// [`paid_total_with_coupon`] gives back exactly that amount. Where litres x coupon ends in
+/// half a unit, plain rounding would be one unit too high.
+#[must_use]
+pub fn pump_total_before_coupon(
+    after: Decimal,
+    volume_l: Decimal,
+    coupon_per_l: Option<Decimal>,
+    decimals: u32,
+) -> Decimal {
+    let Some(coupon) = coupon_per_l else {
+        return after;
+    };
+    let total = round_half_away(after + volume_l * coupon, decimals);
+    if paid_total_with_coupon(total, volume_l, coupon_per_l, decimals) == after {
+        total
+    } else {
+        total - Decimal::new(1, decimals)
+    }
+}
+
+/// Why the amount paid differs from the pump total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Savings {
+    /// What the coupon took off; zero without one.
+    pub discount: Decimal,
+    /// What else was paid less (rounding, a rebate); negative when more was paid.
+    pub rest: Decimal,
+}
+
+/// `pump_total = paid_total + discount + rest`, exactly: the discount is the pump total minus the
+/// amount calculated with the coupon ([`paid_total_with_coupon`]), so it is rounded as that one is.
+/// For display only; not stored.
+#[must_use]
+pub fn savings(
+    pump_total: Decimal,
+    volume_l: Decimal,
+    coupon_per_l: Option<Decimal>,
+    paid_total: Decimal,
+    decimals: u32,
+) -> Savings {
+    let calculated = paid_total_with_coupon(pump_total, volume_l, coupon_per_l, decimals);
+    Savings {
+        discount: round_half_away(pump_total - calculated, decimals),
+        rest: round_half_away(calculated - paid_total, decimals),
+    }
+}
+
 /// Decimals as written, without trailing zeros (`1.850` has 2).
 fn decimals_of(value: Decimal) -> u32 {
     value.normalize().scale()
@@ -254,8 +299,8 @@ pub fn validate_pricing(input: &PricingInput) -> Vec<PricingError> {
 
 /// Validates the input, then derives the missing pump value, the amount paid and the paid
 /// price per litre. Errors on derived values: `pump_total` / `pump_price_per_l` that round
-/// to zero (`not_positive`) or exceed their column (`too_large`), `coupon_too_large`,
-/// `paid_above_total`.
+/// to zero (`not_positive`) or exceed their column (`too_large`), `coupon_too_large`.
+/// A typed amount paid may be above the pump total (rounding up, a card fee).
 pub fn compute_pricing(input: &PricingInput) -> Result<Pricing, Vec<PricingError>> {
     let errors = validate_pricing(input);
     if !errors.is_empty() {
@@ -297,15 +342,7 @@ pub fn compute_pricing(input: &PricingInput) -> Result<Pricing, Vec<PricingError
             }
             paid
         }
-        PaidEntry::Typed(paid) => {
-            if paid > pump_total {
-                return Err(vec![PricingError::new(
-                    Field::PaidTotal,
-                    ErrorCode::PaidAboveTotal,
-                )]);
-            }
-            paid
-        }
+        PaidEntry::Typed(paid) => paid,
     };
 
     Ok(Pricing {

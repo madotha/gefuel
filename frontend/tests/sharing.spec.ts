@@ -354,7 +354,7 @@ test('from the list: the other person has the vehicle at once and logs a stop', 
 	await page.goto('/add');
 	const input = (name: string) => field(page, name).and(page.locator('input:not([type=radio])'));
 	await input('Liter').fill('40');
-	await input('Gesamtpreis').fill('72');
+	await input('Bezahlter Preis').fill('72');
 	await input('Kilometerstand').fill('12000');
 	await page.locator('.footer button[type=submit]').click();
 	await expect(page.locator('.footer')).toHaveCount(0);

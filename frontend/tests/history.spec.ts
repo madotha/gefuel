@@ -204,6 +204,13 @@ test('history by month: states, paging with the totals of the server, scroll pos
 		expect(await page.evaluate(() => window.scrollY)).toBeLessThan(before + 3);
 		await expect(rows(page)).toHaveCount(60);
 	}
+	// The tab of the page that is open leads to its top and leaves the list as it is.
+	if (!isDesktop(page)) {
+		expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+		await tab(page, 'Verlauf').click();
+		await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+		await expect(rows(page)).toHaveCount(60);
+	}
 	// Opened anew it starts at the top with one page.
 	await tab(page, 'Übersicht').click();
 	await tab(page, 'Verlauf').click();
@@ -253,9 +260,12 @@ test('a stop with everything set, in another currency; links to stops of other v
 		['Liter', '12.50 L'],
 		['Füllung', 'Voll getankt'],
 		['Treibstoff', 'E85'],
-		['Gesamtpreis an der Säule', /Berechnet\s*22\.49 EUR/],
+		['Preis an der Säule', /Berechnet\s*22\.49 EUR/],
 		['Literpreis an der Säule', '1.799 EUR'],
 		['Rabatt pro Liter', '0.05 EUR'],
+		// 12.5 x 0.05 = 0.625; with the amount paid, 21.87, it adds up to the total.
+		['Rabatt', /Berechnet\s*0\.62 EUR/],
+		['Bezahlter Preis', /Berechnet\s*21\.87 EUR/],
 		['Bezahlter Literpreis', /Berechnet\s*1\.750 EUR/],
 		['Wechselkurs', /Von Hand eingegeben\s*1 EUR = 0\.94 CHF/],
 		['Bezahlt in CHF', /Berechnet\s*20\.56 CHF/],
@@ -271,9 +281,15 @@ test('a stop with everything set, in another currency; links to stops of other v
 
 	// In the vehicle's currency there is no rate; what is not set has no row.
 	await page.goto(`/history/${domestic}`);
-	await expect(cell(page, 'Gesamtpreis an der Säule')).toContainText('60.00 CHF');
+	await expect(cell(page, 'Bezahlter Preis')).toContainText('60.00 CHF');
 	await expect(cell(page, 'Literpreis an der Säule')).toContainText('Berechnet');
-	for (const label of ['Wechselkurs', 'Tankstelle', 'Notiz', 'Rabatt pro Liter']) {
+	for (const label of [
+		'Wechselkurs',
+		'Tankstelle',
+		'Notiz',
+		'Rabatt pro Liter',
+		'Effektiver Preis'
+	]) {
 		await expect(cell(page, label)).toHaveCount(0);
 	}
 	// Opened directly, "Back" leads to the history.
@@ -304,7 +320,7 @@ test('a stop with everything set, in another currency; links to stops of other v
 	await expect(page.getByText('Diesen Tankstopp gibt es nicht (mehr)')).toHaveCount(0);
 	await page.unroute(`**/fuel-stops/${domestic}`);
 	await button(page, 'Erneut versuchen').click();
-	await expect(cell(page, 'Gesamtpreis an der Säule')).toContainText('60.00 CHF');
+	await expect(cell(page, 'Bezahlter Preis')).toContainText('60.00 CHF');
 });
 
 const field = (page: Page, name: string) =>

@@ -5,13 +5,62 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use gefuel_calc::{PaidEntry, PriceEntry, PricingInput, compute_pricing};
+use gefuel_calc::{
+    PaidEntry, PriceEntry, PricingInput, compute_pricing, paid_total_with_coupon,
+    pump_total_before_coupon, savings,
+};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Vectors {
     cases: Vec<Case>,
+    savings: Vec<SavingsCase>,
+    before_coupon: Vec<BeforeCouponCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BeforeCouponCase {
+    id: String,
+    name: String,
+    input: BeforeCouponInput,
+    expected: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BeforeCouponInput {
+    volume_l: String,
+    coupon_per_l: Option<String>,
+    after: String,
+    currency_decimals: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavingsCase {
+    id: String,
+    name: String,
+    input: SavingsInput,
+    expected: ExpectedSavings,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavingsInput {
+    volume_l: String,
+    pump_total: String,
+    coupon_per_l: Option<String>,
+    paid_total: String,
+    currency_decimals: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExpectedSavings {
+    discount: String,
+    rest: String,
 }
 
 #[derive(Deserialize)]
@@ -68,12 +117,64 @@ fn to_input(input: &Input) -> PricingInput {
     }
 }
 
-#[test]
-fn pricing_vectors() {
+fn vectors() -> Vectors {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/calc/pricing.json");
     let text = std::fs::read_to_string(&path).expect("read testdata/calc/pricing.json");
-    let vectors: Vectors = serde_json::from_str(&text).expect("parse pricing.json");
+    serde_json::from_str(&text).expect("parse pricing.json")
+}
+
+#[test]
+fn savings_vectors() {
+    let cases = vectors().savings;
+    assert!(cases.len() >= 8, "table R has at least 8 cases");
+    for SavingsCase {
+        id,
+        name,
+        input,
+        expected,
+    } in cases
+    {
+        let got = savings(
+            dec(&input.pump_total),
+            dec(&input.volume_l),
+            input.coupon_per_l.as_deref().map(dec),
+            dec(&input.paid_total),
+            input.currency_decimals,
+        );
+        assert_eq!(
+            (got.discount.to_string(), got.rest.to_string()),
+            (expected.discount, expected.rest),
+            "{id} ({name})"
+        );
+    }
+}
+
+#[test]
+fn before_coupon_vectors() {
+    let cases = vectors().before_coupon;
+    assert!(cases.len() >= 7, "table B has at least 7 cases");
+    for case in cases {
+        let input = case.input;
+        let (volume, after) = (dec(&input.volume_l), dec(&input.after));
+        let coupon = input.coupon_per_l.as_deref().map(dec);
+        let decimals = input.currency_decimals;
+        let total = pump_total_before_coupon(after, volume, coupon, decimals);
+        assert_eq!(
+            total.to_string(),
+            case.expected,
+            "{} ({})",
+            case.id,
+            case.name
+        );
+        let back = paid_total_with_coupon(total, volume, coupon, decimals);
+        assert_eq!(back, after, "{} ({})", case.id, case.name);
+    }
+}
+
+#[test]
+fn pricing_vectors() {
+    let vectors = vectors();
     assert!(
         vectors.cases.len() >= 11,
         "the P table has at least 11 cases"

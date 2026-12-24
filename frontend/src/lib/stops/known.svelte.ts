@@ -2,6 +2,7 @@ import { api, type FuelStop } from '#lib/api/client.ts';
 import { outbox } from '#lib/offline/outbox.svelte.ts';
 import { timelineOf, waitingStops } from '#lib/offline/provisional.ts';
 import type { Known } from './consumption.ts';
+import type { KnownTrips } from './trips.ts';
 
 /**
  * The stops around the one in the form, for its consumption while typing: from the server, never from the copy on this
@@ -25,18 +26,20 @@ export class KnownStops {
 	}
 
 	/** With the stops that wait on this device; null: not known (yet). */
-	of(vehicle: string): Known | null {
+	of(vehicle: string): (Known & KnownTrips) | null {
 		const answer = this.#answer;
 		if (answer?.vehicle !== vehicle) return null;
 		const waiting = waitingStops(
 			outbox.entries.filter((entry) => entry.vehicle === vehicle),
 			null
 		).filter(({ stop }) => !answer.stops.some(({ id }) => id === stop.id));
+		const logged = [
+			...answer.stops,
+			...waiting.filter(({ entry }) => entry.state === 'waiting').map(({ stop }) => stop)
+		];
 		return {
-			stops: [
-				...answer.stops,
-				...waiting.filter(({ entry }) => entry.state === 'waiting').map(({ stop }) => stop)
-			].map(timelineOf),
+			logged,
+			stops: logged.map(timelineOf),
 			until: answer.until,
 			unsure: waiting
 				.filter(({ entry }) => entry.state === 'refused')

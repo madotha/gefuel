@@ -18,8 +18,8 @@ pub mod pricing;
 
 pub use consumption::{
     ConsumptionStop, FlagChanges, PER_100_KM_DECIMALS, PeriodSummary, Segment, StopConsumption,
-    StopResult, flags_after_restore, per_100_km, period_summary, segments, sort_stops,
-    stop_after_gap, stop_consumptions, stop_order, stops_after_gaps,
+    StopResult, YearSummary, flags_after_restore, per_100_km, period_summary, segments, sort_stops,
+    stop_after_gap, stop_consumptions, stop_order, stops_after_gaps, year_summaries,
 };
 pub use fx::{
     EurRate, FX_RATE_DECIMALS, Fx, FxSource, MAX_RATE_AGE_DAYS, convert_to_vehicle, cross_rate,
@@ -28,6 +28,7 @@ pub use fx::{
 
 pub use odometer::{OdometerOutOfOrder, OdometerStop, check_odometer_order};
 pub use pricing::{
-    ErrorCode, Field, PaidEntry, PriceEntry, Pricing, PricingError, PricingInput, compute_pricing,
-    paid_total_with_coupon, price_per_l, round_half_away, total_from_price_per_l, validate_pricing,
+    ErrorCode, Field, PaidEntry, PriceEntry, Pricing, PricingError, PricingInput, Savings,
+    compute_pricing, paid_total_with_coupon, price_per_l, pump_total_before_coupon,
+    round_half_away, savings, total_from_price_per_l, validate_pricing,
 };

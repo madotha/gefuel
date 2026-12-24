@@ -5,7 +5,7 @@
 	import { stopHistory } from './history.svelte.ts';
 	import { selection } from './selection.svelte.ts';
 
-	/** Above the table when all loaded rows are ticked: also select what matches below them. */
+	/** Above the table or the cards when all loaded rows are ticked: also select what matches below them. */
 	interface Props {
 		vehicleId: string;
 		disabled: boolean;

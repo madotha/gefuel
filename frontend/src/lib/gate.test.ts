@@ -21,6 +21,7 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	created_at: '2026-01-01T00:00:00Z',
 	app_version: '1.2.3',
 	news_releases: [],
+	form_fields: { fuel_stop: {} },
 	source_url: 'https://github.com/madotha/gefuel',
 	...overrides
 });

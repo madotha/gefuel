@@ -159,6 +159,11 @@ export function fieldMessage(field: string, code: string): string {
 			return m.field_text_invalid();
 		case 'odometer_km:out_of_range':
 			return m.field_odometer_out_of_range();
+		case 'trip_a_km:out_of_range':
+		case 'trip_b_km:out_of_range':
+			return m.field_trip_out_of_range();
+		case 'trip_a_km:too_many_decimals':
+		case 'trip_b_km:too_many_decimals':
 		case 'odometer_km:too_many_decimals':
 			return m.field_one_decimal();
 		case 'occurred_at:required':
@@ -189,8 +194,6 @@ export function fieldMessage(field: string, code: string): string {
 			return m.field_too_large();
 		case 'coupon_too_large':
 			return m.field_coupon_too_large();
-		case 'paid_above_total':
-			return m.field_paid_above_total();
 		case 'fx_rate_required':
 			return m.field_fx_rate_required();
 		case 'too_common':

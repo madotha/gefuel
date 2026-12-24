@@ -20,7 +20,7 @@ describe('readStopFailure', () => {
 		};
 		expect(readStopFailure(failure, typed())).toEqual({
 			errors: {
-				pump_total: m.field_too_large(),
+				paid: m.field_too_large(),
 				fx_rate: m.field_fx_rate_required(),
 				note: m.field_note_too_long()
 			},

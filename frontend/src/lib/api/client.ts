@@ -68,6 +68,7 @@ export type Matching = Schemas['Matching'];
 export type StopVersion = Schemas['StopVersion'];
 export type BatchResult = Schemas['BatchResult'];
 export type MonthTotal = Schemas['MonthResponse'];
+export type VehicleYears = Schemas['YearsResponse'];
 
 /** Which stops of a vehicle: of one year, with a text in the station, the note or a tag. */
 export interface StopFilter {
@@ -324,6 +325,9 @@ export const api = {
 	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
 	/** The theme of the account: system, light or dark. */
 	setColorMode: (color_mode: ThemeMode) => request<Me>('PATCH', '/api/v1/me', { color_mode }),
+	/** Where one field of the form for a fuel stop stands from now on; null: all of them as in the standard. */
+	setStopFields: (fuel_stop: Schemas['ChangeFormFields']['fuel_stop']) =>
+		request<Me>('PATCH', '/api/v1/me', { form_fields: { fuel_stop } }),
 	/** The person closed the list of changes of this release (`X.Y.Z`); an older one than the stored one changes nothing. */
 	setNewsSeen: (news_seen: string) => request<Me>('PATCH', '/api/v1/me', { news_seen }),
 	/** No hint to install the app any more, on every device. */
@@ -380,6 +384,7 @@ export const api = {
 	/** The dashboard's numbers. `today`: the user's local date, which the server cannot know. */
 	vehicleSummary: (id: string, today: string) =>
 		request<VehicleSummary>('GET', `${vehiclePath(id)}/summary?today=${today}`),
+	vehicleYears: (id: string) => request<VehicleYears>('GET', `${vehiclePath(id)}/years`),
 	/** With an ID made by the app, sending it again never creates a second stop. */
 	createFuelStop: (vehicle: string, body: CreateFuelStop) =>
 		request<FuelStop>(

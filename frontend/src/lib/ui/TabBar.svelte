@@ -12,7 +12,7 @@
 </script>
 
 <script lang="ts">
-	import { follow } from '#lib/motion/index.ts';
+	import { follow, toTop } from '#lib/motion/index.ts';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -26,6 +26,17 @@
 
 	let { label, tabs, add }: Props = $props();
 
+	/**
+	 * The tab of the very page that is open leads to its top. As a navigation it would open the page anew, and the history would lose what it
+	 * has loaded.
+	 */
+	function again(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+		const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+		if (modified || event.button !== 0 || event.currentTarget.href !== location.href) return;
+		event.preventDefault();
+		toTop();
+	}
+
 	let marker: HTMLElement;
 	let glideTo: ReturnType<typeof follow>;
 	$effect(() => {
@@ -37,7 +48,7 @@
 
 {#snippet tab(item: Tab)}
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
-	<a class="tab" href={item.href} aria-current={item.current}>
+	<a class="tab" href={item.href} aria-current={item.current} onclick={again}>
 		<span class="capsule">
 			<Icon name={item.icon} weight={2.3} />
 			<span class="label">{item.label}</span>

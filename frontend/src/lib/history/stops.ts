@@ -1,6 +1,9 @@
 import type { FuelStop, MonthTotal } from '#lib/api/client.ts';
+import { dec, formatDecimal, isPositive, paidTotalWithCoupon, savings } from '#lib/calc/index.ts';
+import { currencyDecimals } from '#lib/currency.ts';
 import { regionLocale } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { roundingOf } from '#lib/stops/prices.ts';
 
 /** How a fuel stop is shown in the history and on its page: texts and grouping, no calculation. */
 
@@ -94,6 +97,44 @@ export function noConsumption(stop: FuelStop): { short: string; text: string } |
 	}
 	if (stop.missed_previous) return { short: m.detail_missed(), text: m.detail_why_missed() };
 	return { short: m.detail_not_measurable(), text: m.detail_why_not_measurable() };
+}
+
+/**
+ * What lies between the price at the pump and the price paid, in the stop's currency: the discount, and the effective price
+ * with the rounding when something else was paid.
+ */
+export function priceSteps(
+	stop: Pick<FuelStop, 'pump_total' | 'volume_l' | 'coupon_per_l' | 'paid_total' | 'currency'>
+): { label: string; hint: string; amount: string }[] {
+	const decimals = currencyDecimals(stop.currency);
+	const pumpTotal = dec(stop.pump_total);
+	const paid = dec(stop.paid_total);
+	const coupon = stop.coupon_per_l ? dec(stop.coupon_per_l) : null;
+	const { discount } = savings(pumpTotal, dec(stop.volume_l), coupon, paid, decimals);
+	const effective = formatDecimal(
+		paidTotalWithCoupon(pumpTotal, dec(stop.volume_l), coupon, decimals)
+	);
+	const calculated = m.detail_calculated();
+	const steps = isPositive(discount)
+		? [
+				{
+					label: m.detail_discount(),
+					hint: calculated,
+					amount: formatExact(formatDecimal(discount))
+				}
+			]
+		: [];
+	const rounding = roundingOf(stop.paid_total, effective, stop.currency);
+	if (rounding === null) return steps;
+	return [
+		...steps,
+		{ label: m.stop_effective(), hint: calculated, amount: formatExact(effective) },
+		{
+			label: rounding.small ? m.detail_rounding() : m.detail_difference(),
+			hint: rounding.more ? m.detail_more_paid() : m.detail_less_paid(),
+			amount: rounding.amount
+		}
+	];
 }
 
 /** The consumption, or why there is none, for the pill in a row. */

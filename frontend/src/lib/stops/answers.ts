@@ -116,6 +116,14 @@ export function warningText(warning: StopWarning): string {
 			return m.stop_warn_same();
 		case 'consumption':
 			return m.stop_warn_consumption({ value: formatDecimals(warning.value, 1) });
+		case 'paid': {
+			const decimals = currencyDecimals(warning.currency);
+			return m.stop_warn_paid({
+				paid: formatDecimals(warning.paid, decimals),
+				effective: formatDecimals(warning.effective, decimals),
+				currency: warning.currency
+			});
+		}
 	}
 }
 

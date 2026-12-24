@@ -65,14 +65,16 @@
 {/snippet}
 
 {#if beside}
-	<div class="hero halves">
-		{#if href !== undefined}
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
-			<a class={['half', size]} {href}>{@render content()}</a>
-		{:else}
-			<div class={['half', size]}>{@render content()}</div>
-		{/if}
-		{@render beside()}
+	<div class="room">
+		<div class="hero halves">
+			{#if href !== undefined}
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
+				<a class={['half', size]} {href}>{@render content()}</a>
+			{:else}
+				<div class={['half', size]}>{@render content()}</div>
+			{/if}
+			{@render beside()}
+		</div>
 	</div>
 {:else if href !== undefined}
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
@@ -165,14 +167,21 @@
 		letter-spacing: 0;
 		color: var(--on-hero-secondary);
 	}
-	/* The wide card of the desktop. */
+	/* The wide card of the desktop. A sheet beside the page takes room from it: the value follows the card, not the window. */
+	.room {
+		container-type: inline-size;
+	}
 	.halves {
-		--big: 6.5rem;
+		--gap: 1.75rem;
+		--pad: 1.75rem;
+		--largest: 6.5rem;
+		/* Half of the card without the unit, for up to six characters ("123.45" is 3.1 times as wide as high). */
+		--big: min(var(--largest), calc(((100cqi - 2 * var(--pad) - var(--gap)) / 2 - 3.5rem) / 3.2));
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		align-items: center;
-		gap: 1.75rem;
-		padding: 1.5rem 1.75rem;
+		gap: var(--gap);
+		padding: 1.5rem var(--pad);
 	}
 	.half {
 		display: flex;
@@ -222,9 +231,10 @@
 	}
 	@media (max-width: 1279.98px) {
 		.halves {
-			--big: 5.25rem;
-			gap: 1.125rem;
-			padding: 1.25rem 1.375rem;
+			--gap: 1.125rem;
+			--pad: 1.375rem;
+			--largest: 5.25rem;
+			padding-block: 1.25rem;
 		}
 		.half .stats {
 			gap: var(--space-2) 0.875rem;

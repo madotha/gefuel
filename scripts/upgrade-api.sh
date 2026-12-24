@@ -101,6 +101,26 @@ case "$mode" in
         has "fuel stop kept" '"paid_total":"80.00"'
       fi
     fi
+    # More paid than at the pump, and the trip meter (0.7.0): the new release stores such a stop, the previous one has to read
+    # it, and changes it without knowing the trip meter. `./dev upgrade-check` looks for that value afterwards.
+    if [ -s "$state/vehicle.id" ]; then
+      above="$(get vehicle.id)/fuel-stops/0195f000-0000-7000-8000-000000000001"
+      if [ -e "$state/above" ]; then
+        expect "the previous release changes that stop" 200 user PUT "/vehicles/$above" \
+          '{"version":1,"occurred_at":"2026-03-10T08:00:00+01:00","odometer_km":"11000","is_full":true,"missed_previous":false,"volume_l":"40","price_entry":"total","pump_total":"81.5","paid_entry":"typed","paid_total":"81.5","currency":"CHF","note":"changed"}' || true
+      else
+        : > "$state/above"
+        expect "a stop with more paid than at the pump is stored" 201 user POST "/vehicles/$(get vehicle.id)/fuel-stops" \
+          '{"id":"0195f000-0000-7000-8000-000000000001","occurred_at":"2026-03-10T08:00:00+01:00","odometer_km":"11000","trip_a_km":"1000.4","volume_l":"40","price_entry":"total","pump_total":"80","paid_entry":"typed","paid_total":"81.5"}' || true
+        expect "a choice of fields is stored" 200 user PATCH /me '{"form_fields":{"fuel_stop":{"trip_a":"form"}}}' || true
+      fi
+      if expect "that stop can be read" 200 user GET "/vehicles/$above"; then
+        has "with the amount paid as typed" '"paid_total":"81.50"'
+        has "and its consumption" '"l_per_100km":"8.00"'
+      fi
+      expect "the vehicle's numbers with it" 200 user GET "/vehicles/$(get vehicle.id)/summary?today=2026-03-10" || true
+      has "count what was paid" '"paid_total":"161.50"'
+    fi
     # The new release gives the vehicle a kind the previous one does not know; then that one edits it.
     if [ -s "$state/vehicle.id" ] && expect "the vehicle is there" 200 user GET "/vehicles/$(get vehicle.id)"; then
       has "its type is one 0.2.0 knows" '"vehicle_type":"car"'

@@ -13,6 +13,7 @@ describe('navigation of the app shell', () => {
 			'/vehicles/0190f5d4',
 			'/settings',
 			'/settings/export',
+			'/settings/fields',
 			'/prices',
 			'/about',
 			'/install',
@@ -53,6 +54,7 @@ describe('navigation of the app shell', () => {
 			'/prices',
 			'/settings',
 			'/settings/export',
+			'/settings/fields',
 			'/install',
 			'/about'
 		])

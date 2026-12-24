@@ -152,9 +152,13 @@ test('only the keyboard: tick, a range, the bar, delete, undo, and Escape', asyn
 	await expect(bar(page)).toContainText('3 ausgewählt');
 	await page.setViewportSize({ width: 1099, height: 860 });
 	await expect(page.locator('table')).toHaveCount(0);
-	await expect(bar(page)).toHaveCount(0);
-	await page.setViewportSize(WIDE);
+	await expect(button(page, 'Fertig')).toBeVisible();
 	await expect(bar(page)).toContainText('3 ausgewählt');
+	await page.setViewportSize(WIDE);
+	await expect(rows(page)).toHaveCount(COUNT);
+	await expect(bar(page)).toContainText('3 ausgewählt');
+	// The phone's mode was a step in the browser's history; none is left over.
+	expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('selecting');
 
 	// One tab stop for the bar, the arrows inside.
 	await rows(page).nth(2).focus();

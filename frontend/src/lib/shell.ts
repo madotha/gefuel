@@ -7,6 +7,7 @@ const parents: Record<string, TabPath> = {
 	'/vehicles': '/more',
 	'/settings': '/more',
 	'/settings/export': '/more',
+	'/settings/fields': '/more',
 	'/prices': '/more',
 	'/about': '/more',
 	'/install': '/more',
@@ -38,9 +39,16 @@ export function hasNavigation(path: string, signedIn: boolean, desktop = false):
 
 /** The pages that are sections of "More" on the desktop: its list stands beside them, and "More" opens on the vehicles. */
 export const isSection = (path: string): boolean =>
-	['/more', '/vehicles', '/prices', '/settings', '/settings/export', '/install', '/about'].includes(
-		path
-	);
+	[
+		'/more',
+		'/vehicles',
+		'/prices',
+		'/settings',
+		'/settings/fields',
+		'/settings/export',
+		'/install',
+		'/about'
+	].includes(path);
 
 /** `aria-current` of a tab: `page` on the tab itself, `true` on a page below it. */
 export function currentTab(tab: TabPath, path: string): 'page' | 'true' | undefined {

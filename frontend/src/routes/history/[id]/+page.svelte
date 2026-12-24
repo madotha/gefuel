@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
+		api,
 		failureOf,
 		redirectFor,
 		type Failure,
@@ -13,6 +14,7 @@
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { batch } from '#lib/history/batch.svelte.ts';
 	import { selection } from '#lib/history/selection.svelte.ts';
+	import { markBody } from '#lib/history/edit.ts';
 	import { findStop, type FoundStop } from '#lib/history/find.ts';
 	import GapSheet from '#lib/history/GapSheet.svelte';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
@@ -210,13 +212,18 @@
 				else sheet?.focusTitle();
 				return;
 			}
-			const heading = document.querySelector<HTMLElement>('main h1');
-			if (!heading) return;
-			heading.tabIndex = -1;
-			heading.focus({ preventScroll: true });
+			focusTitle();
 			window.scrollTo(0, 0);
 		});
 	});
+
+	function focusTitle() {
+		if (desktop.current) return sheet?.focusTitle();
+		const heading = document.querySelector<HTMLElement>('main h1');
+		if (!heading) return;
+		heading.tabIndex = -1;
+		heading.focus({ preventScroll: true });
+	}
 
 	const keep = (stop: FuelStop) => {
 		if (found) found = { ...found, stop };
@@ -260,6 +267,54 @@
 		await closeForm();
 		found = null;
 		void reloadStops();
+	}
+
+	// ---- "A stop before this one is missing": one tap on the quiet line of the page, with a way back ----
+
+	let marking = $state(false);
+
+	async function mark(on: string, stop: FuelStop, missed: boolean) {
+		if (marking || deleting) return;
+		const body = markBody(stop, vehicle?.currency ?? stop.currency, missed);
+		// The form says what is wrong with it.
+		if (body === null) {
+			pushState('', { stop: 'edit' });
+			return;
+		}
+		marking = true;
+		message = '';
+		const here = () => found?.stop.id === stop.id;
+		try {
+			const answer = await api.updateFuelStop(on, stop.id, body);
+			if (here()) {
+				keep(answer);
+				await tick();
+				// The button went with its question.
+				if (document.activeElement === document.body) focusTitle();
+			}
+			selection.see(answer);
+			toast.show({
+				text: missed ? m.stop_trip_marked() : m.detail_mark_undone(),
+				action: missed ? { label: m.action_undo(), run: () => mark(on, answer, false) } : undefined,
+				ms: 10_000
+			});
+			void reloadStops();
+		} catch (caught) {
+			const problem = failureOf(caught);
+			const target = redirectFor(problem);
+			if (target) {
+				await goto(resolve(target), { invalidateAll: true });
+				return;
+			}
+			const code = problem.kind === 'problem' ? problem.code : '';
+			const text = code === 'forbidden' ? m.detail_no_access() : failureMessage(problem);
+			if (here()) message = text;
+			else toast.show({ text, ms: 12_000 });
+			// Changed, deleted or no longer shared meanwhile: show what there is now.
+			if (problem.kind === 'problem') void refreshAll();
+		} finally {
+			marking = false;
+		}
 	}
 
 	// ---- Deleting: at once, with a way back in the history. Only a gap in the consumption asks first ----
@@ -467,7 +522,16 @@
 					oncancel={desktop.current ? back : undefined}
 				/>
 			{:else if found && vehicle}
-				<StopDetails stop={found.stop} {vehicle} />
+				<StopDetails
+					stop={found.stop}
+					{vehicle}
+					busy={marking}
+					onmark={writable
+						? () => {
+								if (found) void mark(found.vehicle, found.stop, true);
+							}
+						: undefined}
+				/>
 				{#if writable}
 					{#if message}<Notice>{message}</Notice>{/if}
 					<div class="end">

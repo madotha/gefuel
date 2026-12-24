@@ -99,6 +99,8 @@ fn edit_of(stop: &Value) -> Value {
         "version",
         "occurred_at",
         "odometer_km",
+        "trip_a_km",
+        "trip_b_km",
         "is_full",
         "missed_previous",
         "volume_l",
@@ -255,6 +257,7 @@ async fn a_stop_is_stored_and_answered_as_entered(pool: PgPool) {
     let reply = s
         .create(&json!({
             "id": id, "occurred_at": "2026-03-08T00:30:00+02:00", "odometer_km": "12345.60",
+            "trip_a_km": "512.40", "trip_b_km": "0",
             "is_full": false, "missed_previous": true, "volume_l": "40.300",
             "price_entry": "total", "pump_total": "70.0", "coupon_per_l": "0.0500",
             "fuel_type": "other", "fuel_type_other": " E85 ", "station_name": " Main Street ",
@@ -271,7 +274,7 @@ async fn a_stop_is_stored_and_answered_as_entered(pool: PgPool) {
         answer,
         json!({
             "id": id, "occurred_at": "2026-03-08T00:30:00+02:00", "local_date": "2026-03-08",
-            "odometer_km": "12345.6", "is_full": false, "missed_previous": true,
+            "odometer_km": "12345.6", "trip_a_km": "512.4", "trip_b_km": "0", "is_full": false, "missed_previous": true,
             "volume_l": "40.3", "price_entry": "total", "pump_total": "70.00",
             "pump_price_per_l": "1.737", "coupon_per_l": "0.05", "paid_entry": "calculated",
             "paid_total": "67.99", "paid_price_per_l": "1.687", "currency": "CHF",
@@ -1454,6 +1457,131 @@ async fn a_currency_change_waits_for_a_stop_being_saved(pool: PgPool) {
     assert_eq!(reply.code(), "currency_locked");
 }
 
+/// Rounded up in cash, or a card fee: more paid than at the pump is stored as typed.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_amount_paid_may_be_above_the_total(pool: PgPool) {
+    let s = setup(pool).await;
+    s.created(&stop(1, json!("10000"))).await;
+    let id = Uuid::now_v7();
+    let body = with(
+        stop(8, json!("10500")),
+        &json!({ "id": id, "paid_entry": "typed", "paid_total": "81.50" }),
+    );
+    let reply = s.create(&body).await;
+    reply.assert(StatusCode::CREATED);
+    for (field, value) in [
+        ("pump_total", "80.00"),
+        ("pump_price_per_l", "2.000"),
+        ("paid_total", "81.50"),
+        ("paid_price_per_l", "2.038"),
+        ("paid_total_vehicle", "81.50"),
+    ] {
+        assert_eq!(reply.json[field], value, "{field}");
+    }
+    // Litres and kilometres only: 40 L on 500 km.
+    assert_eq!(reply.json["consumption"]["l_per_100km"], "8.00");
+    let repeat = s.create(&body).await;
+    repeat.assert(StatusCode::OK);
+    assert_eq!(repeat.json, reply.json);
+
+    // An edit of something else keeps it, and one can raise it.
+    let edited = with(edit_of(&reply.json), &json!({ "note": "card fee" }));
+    let reply = s.put(&json!(id), &edited).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["paid_total"], "81.50");
+    let edited = with(edit_of(&reply.json), &json!({ "paid_total": "82" }));
+    let reply = s.put(&json!(id), &edited).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["paid_total"], "82.00");
+
+    // Money counts what was paid, price per litre the pump's.
+    let path = format!("/api/v1/vehicles/{}/summary?today=2026-03-08", s.vehicle);
+    let summary = get_as(&path, &s.token).send(&s.app).await;
+    summary.assert(StatusCode::OK);
+    assert_eq!(summary.json["last_30_days"]["paid_total"], "162.00");
+    assert_eq!(summary.json["averages"]["cost_per_100km"], "16.40");
+    for price in summary.json["recent_prices"].as_array().unwrap() {
+        assert_eq!(price["price_per_l"], "2.000");
+    }
+}
+
+/// Trip meters: an app of 0.6.1 does not know them and must neither delete them nor lose its
+/// repeats.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn trip_meters_survive_an_app_that_does_not_know_them(pool: PgPool) {
+    let s = setup(pool).await;
+    let body = with(
+        stop(8, json!("10000")),
+        &json!({ "id": Uuid::now_v7(), "trip_a_km": "661.6", "trip_b_km": "1323.9" }),
+    );
+    let first = s.created(&body).await;
+    let same = with(body.clone(), &json!({ "trip_a_km": "661.60" }));
+    s.create(&same).await.assert(StatusCode::OK);
+    for other in ["661.7", "0"] {
+        let reply = s
+            .create(&with(body.clone(), &json!({ "trip_a_km": other })))
+            .await;
+        assert_eq!(reply.code(), "stop_exists");
+    }
+
+    // An edit without the fields: they stay. `null` empties one and says nothing of the other.
+    let mut old = with(edit_of(&first), &json!({ "note": "from 0.6.1" }));
+    for field in ["trip_a_km", "trip_b_km"] {
+        old.as_object_mut().unwrap().remove(field);
+    }
+    let reply = s.put(&first["id"], &old).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["note"], "from 0.6.1");
+    assert_eq!(reply.json["trip_a_km"], "661.6");
+    let emptied = with(old, &json!({ "version": 2, "trip_a_km": null }));
+    let reply = s.put(&first["id"], &emptied).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["trip_a_km"], Value::Null);
+    assert_eq!(reply.json["trip_b_km"], "1323.9");
+    let changed: Value = sqlx::query_scalar::<_, String>(
+        "SELECT detail::text FROM audit_log WHERE action = 'fuel_stop_updated' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&s.pool)
+    .await
+    .unwrap()
+    .parse()
+    .unwrap();
+    assert_eq!(changed["fields"], json!(["trip_a_km"]), "{changed}");
+
+    // The hash 0.6.1 stored for this very request: without trips nothing new is in it.
+    let plain = with(
+        stop(9, json!("10500")),
+        &json!({ "id": Uuid::now_v7(), "note": "n", "tags": ["a"] }),
+    );
+    let stored = s.created(&plain).await;
+    let hash: String =
+        sqlx::query_scalar("SELECT encode(create_hash, 'hex') FROM fuel_stops WHERE id = $1::uuid")
+            .bind(stored["id"].as_str().unwrap())
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        hash,
+        "304747448480dff43868b0eb4bd7bc1af30fd46a8956fadd7b03898afd726c29"
+    );
+
+    for (km, code) in [
+        ("1000000", "out_of_range"),
+        ("-1", "out_of_range"),
+        ("1.25", "too_many_decimals"),
+        ("x", "invalid"),
+    ] {
+        let reply = s
+            .create(&with(
+                stop(10, json!("11000")),
+                &json!({ "trip_a_km": km, "trip_b_km": "999999.9" }),
+            ))
+            .await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(field_codes(&reply), one("trip_a_km", code));
+    }
+}
+
 /// The last line of defence: what the app must never write.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn the_database_refuses_impossible_stops(pool: PgPool) {
@@ -1467,9 +1595,11 @@ async fn the_database_refuses_impossible_stops(pool: PgPool) {
         "local_date = local_date + 1",
         "utc_offset_minutes = 900",
         "odometer_km = -1",
+        "trip_a_km = -1",
+        "trip_b_km = -0.1",
         "volume_l = 0",
         "price_entry = 'both'",
-        "paid_total = pump_total + 1",
+        "paid_total = pump_total + 1", // calculated; a typed one may be above
         "coupon_per_l = NULL",
         "paid_entry = 'guessed'",
         "currency = 'chf'",

@@ -277,6 +277,40 @@ for (const [locale, texts] of Object.entries({
 				await expect(tile(page, 'Cost of the last 30 days')).toBeVisible();
 				await expect(page.getByText('last 6 fuel stops in CZK', { exact: true })).toBeVisible();
 			}
+			if (isDesktop(page) && locale === 'de-CH') {
+				// The form beside the page takes room from the card: the amount gets smaller and stays clear of the chart.
+				await page.goto('/add');
+				await expect(page.getByRole('dialog')).toBeVisible();
+				for (const width of [1280, 1100]) {
+					await page.setViewportSize({ width, height: 800 });
+					// The longest amounts of every size; what is measured is the space, not the numbers.
+					for (const [size, amount] of [
+						['small', "12'150.50"],
+						['middle', "1'234.56"],
+						['big', '123.45']
+					]) {
+						const free = await hero(page).evaluate(
+							(card, [size, amount]) => {
+								const half = card.closest('.halves')?.querySelector('.half');
+								const value = half?.querySelector('.value');
+								if (!half || !value) return null;
+								half.classList.remove('small', 'middle', 'big');
+								half.classList.add(size);
+								value.textContent = amount;
+								const unit = half.querySelector('.unit')?.getBoundingClientRect().right ?? Infinity;
+								return (half.nextElementSibling?.getBoundingClientRect().left ?? 0) - unit;
+							},
+							[size, amount]
+						);
+						expect(free, `room beside ${amount} at ${width}`).toBeGreaterThan(0);
+					}
+				}
+				// The form would still be there after loading the page again.
+				await page.keyboard.press('Escape');
+				await expect(page.getByRole('dialog')).toHaveCount(0);
+				await page.goto('/');
+				await expect(hero(page)).toContainText(texts.amount);
+			}
 			for (const [width, height, text] of [
 				[320, 568, '100%'],
 				[375, 667, '100%'],

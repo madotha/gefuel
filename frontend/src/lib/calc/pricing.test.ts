@@ -2,8 +2,15 @@
 // file (backend/crates/calc/tests/pricing_vectors.rs).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { dec, formatDecimal } from './decimal.ts';
-import { type PaidEntry, type PriceEntry, computePricing, paidTotalWithCoupon } from './pricing.ts';
+import { compare, dec, formatDecimal } from './decimal.ts';
+import {
+	type PaidEntry,
+	type PriceEntry,
+	computePricing,
+	paidTotalWithCoupon,
+	pumpTotalBeforeCoupon,
+	savings
+} from './pricing.ts';
 
 interface Case {
 	id: string;
@@ -22,9 +29,30 @@ interface Case {
 	errors?: { field: string; code: string }[];
 }
 
-const vectors: { cases: Case[] } = JSON.parse(
-	readFileSync(new URL('../../../../testdata/calc/pricing.json', import.meta.url), 'utf8')
-);
+interface SavingsCase {
+	id: string;
+	name: string;
+	input: {
+		volume_l: string;
+		pump_total: string;
+		coupon_per_l?: string;
+		paid_total: string;
+		currency_decimals: number;
+	};
+	expected: { discount: string; rest: string };
+}
+
+interface BeforeCouponCase {
+	id: string;
+	name: string;
+	input: { volume_l: string; coupon_per_l?: string; after: string; currency_decimals: number };
+	expected: string;
+}
+
+const vectors: { cases: Case[]; savings: SavingsCase[]; before_coupon: BeforeCouponCase[] } =
+	JSON.parse(
+		readFileSync(new URL('../../../../testdata/calc/pricing.json', import.meta.url), 'utf8')
+	);
 
 function run({ input }: Case) {
 	const price: PriceEntry =
@@ -63,6 +91,47 @@ describe('pricing vectors (testdata/calc/pricing.json)', () => {
 		it(`${vector.id}: ${vector.name}`, () => {
 			const want = vector.expected ? { expected: vector.expected } : { errors: vector.errors };
 			expect(run(vector)).toEqual(want);
+		});
+	}
+});
+
+describe('savings vectors (testdata/calc/pricing.json)', () => {
+	it('has at least the 8 cases of table R', () => {
+		expect(vectors.savings.length).toBeGreaterThanOrEqual(8);
+	});
+
+	for (const { id, name, input, expected } of vectors.savings) {
+		it(`${id}: ${name}`, () => {
+			const { discount, rest } = savings(
+				dec(input.pump_total),
+				dec(input.volume_l),
+				input.coupon_per_l === undefined ? null : dec(input.coupon_per_l),
+				dec(input.paid_total),
+				input.currency_decimals
+			);
+			expect({ discount: formatDecimal(discount), rest: formatDecimal(rest) }).toEqual(expected);
+		});
+	}
+});
+
+describe('pump total before the coupon (testdata/calc/pricing.json)', () => {
+	it('has at least the 7 cases of table B', () => {
+		expect(vectors.before_coupon.length).toBeGreaterThanOrEqual(7);
+	});
+
+	for (const { id, name, input, expected } of vectors.before_coupon) {
+		it(`${id}: ${name}`, () => {
+			const volume = dec(input.volume_l);
+			const coupon = input.coupon_per_l === undefined ? null : dec(input.coupon_per_l);
+			const total = pumpTotalBeforeCoupon(
+				dec(input.after),
+				volume,
+				coupon,
+				input.currency_decimals
+			);
+			expect(formatDecimal(total)).toBe(expected);
+			const back = paidTotalWithCoupon(total, volume, coupon, input.currency_decimals);
+			expect(compare(back, dec(input.after))).toBe(0);
 		});
 	}
 });

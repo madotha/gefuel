@@ -3,14 +3,17 @@
 	import { currencyDecimals } from '#lib/currency.ts';
 	import { formatDecimals, regionLocale } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Icon } from '#lib/ui/index.ts';
+	import { desktop, Icon } from '#lib/ui/index.ts';
 	import { batch } from './batch.svelte.ts';
 	import { progressText } from './report.ts';
 	import { selection } from './selection.svelte.ts';
 	import { sumsOf } from './selection.ts';
 	import { formatLitres } from './stops.ts';
 
-	/** What is ticked in the table, and what can be done with it. A toolbar: one tab stop, the arrow keys inside. */
+	/**
+	 * What is ticked, and what can be done with it. A toolbar: one tab stop, the arrow keys inside. On the desktop it lies
+	 * over the page and ends the selection; on the phone it takes the place of the tab bar, and "Done" is at the top.
+	 */
 	interface Props {
 		/** The vehicle's. */
 		currency: string;
@@ -21,9 +24,22 @@
 		oncsv: () => void;
 		ondelete: () => void;
 		onend: () => void;
+		/** The bar itself, for its movement. */
+		box?: HTMLElement;
 	}
 
-	let { currency, writable, offline, onstation, oncsv, ondelete, onend }: Props = $props();
+	let {
+		currency,
+		writable,
+		offline,
+		onstation,
+		oncsv,
+		ondelete,
+		onend,
+		box = $bindable()
+	}: Props = $props();
+
+	const phone = $derived(!desktop.current);
 
 	const sums = $derived(sumsOf(selection.stops, currency));
 	const count = $derived(String(sums.count));
@@ -49,29 +65,30 @@
 	/** The button that Tab reaches. */
 	let at = $state(0);
 	const buttons = () => [...(toolbar?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
-	const actions = $derived([
-		...(writable && !offline
-			? [
-					{ icon: 'pin', text: m.select_station({ count }), run: onstation } as const,
-					{
-						icon: 'share',
-						text: m.select_csv({ count }),
-						run: oncsv
-					} as const,
-					{ icon: 'trash', text: m.select_delete({ count }), run: ondelete } as const
-				]
-			: offline
-				? []
-				: [
-						{
-							icon: 'share',
-							text: m.select_csv({ count }),
-							run: oncsv
-						} as const
-					]),
-		{ icon: 'close', text: m.select_end(), run: onend } as const
-	]);
-	const reached = $derived(Math.min(at, actions.length - 1));
+	// The phone has the number right above the buttons, and no room for it on them.
+	const actions = $derived.by(() => {
+		const station = {
+			icon: 'pin',
+			text: phone ? m.station_set_title() : m.select_station({ count }),
+			run: onstation
+		} as const;
+		const csv = {
+			icon: 'share',
+			text: phone ? m.select_export() : m.select_csv({ count }),
+			run: oncsv
+		} as const;
+		const remove = {
+			icon: 'trash',
+			text: phone ? m.select_remove() : m.select_delete({ count }),
+			run: ondelete
+		} as const;
+		const end = { icon: 'close', text: m.select_end(), run: onend } as const;
+		return [
+			...(offline || sums.count === 0 ? [] : writable ? [station, csv, remove] : [csv]),
+			...(phone ? [] : [end])
+		];
+	});
+	const reached = $derived(Math.max(0, Math.min(at, actions.length - 1)));
 
 	function keys(event: KeyboardEvent) {
 		if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -102,43 +119,49 @@
 	}
 </script>
 
-<div class="glass glass-footer bar" {@attach room}>
-	<div class="sums">
-		<p class="count">{m.select_count({ count })}</p>
-		<p class="text">{text}</p>
-	</div>
-	{#if offline || !writable}
+<div class={['glass glass-footer bar', { phone }]} bind:this={box} {@attach room}>
+	{#if sums.count > 0}
+		<div class="sums">
+			<p class="count">{m.select_count({ count })}</p>
+			<p class="text">{text}</p>
+		</div>
+	{:else if !offline}
+		<p class="count">{m.select_tap()}</p>
+	{/if}
+	{#if offline || (!writable && sums.count > 0)}
 		<p class="reason" id="selection-reason">
 			<Icon name={offline ? 'cloud-off' : 'lock'} size={18} weight={2.2} />
 			<span>{offline ? m.select_no_connection() : m.select_read_only()}</span>
 		</p>
 	{/if}
-	<!-- The keys are for the buttons inside, one of which always has the focus. -->
-	<!-- svelte-ignore a11y_interactive_supports_focus -->
-	<div
-		class="buttons"
-		role="toolbar"
-		aria-label={m.select_bar()}
-		aria-describedby={offline || !writable ? 'selection-reason' : undefined}
-		bind:this={toolbar}
-		onkeydown={keys}
-	>
-		{#each actions as { icon, text: name, run }, index (icon)}
-			<button
-				type="button"
-				tabindex={index === reached ? 0 : -1}
-				aria-disabled={busy}
-				onfocus={() => (at = index)}
-				onclick={() => {
-					if (!busy) run();
-				}}
-			>
-				<Icon name={icon} size={20} weight={2.2} />
-				<span class={{ 'visually-hidden': icon === 'close' }}>{name}</span>
-				{#if icon === 'close'}<kbd aria-hidden="true">Esc</kbd>{/if}
-			</button>
-		{/each}
-	</div>
+	{#if actions.length > 0}
+		<!-- The keys are for the buttons inside, one of which always has the focus. -->
+		<!-- svelte-ignore a11y_interactive_supports_focus -->
+		<div
+			class="buttons"
+			role="toolbar"
+			aria-label={m.select_bar()}
+			aria-describedby={offline || !writable ? 'selection-reason' : undefined}
+			bind:this={toolbar}
+			onkeydown={keys}
+		>
+			{#each actions as { icon, text: name, run }, index (icon)}
+				<button
+					type="button"
+					tabindex={index === reached ? 0 : -1}
+					aria-disabled={busy}
+					onfocus={() => (at = index)}
+					onclick={() => {
+						if (!busy) run();
+					}}
+				>
+					<Icon name={icon} size={20} weight={2.2} />
+					<span class={{ 'visually-hidden': icon === 'close' }}>{name}</span>
+					{#if icon === 'close'}<kbd aria-hidden="true">Esc</kbd>{/if}
+				</button>
+			{/each}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -216,6 +239,59 @@
 		background: var(--hero-slot);
 		font: inherit;
 		font-size: var(--text-caption);
+	}
+	/* In place of the tab bar: to the window's edges, and the actions share one line. */
+	.phone {
+		inset: auto 0 0;
+		z-index: 10;
+		flex-direction: column;
+		flex-wrap: nowrap;
+		align-items: stretch;
+		max-width: none;
+		padding: var(--space-3) max(var(--space-4), var(--safe-right))
+			max(var(--space-3), var(--safe-bottom)) max(var(--space-4), var(--safe-left));
+		border-width: 1px 0 0;
+		border-radius: var(--radius-tabbar) var(--radius-tabbar) 0 0;
+	}
+	.phone > * {
+		width: 100%;
+		max-width: var(--content-max);
+		margin-inline: auto;
+	}
+	.phone .sums {
+		flex: none;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 var(--space-3);
+	}
+	.phone > .count {
+		padding-block: var(--space-3);
+		text-align: center;
+	}
+	.phone .buttons {
+		flex-wrap: nowrap;
+	}
+	.phone button {
+		flex: 1 1 0;
+		flex-direction: column;
+		justify-content: center;
+		gap: 0.125rem;
+		padding: var(--space-1);
+		font-size: var(--text-footnote);
+		line-height: 1.2;
+		-webkit-tap-highlight-color: transparent;
+	}
+	/* Very large text on a narrow phone: the icons stay, the names are for screen readers (as in the tab bar). */
+	@container (max-width: 17rem) {
+		.phone button span {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
 	}
 	/* Beside a sheet in a narrow window all buttons stay on one line. */
 	@container (max-width: 40rem) {

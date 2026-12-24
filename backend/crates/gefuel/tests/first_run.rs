@@ -637,3 +637,52 @@ async fn the_install_hint_closes_once_and_for_good(pool: PgPool) {
     let me = get_as("/api/v1/me", &token).send(&app).await;
     assert_eq!(me.json["install_hint_closed_at"], Value::Null);
 }
+
+/// Where the fields of the form stand: a choice of this account, one field at a time.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_fields_of_the_form_are_the_users_choice(pool: PgPool) {
+    create_user(&pool, "driver", "correct horse battery", NewUser::default()).await;
+    create_user(&pool, "other", "correct horse battery", NewUser::default()).await;
+    let app = app(pool);
+    let token = login(&app, "driver", "correct horse battery").await;
+    let me = get_as("/api/v1/me", &token).send(&app).await;
+    assert_eq!(me.json["form_fields"], json!({ "fuel_stop": {} }));
+
+    let patch = |places: Value| {
+        call(Method::PATCH, "/api/v1/me")
+            .token(&token)
+            .json(&json!({ "form_fields": { "fuel_stop": places } }))
+            .send(&app)
+    };
+    patch(json!({ "trip_a": "form", "from_the_future": "form" }))
+        .await
+        .assert(StatusCode::OK);
+    let both = patch(json!({ "note": "hidden" })).await;
+    let chosen = json!({ "fuel_stop": { "trip_a": "form", "note": "hidden" } });
+    assert_eq!(both.json["form_fields"], chosen);
+
+    // Refused as a whole, with every other field of the request.
+    let refused = call(Method::PATCH, "/api/v1/me")
+        .token(&token)
+        .json(&json!({
+            "color_mode": "dark",
+            "form_fields": { "fuel_stop": { "trip_a": "more", "date": "hidden" } }
+        }))
+        .send(&app)
+        .await;
+    refused.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        refused.json["errors"],
+        json!([{ "field": "form_fields", "code": "invalid" }])
+    );
+    let me = get_as("/api/v1/me", &token).send(&app).await;
+    assert_eq!(me.json["form_fields"], chosen);
+    assert_ne!(me.json["color_mode"], "dark");
+
+    let standard = patch(Value::Null).await;
+    assert_eq!(standard.json["form_fields"], json!({ "fuel_stop": {} }));
+    patch(json!({ "trip_b": "more" })).await;
+    let token = login(&app, "other", "correct horse battery").await;
+    let me = get_as("/api/v1/me", &token).send(&app).await;
+    assert_eq!(me.json["form_fields"], json!({ "fuel_stop": {} }));
+}

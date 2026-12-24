@@ -7,6 +7,8 @@
  *   pricePerL            price_per_l             total / volume_l, 3 decimals
  *   totalFromPricePerL   total_from_price_per_l  volume_l x price_per_l, d decimals
  *   paidTotalWithCoupon  paid_total_with_coupon  pump_total - volume_l x coupon, d decimals
+ *   pumpTotalBeforeCoupon  pump_total_before_coupon  the way back: the pump total for an amount after the coupon
+ *   savings              savings                 discount and rest: pump_total - paid_total in two parts
  *   validatePricing      validate_pricing        input errors, all at once
  *   computePricing       compute_pricing         validate, then derive everything
  *
@@ -16,6 +18,7 @@
  */
 import {
 	type Decimal,
+	add,
 	compare,
 	dec,
 	decimalPlaces,
@@ -52,7 +55,6 @@ export type PricingErrorCode =
 	| 'too_many_decimals'
 	| 'too_large'
 	| 'coupon_too_large'
-	| 'paid_above_total'
 	| 'out_of_range'
 	| 'fx_rate_required';
 
@@ -114,6 +116,48 @@ export function paidTotalWithCoupon(
 	return roundHalfAway(sub(pumpTotal, discount), decimals);
 }
 
+/**
+ * The pump total that belongs to an amount after the discount, so that paidTotalWithCoupon gives back exactly that amount.
+ * Where litres x coupon ends in half a unit, plain rounding would be one unit too high.
+ */
+export function pumpTotalBeforeCoupon(
+	after: Decimal,
+	volumeL: Decimal,
+	couponPerL: Decimal | null,
+	decimals: number
+): Decimal {
+	if (couponPerL === null) return after;
+	const total = roundHalfAway(add(after, mul(volumeL, couponPerL)), decimals);
+	const back = paidTotalWithCoupon(total, volumeL, couponPerL, decimals);
+	return compare(back, after) === 0 ? total : sub(total, { units: 1n, scale: decimals });
+}
+
+/** Why the amount paid differs from the pump total. */
+export interface Savings {
+	/** What the coupon took off; zero without one. */
+	discount: Decimal;
+	/** What else was paid less (rounding, a rebate); negative when more was paid. */
+	rest: Decimal;
+}
+
+/**
+ * pump_total = paid_total + discount + rest, exactly: the discount is the pump total minus the amount calculated with the
+ * coupon (paidTotalWithCoupon), so it is rounded as that one is. For display only; not stored.
+ */
+export function savings(
+	pumpTotal: Decimal,
+	volumeL: Decimal,
+	couponPerL: Decimal | null,
+	paidTotal: Decimal,
+	decimals: number
+): Savings {
+	const calculated = paidTotalWithCoupon(pumpTotal, volumeL, couponPerL, decimals);
+	return {
+		discount: roundHalfAway(sub(pumpTotal, calculated), decimals),
+		rest: roundHalfAway(sub(calculated, paidTotal), decimals)
+	};
+}
+
 /** Pushes {field, code} if value is not positive, has too many decimals or reaches limit. */
 export function checkValue(
 	errors: PricingError[],
@@ -164,7 +208,8 @@ export function validatePricing(input: PricingInput): PricingError[] {
 /**
  * Validates the input, then derives the missing pump value, the amount paid and the paid price
  * per litre. Errors on derived values: pump_total / pump_price_per_l that round to zero
- * (not_positive) or exceed their column (too_large), coupon_too_large, paid_above_total.
+ * (not_positive) or exceed their column (too_large), coupon_too_large. A typed amount paid may be
+ * above the pump total (rounding up, a card fee).
  */
 export function computePricing(input: PricingInput): PricingResult {
 	const inputErrors = validatePricing(input);
@@ -195,9 +240,6 @@ export function computePricing(input: PricingInput): PricingResult {
 		}
 	} else {
 		paidTotal = input.paid.value;
-		if (compare(paidTotal, pumpTotal) > 0) {
-			return { ok: false, errors: [{ field: 'paid_total', code: 'paid_above_total' }] };
-		}
 	}
 
 	return {

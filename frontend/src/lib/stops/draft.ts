@@ -1,4 +1,4 @@
-import type { StopValues } from './form.ts';
+import { fromOlderForm, type StopValues } from './form.ts';
 import type { PhonePlace } from './nearby.ts';
 
 /**
@@ -123,5 +123,8 @@ export function restoreValues(empty: StopValues, draft: StopDraft): StopValues {
 	const known = Object.entries(draft.values).filter(
 		([field, value]) => field in empty && typeof value === typeof empty[field as keyof StopValues]
 	);
-	return { ...empty, ...Object.fromEntries(known) };
+	const values: StopValues = { ...empty, ...Object.fromEntries(known) };
+	// Up to 0.6.1 the form asked for the total before the discount, and had no other.
+	const older = 'pump_total' in draft.values && !('paid' in draft.values);
+	return older ? fromOlderForm(values) : values;
 }

@@ -8,6 +8,7 @@
 //! | `segments`          | `segments`         | Anchor-to-anchor segments with litres, km, cost, void    |
 //! | `stop_consumptions` | `stopConsumptions` | Per stop: the consumption of the segment an anchor ends  |
 //! | `period_summary`    | `periodSummary`    | Totals and averages for a range of local dates           |
+//! | `year_summaries`    | (server only)      | The same per calendar year, with the kilometres driven    |
 //! | `per_100_km`        | `per100Km`         | `amount / distance x 100`, 2 decimals                    |
 //! | `stop_after_gap`    | (server only)      | The stop to mark when deleting one distorts consumption  |
 //! | `stops_after_gaps`  | (server only)      | The same for several stops deleted together              |
@@ -17,10 +18,13 @@
 //! the order they come in never changes a result. Sums (litres, km, money) are exact; only
 //! the values per 100 km are rounded, once, to 2 decimals (half away from zero).
 
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use rust_decimal::Decimal;
-use time::{Date, OffsetDateTime};
+use time::{Date, Month, OffsetDateTime};
 
 use crate::pricing::round_half_away;
 
@@ -393,4 +397,44 @@ pub fn period_summary<Id: Ord + Clone>(
     summary.l_per_100km = per_100_km(summary.segment_volume_l, summary.distance_km);
     summary.cost_per_100km = per_100_km(summary.segment_cost_vehicle, summary.distance_km);
     summary
+}
+
+/// The totals of one calendar year (local dates).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YearSummary {
+    pub year: i32,
+    /// Kilometres between known odometers, void segments included: they were driven, only their
+    /// litres are not known. A distance over New Year belongs to the year of the later reading,
+    /// like a segment to the year of its end. `None` without two readings.
+    pub driven_km: Option<Decimal>,
+    /// [`period_summary`] from 1 January to 31 December.
+    pub summary: PeriodSummary,
+}
+
+/// Every year that has a stop, newest first.
+#[must_use]
+pub fn year_summaries<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<YearSummary> {
+    let mut driven: BTreeMap<i32, Option<Decimal>> = BTreeMap::new();
+    let mut last: Option<Decimal> = None;
+    for stop in sort_stops(stops) {
+        let year = driven.entry(stop.local_date.year()).or_default();
+        if let Some(odometer) = stop.odometer_km {
+            if let Some(before) = last {
+                *year = Some(year.unwrap_or_default() + (odometer - before));
+            }
+            last = Some(odometer);
+        }
+    }
+    driven
+        .into_iter()
+        .rev()
+        .map(|(year, driven_km)| {
+            let day = |month, day| Date::from_calendar_date(year, month, day).ok();
+            YearSummary {
+                year,
+                driven_km,
+                summary: period_summary(stops, day(Month::January, 1), day(Month::December, 31)),
+            }
+        })
+        .collect()
 }

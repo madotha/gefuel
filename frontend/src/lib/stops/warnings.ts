@@ -12,7 +12,16 @@ import {
 	type Decimal
 } from '#lib/calc/index.ts';
 import { amountText } from '#lib/number.ts';
-import { currencyOf, odometerOf, preview, withOffset, type StopValues } from './form.ts';
+import {
+	currencyOf,
+	odometerOf,
+	preview,
+	sameAmounts,
+	withOffset,
+	type StopValues
+} from './form.ts';
+import { TOO_FAR_KM } from './gap.ts';
+import { roundingOf } from './prices.ts';
 
 /** Something unusual that may still be right. Numbers are decimal strings for the text. */
 export type StopWarning =
@@ -20,7 +29,8 @@ export type StopWarning =
 	| { kind: 'price'; price: string; last: string; currency: string }
 	| { kind: 'jump'; km: string }
 	| { kind: 'same' }
-	| { kind: 'consumption'; value: string };
+	| { kind: 'consumption'; value: string; low: boolean }
+	| { kind: 'paid'; paid: string; effective: string; currency: string };
 
 const JUMP_KM = dec('1500');
 const HIGHEST = dec('30');
@@ -56,12 +66,13 @@ export function odometerHint(
 /**
  * What to check before saving; never a reason to refuse. Compared only with stops before the form's time. The
  * consumption is known here only when the last stop was a full one with a reading: after partial fills the server alone
- * has all the litres.
+ * has all the litres. `start`: what the form for a stored stop began with; its amount paid was asked about already.
  */
 export function stopWarnings(
 	values: StopValues,
 	vehicle: Vehicle,
-	summary: VehicleSummary | null
+	summary: VehicleSummary | null,
+	start: StopValues | null = null
 ): StopWarning[] {
 	const warnings: StopWarning[] = [];
 	const text = amountText(values.volume_l);
@@ -88,9 +99,22 @@ export function stopWarnings(
 		}
 	}
 
+	// Some cents more are the till's rounding, nothing to ask about.
+	const asked = start !== null && sameAmounts(values, start);
+	const { paid = null, effective = null } = calculated ?? {};
+	if (!asked && paid !== null && effective !== null) {
+		const currency = currencyOf(values);
+		const rounding = roundingOf(paid, effective, currency);
+		if (rounding?.more && !rounding.small) {
+			warnings.push({ kind: 'paid', paid, effective, currency });
+		}
+	}
+
 	const difference = odometerHint(values, summary)?.difference;
 	if (difference?.units === 0n) warnings.push({ kind: 'same' });
-	if (difference && compare(difference, JUMP_KM) > 0) {
+	// A missing stop explains a long way, but not any.
+	const far = values.missed_previous ? TOO_FAR_KM : JUMP_KM;
+	if (difference && compare(difference, far) > 0) {
 		warnings.push({ kind: 'jump', km: formatDecimal(difference) });
 	}
 
@@ -104,14 +128,19 @@ export function stopWarnings(
 		const value = per100Km(litres, difference);
 		const { segment_count, l_per_100km } = summary.averages;
 		const average = segment_count >= ENOUGH_SEGMENTS && l_per_100km ? dec(l_per_100km) : null;
+		const low = value !== null && compare(value, lowest(vehicle)) < 0;
 		if (
 			value &&
-			(compare(value, lowest(vehicle)) < 0 ||
+			(low ||
 				compare(value, HIGHEST) > 0 ||
 				(average && compare(value, mul(average, ABOVE_AVERAGE)) > 0))
 		) {
-			warnings.push({ kind: 'consumption', value: formatDecimal(value) });
+			warnings.push({ kind: 'consumption', value: formatDecimal(value), low });
 		}
 	}
 	return warnings;
 }
+
+/** Says the same as the question whether a stop is missing, which then stands alone. */
+export const saysMissing = (warning: StopWarning): boolean =>
+	warning.kind === 'jump' || (warning.kind === 'consumption' && warning.low);

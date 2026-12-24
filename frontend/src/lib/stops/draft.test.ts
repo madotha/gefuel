@@ -8,7 +8,7 @@ import {
 	restoreValues,
 	writeDraft
 } from './draft.ts';
-import { emptyStop } from './form.ts';
+import { checkStop, emptyStop } from './form.ts';
 import { now, typed } from './samples.ts';
 
 const entries = new Map<string, string>();
@@ -79,6 +79,41 @@ describe('drafts', () => {
 			station_lat: '',
 			station_lon: ''
 		});
+	});
+
+	it('reads the amounts of a draft of 0.6.1, whose total was the one before the discount', () => {
+		const empty = emptyStop('CHF', now);
+		const restored = (more: object) =>
+			restoreValues(empty, {
+				...draft,
+				values: {
+					volume_l: '40.3',
+					price_entry: 'total',
+					pump_total: '74.1',
+					paid_total: '',
+					...more
+				}
+			});
+		const amounts = (more: object) => {
+			const { paid, effective, paid_total } = restored(more);
+			return [paid, effective, paid_total];
+		};
+		const coupon = { coupon: true, coupon_per_l: '0.05' };
+		const number = (value: string) =>
+			expect.stringMatching(new RegExp(`^${value.replace('.', '[.,]')}$`));
+		expect(amounts({})).toEqual([number('74.1'), '', '']);
+		expect(amounts(coupon)).toEqual([number('72.09'), '', '']);
+		expect(amounts({ ...coupon, paid_total: '72.10' })).toEqual(['72.10', number('72.09'), '']);
+		// Without the litres it is not known: empty, never the wrong amount.
+		expect(amounts({ ...coupon, volume_l: '' })).toEqual(['', '', '']);
+		const unit = { price_entry: 'unit', pump_total: '', paid_total: '70' };
+		expect(amounts(unit)).toEqual(['', '', '70']);
+		// One that was sent already is the same request again.
+		const { body } = checkStop(
+			{ ...restored(coupon), odometer_km: '1' },
+			{ vehicleCurrency: 'CHF', now }
+		);
+		expect(body).toMatchObject({ pump_total: '74.1', paid_entry: 'calculated' });
 	});
 
 	it('keeps the picked station and its place through the device', () => {

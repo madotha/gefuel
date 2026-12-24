@@ -34,6 +34,9 @@ export function halt(element: Element): void {
 	animation?.cancel();
 }
 
+/** A movement has the element right now. */
+export const moving = (element: Element): boolean => running.has(element);
+
 export interface Place {
 	x: number;
 	y: number;

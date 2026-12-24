@@ -117,7 +117,8 @@ test('the news once per person and not over the form; then the card, its steps, 
 	await page.goto('/');
 	await expect(news(page)).toBeVisible();
 	await expect(news(page).getByRole('heading', { level: 2 })).toBeFocused();
-	await expect(news(page)).toContainText('Angaben der Instanz:');
+	// Which lines there are changes with every release; who sees which one: news.test.ts.
+	await expect(news(page).getByRole('listitem').first()).toBeVisible();
 	await expect(card(page)).toHaveCount(0);
 	await checkPage(page);
 	// Also in a small window, without scrolling.

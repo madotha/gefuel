@@ -1,19 +1,23 @@
 <script lang="ts">
 	import { tick, untrack, type Snippet } from 'svelte';
+	import { page } from '$app/state';
 	import type { FuelStop, Vehicle, VehicleSummary } from '#lib/api/client.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, desktop, Notice } from '#lib/ui/index.ts';
 	import { fieldTexts, type StopAnswer } from './answers.ts';
 	import { moveOnEnter } from './enter.ts';
+	import { fieldsWith, filledFields, placesOf, shownPlaces, type FieldKey } from './fields.ts';
 	import { KnownStops } from './known.svelte.ts';
-	import { checkStop, emptyStop, moreFields, type StopBody, type StopValues } from './form.ts';
+	import { checkStop, valuesOfStop, type StopBody, type StopValues } from './form.ts';
 	import type { Nearby } from './nearby.svelte.ts';
 	import type { KeptRate } from './rate.ts';
 	import { typedConsumption } from './consumption.ts';
+	import { gapText, typedGap } from './gap.ts';
 	import StopFields from './StopFields.svelte';
 	import StopFooter from './StopFooter.svelte';
-	import { stopWarnings } from './warnings.ts';
+	import { typedTrips } from './trips.ts';
+	import { saysMissing, stopWarnings } from './warnings.ts';
 
 	/**
 	 * The form of a fuel stop, for a new one and for editing: fields, live values, warnings that are confirmed once,
@@ -45,7 +49,7 @@
 		/** The ID it is or will be saved under. */
 		stopId?: string;
 		/** Editing: the stop as it is stored. */
-		stored?: Pick<FuelStop, 'id' | 'occurred_at'> | null;
+		stored?: FuelStop | null;
 		/** In a sheet: "Cancel" stands next to the save button. */
 		oncancel?: () => void;
 	}
@@ -111,19 +115,57 @@
 
 	// Warnings belong to finished numbers, not to every key: `settled` follows when a field is left.
 	let settled = $state.raw<StopValues>(untrack(() => $state.snapshot(values)));
-	const warnings = $derived(stopWarnings(settled, vehicle, summary));
+	/** The mark "a stop before is missing" counts at once: it has a button beside the question. */
+	const finished = $derived({ ...settled, missed_previous: values.missed_previous });
+	const warnings = $derived(
+		stopWarnings(finished, vehicle, summary, stored && valuesOfStop(stored))
+	);
 	const warningKey = $derived(JSON.stringify(warnings));
 	/** The warnings the user was asked about. Other ones ask again. */
 	let asked = $state('');
 	const confirming = $derived(warnings.length > 0 && asked === warningKey);
 
-	// What is filled in below "more details" must not stay hidden.
-	let moreOpen = $state(
-		untrack(() => {
-			const empty = emptyStop(vehicle.currency, new Date());
-			return moreFields.some((field) => values[field] !== empty[field]);
-		})
+	const trips = $derived(typedTrips(finished, known.of(vehicle.id), stored?.id ?? stopId, exactAt));
+	/** Trip A knows better: the vehicle's usual numbers count only without it. Null too when the stop was marked before. */
+	const gap = $derived(
+		trips?.a || (stored?.missed_previous && values.missed_previous)
+			? null
+			: typedGap(
+					finished,
+					known.of(vehicle.id),
+					vehicle.tank_capacity_l,
+					stored?.id ?? stopId,
+					exactAt
+				)
 	);
+	/** Never two hints for the same thing. Saving still asks about all of them. */
+	const shownWarnings = $derived(
+		gap || trips?.a?.doubt === 'missing' ? warnings.filter((each) => !saysMissing(each)) : warnings
+	);
+
+	/** Where this user wants the fields. */
+	const chosen = $derived(placesOf(page.data.me));
+	/** Fields that had something in them since the form was opened: emptying one does not take it away under the finger. */
+	let held = $state.raw<FieldKey[]>(
+		untrack(() => filledFields($state.snapshot(values), vehicle.currency))
+	);
+	const needed = $derived([
+		...held,
+		...filledFields(values, vehicle.currency),
+		...fieldsWith(errors)
+	]);
+	const places = $derived(shownPlaces(chosen, needed));
+	// What is filled in below "more details" must not stay hidden.
+	let moreOpen = $state(untrack(() => held.some((key) => places[key] === 'more')));
+	$effect(() => {
+		const added = needed.filter((key) => !held.includes(key));
+		if (added.length === 0) return;
+		untrack(() => {
+			held = [...new Set([...held, ...added])];
+			// Nobody types into a hidden field: it came from elsewhere, after a conflict.
+			if (added.some((key) => chosen[key] === 'hidden')) moreOpen = true;
+		});
+	});
 
 	let form: HTMLFormElement;
 	let problems: HTMLElement;
@@ -145,7 +187,7 @@
 	export async function show(answer: Pick<StopAnswer, 'errors' | 'message'>) {
 		rejected = { errors: answer.errors, values: $state.snapshot(values) };
 		message = answer.message;
-		if (moreFields.some((field) => field in answer.errors)) moreOpen = true;
+		if (fieldsWith(answer.errors).some((key) => places[key] === 'more')) moreOpen = true;
 		await tick();
 		const field = form.querySelector<HTMLElement>('[aria-invalid="true"]');
 		if (field) field.focus();
@@ -199,9 +241,12 @@
 	<StopFields
 		bind:values
 		{errors}
-		{warnings}
+		warnings={shownWarnings}
+		missing={gap && gapText(gap)}
 		{vehicle}
 		{summary}
+		{places}
+		{trips}
 		bind:moreOpen
 		{station}
 		{nearby}

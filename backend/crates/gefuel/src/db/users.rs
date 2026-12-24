@@ -64,6 +64,8 @@ pub struct Profile {
     /// When the user closed the hint to install the app.
     pub install_hint_closed_at: Option<OffsetDateTime>,
     pub created_at: OffsetDateTime,
+    /// Where the fields of the forms stand, as stored (JSON, see `crate::form_fields`).
+    pub form_fields: String,
 }
 
 pub async fn profile(
@@ -80,7 +82,8 @@ pub async fn profile(
                   (SELECT a.vehicle_id FROM vehicle_access a
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency, u.news_seen,
-                  u.install_hint_closed_at, u.created_at
+                  u.install_hint_closed_at, u.created_at,
+                  u.form_fields::text AS "form_fields!"
            FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
         id,
     )
@@ -386,6 +389,35 @@ pub async fn close_install_hint(
         "UPDATE users SET install_hint_closed_at = now()
          WHERE id = $1 AND install_hint_closed_at IS NULL",
         id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Where the fields of the forms stand, for a change: locked until the transaction ends, so two
+/// devices at once lose nothing.
+pub async fn lock_form_fields(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT form_fields::text AS "form_fields!" FROM users WHERE id = $1 FOR UPDATE"#,
+        id,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+pub async fn set_form_fields(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    fields: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET form_fields = $2::text::jsonb WHERE id = $1",
+        id,
+        fields,
     )
     .execute(executor)
     .await?;

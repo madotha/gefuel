@@ -4,9 +4,10 @@
 	import type { Vehicle } from '#lib/api/client.ts';
 	import StopDetails from '#lib/history/StopDetails.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Button, InfoCard, Notice, Sheet } from '#lib/ui/index.ts';
+	import { Button, InfoCard, Notice } from '#lib/ui/index.ts';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
 	import { savedStops, type SavedStops } from './cache.ts';
+	import DiscardSheet from './DiscardSheet.svelte';
 	import { outbox } from './outbox.svelte.ts';
 	import { waitingStops } from './provisional.ts';
 	import type { OutboxEntry } from './store.ts';
@@ -43,11 +44,6 @@
 	);
 	const refused = $derived(entry.state === 'refused');
 	const correctable = $derived(refused && (vehicles?.some(canLog) ?? false));
-
-	function discard() {
-		addEventListener('popstate', () => setTimeout(ondiscard), { once: true });
-		history.back();
-	}
 </script>
 
 {#if refused}
@@ -78,16 +74,7 @@
 	</div>
 {/if}
 
-<Sheet
-	open={page.state.discardWaiting === true}
-	title={m.waiting_discard_title()}
-	closeLabel={m.action_close()}
-	onclose={() => history.back()}
->
-	<p>{entry.unanswered ? m.stop_discard_sent() : m.waiting_discard_text()}</p>
-	<Button variant="danger" onclick={discard}>{m.action_discard()}</Button>
-	<Button variant="tinted" onclick={() => history.back()}>{m.waiting_discard_stay()}</Button>
-</Sheet>
+<DiscardSheet {entry} {ondiscard} />
 
 <style>
 	.state,

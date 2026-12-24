@@ -19,13 +19,14 @@
 |---|---|---|
 | Date and time | Yes | Pre-filled, editable (native date picker) |
 | Litres | Yes | |
-| Total price at the pump | Yes | |
+| Total price at the pump, before a discount | Yes | Calculated from the price paid and the discount (0.7.0); typed up to 0.6.1 |
 | Currency | Yes | Defaults to the vehicle's currency, switchable per stop |
 | Exchange rate to the vehicle's currency | Yes | Rate of that day, automatic (ECB) or typed; a typed one is never replaced by itself; 1 if same currency |
 | Price per litre | Yes | Calculated, or typed instead |
 | Odometer (km) | Yes | Can be marked unknown for stops added later; their litres still count, they are only not a measuring point |
+| Trip A, trip B (km) | No | Hidden until a user switches them on; one decimal place. Trip A is reset at every stop, trip B runs on. Compared with the odometer |
 | Coupon per litre | No | Off by default; value default 0.05 in the currency's main unit, editable |
-| Amount paid | Calculated | Pump total minus litres × coupon per litre; shown before saving; can be typed instead if the receipt differs |
+| Price paid | Yes | What the receipt says, after the discount; calculated with a price per litre. Together with the effective price (before rounding at the till, optional) it keeps the rounding difference; clearly above it the form asks |
 | Full tank | Yes | On by default |
 | Missed previous stop | Yes | Default off. Means: an earlier stop is missing, so the distance since the last stop cannot be paired with litres |
 | Fuel type, station / location, tags | No | Fuel type only when it differs from the vehicle's, another fuel with an optional name as above. Station as text (up to 100 characters) with optional coordinates: taken over from a station used before, or from the device location; up to 10 tags of up to 30 characters |
@@ -93,6 +94,7 @@
 | `station_name`, `station_lat`, `station_lon` | Station text and its place (degrees) |
 | `tags` | Separated by `;`; a `;` or `\` inside a tag is written `\;` or `\\` |
 | `note` | Line breaks stay inside the quoted cell |
+| `trip_a_km`, `trip_b_km` | Trip meters as read, empty without one (since 0.7.0) |
 
 - **Formulas.** Station, fuel name, tags and note can be written by other members of a shared vehicle. In these four text
   columns a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front (the usual

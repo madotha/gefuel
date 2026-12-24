@@ -4,24 +4,32 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { WaitingStop } from '#lib/offline/provisional.ts';
 	import { localDate } from '#lib/stops/form.ts';
-	import { Cell, HeroCard, InfoCard, ListGroup } from '#lib/ui/index.ts';
+	import { KnownStops } from '#lib/stops/known.svelte.ts';
+	import { gapText, storedGap } from '#lib/stops/gap.ts';
+	import { apartText, doubtQuestion, kilometres, knownTrips } from '#lib/stops/trips.ts';
+	import { Button, Cell, HeroCard, InfoCard, ListGroup } from '#lib/ui/index.ts';
 	import { fuelName } from '#lib/vehicles/vehicles.ts';
 	import {
 		formatConsumption,
 		formatDay,
 		formatExact,
 		formatLitres,
-		noConsumption
+		noConsumption,
+		priceSteps
 	} from './stops.ts';
 
 	interface Props {
 		stop: FuelStop;
-		vehicle: Pick<Vehicle, 'name' | 'currency'>;
+		vehicle: Pick<Vehicle, 'name' | 'currency'> & Partial<Pick<Vehicle, 'id' | 'tank_capacity_l'>>;
 		/** The stop waits on this device: what the numbers of this device can say. */
 		waiting?: WaitingStop;
+		/** Marks the stop as "a stop before this one is missing". Left out for whoever may only read. */
+		onmark?: () => void;
+		/** Something is being sent. */
+		busy?: boolean;
 	}
 
-	let { stop, vehicle, waiting }: Props = $props();
+	let { stop, vehicle, waiting, onmark, busy = false }: Props = $props();
 
 	const reason = $derived(
 		// What a refused stop holds may be wrong: no conclusions from it.
@@ -34,7 +42,30 @@
 	const consumptionHint = $derived(waiting ? m.waiting_provisional() : m.detail_calculated());
 	const foreign = $derived(stop.currency !== vehicle.currency);
 	const money = (value: string) => `${formatExact(value)} ${stop.currency}`;
+	// Like the consumption: nothing is concluded from a refused stop.
+	const steps = $derived(waiting?.entry.state === 'refused' ? [] : priceSteps(stop));
 	const calculated = (yes: boolean) => (yes ? m.detail_calculated() : undefined);
+	// Trip meters and usual numbers are compared with the stops before, from the server; of a waiting stop only once it is there.
+	const known = new KnownStops();
+	const hasTrip = $derived(stop.trip_a_km != null || stop.trip_b_km != null);
+	const comparable = $derived(hasTrip || (stop.odometer_km != null && !stop.missed_previous));
+	const comparedOn = $derived(comparable && !waiting ? vehicle.id : undefined);
+	const stopId = $derived(stop.id);
+	const until = $derived(stop.occurred_at);
+	$effect(() => {
+		if (comparedOn === undefined) return;
+		return known.load(comparedOn, { id: stopId, until });
+	});
+	const trips = $derived(comparedOn === undefined ? null : knownTrips(stop, known.of(comparedOn)));
+	const way = $derived(trips?.a);
+	/** What suggests that a stop before is not logged, by the same rule as in the form. */
+	const missing = $derived.by(() => {
+		if (comparedOn === undefined || stop.missed_previous) return null;
+		if (way)
+			return way.doubt === 'missing' && !way.marked ? apartText(way.doubt, way.difference) : null;
+		const gap = storedGap(stop, known.of(comparedOn), vehicle.tank_capacity_l);
+		return gap && gapText(gap);
+	});
 	// The last change matters only when it was on another day than the entry.
 	const day = (instant: string) => localDate(new Date(instant));
 	const logged = $derived.by(() => {
@@ -99,12 +130,56 @@
 	{/if}
 </ListGroup>
 
+{#if missing}
+	<div class="missing">
+		<p>{missing} {m.trip_ask_missing()}</p>
+		{#if onmark}
+			<Button variant="plain" disabled={busy} onclick={onmark}>{m.stop_trip_mark()}</Button>
+		{/if}
+	</div>
+{/if}
+
+{#if hasTrip}
+	<ListGroup header={m.detail_section_distance()}>
+		{#if stop.trip_a_km}
+			<Cell label={m.stop_trip_a()} value={`${formatNumber(stop.trip_a_km)} km`} />
+		{/if}
+		{#if way}
+			<Cell
+				label={m.detail_distance()}
+				hint={m.detail_calculated()}
+				value={`${kilometres(way.distance)} km`}
+			/>
+			<Cell
+				label={m.detail_trip_apart()}
+				hint={!way.doubt
+					? m.detail_trip_match()
+					: way.marked
+						? m.stop_missed()
+						: missing
+							? undefined
+							: doubtQuestion(way.doubt)}
+				value={`${kilometres(way.difference)} km`}
+			/>
+		{/if}
+		{#if stop.trip_b_km}
+			<Cell
+				label={m.stop_trip_b()}
+				hint={trips?.b ? m.detail_trip_since({ km: kilometres(trips.b.increase) }) : undefined}
+				value={`${formatNumber(stop.trip_b_km)} km`}
+			/>
+		{/if}
+	</ListGroup>
+{/if}
+
 <ListGroup header={m.detail_section_price()}>
-	<Cell
-		label={m.detail_pump_total()}
-		hint={calculated(stop.price_entry === 'unit')}
-		value={money(stop.pump_total)}
-	/>
+	{#if stop.coupon_per_l}
+		<Cell
+			label={m.detail_pump_total()}
+			hint={calculated(stop.price_entry === 'unit')}
+			value={money(stop.pump_total)}
+		/>
+	{/if}
 	<Cell
 		label={m.detail_pump_price()}
 		hint={calculated(stop.price_entry === 'total')}
@@ -116,9 +191,14 @@
 			value={`${formatNumber(stop.coupon_per_l)} ${stop.currency}`}
 		/>
 	{/if}
+	{#each steps as { label, hint, amount } (label)}
+		<Cell {label} {hint} value={`${amount} ${stop.currency}`} />
+	{/each}
 	<Cell
-		label={m.stop_paid()}
-		hint={stop.paid_entry === 'typed' ? m.detail_typed_receipt() : m.detail_calculated()}
+		label={m.stop_total()}
+		hint={stop.paid_entry === 'typed'
+			? m.detail_typed_receipt()
+			: calculated(stop.price_entry === 'unit')}
 		value={money(stop.paid_total)}
 	/>
 	{#if stop.paid_price_per_l !== stop.pump_price_per_l}
@@ -174,6 +254,13 @@
 <style>
 	.reason {
 		margin-top: var(--space-3);
+	}
+	.missing {
+		margin-top: calc(-1 * var(--space-2));
+	}
+	/* The text of the button stands below the text of the line. */
+	.missing > :global(button) {
+		margin-inline-start: calc(-1 * var(--space-3));
 	}
 	.note {
 		flex: 1 0 100%;

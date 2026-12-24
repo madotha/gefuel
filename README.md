@@ -19,8 +19,21 @@ Gefuel is a self-hosted, phone-first app for logging fuel stops and keeping an e
 prices, consumption and other vehicle expenses. Logging a stop at the pump takes seconds; the statistics are there when
 you sit down for them. In German and English.
 
-> 🚧 **Early stage:** version 0.6 logs fuel stops, also without a connection, shows consumption and costs per vehicle,
-> shares a vehicle with others and exports the data, on the phone and on the desktop.
+> 🚧 **Early stage:** version 0.7 logs fuel stops, also without a connection, shows consumption and costs per vehicle and
+> per year, shares a vehicle with others and exports the data, on the phone and on the desktop.
+
+<div align="center">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.jpg"><img src="docs/screenshots/overview-light.jpg" alt="Overview on the phone: the last fuel stop, average consumption, cost per 100 km and the pump price" width="24%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fuel-stop-dark.jpg"><img src="docs/screenshots/fuel-stop-light.jpg" alt="Logging a fuel stop: litres, price paid and odometer on one screen" width="24%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/history-dark.jpg"><img src="docs/screenshots/history-light.jpg" alt="History by month with price, litres and consumption of each fuel stop" width="24%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/statistics-dark.jpg"><img src="docs/screenshots/statistics-light.jpg" alt="Statistics per year: kilometres, consumption, cost, litres and number of fuel stops" width="24%"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.jpg"><img src="docs/screenshots/desktop-light.jpg" alt="History on the desktop as a table with search, years and selection" width="98%"></picture>
+
+<sub>Invented data. The app is available in English and German.</sub>
+
+</div>
 
 ## Features
 
@@ -31,7 +44,7 @@ Planned for version 1.0; what is already built is marked ✅.
   rate limits, a setup wizard on the first start.
 - ✅ **A stop in seconds:** litres, price and odometer on one phone screen, with coupons and other currencies.
 - ✅ **Numbers you can trust:** exact decimals everywhere; consumption only between two full tanks.
-- **Statistics:** price per litre over time, consumption, how often you fuel, costs per month and per vehicle.
+- **Statistics:** kilometres, consumption and cost per year are there ✅; prices over time and costs per month follow.
 - ✅ **Shared vehicles:** log stops together, invited by link or picked from the list of users.
 - ✅ **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
 - ✅ **On your phone:** installs as an app on the home screen, light and dark.

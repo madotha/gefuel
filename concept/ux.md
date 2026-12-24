@@ -16,6 +16,8 @@
   - Tab bar with rounded top corners, the active tab in a tinted capsule, and the round 64 px add button standing out
     of its middle with a glow ring. The top bar shows only the vehicle switcher (a pill) until the page scrolls; then it
     turns to glass and shows the page title small.
+- **Tapping the tab of the open page** goes back to its top, quickly and calmly (at once with reduced motion); the history keeps what it has
+  loaded. On a page below a tab, or with a filter, the tab leads to the tab's own page as before.
 - The labelled button "Log a fuel stop" is on the dashboard only while the vehicle has no stop yet. Afterwards the add
   button in the tab bar is enough.
 - The app shows real data only: an empty state says what is missing and what to do, never sample numbers.
@@ -43,10 +45,25 @@
 
 ## Form for a fuel stop
 
-- Order: litres, total price or price per litre (a switch above the field), price, odometer; then the station; then
-  full tank, coupon, date and time; then "More details", folded: currency and exchange rate, amount paid if the receipt
-  differs, odometer unknown, missing stop before this one, fuel type, tags, note. What is filled in or rejected there
+- Order: litres, price paid or price per litre (a switch above the field), price, odometer; then the station; then
+  full tank, coupon, date and time; then "More details", folded: currency and exchange rate,
+  odometer unknown, missing stop before this one, fuel type, tags, note. What is filled in or rejected there
   unfolds it.
+- **Two prices** (0.7.0), both after the discount. "Price paid" is what the receipt says and the only total in the form at first.
+  "Effective price" is litres times price minus discount, before the till rounds (27.03 and 27.05 paid); it is one of the hidden
+  fields, for people who follow the rounding. It stands right below the price paid, and below it the difference with its sign:
+  "Rounding: +0.02 CHF", from 1 unit of the currency on (10 in one without decimals, such as yen) "Difference". With a price per
+  litre the effective price is only shown, and the amount paid can be typed beside it. With the discount on, a small text says that
+  the price paid is after it.
+- That is the standard; every user can move fields (0.7.0): in the form, below "More details", or hidden. The order stays, there is
+  no dragging. A field that was moved into the form stands with the full tank and the coupon, the trip meters under the odometer.
+- **Settings, "Fields for a fuel stop"**: one list in the order of the form, the place at the right. A tap opens a sheet with radio
+  buttons and a line about each place; a choice counts at once, and the sheet stays open until "Done". A field that cannot be hidden
+  says why. "Back to the standard" at the end. The link "Adjust fields" at the end of "More details" leads here; "Back" returns to
+  the form, with what was typed.
+- **Trip A and trip B** are number rows like the odometer, right below it. Under trip A: "Trip and odometer match (0.4 km apart)",
+  or, from 2 km on, one notice with a question. If a stop is probably missing it has a button that sets the mark, and the same
+  button takes it back. Under trip B: how far it went since the last stop that has one.
 - The station stands outside the fold, in a group of its own after the numbers: the stations used before must be one tap
   away, and the field (one row, the list only while it is used) does not push the save button, which stands in the
   footer.
@@ -75,7 +92,7 @@
     only.
   - Refused, not found or not in time: a short text says why, and the list of the most visited stations is back. It is
     also back when the field is reached again.
-- The footer shows the calculated price per litre (or total) and the amount paid while typing, and the save button. It
+- The footer shows the calculated price per litre (or the price at the pump) and the amount paid while typing, and the save button. It
   stands on the keyboard of the phone, then on one line, and never covers the field that is being typed in.
   With very large text on a small phone it would hide the form: then it stands at the end of the form instead.
 - Hints and warnings appear when a field is left, not at every key. Errors stand at their fields, the first one gets the
@@ -99,6 +116,15 @@
 - A stop's page is for reading: the teal card with the amount paid, below it the plain reason if there is no consumption,
   then groups for the fill-up, the price and the rest. Only what is set has a row; what the app calculated says so. A stop
   in another currency shows the rate, where it came from, and the amount in the vehicle's currency.
+- **"Is a stop missing?"** (0.7.0) is one question with one button, wherever it comes from: trip A, or numbers that are unusual for the vehicle.
+  In the form it is a notice below the numbers (with trip A at its field); the notes about a very long way and a very low consumption then stay away.
+  On the page of a stored stop it is a quiet line below the group "Fill-up", with the button for whoever may edit: one tap sets the
+  mark, "Undo" takes it back. No badge in the history and no notification. *Why: it is a guess; only the person knows.*
+- With a trip meter the page has a group "Distance": trip A, the distance by the odometer, the difference with "Matches" or the
+  question from the form, and trip B with its increase.
+- The price group leads from the pump to the price paid (0.7.0): with a discount "Price at the pump" and "Discount" (the whole
+  amount); if something else was paid "Effective price" and "Rounding" or "Difference" with its sign, as in the form; "Price paid"
+  always. All in the stop's currency; only the amount paid is also shown in the vehicle's currency.
 - "Edit" and "Delete" stand at the end of the page; who may only read sees neither.
 
 - **Deleting** happens at once, with "Undo" in the message. Only when the consumption would look too low afterwards, a sheet
@@ -125,6 +151,11 @@ Movement shows where something comes from and where it goes, and that a tap has 
   and the sheet goes back into place. The content scrolls and never pulls the sheet. On the desktop a sheet slides in at the right edge;
   the page beside it gets its new width at once, and what stands on it moves over; a table keeps its place and does not fade, or it would flicker with every stop that is opened. *Why not width by width: a
   table laid out anew for every frame stutters.*
+- **Lists** (0.7.0): in the phone's history the entries close the gap of one that goes and make room for one that comes back (300 ms,
+  without a bounce); what is new or loaded at the end fades in at its place. The deleted entry itself is gone at once. What changes above
+  the part that is seen moves nothing. The desktop's table keeps its place.
+- **Charts** (0.7.0): the line of the prices draws itself once (420 ms) when the page is opened, points and area fade in with it. New numbers in
+  the same chart are just there.
 - **Limits**: nobody waits for a movement. What was closed is gone at once, for taps and for the keyboard, and only a picture of it
   slides out. About a quarter of a second for what appears, at most 0.42 s until a marker has settled.
 - With "reduce motion" in the system nothing moves by itself. A sheet still follows the finger that pulls it.
@@ -198,8 +229,40 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
   selects, Esc closes the sheet or ends the selection and gives the focus back. No shortcuts with a single letter and none
   that the browser uses itself (such as Cmd or Ctrl with a digit). *Why: letters fire by accident and disturb speech
   input (WCAG 2.1.4); the browser's own keys switch its tabs.*
-- A selection, an open stop and the filter survive resizing the window across the 1100 px line.
-- Selecting several stops on the phone uses the same bar and actions and starts with a button "Select" (after the desktop).
+- A selection, an open stop and the filter survive resizing the window across the 1100 px line; below it a selection goes on in
+  the phone's mode.
+
+### On the phone
+
+- **A mode of its own:** the button "Select" at the top of the history starts it. A tap anywhere on an entry then ticks it and opens nothing.
+  "Select all" is at the top left ("Select none" once all are ticked), "Done" at the top right. After "Select all" the line that offers all
+  that match stays below the top bar while the list scrolls.
+- **A long press** (half a second) on an entry starts it as well, with that entry ticked. *Why: that is how phones do it elsewhere; "Select" stays,
+  because nobody sees a long press.* A finger that moves scrolls or swipes instead. iOS shows no preview of the page and selects no text on these
+  rows; the menu of a mouse stays. Without a connection a message says why nothing happens.
+- **The bar takes the place of the tab bar:** how many, litres, money, and "Set station", "Export", "Delete". *Why: more room for
+  the list, and nobody changes the page by accident while selecting.* With nothing selected it only says "Tap the fuel stops": no greyed-out
+  buttons. Read-only members see "Export" and one sentence why.
+- **It ends** with "Done", the back gesture and leaving the page, and the selection with it. Setting the station and deleting end it
+  too once nothing is left selected; what was skipped or refused stays selected and the mode stays, and so it does after an export: like the
+  desktop's bar. The focus goes back to "Select".
+- **Not selectable:** stops that still wait on this device; they stay in the list without a box. Without a connection "Select" is
+  off and says why; when it goes away meanwhile, the bar says so.
+- The questions, the report, the undo and all rules above are the same as on the desktop.
+- With very large text on a narrow phone the buttons show their icons only; the names stay for screen readers.
+
+### Swiping an entry
+
+- On the phone an entry of the history that is swiped from right to left uncovers a red "Delete". It follows the finger. **Only a tap on the
+  button deletes;** a long or fast swipe uncovers it, too, and no more. *Why: deleting by a swipe alone happens by accident while scrolling.*
+- Deleting then goes the way of the stop's page: at once with an undo, or first the question about consumption. A stop on this device that the
+  server refused is discarded after the same question as on its page. One that still waits to be sent cannot be swiped, as its page cannot delete
+  it either.
+- One entry is open at a time. Swiping back, a tap elsewhere (which does nothing else), scrolling, Escape, selecting and leaving the page
+  close it.
+- Not for read-only members, not while selecting, not in the desktop's table. Up and down always scrolls unless the finger clearly goes
+  across, and to the right a closed entry does not move, so the phone's own swipe back is left alone.
+- **An extra:** the button does not exist for the keyboard and screen readers while it is covered; the stop's page and selecting do the same.
 
 ## Installing as an app
 

@@ -212,6 +212,7 @@ test('"More": the sections beside the open one, their addresses, "Back", and a w
 		['Spritpreise', 'Spritpreise', '/prices'],
 		['Konto und Anmeldung', 'Konto und Anmeldung', '/settings'],
 		['Als App installieren', 'Als App installieren', '/install'],
+		['Felder beim Tankstopp', 'Felder beim Tankstopp', '/settings/fields'],
 		['Exportieren', 'Exportieren', '/settings/export'],
 		['Über Gefuel', 'Über Gefuel', '/about']
 	]) {
@@ -239,6 +240,7 @@ test('"More": the sections beside the open one, their addresses, "Back", and a w
 	await expect(pageTitle(page, 'Exportieren')).toBeVisible();
 	await list.getByRole('link', { name: 'Exportieren', exact: true }).focus();
 	await page.keyboard.press('ArrowUp');
+	await page.keyboard.press('ArrowUp');
 	await expect(list.getByRole('link', { name: 'Konto und Anmeldung' })).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(pageTitle(page, 'Konto und Anmeldung')).toBeVisible();
@@ -264,7 +266,15 @@ test('"More": the sections beside the open one, their addresses, "Back", and a w
 	await page.setViewportSize(NARROW);
 	await expect(pageTitle(page, 'Konto und Anmeldung')).toBeVisible();
 	await expect(name).toHaveValue('Noch nicht gespeichert');
-	for (const path of ['/more', '/prices', '/settings', '/settings/export', '/install', '/about']) {
+	for (const path of [
+		'/more',
+		'/prices',
+		'/settings',
+		'/settings/fields',
+		'/settings/export',
+		'/install',
+		'/about'
+	]) {
 		await page.goto(path);
 		await expect(list).toBeVisible();
 		await expectNoOverflow(page, `${path} at 1100`);

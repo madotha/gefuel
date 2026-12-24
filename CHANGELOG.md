@@ -8,6 +8,44 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- Choose the fields of the form for a fuel stop: in the form, under "More details", or hidden. It counts for you, for all vehicles.
+  "Settings", "Fields for a fuel stop", or "Adjust fields" at the end of the form. Whoever changes nothing keeps the form as it was.
+- Trip meters A and B, hidden until you switch them on. Gefuel compares them with the odometer and asks when a fuel stop seems to be
+  missing. They are in both exports; the CSV has two new columns at the end, `trip_a_km` and `trip_b_km`.
+- Gefuel asks "Is a stop missing?" also without a trip meter: when the consumption is far below the usual one of the vehicle, or when you
+  drove further than one tank brings (if the size of the tank is known). It needs five measured stretches first. The question is in the
+  form and, as a quiet line, on the page of a stop; one tap notes the missing stop. It replaces the warnings about a very long way and
+  a very low consumption in the form, never adds to them.
+- Statistics: the kilometres, litres, consumption, cost per 100 km, amount paid and number of fuel stops of every year.
+- API: `GET /vehicles/{vehicle_id}/years` with these numbers.
+- API: `trip_a_km` and `trip_b_km` for fuel stops (left out of an edit they stay, `null` empties them), `form_fields` in `GET /me` and
+  `PATCH /me`.
+- "Effective price" as a second amount, hidden until you switch it on: the price before the till rounds, for example 27.03 when 27.05
+  was paid. The form and the page of the stop show the rounding. It replaces "Amount paid" under "More details".
+- Select several fuel stops on the phone: "Select" in the history (or a long press on a stop), tap the stops or take all, then set the station, export or delete them. "Done"
+  or going back ends it.
+- Swipe a fuel stop in the history to the left to uncover "Delete". Only a tap on the button deletes, with "Undo" as before.
+- Tapping the tab of the page you are on goes back to its top. The history keeps the fuel stops it has loaded.
+- Movement in lists and charts: in the phone's history the entries close the gap of a deleted one and make room when it comes back, newly
+  loaded ones fade in, and the line of the pump prices draws itself once. With "reduce motion" nothing of it.
+- The page of a fuel stop leads from the price at the pump over the discount to the price paid, and shows what was rounded.
+
+### Changed
+
+- **With a discount, enter the amount after the discount, as on the receipt.** The field is now called "Price paid"; until now it was the
+  total at the pump before the discount. Stops you saved before stay as they are, and a stop you had begun to type is converted.
+- The amount paid may be higher than calculated, for example when cash is rounded up or the card costs a fee. From 1 unit of the
+  currency on the form asks whether it is right and then saves it, and does not ask again when you only change something else; until
+  now it refused. After going back to 0.6.1 such a stop is still there and counts, but 0.6.1 does not save changes to it.
+
+### Fixed
+
+- On the desktop the amount of the last fuel stop no longer runs into the price chart while a form is open beside the overview.
+
 ## [0.6.1] - 2026-12-24
 
 ### Added

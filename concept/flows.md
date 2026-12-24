@@ -5,10 +5,10 @@
 - Open Gefuel from the home screen: dashboard with key stats and an add button in the bottom middle.
 - Tap add: quick-fill form. The first field is ready for typing where the browser allows it; date and time are
   prefilled. The vehicle stands at the top and can be changed; what is typed moves along.
-- Type litres and total price; price per litre is calculated (or type price per litre instead).
+- Type litres and the price paid; price per litre is calculated (or type price per litre instead).
 - Type the odometer reading (required). The last reading and the distance since then are shown.
 - "Full tank" is on by default; switch off for a partial fill.
-- Coupon off by default; when on, the coupon value per litre is shown and the calculated amount paid is displayed before saving.
+- Coupon off by default; when on, the coupon value per litre is shown and the amount paid is typed after the discount, as on the receipt (0.7.0; with a price per litre it is calculated and displayed before saving).
 - The station ("Fuel station") is not folded away: the stations used before stand below it as soon as the field is
   reached, the most visited first, so a frequent one is two taps (the field, the station). Typing narrows the list; one
   tap takes over the name and the place saved with it. On a shared vehicle everyone sees the same stations, because
@@ -21,7 +21,7 @@
   used and what was paid in the vehicle's currency; a typed rate always counts instead. Without a rate (none published,
   the ECB cannot be reached, switched off) the form says why and asks for one.
 - Something unusual (more than the tank holds, a price far from the last one, a large jump of the odometer, an unlikely
-  consumption) is said in the form; saving asks once and never refuses because of it.
+  consumption, at least 1 unit of the currency more paid than the effective price) is said in the form; saving asks once and never refuses because of it.
 - Save: the dashboard with the new stop, and a short message with the consumption since the last full tank, or why there
   is none yet.
 - Target: as fast as possible, taps are counted and minimised: at most 4 besides typing (add, two times "next", save);

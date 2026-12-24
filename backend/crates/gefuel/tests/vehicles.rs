@@ -112,6 +112,7 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         Need::Read,
     ),
     ("GET", "/api/v1/vehicles/{vehicle_id}/summary", Need::Read),
+    ("GET", "/api/v1/vehicles/{vehicle_id}/years", Need::Read),
     (
         "GET",
         "/api/v1/vehicles/{vehicle_id}/invitations",

@@ -14,8 +14,8 @@ const openedFrom: Record<string, string | undefined> = {};
 export const origin = (): string | undefined => openedFrom[page.url.pathname];
 
 export interface BackOptions {
-	/** Pages below the tabs that may open this one, besides the tabs. */
-	from?: string[];
+	/** Pages below the tabs that may open this one, besides the tabs; `any`: every page leads back to itself. */
+	from?: string[] | 'any';
 	/** Go to the parent in place of this page (a form that is done with), not on top of it. */
 	replace?: boolean;
 }
@@ -27,7 +27,7 @@ export interface BackOptions {
  * identity provider) it goes to `parent`. Call it while the component initialises.
  */
 export function backTo(
-	parent: TabPath | '/vehicles',
+	parent: TabPath | '/vehicles' | '/settings',
 	{ from: others = [], replace = false }: BackOptions = {}
 ): () => void {
 	afterNavigate(({ from, to, type, shallow }) => {
@@ -42,7 +42,8 @@ export function backTo(
 	});
 	return () => {
 		const opener = origin();
-		if (opener !== undefined && (isTab(opener) || others.includes(opener))) history.back();
+		if (opener !== undefined && (others === 'any' || isTab(opener) || others.includes(opener)))
+			history.back();
 		else void goto(resolve(parent), { replaceState: replace });
 	};
 }

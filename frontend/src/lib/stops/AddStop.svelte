@@ -37,6 +37,7 @@
 		isTouched,
 		localDate,
 		localTime,
+		tripsOf,
 		withOffset,
 		type StopBody,
 		type StopValues
@@ -342,6 +343,7 @@
 				stored
 					? await api.updateFuelStop(vehicleId, id, {
 							...body,
+							...tripsOf(body),
 							// Without a typed rate the automatic one, as when it is created.
 							refresh_fx_rate: body.fx_rate === null,
 							version: stored.version

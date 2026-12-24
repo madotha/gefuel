@@ -1,5 +1,6 @@
-//! `/vehicles/{vehicle_id}/summary` and `/vehicles/{vehicle_id}/fuel-stops/months`:
-//! the numbers of the dashboard and the month headers of the history.
+//! `/vehicles/{vehicle_id}/summary`, `/vehicles/{vehicle_id}/years` and
+//! `/vehicles/{vehicle_id}/fuel-stops/months`: the numbers of the dashboard, the statistics
+//! per year and the month headers of the history.
 //!
 //! - Nothing is stored: every answer is calculated from the vehicle's stops as
 //!   they are now (`gefuel-calc`).
@@ -12,7 +13,7 @@ use axum::{
     Json,
     extract::{Query, State, rejection::QueryRejection},
 };
-use gefuel_calc::{StopConsumption, period_summary, sort_stops};
+use gefuel_calc::{StopConsumption, period_summary, sort_stops, year_summaries};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
@@ -319,6 +320,74 @@ pub async fn months(
             })
             .collect(),
     ))
+}
+
+/// One calendar year of a vehicle, by the dates as entered.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct YearResponse {
+    #[schema(example = 2026)]
+    pub year: i32,
+    pub stop_count: usize,
+    /// Litres of all stops of the year.
+    pub volume_l: String,
+    /// Amount paid for them, in the vehicle's currency.
+    pub paid_total: String,
+    /// Kilometres by the odometer, a stop with "a stop before this one is missing" included. The
+    /// way between two readings belongs to the year of the later one. `null`: no two readings.
+    pub driven_km: Option<String>,
+    /// Over the measured stretches between two full tanks that end in the year: litres by
+    /// kilometres, 2 decimals; `null` without one.
+    pub l_per_100km: Option<String>,
+    /// Over the same stretches, in the vehicle's currency, 2 decimals.
+    pub cost_per_100km: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct YearsResponse {
+    /// ISO 4217 code of the vehicle.
+    pub currency: String,
+    /// Every year with a stop, newest first.
+    pub years: Vec<YearResponse>,
+}
+
+/// The vehicle's numbers per year. Decimals are strings.
+#[utoipa::path(
+    get,
+    path = "/vehicles/{vehicle_id}/years",
+    tag = "fuel-stops",
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
+    responses(
+        (status = 200, description = "The years", body = YearsResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn years(
+    State(state): State<AppState>,
+    access: VehicleAccess<Read>,
+) -> Result<Json<YearsResponse>, ApiError> {
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?;
+    let currency = db::fuel_stops::vehicle_currency(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+    tx.commit().await?;
+    let years = year_summaries(&timeline)
+        .into_iter()
+        .map(|found| YearResponse {
+            year: found.year,
+            stop_count: found.summary.stop_count,
+            volume_l: decimal_text(found.summary.volume_l),
+            paid_total: money(found.summary.cost_vehicle, &currency),
+            driven_km: found.driven_km.map(decimal_text),
+            l_per_100km: found.summary.l_per_100km.map(|value| value.to_string()),
+            cost_per_100km: found.summary.cost_per_100km.map(|value| value.to_string()),
+        })
+        .collect();
+    Ok(Json(YearsResponse { currency, years }))
 }
 
 #[cfg(test)]

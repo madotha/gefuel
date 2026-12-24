@@ -48,6 +48,8 @@ pub struct ExportStop {
     pub station_osm_id: Option<String>,
     pub tags: Vec<String>,
     pub note: Option<String>,
+    pub trip_a_km: Option<Decimal>,
+    pub trip_b_km: Option<Decimal>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -71,7 +73,8 @@ pub fn stops<'e>(
                   s.currency AS "currency!", s.fx_rate, s.fx_source, s.fx_rate_date,
                   s.paid_total_vehicle, c.currency AS "vehicle_currency!", s.fuel_type,
                   s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,
-                  s.station_osm_id, s.tags, s.note, s.created_at, s.updated_at
+                  s.station_osm_id, s.tags, s.note, s.trip_a_km, s.trip_b_km, s.created_at,
+                  s.updated_at
            FROM fuel_stops s
            JOIN vehicles c ON c.id = s.vehicle_id
            JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1

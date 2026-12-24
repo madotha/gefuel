@@ -76,6 +76,8 @@ pub const TAG_MAX: usize = 30;
 pub const MAX_TAGS: usize = 10;
 /// Decimals of a coordinate (about 10 cm).
 const COORDINATE_DECIMALS: u32 = 6;
+/// A trip meter shows less than this (`NUMERIC(7,1)`).
+const TRIP_LIMIT_KM: Decimal = Decimal::from_parts(1_000_000, 0, 0, false, 0);
 const LATITUDE_LIMIT: Decimal = Decimal::from_parts(90, 0, 0, false, 0);
 const LONGITUDE_LIMIT: Decimal = Decimal::from_parts(180, 0, 0, false, 0);
 /// Offsets from UTC in use anywhere, in minutes (-12:00 to +14:00).
@@ -199,6 +201,10 @@ pub struct FuelStopResponse {
     pub local_date: String,
     /// `null`: unknown.
     pub odometer_km: Option<String>,
+    /// Trip meter A: the distance since the last stop, as read; `null`: not logged.
+    pub trip_a_km: Option<String>,
+    /// Trip meter B: a running distance, as read; `null`: not logged.
+    pub trip_b_km: Option<String>,
     pub is_full: bool,
     /// A fuel-up before this stop was not logged.
     pub missed_previous: bool,
@@ -260,6 +266,8 @@ impl FuelStopResponse {
             occurred_at: as_entered(stop.occurred_at, stop.utc_offset_minutes),
             local_date: date_text(stop.local_date),
             odometer_km: stop.odometer_km.map(decimal_text),
+            trip_a_km: stop.trip_a_km.map(decimal_text),
+            trip_b_km: stop.trip_b_km.map(decimal_text),
             is_full: stop.is_full,
             missed_previous: stop.missed_previous,
             volume_l: decimal_text(stop.volume_l),
@@ -355,6 +363,12 @@ pub struct CreateFuelStop {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, required = true)]
     pub odometer_km: Option<Option<String>>,
+    /// Trip meter A, reset at every stop: kilometres, 0 to 999 999.9, up to 1 decimal.
+    #[serde(default)]
+    pub trip_a_km: Option<String>,
+    /// Trip meter B, a running distance: like `trip_a_km`.
+    #[serde(default)]
+    pub trip_b_km: Option<String>,
     /// Left out: `true`.
     #[serde(default = "yes")]
     pub is_full: bool,
@@ -377,7 +391,7 @@ pub struct CreateFuelStop {
     /// Left out: `calculated`.
     #[serde(default)]
     pub paid_entry: PaidEntryKind,
-    /// Only with `paid_entry` `typed`; at most the pump total.
+    /// Only with `paid_entry` `typed`; it may be above the pump total.
     #[serde(default)]
     pub paid_total: Option<String>,
     /// ISO 4217 code in capitals. Left out: the vehicle's currency.
@@ -415,7 +429,7 @@ pub struct CreateFuelStop {
 
 /// All editable fields of a fuel stop, and the version they replace. Same
 /// rules as at creation; an optional field left out is emptied, except
-/// `fx_rate`.
+/// `fx_rate`, `trip_a_km` and `trip_b_km`.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(clippy::option_option)]
@@ -427,6 +441,15 @@ pub struct UpdateFuelStop {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, required = true)]
     pub odometer_km: Option<Option<String>>,
+    /// Left out: stays as it is (an app that does not know the field must not delete it).
+    /// `null`: emptied.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub trip_a_km: Option<Option<String>>,
+    /// Like `trip_a_km`.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub trip_b_km: Option<Option<String>>,
     pub is_full: bool,
     pub missed_previous: bool,
     pub volume_l: String,
@@ -470,6 +493,8 @@ pub struct UpdateFuelStop {
 struct Typed {
     occurred_at: String,
     odometer_km: Option<Option<String>>,
+    trip_a_km: Option<String>,
+    trip_b_km: Option<String>,
     is_full: bool,
     missed_previous: bool,
     volume_l: String,
@@ -495,6 +520,8 @@ impl From<CreateFuelStop> for Typed {
         Self {
             occurred_at: body.occurred_at,
             odometer_km: body.odometer_km,
+            trip_a_km: body.trip_a_km,
+            trip_b_km: body.trip_b_km,
             is_full: body.is_full,
             missed_previous: body.missed_previous,
             volume_l: body.volume_l,
@@ -517,11 +544,24 @@ impl From<CreateFuelStop> for Typed {
     }
 }
 
+impl UpdateFuelStop {
+    /// What the request does not say about the trip meters stays as it is stored.
+    fn keep_trips(&mut self, stored: &FuelStop) {
+        let as_stored = |km: Option<Decimal>| km.map(decimal_text);
+        self.trip_a_km
+            .get_or_insert_with(|| as_stored(stored.trip_a_km));
+        self.trip_b_km
+            .get_or_insert_with(|| as_stored(stored.trip_b_km));
+    }
+}
+
 impl From<UpdateFuelStop> for Typed {
     fn from(body: UpdateFuelStop) -> Self {
         Self {
             occurred_at: body.occurred_at,
             odometer_km: body.odometer_km,
+            trip_a_km: body.trip_a_km.flatten(),
+            trip_b_km: body.trip_b_km.flatten(),
             is_full: body.is_full,
             missed_previous: body.missed_previous,
             volume_l: body.volume_l,
@@ -549,6 +589,8 @@ impl From<UpdateFuelStop> for Typed {
 struct Draft {
     occurred_at: OffsetDateTime,
     odometer_km: Option<Decimal>,
+    trip_a_km: Option<Decimal>,
+    trip_b_km: Option<Decimal>,
     is_full: bool,
     missed_previous: bool,
     volume_l: Decimal,
@@ -623,6 +665,14 @@ fn check_decimals(value: Decimal, most: u32) -> Result<Decimal, &'static str> {
 fn parse_odometer(typed: &str) -> Result<Decimal, &'static str> {
     let km = number(typed)?;
     if km < Decimal::ZERO || km >= ODOMETER_LIMIT_KM {
+        return Err("out_of_range");
+    }
+    check_decimals(km, 1)
+}
+
+fn parse_trip(typed: &str) -> Result<Decimal, &'static str> {
+    let km = number(typed)?;
+    if km < Decimal::ZERO || km >= TRIP_LIMIT_KM {
         return Err("out_of_range");
     }
     check_decimals(km, 1)
@@ -722,6 +772,13 @@ impl Typed {
             Some(None) => None,
             Some(Some(km)) => errors.take("odometer_km", parse_odometer(km)),
         };
+        let mut trip = |field: &str, typed: Option<&str>| {
+            typed.and_then(|km| errors.take(field, parse_trip(km)))
+        };
+        let trips = (
+            trip("trip_a_km", self.trip_a_km.as_deref()),
+            trip("trip_b_km", self.trip_b_km.as_deref()),
+        );
         let currency = self
             .currency
             .as_deref()
@@ -771,6 +828,8 @@ impl Typed {
         Ok(Draft {
             occurred_at,
             odometer_km,
+            trip_a_km: trips.0,
+            trip_b_km: trips.1,
             is_full: self.is_full,
             missed_previous: self.missed_previous,
             volume_l,
@@ -931,6 +990,8 @@ impl Draft {
             add("tag", Some(tag.clone()));
         }
         add("note", self.note.clone());
+        add("trip_a_km", self.trip_a_km.map(decimal_text));
+        add("trip_b_km", self.trip_b_km.map(decimal_text));
         let mut hasher = Sha256::new();
         for (name, value) in parts {
             // The length keeps a value from running into the next name.
@@ -975,6 +1036,8 @@ impl Draft {
             local_date: self.local_date(),
             utc_offset_minutes: self.occurred_at.offset().whole_minutes(),
             odometer_km: self.odometer_km,
+            trip_a_km: self.trip_a_km,
+            trip_b_km: self.trip_b_km,
             is_full: self.is_full,
             missed_previous: self.missed_previous,
             volume_l: self.volume_l,
@@ -1030,6 +1093,8 @@ fn changed_fields(before: &FuelStop, after: &StopFields) -> Vec<&'static str> {
                 || before.utc_offset_minutes != after.utc_offset_minutes,
         ),
         ("odometer_km", before.odometer_km != after.odometer_km),
+        ("trip_a_km", before.trip_a_km != after.trip_a_km),
+        ("trip_b_km", before.trip_b_km != after.trip_b_km),
         ("is_full", before.is_full != after.is_full),
         (
             "missed_previous",
@@ -1538,7 +1603,7 @@ pub async fn list(
         (status = 403, description = "`forbidden`: read-only members add no stops", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 409, description = "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn create(
@@ -1647,7 +1712,7 @@ pub async fn update(
     State(state): State<AppState>,
     access: VehicleAccess<Write>,
     ApiPath((_, stop_id)): ApiPath<(Uuid, Uuid)>,
-    ApiJson(body): ApiJson<UpdateFuelStop>,
+    ApiJson(mut body): ApiJson<UpdateFuelStop>,
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let version = body.version;
     let refresh = body.refresh_fx_rate;
@@ -1665,6 +1730,7 @@ pub async fn update(
     let before = db::fuel_stops::get(&mut *tx, &access, stop_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    body.keep_trips(&before);
     let draft = Typed::from(body).check(&vehicle_currency, OffsetDateTime::now_utc())?;
     if before.version != version {
         let current = load(&mut tx, &access, stop_id).await?;
@@ -2006,6 +2072,8 @@ fn with_station(stop: &FuelStop, (name, pin): &Station) -> StopFields {
         local_date: stop.local_date,
         utc_offset_minutes: stop.utc_offset_minutes,
         odometer_km: stop.odometer_km,
+        trip_a_km: stop.trip_a_km,
+        trip_b_km: stop.trip_b_km,
         is_full: stop.is_full,
         missed_previous: stop.missed_previous,
         volume_l: stop.volume_l,

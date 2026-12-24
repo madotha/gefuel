@@ -31,6 +31,7 @@ use crate::{
     currency,
     db::{self, audit::Action, users::Profile},
     error::{ApiError, FieldError, ProblemDoc},
+    form_fields::{ChangeFormFields, FormFields},
     version::{self, Release},
     web::AppState,
 };
@@ -91,6 +92,9 @@ pub struct MeResponse {
     /// When the account was made. The app does not suggest installing it on the first day.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Where the user wants the fields of the forms: only what differs from the standard. The
+    /// choice counts for all vehicles.
+    pub form_fields: FormFields,
     /// The version of the running server. Only here, for signed-in users:
     /// nothing public names it (see `/instance` and `/health`).
     pub app_version: String,
@@ -122,6 +126,7 @@ impl MeResponse {
             news_releases: version::NEWS.map(str::to_owned).to_vec(),
             install_hint_closed_at: profile.install_hint_closed_at,
             created_at: profile.created_at,
+            form_fields: FormFields::stored(&profile.form_fields),
             app_version: version::FULL.to_owned(),
             source_url: config
                 .source_url
@@ -188,6 +193,9 @@ pub struct UpdateProfile {
     /// back, so `false` is refused.
     #[serde(default)]
     pub install_hint_closed: Option<bool>,
+    /// Where fields of the forms stand from now on; what is not named stays.
+    #[serde(default)]
+    pub form_fields: Option<ChangeFormFields>,
 }
 
 /// The release in `news_seen`: not newer than this server, or a list the user has never
@@ -204,8 +212,8 @@ fn check_news_seen(typed: &str) -> Result<(), &'static str> {
 const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
 
 /// Changes the signed-in user's display name (the username stays), default
-/// vehicle, default currency, theme, the list of changes they have seen and the closed hint to
-/// install the app; fields left out stay. Needs no step-up:
+/// vehicle, default currency, theme, the list of changes they have seen, the closed hint to
+/// install the app and where the fields of the forms stand; fields left out stay. Needs no step-up:
 /// it only changes how the name is shown and how the app looks and what it opens
 /// with. Not audited: it is a display preference.
 #[utoipa::path(
@@ -218,7 +226,7 @@ const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
         (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -293,6 +301,17 @@ pub async fn update(
     }
     if body.install_hint_closed == Some(true) {
         db::users::close_install_hint(&mut *tx, user.id()).await?;
+    }
+    if let Some(change) = body.form_fields {
+        let stored = db::users::lock_form_fields(&mut *tx, user.id())
+            .await?
+            .ok_or(ApiError::Unauthorized)?;
+        let mut fields = FormFields::stored(&stored);
+        fields
+            .change(change)
+            .map_err(|code| ApiError::field("form_fields", code))?;
+        let fields = serde_json::to_string(&fields).map_err(ApiError::internal)?;
+        db::users::set_form_fields(&mut *tx, user.id(), &fields).await?;
     }
     if let Some(vehicle_id) = body.default_vehicle_id {
         db::users::set_default_vehicle(&mut *tx, user.id(), vehicle_id).await?;

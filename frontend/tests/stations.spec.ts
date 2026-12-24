@@ -120,7 +120,7 @@ async function countTaps(page: Page): Promise<() => Promise<number>> {
 
 async function fillRest(page: Page, litres: string, price: string, km: string) {
 	await field(page, 'Liter').fill(litres);
-	await field(page, 'Gesamtpreis').fill(price);
+	await field(page, 'Bezahlter Preis').fill(price);
 	await field(page, 'Kilometerstand').fill(km);
 }
 

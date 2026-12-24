@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
+  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
   "describe": {
     "columns": [
       {
@@ -196,6 +196,12 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 19,
+        "name": "form_fields!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -222,8 +228,9 @@
       false,
       true,
       true,
-      false
+      false,
+      null
     ]
   },
-  "hash": "b76b133bcbafc256e70d2691bc8be624d0c9d7c9551113163dc1108ec52a130e"
+  "hash": "6ee11e62451de64727a8638a4c14782ec7be8aa61539f171df42f6e79cca6f1e"
 }

@@ -20,15 +20,38 @@ German version will follow.
 
 Tap the round button in the middle of the bar at the bottom, then:
 
-1. **Litres**, and the **total price** or the **price per litre**. The switch above the field decides which; Gefuel calculates the other.
+1. **Litres**, and the **price paid** or the **price per litre**. The switch above the field decides which; Gefuel calculates the other.
 2. **Odometer**: the total reading in kilometres. The last reading stands next to it.
 3. **Full tank** is on. Switch it off if you filled up only partly.
 4. **Save**.
 
-Date and time are filled in. Everything under "More details" is optional: currency, amount paid if the receipt differs, fuel, tags, a note.
+Date and time are filled in. Everything under "More details" is optional: currency, fuel, tags, a note.
 
-If something looks unusual, such as more litres than the tank holds, the form says so and asks once. It never refuses because of
+If something looks unusual, such as more litres than the tank holds or clearly more paid than calculated, the form says so and asks once. It never refuses because of
 that. What you typed and did not save is still there the next time.
+
+### Your own form
+
+Under "More", "Settings", **"Fields for a fuel stop"** you choose for each field: in the form, under "More details", or hidden. The link
+"Adjust fields" at the end of "More details" leads there too. The choice counts for you, for all vehicles. A hidden field that has something
+in it is still shown when you edit the stop.
+
+### Trip meters
+
+Switch on **Trip A** or **Trip B** there if you write down the trip meter of your car. Reset trip A at every stop; trip B may run on. Gefuel
+compares them with the odometer. If kilometres are missing in trip A, it asks whether a fuel stop is missing, and one tap notes that.
+Without a connection nothing is compared.
+
+## When a fuel stop was forgotten
+
+Without a trip meter Gefuel compares with what is usual for the vehicle, once it has measured five stretches between two full tanks. It asks
+**"Is a stop missing?"** when
+
+- the consumption is far below the usual one (less than about two thirds, and lower than it was twice before), or
+- you drove clearly further than one tank brings. For this, enter the size of the tank on the vehicle's page.
+
+The question stands in the form and on the page of the stop. If you forgot to log a stop, tap **"Yes, a stop before this one is missing"**: the
+stretch is then left out of the consumption. If nothing is missing, leave it. After a partial fill and without a connection Gefuel does not ask.
 
 ## How the consumption is calculated
 
@@ -48,10 +71,23 @@ you never logged. Both are under "More details".
 The average covers the last 12 months. It adds up litres and kilometres of all stretches, so a short stretch does not count as much as a
 long one. Costs count every stop, also those without a consumption.
 
+## Statistics: the numbers per year
+
+The page "Statistics" shows for every year of the vehicle what you paid, the kilometres, litres, consumption, cost per 100 km and the number
+of fuel stops. The current year is marked "so far".
+
+- A distance over New Year counts in the year in which it ends. So the first stop in January brings some kilometres of December.
+- The kilometres come from the odometer, also where a fuel stop is missing. The consumption comes only from distances between two full tanks, so
+  litres and kilometres of a year do not give exactly the same value.
+- More statistics follow with a later version.
+
 ## Coupons and other currencies
 
-**Discount (coupon)**: switch it on and enter the discount per litre. Type the price at the pump; Gefuel shows what you pay.
-Statistics use the amount paid.
+**Discount (coupon)**: switch it on and enter the discount per litre. The **price paid** is the amount after the discount, as on the
+receipt. The price per litre is the one at the pump. Statistics use the price paid.
+
+**Effective price**: if you pay cash, the till may round 27.03 to 27.05. To keep both, switch on "Effective price" in the fields of
+[your own form](#your-own-form): litres times price minus discount, before rounding. The form and the page of the stop show the rounding.
 
 **Another currency**: choose it under "More details". If you leave the rate empty, the rate of the European Central Bank for that day is used,
 and the form shows it. A rate you type, for example from your card, always counts instead. If there is no rate, the form asks for one.
@@ -80,7 +116,15 @@ reached, or with "Sync now". It is never stored twice.
 
 Tap a stop in the history, then "Edit" or "Delete". An odometer reading must fit between the stops before and after it.
 
+On the phone you can also swipe an entry of the history to the left and tap the red "Delete". The swipe alone deletes nothing.
+
 After deleting, "Undo" brings the stop back for a few seconds.
+
+To get back to the top of a long history, tap its tab at the bottom again.
+
+**Several stops at once:** tap "Select" at the top of the history, or press an entry for half a second. Then tap the stops, or "Select all". The bar at the bottom sets the
+station, exports the stops as CSV or deletes them. "Done" or going back ends it. "Undo" brings back what was deleted; setting the station cannot
+be undone. It needs a connection, and stops that still wait on the phone cannot be selected.
 
 Sometimes Gefuel asks first: **"Was this a real fuel stop?"** It does so when the consumption would look too low without the stop.
 

@@ -20,12 +20,16 @@ declare global {
 			stop?: 'edit' | 'discard';
 			/** The question whether a stop to delete was a real one is open (shallow routing, as above). */
 			deleteStop?: boolean;
-			/** What is open about the stops selected in the table: the question before deleting, or the station (as above). */
+			/** On the phone the history is there to select stops (as above). The questions below lie on top of it. */
+			selecting?: boolean;
+			/** What is open about the selected stops: the question before deleting, or the station (as above). */
 			selection?: 'gap' | 'station';
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
 			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
 			/** The open sheet about sharing on a vehicle's page (shallow routing, as above). */
 			sharing?: { view: 'add' | 'link' | 'leave' } | { view: 'member'; user: string };
+			/** The place of a field of the form is being chosen, by the key of the field (shallow routing, as above). */
+			field?: string;
 			/** The question about a sharing switch in the administration is open (shallow routing, as above). */
 			sharingSwitch?: boolean;
 		}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km,\n                  s.is_full, s.missed_previous, s.volume_l, s.price_entry, s.pump_total,\n                  s.pump_price_per_l, s.coupon_per_l, s.paid_entry, s.paid_total,\n                  s.currency AS \"currency!\", s.fx_rate, s.fx_source, s.fx_rate_date,\n                  s.paid_total_vehicle, c.currency AS \"vehicle_currency!\", s.fuel_type,\n                  s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,\n                  s.station_osm_id, s.tags, s.note, s.created_at, s.updated_at\n           FROM fuel_stops s\n           JOIN vehicles c ON c.id = s.vehicle_id\n           JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1\n           WHERE s.vehicle_id = $2 AND s.deleted_at IS NULL\n             AND ($3::uuid[] IS NULL OR s.id = ANY($3))\n           ORDER BY s.occurred_at, s.id",
+  "query": "SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km, s.is_full,\n                  s.missed_previous, s.volume_l, s.price_entry, s.pump_total, s.pump_price_per_l,\n                  s.coupon_per_l, s.paid_entry, s.paid_total, s.currency AS \"currency!\", s.fx_rate,\n                  s.fx_source, s.fx_rate_date, s.paid_total_vehicle, c.currency AS \"vehicle_currency!\",\n                  s.fuel_type, s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,\n                  s.tags, s.note, s.trip_a_km, s.trip_b_km, s.version, s.created_at,\n                  s.updated_at\n           FROM fuel_stops s JOIN vehicles c ON c.id = s.vehicle_id\n           WHERE s.id = ANY($1) AND s.vehicle_id = $2 AND s.deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -280,17 +280,6 @@
       },
       {
         "ordinal": 25,
-        "name": "station_osm_id",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "fuel_stops",
-            "name": "station_osm_id"
-          }
-        }
-      },
-      {
-        "ordinal": 26,
         "name": "tags",
         "type_info": "TextArray",
         "origin": {
@@ -301,7 +290,7 @@
         }
       },
       {
-        "ordinal": 27,
+        "ordinal": 26,
         "name": "note",
         "type_info": "Text",
         "origin": {
@@ -312,7 +301,40 @@
         }
       },
       {
+        "ordinal": 27,
+        "name": "trip_a_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "trip_a_km"
+          }
+        }
+      },
+      {
         "ordinal": 28,
+        "name": "trip_b_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "trip_b_km"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -323,7 +345,7 @@
         }
       },
       {
-        "ordinal": 29,
+        "ordinal": 31,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -336,9 +358,8 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid",
-        "UuidArray"
+        "UuidArray",
+        "Uuid"
       ]
     },
     "nullable": [
@@ -367,12 +388,14 @@
       true,
       true,
       true,
-      true,
       false,
       true,
+      true,
+      true,
+      false,
       false,
       false
     ]
   },
-  "hash": "7212a0e9000fe2dd248abd2764e74c64f12d27ec4843b993edd865c921219bf4"
+  "hash": "8a0fc40c481e8bc51b12393ea1ae3b2ec0f1f6fbb00d3742a0700433286f84a2"
 }

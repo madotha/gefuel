@@ -52,9 +52,11 @@
 
 	const path = $derived(page.url.pathname);
 	const editing = $derived(page.state.stop !== undefined);
-	// On the phone the form on a stop's page is a form like /add: its footer takes the place of the tab bar.
+	// On the phone the form on a stop's page is a form like /add: its footer takes the place of the tab bar. So does the bar
+	// of a selection in the history.
 	const navigation = $derived(
-		hasNavigation(path, data.me !== null, desktop.current) && (desktop.current || !editing)
+		hasNavigation(path, data.me !== null, desktop.current) &&
+			(desktop.current || (!editing && page.state.selecting !== true))
 	);
 	/** On the desktop the list of "More" stands beside its sections. */
 	const sections = $derived(navigation && desktop.current && isSection(path));

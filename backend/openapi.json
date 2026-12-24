@@ -1586,7 +1586,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen and the closed hint to\ninstall the app; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
+        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app and where the fields of the forms stand; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -1630,7 +1630,7 @@
             }
           },
           "422": {
-            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`)",
+            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3131,7 +3131,7 @@
             }
           },
           "422": {
-            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`",
+            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5013,6 +5013,59 @@
           }
         }
       }
+    },
+    "/api/v1/vehicles/{vehicle_id}/years": {
+      "get": {
+        "tags": [
+          "fuel-stops"
+        ],
+        "summary": "The vehicle's numbers per year. Decimals are strings.",
+        "operationId": "years",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The years",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5434,6 +5487,25 @@
           }
         }
       },
+      "ChangeFormFields": {
+        "type": "object",
+        "description": "A change of the choice: only what is sent changes.",
+        "properties": {
+          "fuel_stop": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "By field: its new place. A field the server does not know is ignored. `null` instead of the object: every field back to the standard.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldPlace"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ChangePassword": {
         "type": "object",
         "required": [
@@ -5580,7 +5652,7 @@
               "string",
               "null"
             ],
-            "description": "Only with `paid_entry` `typed`; at most the pump total."
+            "description": "Only with `paid_entry` `typed`; it may be above the pump total."
           },
           "price_entry": {
             "$ref": "#/components/schemas/PriceEntryKind",
@@ -5627,6 +5699,20 @@
               "type": "string"
             },
             "description": "Up to 10, each up to 30 characters; empty ones and repeated ones\n(ignoring case) are dropped."
+          },
+          "trip_a_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Trip meter A, reset at every stop: kilometres, 0 to 999 999.9, up to 1 decimal."
+          },
+          "trip_b_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Trip meter B, a running distance: like `trip_a_km`."
           },
           "volume_l": {
             "type": "string",
@@ -5879,6 +5965,34 @@
           }
         }
       },
+      "FieldPlace": {
+        "type": "string",
+        "description": "Where a field stands.",
+        "enum": [
+          "form",
+          "more",
+          "hidden"
+        ]
+      },
+      "FormFields": {
+        "type": "object",
+        "description": "The user's choice for every form.",
+        "required": [
+          "fuel_stop"
+        ],
+        "properties": {
+          "fuel_stop": {
+            "type": "object",
+            "description": "The form for a fuel stop, by field: `effective`, `trip_a`, `trip_b`, `station`,\n`coupon`, `date`, `currency`, `odometer_unknown`, `missed_previous`, `fuel`, `tags`, `note`.\nA field that is not in here stands where the standard has it.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldPlace"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "FuelStopPage": {
         "type": "object",
         "required": [
@@ -6073,6 +6187,20 @@
             "items": {
               "type": "string"
             }
+          },
+          "trip_a_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Trip meter A: the distance since the last stop, as read; `null`: not logged."
+          },
+          "trip_b_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Trip meter B: a running distance, as read; `null`: not logged."
           },
           "updated_at": {
             "type": "string",
@@ -6514,6 +6642,7 @@
           "instance_currency",
           "news_releases",
           "created_at",
+          "form_fields",
           "app_version",
           "source_url"
         ],
@@ -6552,6 +6681,10 @@
           },
           "display_name": {
             "type": "string"
+          },
+          "form_fields": {
+            "$ref": "#/components/schemas/FormFields",
+            "description": "Where the user wants the fields of the forms: only what differs from the standard. The\nchoice counts for all vehicles."
           },
           "fuel_price_links": {
             "type": "boolean",
@@ -7423,7 +7556,7 @@
       },
       "UpdateFuelStop": {
         "type": "object",
-        "description": "All editable fields of a fuel stop, and the version they replace. Same\nrules as at creation; an optional field left out is emptied, except\n`fx_rate`.",
+        "description": "All editable fields of a fuel stop, and the version they replace. Same\nrules as at creation; an optional field left out is emptied, except\n`fx_rate`, `trip_a_km` and `trip_b_km`.",
         "required": [
           "version",
           "occurred_at",
@@ -7541,6 +7674,20 @@
             "items": {
               "type": "string"
             }
+          },
+          "trip_a_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out: stays as it is (an app that does not know the field must not delete it).\n`null`: emptied."
+          },
+          "trip_b_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Like `trip_a_km`."
           },
           "version": {
             "type": "integer",
@@ -7686,6 +7833,17 @@
               "null"
             ],
             "description": "Shown to others. 1 to 100 characters, no control or invisible format\ncharacters; empty means the username. The same rules as at sign-up."
+          },
+          "form_fields": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeFormFields",
+                "description": "Where fields of the forms stand from now on; what is not named stays."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "install_hint_closed": {
             "type": [
@@ -7972,6 +8130,76 @@
           "van",
           "other"
         ]
+      },
+      "YearResponse": {
+        "type": "object",
+        "description": "One calendar year of a vehicle, by the dates as entered.",
+        "required": [
+          "year",
+          "stop_count",
+          "volume_l",
+          "paid_total"
+        ],
+        "properties": {
+          "cost_per_100km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Over the same stretches, in the vehicle's currency, 2 decimals."
+          },
+          "driven_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kilometres by the odometer, a stop with \"a stop before this one is missing\" included. The\nway between two readings belongs to the year of the later one. `null`: no two readings."
+          },
+          "l_per_100km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Over the measured stretches between two full tanks that end in the year: litres by\nkilometres, 2 decimals; `null` without one."
+          },
+          "paid_total": {
+            "type": "string",
+            "description": "Amount paid for them, in the vehicle's currency."
+          },
+          "stop_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "volume_l": {
+            "type": "string",
+            "description": "Litres of all stops of the year."
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32",
+            "example": 2026
+          }
+        }
+      },
+      "YearsResponse": {
+        "type": "object",
+        "required": [
+          "currency",
+          "years"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of the vehicle."
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/YearResponse"
+            },
+            "description": "Every year with a stop, newest first."
+          }
+        }
       }
     }
   },

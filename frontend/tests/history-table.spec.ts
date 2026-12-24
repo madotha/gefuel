@@ -401,7 +401,7 @@ test('a new stop over two different pages: Tab, Enter, the station, the draft, t
 	await checkPage(page);
 	await page.keyboard.type('30');
 	await page.keyboard.press('Tab');
-	await expect(field(page, 'Gesamtpreis')).toBeFocused();
+	await expect(field(page, 'Bezahlter Preis')).toBeFocused();
 	await page.keyboard.type('60');
 	// Something is missing: Enter says what, and leads there.
 	await page.keyboard.press('Enter');
@@ -477,7 +477,7 @@ test('a new stop over two different pages: Tab, Enter, the station, the draft, t
 	await expect(add).toBeVisible();
 	await expect(pageTitle(page, 'Übersicht')).toBeVisible();
 	await field(page, 'Liter').fill('34');
-	await field(page, 'Gesamtpreis').fill('68');
+	await field(page, 'Bezahlter Preis').fill('68');
 	await field(page, 'Kilometerstand').fill(String(10_000 + (COUNT + 1) * 500));
 	// Across the line and back: the same form, as a sheet from below.
 	await page.setViewportSize(BELOW);

@@ -53,8 +53,10 @@ class Batch {
 	readonly #deleted = new Set<string>();
 	/** Deletions without an answer: the stop and the version that was sent. */
 	readonly #unanswered = new Map<string, number>();
-	/** Where the focus goes when its button is gone. The table sets it. */
+	/** Where the focus goes when its button is gone. The history sets it. */
 	home: (() => void) | null = null;
+	/** An action has left nothing selected: on the phone that ends the mode. The history sets it. */
+	ended: (() => Promise<void>) | null = null;
 
 	hasDeleted(id: string): boolean {
 		return this.#deleted.has(id);
@@ -248,6 +250,9 @@ class Batch {
 			const report: Report | null = reportOf(outcome, ways);
 			toast.report = report && { ...report, onclosed: () => this.home?.() };
 		}
+		// Before the app loads again: a step back in the browser's history would cancel that.
+		if (action !== 'restore' && stopHistory.vehicle === vehicle && selection.size === 0)
+			await this.ended?.();
 		if (unknown.length > 0 || done.length + changed.length + gone.length > 0 || failure !== null)
 			await Promise.all([stopHistory.refresh(), refreshAll()]);
 	}

@@ -13,6 +13,7 @@ pub mod ecb;
 pub mod error;
 pub mod export;
 pub mod first_run;
+pub mod form_fields;
 pub mod healthcheck;
 pub mod jobs;
 pub mod logging;

@@ -99,6 +99,7 @@
 		<p class="title" id="more-settings">{m.settings_title()}</p>
 		<ul class="card" aria-labelledby="more-settings">
 			{@render entry('user', m.more_account(), resolve('/settings'))}
+			{@render entry('list', m.fields_title(), resolve('/settings/fields'))}
 			{@render entry('download', m.export_section(), resolve('/settings/export'))}
 		</ul>
 		<p class="title" id="more-help">{m.help_title()}</p>

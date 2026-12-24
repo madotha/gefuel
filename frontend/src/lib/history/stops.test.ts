@@ -9,6 +9,7 @@ import {
 	formatLitres,
 	formatMonth,
 	noConsumption,
+	priceSteps,
 	stopCount,
 	stopStatus
 } from './stops.ts';
@@ -23,6 +24,38 @@ const stop = (over: Partial<FuelStop>): FuelStop =>
 		consumption: { state: 'none', l_per_100km: null },
 		...over
 	}) as FuelStop;
+
+describe('priceSteps', () => {
+	const rows = (paid_total: string, coupon_per_l: string | null = null, currency = 'CHF') => {
+		setLocale('de', { reload: false });
+		const price = { volume_l: '25', pump_total: '50.00', currency };
+		return priceSteps({ ...price, coupon_per_l, paid_total }).map(({ label, hint, amount }) =>
+			`${label} ${amount}: ${hint}`.replaceAll(',', '.').replaceAll('\u2212', '-')
+		);
+	};
+	const less = 'Weniger bezahlt als der effektive Preis';
+	const more = 'Mehr bezahlt als der effektive Preis';
+
+	it('names the discount, and the effective price only when something else was paid', () => {
+		expect(rows('50.00')).toEqual([]);
+		expect(rows('49.00', '0.04')).toEqual(['Rabatt 1.00: Berechnet']);
+		expect(rows('49.05', '0.04')).toEqual([
+			'Rabatt 1.00: Berechnet',
+			'Effektiver Preis 49.00: Berechnet',
+			`Rundung +0.05: ${more}`
+		]);
+		expect(rows('49.95')).toEqual(['Effektiver Preis 50.00: Berechnet', `Rundung -0.05: ${less}`]);
+	});
+
+	it('calls it rounding only below 1 unit, or 10 in a currency without decimals', () => {
+		const last = (...args: Parameters<typeof rows>) => rows(...args).at(-1);
+		expect(last('48.01', '0.04')).toBe(`Rundung -0.99: ${less}`);
+		expect(last('48.00', '0.04')).toBe(`Differenz -1.00: ${less}`);
+		expect(last('51.00')).toBe(`Differenz +1.00: ${more}`);
+		expect(last('40', '0.04', 'JPY')).toMatch(/^Rundung -9:/);
+		expect(last('39', '0.04', 'JPY')).toMatch(/^Differenz -10:/);
+	});
+});
 
 describe('formats', () => {
 	it('keeps the decimals of an amount and groups thousands', () => {

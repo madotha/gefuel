@@ -18,7 +18,7 @@ describe('checkStop', () => {
 	it('needs litres, a price and the odometer, nothing else', () => {
 		expect(checkStop(emptyStop('CHF', now), context).errors).toEqual({
 			volume_l: 'required',
-			pump_total: 'required',
+			paid: 'required',
 			odometer_km: 'required'
 		});
 		expect(errorsOf({ odometer_km: '', odometer_unknown: true })).toBeNull();
@@ -97,7 +97,7 @@ describe('checkStop', () => {
 		const values = typed({
 			coupon: true,
 			coupon_per_l: '0,05',
-			paid_total: '76',
+			effective: '76.34',
 			currency: 'eur',
 			fx_rate: '0.94123',
 			odometer_unknown: true,
@@ -111,7 +111,8 @@ describe('checkStop', () => {
 		expect(checkStop(values, context).body).toMatchObject({
 			coupon_per_l: '0.05',
 			paid_entry: 'typed',
-			paid_total: '76',
+			paid_total: '78.45',
+			pump_total: '78.45',
 			currency: 'EUR',
 			fx_rate: '0.94123',
 			odometer_km: null,
@@ -122,6 +123,16 @@ describe('checkStop', () => {
 			tags: ['Ferien', 'Winter'],
 			note: 'voll beladen'
 		});
+	});
+
+	it('sends a trip meter only when one is entered, with one decimal', () => {
+		const read = (trip_a_km: string) => checkStop(typed({ trip_a_km }), context);
+		expect(read('661,6').body).toMatchObject({ trip_a_km: '661.6' });
+		expect(read('0').body).toMatchObject({ trip_a_km: '0' });
+		expect(read(' ').body).not.toHaveProperty('trip_a_km');
+		expect(read('661.65').errors).toEqual({ trip_a_km: 'too_many_decimals' });
+		expect(read('1000000').errors).toEqual({ trip_a_km: 'out_of_range' });
+		expect(read('x').errors).toEqual({ trip_a_km: 'invalid_number' });
 	});
 
 	it('names a fuel only when it is another one', () => {
@@ -140,17 +151,15 @@ describe('checkStop', () => {
 
 	it('finds every wrong field at once, with the codes of the server', () => {
 		expect(
-			errorsOf({ volume_l: 'voll', pump_total: '78.456', odometer_km: '10000000', coupon: true })
+			errorsOf({ volume_l: 'voll', paid: '78.456', odometer_km: '10000000', coupon: true })
 		).toEqual({
 			volume_l: 'invalid_number',
-			pump_total: 'too_many_decimals',
+			paid: 'too_many_decimals',
 			odometer_km: 'out_of_range',
 			coupon_per_l: 'required'
 		});
-		expect(errorsOf({ coupon: true, coupon_per_l: '5' })).toEqual({
-			coupon_per_l: 'coupon_too_large'
-		});
-		expect(errorsOf({ paid_total: '80' })).toEqual({ paid_total: 'paid_above_total' });
+		const unit = { price_entry: 'unit', pump_price_per_l: '1.8', coupon: true } as const;
+		expect(errorsOf({ ...unit, coupon_per_l: '5' })).toEqual({ coupon_per_l: 'coupon_too_large' });
 		expect(errorsOf({ occurred_at: '' })).toEqual({ occurred_at: 'required' });
 		expect(errorsOf({ occurred_at: '2026-12-24T18:00' })).toEqual({ occurred_at: 'out_of_range' });
 	});
@@ -171,11 +180,85 @@ describe('checkStop', () => {
 	});
 });
 
+describe('the amounts of the receipt', () => {
+	const read = (values: Parameters<typeof typed>[0]) => {
+		const { body } = checkStop(typed(values), context);
+		return body && [body.pump_total, body.paid_entry, body.paid_total];
+	};
+	const discount = { volume_l: '40.3', coupon: true, coupon_per_l: '0.05' };
+
+	it('the price paid is after the discount: the total before it is calculated', () => {
+		expect(read({ paid: '27.05' })).toEqual(['27.05', 'calculated', null]);
+		// 40.3 x 0.05 = 2.015: half a cent, and the amount paid stays exactly the typed one.
+		expect(read({ ...discount, paid: '68' })).toEqual(['70.01', 'calculated', null]);
+		expect(preview(typed({ ...discount, paid: '68' }), 'CHF')?.paid).toBe('68.00');
+	});
+
+	it('with the effective price the difference is kept', () => {
+		expect(read({ paid: '27.05', effective: '27.03' })).toEqual(['27.03', 'typed', '27.05']);
+		expect(read({ ...discount, paid: '68.05', effective: '68.03' })).toEqual([
+			'70.04',
+			'typed',
+			'68.05'
+		]);
+	});
+
+	it('with a price per litre the amount paid may be typed', () => {
+		const unit = { price_entry: 'unit', pump_price_per_l: '1.859' } as const;
+		// What was typed for the other way of entering does not count.
+		expect(read({ ...unit, effective: '1' })).toEqual([null, 'calculated', null]);
+		expect(read({ ...unit, paid_total: '78.40' })).toEqual([null, 'typed', '78.40']);
+	});
+
+	it('are checked as typed, not only as a sum with the discount', () => {
+		const wrong = (values: Parameters<typeof typed>[0]) => errorsOf({ ...discount, ...values });
+		expect(wrong({ paid: '0' })).toEqual({ paid: 'not_positive' });
+		expect(wrong({ paid: '68.001' })).toEqual({ paid: 'too_many_decimals' });
+		expect(wrong({ paid: '68', effective: '0' })).toEqual({ effective: 'not_positive' });
+		expect(wrong({ paid: '', effective: '68' })).toEqual({ paid: 'required' });
+	});
+
+	it('come back from a stored stop, and saved without a change they are the same', () => {
+		for (const coupon_per_l of [null, '0.05']) {
+			// 74.10 and 74.11 give the same amount after 2.015 of discount: the stored one stays.
+			for (const pump_total of ['74.10', '74.11']) {
+				for (const paid of [null, '72.00', '80.00']) {
+					const stored = stop({
+						volume_l: '40.3',
+						pump_total,
+						coupon_per_l,
+						paid_entry: paid ? 'typed' : 'calculated',
+						...(paid && { paid_total: paid })
+					});
+					const { body } = checkStop(valuesOfStop(stored), context);
+					const what = JSON.stringify([coupon_per_l, pump_total, paid]);
+					expect(Number(body?.pump_total), what).toBe(Number(pump_total));
+					expect(body?.paid_entry, what).toBe(stored.paid_entry);
+					expect(body?.paid_total && Number(body.paid_total), what).toBe(paid && Number(paid));
+				}
+			}
+		}
+	});
+
+	it('are shown after the discount', () => {
+		const shown = (more: Parameters<typeof stop>[0]) => {
+			const { paid, effective, paid_total } = valuesOfStop(stop(more));
+			return [paid, effective, paid_total].map((text) => text && Number(text.replace(',', '.')));
+		};
+		expect(shown({ coupon_per_l: '0.05' })).toEqual([72.09, '', '']);
+		const typedPaid = { paid_entry: 'typed', paid_total: '72.10' } as const;
+		expect(shown({ coupon_per_l: '0.05', ...typedPaid })).toEqual([72.1, 72.09, '']);
+		expect(shown({ price_entry: 'unit', ...typedPaid })).toEqual(['', '', 72.1]);
+		expect(shown({ price_entry: 'unit' })).toEqual(['', '', '']);
+	});
+});
+
 describe('preview', () => {
 	it('calculates like the server: price per litre or total, and the amount paid', () => {
 		expect(preview(typed({ volume_l: '42.2' }), 'CHF')).toEqual({
 			pumpTotal: '78.45',
 			pricePerL: '1.859',
+			effective: '78.45',
 			paid: '78.45',
 			paidVehicle: null
 		});
@@ -191,17 +274,17 @@ describe('preview', () => {
 	it('is empty until litres and price are there, and shows no amount paid while the coupon is wrong', () => {
 		expect(preview(typed({ volume_l: '' }), 'CHF')).toBeNull();
 		expect(preview(typed({ volume_l: '42.' }), 'CHF')?.pricePerL).toBe('1.868');
-		expect(preview(typed({ coupon: true }), 'CHF')).toMatchObject({
-			pricePerL: '1.859',
-			paid: null
-		});
+		const unit = typed({ price_entry: 'unit', pump_price_per_l: '1.859', coupon: true });
+		expect(preview(unit, 'CHF')).toMatchObject({ pumpTotal: '78.45', paid: null });
+		// The price per litre is the one before the discount: not known without it.
+		expect(preview(typed({ coupon: true }), 'CHF')).toBeNull();
 	});
 
 	it("converts with a typed rate, in the decimals of the vehicle's currency", () => {
 		const values = typed({ currency: 'EUR', fx_rate: '0,94' });
 		expect(preview(values, 'CHF')?.paidVehicle).toBe('73.74');
 		expect(preview(values, 'JPY')?.paidVehicle).toBe('74');
-		expect(preview({ ...values, currency: 'JPY', pump_total: '8000' }, 'CHF')?.paid).toBe('8000');
+		expect(preview({ ...values, currency: 'JPY', paid: '8000' }, 'CHF')?.paid).toBe('8000');
 	});
 });
 

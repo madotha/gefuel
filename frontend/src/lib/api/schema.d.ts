@@ -564,8 +564,8 @@ export interface paths {
         head?: never;
         /**
          * Changes the signed-in user's display name (the username stays), default
-         *     vehicle, default currency, theme, the list of changes they have seen and the closed hint to
-         *     install the app; fields left out stay. Needs no step-up:
+         *     vehicle, default currency, theme, the list of changes they have seen, the closed hint to
+         *     install the app and where the fields of the forms stand; fields left out stay. Needs no step-up:
          *     it only changes how the name is shown and how the app looks and what it opens
          *     with. Not audited: it is a display preference.
          */
@@ -1350,6 +1350,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/years": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The vehicle's numbers per year. Decimals are strings. */
+        get: operations["years"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1521,6 +1538,13 @@ export interface components {
              */
             version?: number | null;
         };
+        /** @description A change of the choice: only what is sent changes. */
+        ChangeFormFields: {
+            /** @description By field: its new place. A field the server does not know is ignored. `null` instead of the object: every field back to the standard. */
+            fuel_stop?: {
+                [key: string]: components["schemas"]["FieldPlace"];
+            } | null;
+        };
         ChangePassword: {
             /**
              * @description Required, unless the account has no password yet (sign-in through the
@@ -1589,7 +1613,7 @@ export interface components {
             odometer_km: string | null;
             /** @description Left out: `calculated`. */
             paid_entry?: components["schemas"]["PaidEntryKind"];
-            /** @description Only with `paid_entry` `typed`; at most the pump total. */
+            /** @description Only with `paid_entry` `typed`; it may be above the pump total. */
             paid_total?: string | null;
             /** @description Which of the two prices is sent. */
             price_entry: components["schemas"]["PriceEntryKind"];
@@ -1608,6 +1632,10 @@ export interface components {
              *     (ignoring case) are dropped.
              */
             tags?: string[];
+            /** @description Trip meter A, reset at every stop: kilometres, 0 to 999 999.9, up to 1 decimal. */
+            trip_a_km?: string | null;
+            /** @description Trip meter B, a running distance: like `trip_a_km`. */
+            trip_b_km?: string | null;
             /** @description Litres, more than 0, below 10 000, up to 3 decimals. */
             volume_l: string;
         };
@@ -1715,6 +1743,22 @@ export interface components {
             code: string;
             field: string;
         };
+        /**
+         * @description Where a field stands.
+         * @enum {string}
+         */
+        FieldPlace: "form" | "more" | "hidden";
+        /** @description The user's choice for every form. */
+        FormFields: {
+            /**
+             * @description The form for a fuel stop, by field: `effective`, `trip_a`, `trip_b`, `station`,
+             *     `coupon`, `date`, `currency`, `odometer_unknown`, `missed_previous`, `fuel`, `tags`, `note`.
+             *     A field that is not in here stands where the standard has it.
+             */
+            fuel_stop: {
+                [key: string]: components["schemas"]["FieldPlace"];
+            };
+        };
         FuelStopPage: {
             matching: components["schemas"]["Matching"];
             /**
@@ -1788,6 +1832,10 @@ export interface components {
             station_lon?: string | null;
             station_name?: string | null;
             tags: string[];
+            /** @description Trip meter A: the distance since the last stop, as read; `null`: not logged. */
+            trip_a_km?: string | null;
+            /** @description Trip meter B: a running distance, as read; `null`: not logged. */
+            trip_b_km?: string | null;
             /** Format: date-time */
             updated_at: string;
             /**
@@ -2001,6 +2049,11 @@ export interface components {
              */
             default_vehicle_id?: string | null;
             display_name: string;
+            /**
+             * @description Where the user wants the fields of the forms: only what differs from the standard. The
+             *     choice counts for all vehicles.
+             */
+            form_fields: components["schemas"]["FormFields"];
             /**
              * @description Whether the page with links to fuel price services is on (an admin's
              *     setting): the app shows neither entry when it is off.
@@ -2381,7 +2434,7 @@ export interface components {
         /**
          * @description All editable fields of a fuel stop, and the version they replace. Same
          *     rules as at creation; an optional field left out is emptied, except
-         *     `fx_rate`.
+         *     `fx_rate`, `trip_a_km` and `trip_b_km`.
          */
         UpdateFuelStop: {
             coupon_per_l?: string | null;
@@ -2413,6 +2466,13 @@ export interface components {
             station_lon?: string | null;
             station_name?: string | null;
             tags?: string[];
+            /**
+             * @description Left out: stays as it is (an app that does not know the field must not delete it).
+             *     `null`: emptied.
+             */
+            trip_a_km?: string | null;
+            /** @description Like `trip_a_km`. */
+            trip_b_km?: string | null;
             /**
              * Format: int32
              * @description The `version` of the stop as read.
@@ -2484,6 +2544,7 @@ export interface components {
              *     characters; empty means the username. The same rules as at sign-up.
              */
             display_name?: string | null;
+            form_fields?: components["schemas"]["ChangeFormFields"] | null;
             /**
              * @description `true`: no hint to install the app any more, on every device. There is no way
              *     back, so `false` is refused.
@@ -2596,6 +2657,37 @@ export interface components {
          * @enum {string}
          */
         VehicleType: "car" | "motorbike" | "moped" | "van" | "other";
+        /** @description One calendar year of a vehicle, by the dates as entered. */
+        YearResponse: {
+            /** @description Over the same stretches, in the vehicle's currency, 2 decimals. */
+            cost_per_100km?: string | null;
+            /**
+             * @description Kilometres by the odometer, a stop with "a stop before this one is missing" included. The
+             *     way between two readings belongs to the year of the later one. `null`: no two readings.
+             */
+            driven_km?: string | null;
+            /**
+             * @description Over the measured stretches between two full tanks that end in the year: litres by
+             *     kilometres, 2 decimals; `null` without one.
+             */
+            l_per_100km?: string | null;
+            /** @description Amount paid for them, in the vehicle's currency. */
+            paid_total: string;
+            stop_count: number;
+            /** @description Litres of all stops of the year. */
+            volume_l: string;
+            /**
+             * Format: int32
+             * @example 2026
+             */
+            year: number;
+        };
+        YearsResponse: {
+            /** @description ISO 4217 code of the vehicle. */
+            currency: string;
+            /** @description Every year with a stop, newest first. */
+            years: components["schemas"]["YearResponse"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -3960,7 +4052,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`) */
+            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5216,7 +5308,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `paid_total`: `paid_above_total`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
+            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6603,6 +6695,47 @@ export interface operations {
             };
             /** @description `user_id`: `not_a_member`; `body`: `invalid` */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    years: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The years */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YearsResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

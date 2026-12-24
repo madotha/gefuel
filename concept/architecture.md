@@ -135,7 +135,7 @@ deploy/
 concept/            this concept
 docs/               logos; wiki/: the pages of the GitHub wiki
 dev                 the one helper script
-scripts/            repo-check.sh (repo checks), browser-tests.sh (which browser tests run when), release-gate.sh (is the full check of this commit green?), wiki.sh (checks links, copies the wiki), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), hooks/pre-push (source of the installed git hook)
+scripts/            repo-check.sh (repo checks), browser-tests.sh (which browser tests run when), release-gate.sh (is the full check of this commit green?), wiki.sh (checks links, copies the wiki), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), readme-pictures.py (takes the pictures in docs/screenshots again, with invented data: before a release that changes what they show), hooks/pre-push (source of the installed git hook)
 .env.example        every setting, with comments
 CHANGELOG.md
 ```
@@ -318,7 +318,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | Table | Columns (key ones) | Notes |
 |---|---|---|
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services) | Typed columns, not key/value |
-| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
+| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
@@ -349,6 +349,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `create_hash` | bytea, nullable | SHA-256 of the checked create request, to recognise a repeat (below); null for imported stops |
 | `occurred_at`, `local_date`, `utc_offset_minutes` | timestamptz, date, smallint | Kept to the microsecond; from 1886, not more than one day in the future (checked by the app); offset -12:00 to +14:00; `local_date` must be the date of `occurred_at` at that offset (`CHECK`) |
 | `odometer_km` | NUMERIC(8,1), nullable | >= 0. Null only when the user marks it unknown (a stop added later); the form asks for it otherwise |
+| `trip_a_km`, `trip_b_km` | NUMERIC(7,1), nullable | >= 0 (0.7.0). The trip meters as read; nothing that follows from them is stored |
 | `is_full` | boolean | Default true |
 | `missed_previous` | boolean | Default false; set by the user only: a fuel-up before this stop was not logged |
 | `volume_l` | NUMERIC(7,3) | > 0 |
@@ -357,7 +358,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `pump_price_per_l` | NUMERIC(9,3) | > 0 |
 | `coupon_per_l` | NUMERIC(7,4), nullable | > 0 when set |
 | `paid_total` | NUMERIC(12,3) | > 0, derived or typed |
-| `paid_entry` | `calculated` or `typed` | Typed: stored unchanged, must be > 0 and <= `pump_total`; the form shows the difference to the calculated amount |
+| `paid_entry` | `calculated` or `typed` | Typed: stored unchanged, must be > 0; may be above `pump_total` (since 0.7.0). Calculated: at most `pump_total` (`CHECK`) |
 | `currency` | char(3) | |
 | `fx_rate`, `fx_source`, `fx_rate_date` | NUMERIC(18,8), (`same`, `ecb`, `manual`), date | Vehicle currency per 1 unit of stop currency; `same` is always 1; the date is set for `ecb` only |
 | `paid_total_vehicle` | NUMERIC(12,3) | > 0. Derived: what statistics use |
@@ -394,6 +395,11 @@ is fetched later can change a saved stop.*
   exchange rate stays (also when the date changes) unless another one is typed, the stop's currency changes, or the
   client asks for the ECB rate of the stop's date (`refresh_fx_rate: true`, which also gives up a typed rate; together
   with `fx_rate` it is refused: `not_allowed`).
+- **A field added later** (0.7.0, the trip meters): left out of an edit it stays as it is, `null` empties it. *Why: an app that is
+  still open from before the update edits a stop without knowing the field, and must not delete what somebody else entered.* The
+  older optional fields keep their rule (left out = emptied). In `create_hash` such a field counts only when it has a value, so a
+  repeat of an older request stays a repeat. The app sends a trip meter with a new stop only when one is entered, so that a stop
+  without one can still be sent after going back to 0.6.1.
 - Restore undoes a delete until the purge; it checks the odometer order again (`409`, the stop stays deleted) and is
   harmless on a stop that is not deleted.
 - **Deleting with a gap** (decided 2026-12-23): `DELETE` takes `on_gap`, which says what to do when the deletion would
@@ -477,17 +483,44 @@ the currency's decimals `d`.
 | Typed total | `pump_price_per_l = pump_total / volume_l` | 3 decimals |
 | Typed price per litre | `pump_total = volume_l x pump_price_per_l` | `d` decimals |
 | Amount paid | `paid_total = pump_total - volume_l x coupon_per_l` (no coupon: `= pump_total`); the user may type it instead (`paid_entry = typed`), e.g. when the receipt differs by a cent | `d` decimals, once, at the end |
+| Pump total for an amount after the discount (the form, 0.7.0) | `after + volume_l x coupon_per_l`; one unit less when the amount paid calculated from it would not be `after` again | `d` decimals |
 | Paid price per litre (display, charts) | `paid_total / volume_l` | 3 decimals |
+| Savings on the stop's page (0.7.0, display only): discount | `pump_total - (pump_total - volume_l x coupon_per_l)`, the inner amount rounded as above; 0 without a coupon | `d` decimals |
+| Savings: rest (rounding, difference) | the calculated amount `- paid_total`; negative: more was paid | exact |
 
 - The typed value is stored unchanged; the other one is derived by the server. *Why: the receipt's number is
   never altered by a round trip.*
 - The coupon rule follows the decision log (pump total minus litres x coupon). It differs by rounding from
   "litres x (price - coupon)"; only the first is used.
+- Savings: `pump_total = paid_total + discount + rest` always adds up exactly. *Why: rounding the discount by itself could show a
+  cent that does not fit the amounts next to it.* Function `savings`, not stored and not in the API: the page calculates it.
 - Errors, as `{field, code}`, all input errors at once: volume, price, coupon or typed paid amount not positive
   (`not_positive`); more decimals than allowed, trailing zeros not counted (`too_many_decimals`: volume 3, price per
   litre 3, total `d`, coupon 4); above the column's limit (`too_large`); a derived total or price per litre that
-  rounds to 0 (`not_positive`); calculated `paid_total <= 0` after rounding (`coupon_too_large`); typed `paid_total`
-  above `pump_total` (`paid_above_total`).
+  rounds to 0 (`not_positive`); calculated `paid_total <= 0` after rounding (`coupon_too_large`).
+- **What the form asks for and what is stored** (0.7.0). The form speaks of two prices after the discount, "price paid" and "effective
+  price" (see [ux.md](ux.md)); database and API keep `pump_total` (before the discount) and `paid_total`. No column was added.
+
+| In the form | Sent |
+|---|---|
+| Price paid alone | `pump_total` = price paid + discount, `paid_entry` `calculated` |
+| Price paid and effective price | `pump_total` = effective price + discount, `paid_entry` `typed` with the price paid |
+| Price per litre | `pump_price_per_l`; `typed` only when an amount paid was entered |
+
+  - The stored stop gives back exactly the typed amounts. *Where litres x coupon ends in half a cent, simple rounding would be a cent
+    off* (table B below).
+  - Two pump totals can belong to one amount after the discount. The form keeps the one it started with and sends it again while it
+    fits, so an edit of something else does not change a stored total, and a repeat stays the same request.
+  - Up to 0.6.1 the form asked for the total **before** the discount. A draft from then is recognised (it has `pump_total` and no
+    `paid`) and converted; what cannot be calculated is left empty and never taken for the other meaning. Requests in the outbox are
+    complete and stay as they are.
+- A typed `paid_total` may be above `pump_total` (0.7.0; refused before). Some cents more are the till's rounding and nothing to ask
+  about. From 1 unit of the currency above the effective price on (10 in one without decimals) the form asks, for a new stop and when
+  editing, and saves after the question. A stored stop is asked about again only when litres, price, discount, currency or amount
+  paid were changed. There is no hard limit. *Why: some pumps add a card fee; how much is not ours to know.* Totals and cost per
+  100 km count what was paid; consumption uses litres only, the price charts the price at the pump.
+- Going back to 0.6.1 with such a stop: it is shown, counted, exported, deleted and restored like any other. 0.6.1 only refuses
+  to save an edit of it (`paid_above_total`) until the amount paid is lowered or taken out. `./dev upgrade-check` reads one.
 - Plausibility (litres above tank size, unusual price, large odometer jump, consumption outside 2 to 30 L/100 km)
   gives warnings in the form that the user can confirm. The server only enforces hard limits.
 
@@ -658,6 +691,7 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `flags_after_restore` (server only) | the stops as they are after a restore, those of the same deletion still missing, the stops with its marks, the restored ones | marks to take back, restored stops to mark |
 | `check_odometer_order` | the vehicle's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
 | `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above, with the number of measured segments |
+| `year_summaries` (server only) | the vehicle's stops | per calendar year, newest first: its period summary and the kilometres between the readings |
 
 ### Summary and month totals (API)
 
@@ -675,6 +709,9 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
     than any period.
   - `recent_prices`: pump prices of up to 6 of the newest stops in the currency of the last stop, oldest first, so a
     line never mixes currencies.
+- `GET /vehicles/{vehicle_id}/years` (0.7.0): for every year with a stop its number of stops, litres, amount paid, kilometres driven, consumption
+  and cost per 100 km (rules: [statistics.md](statistics.md)). Calculated from all stops at every request with `year_summaries` in
+  `gefuel-calc`, access like the summary. *Why no `today`: every year is there as it is; which one is the current one the app knows.*
 - `GET /vehicles/{vehicle_id}/fuel-stops/months`: stops and amount paid per calendar month, newest first. *Why from the
   server: the history is paged, so the client cannot add up a month.* It takes the filters `year` and `q` of the list
   (0.6.0); the months then count only the stops that match, and months without any are left out. *Why: a head that says
@@ -805,7 +842,28 @@ Pricing (2 decimals unless said):
 | P8 | currency with 0 decimals: 30.55 L, typed price 171 | total 5224 |
 | P9 | volume 0, negative, 4 decimals; total with 3 decimals in a 2-decimal currency; coupon 0 | errors |
 | P10 | P5 with paid typed as 76.70 | paid 76.70 kept, paid price 1.810 |
-| P11 | Typed paid amount above the pump total, or 0 | errors |
+| P11 | Typed paid amount above the pump total (78.81, paid 80.70); 0 | kept, paid price 1.905; error |
+
+Savings (`savings` in the same file):
+
+| # | Case | Discount, rest |
+|---|---|---|
+| R1 | 25.00 L, total 50.00, coupon 0.04, paid 48.95 | 1.00, 0.05 |
+| R2 | R1, paid as calculated | 1.00, 0.00 |
+| R3 | P4 (midpoint 2.015) | 2.01, 0.00 |
+| R4 | R1, paid 49.02 | 1.00, -0.02 |
+| R5, R6 | No coupon, total 55.52, paid 55.50; paid 57 | 0.00, 0.02; 0.00, -1.48 |
+| R7 | Paid = total | 0.00, 0.00 |
+| R8 | Currency with 0 decimals | whole amounts |
+
+Pump total for an amount after the discount (`before_coupon` in the same file); the amount calculated from it is the given one again:
+
+| # | Case | Pump total |
+|---|---|---|
+| B1, B2 | 72.90 without a coupon; 40 L x 0.05 | 72.90; 74.90 |
+| B3 | 12.34 L x 0.03 (0.3702), 20.00 | 20.37 |
+| B4, B5 | Half a cent: 40.3 L x 0.05 (2.015), 68.00; 12.5 L x 0.05 (0.625), 21.87 | 70.01; 22.49 |
+| B6, B7 | 0 decimals with half a unit; 3 decimals | 5091; 6.262 |
 
 Currency:
 
@@ -1289,7 +1347,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 ### Routes
 
 `/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
-`/prices`, `/settings`, `/settings/export`, `/install`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
+`/prices`, `/settings`, `/settings/fields`, `/settings/export`, `/install`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
 - The page of price links (`/prices`) is switched on or off for the instance by an admin (`instance_settings.fuel_price_links`,
   `PUT /admin/instance`, no step-up: it only hides links; signed-in users read it in `GET /me`, nothing public names it). The
@@ -1432,11 +1490,18 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   `--motion-spring`, and `--motion-glide-over: 0`). It also needs the classes `give` and `marker` from `app.css`.
   - `move()`: one movement per element, a newer one takes over from where the old one is (`whereIs()`). Its end also comes from a clock,
     because Safari does not always resolve `animation.finished`.
+  - `swipeable()`: a row follows the finger across and uncovers something; the browser scrolls (`touch-action: pan-y`), and only a clearly
+    horizontal way takes the row. `OneOpen`: the next one closes the last. `--motion-swipe-...`
   - `leave()`: what closes is closed at once, and an inert copy of it slides out in the top layer. *Why a copy: a dialog kept
     open for its way out would hold the focus and the taps, and a page that is left would have to stay.* `takeOver()`: opened again meanwhile,
     it starts where the copy is.
   - `follow()`: the gliding marker; at rest the chosen element has its mark from the styles, so nothing is measured. `pullable()`:
     pulling down.
+  - `Gaps`: a list of groups with entries (the history's months). `before()` right before the change measures where everything stands, `after()`
+    lets what has another place come from the old one; `stepsOf()` decides that without a browser. Only entries in view are moved, a group
+    moves as a whole, and what is on its way goes on from there. `--motion-gap-...`
+  - `drawIn()` and `fadeIn()`: attachments for a chart; they run when the element is made, so not with new numbers. Drawing animates
+    `stroke-dashoffset`, no transform. *Why: a line that is scaled or uncovered does not look drawn, and it is one small line.* `--motion-draw-...`
   - Sheets move with `transform` and `opacity` only, and are solid while they move (no moving blur).
   - The browser tests run with reduced motion, set in `tests/fixtures.ts`; only `tests/motion.spec.ts` has the movements.
 - **Contrast**: WCAG AA everywhere, AAA for key numbers, against the worst case behind the glass (black in light mode,
@@ -1507,7 +1572,7 @@ What it looks like and why: [ux.md](ux.md), "Desktop".
   markup). Below 1280 px the sidebar is the rail. The addresses are the same on phone and desktop: `/history/{id}` is a page on the
   phone and the table with an open sheet on the desktop, so links, reload and "Back" work on both.
 - **"More"** (`src/lib/more/MoreNav.svelte`): the root layout puts the list of the sections beside `/vehicles`, `/prices`,
-  `/settings`, `/settings/export`, `/install` and `/about`; the pages stay the same. `/more` itself shows the vehicles there, without
+  `/settings`, `/settings/fields`, `/settings/export`, `/install` and `/about`; the pages stay the same. `/more` itself shows the vehicles there, without
   a redirect, so "Back" and a narrower window find the phone's page under the same address. `/settings/export` is new, because the
   export is a section of its own; on the phone it stays part of the settings and nothing links to that address. The layout keeps
   the same elements on both sides of the line, so what is typed on a page survives a change of the window.
@@ -1555,6 +1620,65 @@ What it looks like and why: [ux.md](ux.md), "Desktop".
 - `enterkeyhint` moves through the form (litres, price, odometer, save); the Enter key does nothing else, so it never saves
   a half-filled form. From 1100 px Enter saves from any field (`enter.ts`): there Tab leads through the form, and what is missing is
   said at its field. Date and time use the native picker (`datetime-local`), sent with the device's offset on that day.
+
+### The fields each user chooses
+
+Built in 0.7.0. Three places: in the form, below "More details", hidden.
+
+- One list of fields, twice: `src/lib/stops/fields.ts` (with names and inputs) and `form_fields.rs` on the server (key, standard, may
+  it be hidden). Litres, price, odometer and full tank always stand in the form. Date, currency with its rate and the two marks
+  ("odometer unknown", "a stop before is missing") cannot be hidden. *Why: every stop needs a date, a refused rate needs its field,
+  and the calculation needs the marks.*
+- Per user, for all vehicles. *Why: per vehicle one member would decide for the others.* Stored on the user (`users.form_fields`) as
+  only the differences from the standard, by form: `{"fuel_stop": {"trip_a": "form"}}`. *Why: who chose nothing follows a standard
+  that changes later.*
+- `GET /me` gives `form_fields`. `PATCH /me` changes only the fields it names (the row is locked meanwhile, so two devices lose
+  nothing); `"fuel_stop": null` puts everything back. A key the server does not know is ignored, a place a field cannot have is
+  `422 invalid`. The app ignores what it does not know, too. The choice is part of the account the app keeps on the device, so it
+  counts without a connection; changing it needs one.
+- **Nobody's value is out of sight**: a hidden field that has a value or an error stands below "More details", which is then open,
+  and stays there while the form is open. The form starts from the complete stored stop and sends all its fields, whatever is shown.
+
+### Trip meters
+
+Built in 0.7.0; `src/lib/stops/trips.ts`, only in the app, nothing stored.
+
+- **Trip A** (reset at every stop) against the odometer: this reading minus the last known one, against trip A plus the trips of the
+  stops between without a reading; one of those missing: no comparison. Up to 2 km apart it is a match. *Why 2: two readings in whole
+  kilometres are up to about 1 km off.*
+
+| What it looks like | Question |
+|---|---|
+| Trip A too small | Is a stop missing? With a button that sets the mark |
+| Trip A = this distance and the trip A before | Was trip A not reset last time? |
+| Trip B grew like trip A, only the odometer did not | Is the odometer right? |
+| Trip A too large otherwise | Are both numbers right? |
+| A stop in this stretch is marked as missing | None: a difference is expected |
+
+- **Trip B** (a running distance): its increase since the last stop that has one. Smaller than before is a reset or the end of the
+  meter: a new start, no question.
+- Compared only with stops from the server and the own waiting ones, never with the copy on the device, where stops of other people
+  may be missing: without a connection there is no comparison. Nothing is refused and saving does not ask because of it.
+
+### Is a stop missing?
+
+Built in 0.7.0; `src/lib/stops/gap.ts`, only in the app, nothing stored. One rule for the form and for the page of a stored stop. It
+counts only when trip A says nothing (no comparison possible); a trip A that matches proves that nothing is missing.
+
+| Sign | Limit | Why |
+|---|---|---|
+| Consumption far below the usual one | Below 65 % of the average, and lower than the vehicle was twice before; only for a full tank | A forgotten stop of the usual size leaves 50 %, a small one about 60 to 65 %; a long way on the motorway saves about 25 %. A plug-in hybrid has low stretches in its history. *Why twice: once may be a stop that was forgotten and never marked* |
+| Further than one tank brings | More than 1.4 times what a full tank brings at the lowest consumption so far (but one); only if the size of the tank is known (what once went in at once counts if it is more) | A tank holds some litres more than its size, and a calm trip uses less than ever before |
+
+- Average and lowest value come from the measured stretches among the loaded stops before this one (up to 50 stops), at least 5. *Why 5: with
+  fewer one odd fill moves the average.*
+- Not when the stop before is a partial fill or has no reading, when a refused stop on this device lies between, without an
+  answer from the server, or when the stop is marked already.
+- Not beyond 5000 km: there a wrong digit is more likely, and the form asks about the odometer instead. A stop marked as "a stop before is
+  missing" explains up to 5000 km, too.
+- The warnings "over 1500 km" and "below 2 L/100 km" stay for vehicles without enough history. Where the question stands, they are not
+  shown, but saving still has to be confirmed because of them. The question alone does not hold up saving, like the one of trip A.
+- On the page of a stop the button sends a normal edit with the stop's version (`markBody` in `edit.ts`).
 
 ### Form for a fuel stop
 
@@ -1983,14 +2107,18 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 | D7 | Release 0.6.0 | Real screenshots of all pages, phone and desktop, light and dark |
 
 D2 and D3 do not touch the same files and can be built at the same time; D4 needs D2, D5 needs D3 and D4. Selecting on the
-phone follows after 0.6.0.
+phone came with 0.7.0.
 
 **Release 0.7.0: the form as each user needs it** (decided 2026-12-23; details follow before building)
 
 - Every user chooses per field: in the form, under "More details", or hidden. Litres, price, odometer and full tank stay.
-- Trip meters A and B, off by default, compared with the odometer.
-- An amount paid above the pump total is a warning, no longer refused; the stop's page shows discount and rounding as amounts.
-- One hint "is a stop missing before this one?"; kilometres, consumption and cost per 100 km per year.
+- Trip meters A and B, off by default, compared with the odometer. (Both built.)
+- Two prices: the price paid (after the discount) and, if wanted, the effective price before rounding (built). Clearly more paid is a
+  question, no longer refused; the stop's page shows discount and rounding as amounts (built).
+- Selecting several stops on the phone (built): a mode of the history with the desktop's selection, requests, questions and report. The mode is a
+  step in the browser's history (`page.state.selecting`), so "Back" ends it; the questions lie on top of it as steps of their own.
+- One hint "is a stop missing before this one?" (built).
+- Kilometres, consumption and cost per year (built).
 
 **Release 0.8.0: stations on a map** (moved forward from M3; decided 2026-12-23)
 

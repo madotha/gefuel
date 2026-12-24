@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { drawIn, fadeIn } from '#lib/motion/index.ts';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons.ts';
 	import { sparkline } from './sparkline.ts';
@@ -30,9 +31,9 @@
 	</span>
 	<svg role="img" aria-label={description} viewBox="0 0 {width} {height}">
 		{#if last}
-			<polygon points="{points[0].x},{height} {line} {last.x},{height}" />
-			<polyline points={line} />
-			<circle cx={last.x} cy={last.y} r="4.5" />
+			<polygon points="{points[0].x},{height} {line} {last.x},{height}" {@attach fadeIn} />
+			<polyline points={line} pathLength="1" {@attach drawIn} />
+			<circle cx={last.x} cy={last.y} r="4.5" {@attach fadeIn} />
 		{/if}
 	</svg>
 </div>

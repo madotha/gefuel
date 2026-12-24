@@ -33,6 +33,8 @@
 	--separator: #d9d9de;
 	--outline: #8a8a8f; /* outlined pills */
 	--danger: #b81419;
+	--danger-fill: #c0262b; /* a red button, in both themes */
+	--on-danger: #ffffff;
 	--warning-bg: #fff4d6;
 	--warning-text: #6b4a00;
 	--control-track: #e3e3e8; /* segmented control */
@@ -189,6 +191,17 @@
 	--motion-pull-far: 0.35;
 	--motion-pull-fast: 0.6;
 	--motion-pull-wait: 100ms;
+	/* Swiping a row: how it glides open or shut, and from which share of the button or speed (px per ms) it stays open. */
+	--motion-swipe-time: 240ms;
+	--motion-swipe-curve: cubic-bezier(0.16, 1, 0.3, 1);
+	--motion-swipe-far: 0.5;
+	--motion-swipe-fast: 0.4;
+	/* A list closes the gap of an entry that goes, and makes room for one that comes */
+	--motion-gap-time: 300ms;
+	--motion-gap-curve: cubic-bezier(0.3, 0.1, 0.2, 1);
+	/* The line of a chart, once, when it is first there */
+	--motion-draw-time: 420ms;
+	--motion-draw-curve: cubic-bezier(0.3, 0.1, 0.2, 1);
 
 	/* Phone rules */
 	--tap: 44px; /* minimum size of anything tappable */
@@ -666,7 +679,8 @@ html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 	position: fixed;
 	left: calc(var(--space-4) + var(--nav-width));
 	right: var(--space-4);
-	bottom: calc(var(--space-4) + max(var(--nav-bottom), var(--safe-bottom)));
+	/* Also above the bar of a selection (SelectionBar.svelte sets its height). */
+	bottom: calc(var(--space-4) + max(var(--nav-bottom), var(--safe-bottom), var(--bar-room, 0px)));
 	z-index: 20;
 	display: flex;
 	flex-direction: column;
@@ -683,7 +697,6 @@ html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 	.messages {
 		left: calc(var(--nav-width) + var(--page-side));
 		right: calc(var(--sheet-room) + var(--page-side));
-		/* Above the bar of a selection (SelectionBar.svelte sets its height). */
 		bottom: calc(1.25rem + var(--bar-room, 0px));
 		max-width: 40rem;
 	}

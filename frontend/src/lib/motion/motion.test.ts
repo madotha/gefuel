@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { glideFrames } from './glide.ts';
+import { stepsOf, type Spot } from './list.ts';
 import { move, whereIs } from './move.ts';
 import { closes, Pull } from './pull.ts';
 import { feel, milliseconds } from './values.ts';
@@ -138,5 +139,57 @@ describe('a gliding marker', () => {
 	it('goes down like it goes across', () => {
 		const [, stretched] = glideFrames(box(0), box(0, 100), 0.3, 0);
 		expect(stretched).toMatchObject({ left: '0px', width: '100px', top: '30px', height: '110px' });
+	});
+});
+
+describe('a list that changes', () => {
+	/** Rows of 60 px in cards with a head of 40 px, in a window of 400 px. "a" is a card, "a1" a row in it. */
+	const lay = (cards: Record<string, string[]>, from = 0, moved: Record<string, number> = {}) => {
+		const spots = new Map<string, Spot<string>>();
+		let top = from;
+		for (const [card, rows] of Object.entries(cards)) {
+			const add = (key: string, height: number, group: string | null) =>
+				spots.set(key, { top, bottom: top + height, y: moved[key] ?? 0, opacity: 1, group });
+			add(`${card} head`, 40, null);
+			top += 40;
+			add(card, rows.length * 60, null);
+			for (const row of rows) {
+				add(row, 60, card);
+				top += 60;
+			}
+		}
+		return spots;
+	};
+	const steps = (...[before, now]: ReturnType<typeof lay>[]) =>
+		stepsOf(before, now, 400).map(({ key, y, opacity }) => `${key} ${y} ${opacity}`);
+	const all = { a: ['a1', 'a2', 'a3'], b: ['b1', 'b2'] };
+	const less = { a: ['a1', 'a3'], b: ['b1', 'b2'] };
+
+	it('closes the gap: the rows below it, and the cards below as a whole', () => {
+		expect(steps(lay(all), lay(less))).toEqual(['a3 60 1', 'b head 60 1', 'b 60 1']);
+	});
+	it('makes room for one that comes back, which fades in', () => {
+		expect(steps(lay(less), lay(all))).toEqual(['a2 0 0', 'a3 -60 1', 'b head -60 1', 'b -60 1']);
+	});
+	it('goes on from where a movement has them', () => {
+		const onTheWay = lay(less, 0, { a3: 45, 'b head': 45, b: 45 });
+		expect(steps(onTheWay, lay(all))).toEqual(['a2 0 0', 'a3 -15 1', 'b head -15 1', 'b -15 1']);
+	});
+	it('leaves alone what stands: the same list again, and rows that were loaded below', () => {
+		expect(steps(lay(all, 0, { a3: 20 }), lay(all))).toEqual([]);
+		const more = { ...all, c: ['c1'] };
+		// Below the window nobody sees it come.
+		expect(steps(lay(all, 60), lay(more, 60))).toEqual([]);
+		expect(steps(lay({ a: ['a1'] }), lay({ a: ['a1', 'a2'], b: ['b1'] }))).toEqual([
+			'a2 0 0',
+			'b head 0 0',
+			'b 0 0'
+		]);
+	});
+	it('does not move what is read when something changes above it, and not another list', () => {
+		const long = { a: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'], b: ['b1'] };
+		const shorter = { a: ['a1', 'a3', 'a4', 'a5', 'a6'], b: ['b1'] };
+		expect(steps(lay(long, -200), lay(shorter, -200))).toEqual([]);
+		expect(steps(lay(all), lay({ x: ['x1', 'x2'] }))).toEqual([]);
 	});
 });

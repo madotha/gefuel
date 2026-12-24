@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { drawIn, fadeIn } from '#lib/motion/index.ts';
 	import { sparkline } from './sparkline.ts';
 
 	interface Props {
@@ -49,13 +50,15 @@
 				<line x1="0" x2={width} y1={y} y2={y} />
 			{/each}
 			{#if last}
-				<polygon points="{line[0].x},{HEIGHT} {path} {last.x},{HEIGHT}" />
-				<polyline points={path} />
-				{#each line as { x, y } (x)}<circle cx={x} cy={y} r="4" />{/each}
-				<!-- Below the point when it stands at the top. -->
-				<text x={last.x} y={last.y < 30 ? last.y + 22 : last.y - 12} text-anchor="middle">
-					{latest}
-				</text>
+				<polygon points="{line[0].x},{HEIGHT} {path} {last.x},{HEIGHT}" {@attach fadeIn} />
+				<polyline points={path} pathLength="1" {@attach drawIn} />
+				<g {@attach fadeIn}>
+					{#each line as { x, y } (x)}<circle cx={x} cy={y} r="4" />{/each}
+					<!-- Below the point when it stands at the top. -->
+					<text x={last.x} y={last.y < 30 ? last.y + 22 : last.y - 12} text-anchor="middle">
+						{latest}
+					</text>
+				</g>
 			{/if}
 		</svg>
 	</div>

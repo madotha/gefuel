@@ -1,4 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test';
+import { swipe } from './finger.ts';
 import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import { newPassword, newUsername } from './flow.ts';
 import { expectHome, expectVehicle, firstRunToTotpStep, openMore } from './totp-flow.ts';
@@ -92,7 +93,7 @@ async function readyForOffline(page: Page): Promise<void> {
 async function log(page: Page, litres: string, price: string, km: string): Promise<void> {
 	await go(page, 'Tankstopp erfassen');
 	await field(page, 'Liter').fill(litres);
-	await field(page, 'Gesamtpreis').fill(price);
+	await field(page, 'Bezahlter Preis').fill(price);
 	await field(page, 'Kilometerstand').fill(km);
 	await save(page).click();
 	await expectHome(page);
@@ -204,6 +205,14 @@ test('refused by the server, it stays with the reason until it is corrected', as
 	await go(page, 'Verlauf');
 	await expect(stopRow(page, 'Bitte prüfen')).toBeVisible();
 	await checkPage(page);
+	// Swiped in the list it is discarded after the same question as on its page.
+	if (!isDesktop(page)) {
+		await swipe(stopRow(page, 'Bitte prüfen'), -120);
+		await button(page, 'Löschen').click();
+		await expect(page.getByRole('dialog', { name: 'Tankstopp verwerfen?' })).toBeVisible();
+		await button(page, 'Behalten').click();
+		await expect(stopRow(page, 'Bitte prüfen')).toBeVisible();
+	}
 	await go(page, 'Übersicht');
 	await refused.click();
 	await expect(page.getByRole('alert').filter({ hasText: /Muss mindestens/ })).toContainText(

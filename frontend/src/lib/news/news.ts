@@ -25,6 +25,13 @@ export interface Release {
  */
 export const lists: NewsLine[][] = [
 	[
+		{ title: m.news_070_paid, text: m.news_070_paid_text },
+		{ title: m.news_070_fields, text: m.news_070_fields_text },
+		{ title: m.news_070_select, text: m.news_070_select_text },
+		{ title: m.news_070_years, text: m.news_070_years_text },
+		{ title: m.news_070_missing, text: m.news_070_missing_text }
+	],
+	[
 		{ title: m.news_060_desktop, text: m.news_060_desktop_text },
 		{ title: m.news_060_several, text: m.news_060_several_text },
 		{ title: m.news_060_consumption, text: m.news_060_consumption_text },

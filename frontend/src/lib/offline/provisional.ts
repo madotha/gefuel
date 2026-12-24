@@ -115,6 +115,8 @@ function shape(
 			occurred_at: body.occurred_at,
 			local_date: body.occurred_at.slice(0, 10),
 			odometer_km: body.odometer_km ?? null,
+			trip_a_km: body.trip_a_km ?? null,
+			trip_b_km: body.trip_b_km ?? null,
 			is_full: body.is_full ?? true,
 			missed_previous: body.missed_previous ?? false,
 			volume_l: body.volume_l,

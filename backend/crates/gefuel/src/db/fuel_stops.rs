@@ -30,6 +30,8 @@ pub struct FuelStop {
     pub local_date: Date,
     pub utc_offset_minutes: i16,
     pub odometer_km: Option<Decimal>,
+    pub trip_a_km: Option<Decimal>,
+    pub trip_b_km: Option<Decimal>,
     pub is_full: bool,
     pub missed_previous: bool,
     pub volume_l: Decimal,
@@ -68,6 +70,8 @@ pub struct StopFields {
     pub local_date: Date,
     pub utc_offset_minutes: i16,
     pub odometer_km: Option<Decimal>,
+    pub trip_a_km: Option<Decimal>,
+    pub trip_b_km: Option<Decimal>,
     pub is_full: bool,
     pub missed_previous: bool,
     pub volume_l: Decimal,
@@ -245,7 +249,8 @@ pub async fn by_ids<R: Requirement>(
                   s.coupon_per_l, s.paid_entry, s.paid_total, s.currency AS "currency!", s.fx_rate,
                   s.fx_source, s.fx_rate_date, s.paid_total_vehicle, c.currency AS "vehicle_currency!",
                   s.fuel_type, s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,
-                  s.tags, s.note, s.version, s.created_at, s.updated_at
+                  s.tags, s.note, s.trip_a_km, s.trip_b_km, s.version, s.created_at,
+                  s.updated_at
            FROM fuel_stops s JOIN vehicles c ON c.id = s.vehicle_id
            WHERE s.id = ANY($1) AND s.vehicle_id = $2 AND s.deleted_at IS NULL"#,
         ids,
@@ -308,9 +313,9 @@ pub async fn create(
              utc_offset_minutes, odometer_km, is_full, missed_previous, volume_l, price_entry,
              pump_total, pump_price_per_l, coupon_per_l, paid_entry, paid_total, currency, fx_rate,
              fx_source, fx_rate_date, paid_total_vehicle, fuel_type, fuel_type_other, station_name,
-             station_lat, station_lon, tags, note)
+             station_lat, station_lon, tags, note, trip_a_km, trip_b_km)
          VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
          ON CONFLICT (id) DO NOTHING",
         stop_id,
         access.vehicle_id(),
@@ -341,6 +346,8 @@ pub async fn create(
         fields.station_lon,
         &fields.tags,
         fields.note,
+        fields.trip_a_km,
+        fields.trip_b_km,
     )
     .execute(executor)
     .await?;
@@ -362,6 +369,7 @@ pub async fn update(
              paid_entry = $15, paid_total = $16, currency = $17, fx_rate = $18, fx_source = $19,
              fx_rate_date = $20, paid_total_vehicle = $21, fuel_type = $22, fuel_type_other = $23,
              station_name = $24, station_lat = $25, station_lon = $26, tags = $27, note = $28,
+             trip_a_km = $29, trip_b_km = $30,
              version = version + 1
          WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL",
         stop_id,
@@ -392,6 +400,8 @@ pub async fn update(
         fields.station_lon,
         &fields.tags,
         fields.note,
+        fields.trip_a_km,
+        fields.trip_b_km,
     )
     .execute(executor)
     .await?;

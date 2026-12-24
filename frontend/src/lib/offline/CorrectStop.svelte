@@ -3,7 +3,7 @@
 	import { api, failureOf, type Failure, type FuelStop, type Vehicle } from '#lib/api/client.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { readStopFailure, type StopAnswer, type StopProblem } from '#lib/stops/answers.ts';
-	import { isTouched, valuesOfBody, type StopBody } from '#lib/stops/form.ts';
+	import { isTouched, tripsOf, valuesOfBody, type StopBody } from '#lib/stops/form.ts';
 	import StopChoices from '#lib/stops/StopChoices.svelte';
 	import StopForm from '#lib/stops/StopForm.svelte';
 	import { ListGroup, SelectField } from '#lib/ui/index.ts';
@@ -104,6 +104,7 @@
 				await settled(
 					await api.updateFuelStop(current.vehicle, id, {
 						...body,
+						...tripsOf(body),
 						refresh_fx_rate: body.fx_rate === null,
 						version: stored.version
 					})

@@ -47,7 +47,13 @@ export default defineConfig({
 			testIgnore: wide,
 			grepInvert: notHere
 		},
-		{ name: 'desktop', use: { ...devices['Desktop Chrome'] }, grepInvert: notHere },
+		{
+			name: 'desktop',
+			use: { ...devices['Desktop Chrome'] },
+			// Selecting on the phone; the desktop's own way is in history-select.
+			testIgnore: 'history-select-phone.spec.ts',
+			grepInvert: notHere
+		},
 		// The desktop layout in the engines of Safari and Firefox. Not part of any check on its own: run it before a release that
 		// changes that layout, e.g. E2E_TESTS='desktop:desktop-safari desktop:desktop-firefox' ./dev e2e
 		{

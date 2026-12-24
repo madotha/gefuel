@@ -274,6 +274,14 @@
 			<!-- On the desktop they stand under the vehicles. -->
 			{#if data.me && !desktop.current}
 				<VehicleDefaults me={data.me} vehicles={data.vehicles} />
+				<ListGroup>
+					<Cell
+						icon="list"
+						label={m.fields_title()}
+						hint={m.fields_entry_hint()}
+						href={resolve('/settings/fields')}
+					/>
+				</ListGroup>
 			{/if}
 
 			{#if sso}

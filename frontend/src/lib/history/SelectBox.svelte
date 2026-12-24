@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 
-	/** A checkbox that fills its cell in the table: the whole cell is the target, the box in it is drawn. */
+	/** A checkbox that fills its cell in the table, or its row in the list: all of it is the target, the box is drawn. */
 	interface Props {
 		label: string;
 		checked: boolean;
@@ -12,6 +12,8 @@
 		reason?: string;
 		/** Left out of the Tab order: the row has the key for it. */
 		inRow?: boolean;
+		/** In the list of the phone: the nearest positioned element, the row, is the target. */
+		row?: boolean;
 		/** `range`: with the Shift key. */
 		onselect: (range: boolean) => void;
 	}
@@ -23,11 +25,12 @@
 		disabled = false,
 		reason,
 		inRow = false,
+		row = false,
 		onselect
 	}: Props = $props();
 </script>
 
-<span class="cell" title={disabled ? reason : undefined}>
+<span class={['cell', { row }]} title={disabled ? reason : undefined}>
 	<input
 		type="checkbox"
 		aria-label={label}
@@ -66,8 +69,12 @@
 		height: 100%;
 		min-height: var(--tap);
 	}
+	.row {
+		position: static;
+	}
 	input {
 		position: absolute;
+		z-index: 1;
 		inset: 0;
 		width: 100%;
 		height: 100%;
@@ -75,6 +82,13 @@
 		appearance: none;
 		border-radius: var(--radius-control);
 		cursor: pointer;
+	}
+	.row input {
+		border-radius: var(--radius);
+		-webkit-tap-highlight-color: transparent;
+	}
+	.row svg {
+		border-radius: 50%;
 	}
 	input:disabled {
 		cursor: not-allowed;

@@ -790,6 +790,13 @@ upgrade_check_run() { # <version> <previous image> <new image>
     echo "  ok   healthy"
     throwaway_check smoke.sh "$url" || failed=1
     throwaway_check upgrade-api.sh verify "$url" /state || failed=1
+    # What release $1 does not know is still there after it changed the row.
+    if [[ "$(throwaway_sql "SELECT trip_a_km FROM fuel_stops WHERE note = 'changed'")" == 1000.4 ]]; then
+      echo "  ok   the trip meter survived the change by release $1"
+    else
+      echo "  FAIL the trip meter is gone after a change by release $1" >&2
+      failed=1
+    fi
     return "$failed"
   fi
   # The documented exception: exactly this refusal, about the first new migration.

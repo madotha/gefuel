@@ -8,6 +8,7 @@ import {
 	editLabel,
 	editOf,
 	isEdited,
+	markBody,
 	mergeEdit,
 	shownField,
 	type EditField,
@@ -30,6 +31,7 @@ const everything: Partial<FuelStop> = {
 	station_lon: '-2.25',
 	tags: ['a, b', 'c'],
 	note: 'n',
+	trip_a_km: '500.5',
 	version: 7
 };
 
@@ -46,6 +48,11 @@ function bodyOf(stored: FuelStop, change: (values: EditValues) => void = () => u
 }
 
 describe('the body of an edit', () => {
+	it('marks "a stop before is missing" and changes nothing else', () => {
+		const stored = stop({ ...everything, missed_previous: false });
+		expect(markBody(stored, 'CHF', true)).toEqual({ ...bodyOf(stored), missed_previous: true });
+		expect(markBody(stored, 'CHF', false)).toEqual(bodyOf(stored));
+	});
 	it('keeps every stored value that nobody touched', () => {
 		const stored = stop(everything);
 		expect(bodyOf(stored, (form) => (form.note = 'changed'))).toEqual({
@@ -69,7 +76,10 @@ describe('the body of an edit', () => {
 			station_lat: '1.5',
 			station_lon: '-2.25',
 			tags: ['a, b', 'c'],
-			note: 'changed'
+			note: 'changed',
+			trip_a_km: '500.5',
+			// Said, not left out: the server would keep what somebody else entered meanwhile.
+			trip_b_km: null
 		});
 	});
 
@@ -178,7 +188,8 @@ describe('after a version conflict', () => {
 	it('has a name and a value for every field', () => {
 		for (const field of Object.keys(editFields) as EditField[]) {
 			expect(editLabel[field]()).not.toBe('');
-			expect(shownField(stop(everything), field), field).toBeTruthy();
+			const all = stop({ ...everything, trip_b_km: '1200' });
+			expect(shownField(all, field), field).toBeTruthy();
 		}
 		expect(shownField(stop(), 'position')).toBeNull();
 		expect(shownField(stop(), 'coupon')).toBeNull();

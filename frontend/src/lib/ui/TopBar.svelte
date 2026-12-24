@@ -16,6 +16,8 @@
 		trailing?: Snippet;
 		/** The page is a section of "More": on the desktop the list beside it takes the place of the back button. */
 		section?: boolean;
+		/** On the phone at the end of the title's line, below it when the text is very large. */
+		aside?: Snippet;
 		/** On the desktop at the end of the title's line: the page's main action. */
 		action?: Snippet;
 		/** On the desktop right after the title of such a line, e.g. that the vehicle can only be looked at. */
@@ -31,6 +33,7 @@
 		leading,
 		trailing,
 		section = false,
+		aside,
 		action,
 		badge,
 		titleElsewhere = false
@@ -74,6 +77,11 @@
 		</div>
 		{@render action()}
 	</div>
+{:else if !desktop.current && aside}
+	<div class="aside-line">
+		<h1 class={['page-title', { section }]}>{title}</h1>
+		{@render aside()}
+	</div>
 {:else}
 	<h1 class={['page-title', { section }]}>{title}</h1>
 {/if}
@@ -108,6 +116,17 @@
 	h1 {
 		/* Room for the fixed bar; the page itself starts below the notch. */
 		padding-top: calc(var(--tap) - var(--space-4));
+	}
+	.aside-line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 0 var(--space-3);
+		margin-bottom: var(--space-3);
+	}
+	.aside-line h1 {
+		margin-bottom: 0;
 	}
 	.small-title {
 		min-width: 0;

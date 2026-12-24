@@ -91,7 +91,7 @@ async function openForm(page: Page): Promise<void> {
 
 async function fill(page: Page, litres: string, price: string, km: string, days: number) {
 	await field(page, 'Liter').fill(litres);
-	await field(page, 'Gesamtpreis').fill(price);
+	await field(page, 'Bezahlter Preis').fill(price);
 	await field(page, 'Kilometerstand').fill(km);
 	await field(page, 'Datum und Uhrzeit').fill(await daysAgo(page, days));
 }
@@ -164,7 +164,7 @@ test('at the pump: at most four taps besides typing', async ({ page }) => {
 	const words = {
 		add: 'Tankstopp erfassen',
 		litres: 'Liter',
-		price: 'Gesamtpreis',
+		price: 'Bezahlter Preis',
 		km: 'Kilometerstand',
 		save: 'Speichern'
 	};
@@ -221,13 +221,13 @@ test('values are calculated live; per litre, coupon and the message with the con
 	await field(page, 'Liter').click();
 	await page.keyboard.type('4x2,2005');
 	await expect(field(page, 'Liter')).toHaveValue('42,200');
-	await field(page, 'Gesamtpreis').fill('78.45');
+	await field(page, 'Bezahlter Preis').fill('78.45');
 	await expect(footer(page)).toContainText(/1[.,]859 CHF\/L/);
 	await expect(footer(page)).toContainText(/Bezahlt\s*78[.,]45 CHF/);
 
 	await entry(page, 'Preis pro Liter');
 	await field(page, 'Preis pro Liter').fill('1,859');
-	await expect(footer(page)).toContainText(/Gesamtpreis\s*78[.,]45 CHF/);
+	await expect(footer(page)).toContainText(/Preis an der Säule\s*78[.,]45 CHF/);
 	await toggle(page, 'Rabatt (Coupon)');
 	await expect(field(page, 'Rabatt pro Liter')).toHaveValue(/^0[.,]05$/);
 	await expect(footer(page)).toContainText(/Bezahlt\s*76[.,]34 CHF/);
@@ -293,7 +293,7 @@ test('partial fill, unknown odometer, foreign currency and the optional details'
 	await toggle(page, 'Kilometerstand unbekannt');
 	await expect(field(page, 'Kilometerstand')).toHaveCount(0);
 	await field(page, 'Währung').fill('eur');
-	await field(page, 'Gesamtpreis').fill('30.00');
+	await field(page, 'Bezahlter Preis').fill('30.00');
 	await expect(footer(page)).toContainText(/2[.,]000 EUR\/L/);
 	await field(page, 'Tankstelle').fill('Hauptstrasse');
 	await field(page, 'Tags').fill('Ferien, Winter');
@@ -364,12 +364,12 @@ test('unusual values ask once, wrong ones say why', async ({ page }) => {
 	await field(page, 'Liter').blur();
 	await expect(save(page)).toHaveText('Speichern');
 	await field(page, 'Liter').fill('45');
-	await field(page, 'Gesamtpreis').fill('83.70');
-	await field(page, 'Gesamtpreis').blur();
+	await field(page, 'Bezahlter Preis').fill('83.70');
+	await field(page, 'Bezahlter Preis').blur();
 	await expect(page.locator('.warning')).toHaveCount(0);
 	await field(page, 'Liter').fill('55');
-	await field(page, 'Gesamtpreis').fill('102.30');
-	await field(page, 'Gesamtpreis').blur();
+	await field(page, 'Bezahlter Preis').fill('102.30');
+	await field(page, 'Bezahlter Preis').blur();
 	await expect(warning).toBeVisible();
 	// The very same question was asked before.
 	await expect(save(page)).toHaveText('Trotzdem speichern');
@@ -384,6 +384,65 @@ test('unusual values ask once, wrong ones say why', async ({ page }) => {
 	await expect(field(page, 'Liter')).toBeFocused();
 	await field(page, 'Liter').fill('1');
 	await expect(page.getByText('Bitte ausfüllen.', { exact: true })).toHaveCount(2);
+});
+
+test('a stop that was not logged: one question in the form, and a quiet line on the page of the stop', async ({
+	page
+}) => {
+	await start(page);
+	const body = { name: 'Oldtimer', fuel_type: 'petrol', currency: 'CHF' };
+	const vehicle = (await call(page, 'POST', '/vehicles', body)).json.id;
+	const log = async (days: number, km: number, litres: string) => {
+		const { status } = await call(page, 'POST', `/vehicles/${vehicle}/fuel-stops`, {
+			occurred_at: new Date(Date.now() - days * 86_400_000).toISOString(),
+			odometer_km: String(km),
+			volume_l: litres,
+			price_entry: 'total',
+			pump_total: '80.00'
+		});
+		expect(status).toBe(201);
+	};
+	// 7.0 L/100 km, five times. Then 1600 km with one tank.
+	for (let n = 0; n <= 5; n += 1) await log(70 - n * 10, 10_000 + n * 600, '42');
+	await page.reload();
+	await useVehicle(page, 'Oldtimer');
+	await openForm(page);
+	await fill(page, '44', '80', '14600', 1);
+	await field(page, 'Kilometerstand').blur();
+	const question = page.getByText(
+		/^Das ergibt nur 2[.,]8 statt .* 7[.,]0 L\/100 km\.\s+Fehlt ein Tankstopp\?$/
+	);
+	const yes = button(page, 'Ja, davor fehlt ein Tankstopp');
+	await expect(question).toBeVisible();
+	await expect(page.locator('.warning')).toHaveCount(1);
+	await expect(page.getByText(/ungewöhnlich viel/)).toHaveCount(0);
+	await checkPage(page);
+
+	await yes.click();
+	await expect(page.getByText(/^Vermerkt: Davor fehlt ein Tankstopp/)).toBeVisible();
+	await expect(page.locator('.warning')).toHaveCount(0);
+	await button(page, 'Rückgängig').click();
+	await expect(question).toBeVisible();
+
+	// As far as this it is asked once more before saving, like before.
+	await save(page).click();
+	await expect(save(page)).toHaveText('Trotzdem speichern');
+	await save(page).click();
+	await expectSaved(page, /^Gespeichert/);
+
+	const [stored] = await stops(page, vehicle);
+	await page.goto(`/history/${stored.id}`);
+	await expect(question).toBeVisible();
+	await yes.click();
+	await expect(question).toHaveCount(0);
+	await expect(page.getByText('Nicht erfasst', { exact: true })).toBeVisible();
+	expect((await stops(page, vehicle))[0].missed_previous).toBe(true);
+	await message(page).getByRole('button', { name: 'Rückgängig', exact: true }).click();
+	await expect(question).toBeVisible();
+	expect((await stops(page, vehicle))[0].missed_previous).toBe(false);
+	await checkPage(page);
+	await page.goto('/');
+	await useVehicle(page, 'Kombi');
 });
 
 test('an odometer that does not fit names the stops next to it', async ({ page, guard }) => {
@@ -466,7 +525,7 @@ test('the draft: after a reload, for another vehicle, discarded, and gone after 
 	await start(page, '/add');
 	await expectVehicle(page, 'Kombi');
 	await field(page, 'Liter').fill('33,3');
-	await field(page, 'Gesamtpreis').fill('60');
+	await field(page, 'Bezahlter Preis').fill('60');
 	await page.reload();
 	await expect(
 		page.getByText(/^Nicht gespeicherte Eingaben vom .+ sind wieder da\.$/)
@@ -557,7 +616,7 @@ test('the keyboard, small windows and very large text', async ({ page, browserNa
 		Object.defineProperty(visual, 'height', { configurable: true, get: () => 367 });
 		visual.dispatchEvent(new Event('resize'));
 	});
-	for (const name of ['Liter', 'Gesamtpreis', 'Kilometerstand']) {
+	for (const name of ['Liter', 'Bezahlter Preis', 'Kilometerstand']) {
 		await field(page, name).focus();
 		await expect
 			.poll(async () => {
@@ -582,7 +641,7 @@ test.describe('in English', { tag: '@one-size' }, () => {
 		const words = {
 			add: 'Log a fuel stop',
 			litres: 'Litres',
-			price: 'Total price',
+			price: 'Price paid',
 			km: 'Odometer',
 			save: 'Save'
 		};

@@ -8,7 +8,7 @@ export const now = new Date(2026, 11, 22, 17, 42, 30);
 export const typed = (overrides: Partial<StopValues> = {}): StopValues => ({
 	...emptyStop('CHF', now),
 	volume_l: '42,2',
-	pump_total: '78.45',
+	paid: '78.45',
 	odometer_km: "48'543",
 	...overrides
 });
@@ -18,6 +18,8 @@ export const stop = (overrides: Partial<FuelStop> = {}): FuelStop => ({
 	occurred_at: '2026-12-12T08:10:25+01:00',
 	local_date: '2026-12-12',
 	odometer_km: '48215',
+	trip_a_km: null,
+	trip_b_km: null,
 	is_full: true,
 	missed_previous: false,
 	volume_l: '40.3',

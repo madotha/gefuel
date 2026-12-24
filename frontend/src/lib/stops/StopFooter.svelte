@@ -32,7 +32,7 @@
 				value: result ? formatDecimals(result.pricePerL, 3) : '–',
 				unit: `${currency}/${m.unit_litre()}`
 			}
-		: { label: m.stop_total(), value: money(result?.pumpTotal), unit: currency }}
+		: { label: m.detail_pump_total(), value: money(result?.pumpTotal), unit: currency }}
 	middle={consumption === null
 		? undefined
 		: {
