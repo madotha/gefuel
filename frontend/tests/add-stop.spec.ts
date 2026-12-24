@@ -302,6 +302,8 @@ test('partial fill, unknown odometer, foreign currency and the optional details'
 		.getByRole('combobox', { name: 'Treibstoff', exact: true })
 		.selectOption({ label: 'Anderer Treibstoff' });
 	await field(page, 'Welcher Treibstoff? (optional)').fill('E85');
+	// The list of the stations closes a moment after its field is left; on the desktop it lies over a switch until then.
+	await expect(page.locator('.station .panel')).toHaveCount(0);
 	await checkPage(page);
 
 	// Which rate counts: these tests run with FX_PROVIDER=none (never a request to the ECB), so the answer with a rate
