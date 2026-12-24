@@ -19,6 +19,10 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
   hops. Pages take a little longer to come in.
 - "Install as an app": the logo, what it is good for and "Install now" (where the browser offers it) stand together in one card, on the computer too.
 
+### Fixed
+
+- On a tablet with a mouse a long press on a fuel stop is no longer lost when the mouse moves.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added

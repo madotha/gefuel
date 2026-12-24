@@ -129,6 +129,9 @@ test('the mode: all, none, and its three ends', async ({ page }) => {
 	// A finger that rests on an entry: the mode starts with it ticked, and letting go changes nothing.
 	const point = { pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: 150, clientY: 250 };
 	await entries(page).nth(1).locator('a').dispatchEvent('pointerdown', point);
+	// A mouse that moves meanwhile, as WebKit reports when the page changes below it, is not this finger.
+	const mouse = { pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 20, clientY: 20 };
+	await page.locator('main').dispatchEvent('pointermove', mouse);
 	await expect(bar(page)).toContainText('1 ausgewählt');
 	await page.locator('main').dispatchEvent('pointerup', point);
 	await entries(page).nth(1).getByRole('checkbox').dispatchEvent('click');

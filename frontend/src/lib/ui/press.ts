@@ -16,15 +16,18 @@ export function longPress(element: HTMLElement, held: () => void): () => void {
 	function down(event: PointerEvent) {
 		stop?.();
 		if (!event.isPrimary || event.pointerType === 'mouse') return;
-		const { clientX: x, clientY: y } = event;
+		const { pointerId: id, clientX: x, clientY: y } = event;
 		const moved = (next: PointerEvent) => {
-			if (Math.hypot(next.clientX - x, next.clientY - y) > SLOP) stop?.();
+			// Only this finger: a mouse also moves when the page changes below it.
+			if (next.pointerId === id && Math.hypot(next.clientX - x, next.clientY - y) > SLOP) stop?.();
 		};
 		// Another finger may land anywhere.
 		const other = (next: PointerEvent) => {
 			if (!next.isPrimary) stop?.();
 		};
-		const end = () => stop?.();
+		const end = (last: PointerEvent) => {
+			if (last.pointerId === id) stop?.();
+		};
 		// Android opens the menu of a link after the same time, and would take the finger away for it.
 		const menu = (opened: Event) => opened.preventDefault();
 		clock = setTimeout(() => {
