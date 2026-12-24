@@ -151,6 +151,16 @@ Movement shows where something comes from and where it goes, and that a tap has 
   and the sheet goes back into place. The content scrolls and never pulls the sheet. On the desktop a sheet slides in at the right edge;
   the page beside it gets its new width at once, and what stands on it moves over; a table keeps its place and does not fade, or it would flicker with every stop that is opened. *Why not width by width: a
   table laid out anew for every frame stutters.*
+- **Pages** (0.7.1): only the new page moves; the old one is gone at once, and the frame (tab bar, sidebar, messages) stands still. Into a page it
+  comes a short way from the right (3 rem, on wide windows 0.75 rem; 220 ms), back a short way from the left (200 ms), both out of a fade.
+  Between pages beside each other it only fades (150 ms): the four tabs, a tap on the tab of another area, from stop to stop, and signing in,
+  setup and signing out. *Why not both pages: a picture of the old one costs time and memory, and is one more thing that can be tapped by mistake.*
+  - What lies below what: a stop below the history; the form for a new stop below the page it was opened from; vehicles, prices, settings,
+    administration, install and about below "More"; a vehicle and the form for a new one below the vehicles; the fields of the form and the
+    export below the settings. A step back turns the way around that led there, so a stop opened from the dashboard goes back to it from the left.
+  - On the desktop the sections of "More" are beside each other and their list stands still. A stop beside the table, a sheet, the selection and
+    the form over a page change no page: nothing moves then.
+  - A swipe back that the system has shown itself (iPhone) is not shown again.
 - **Lists** (0.7.0): in the phone's history the entries close the gap of one that goes and make room for one that comes back (300 ms,
   without a bounce); what is new or loaded at the end fades in at its place. The deleted entry itself is gone at once. What changes above
   the part that is seen moves nothing. The desktop's table keeps its place.

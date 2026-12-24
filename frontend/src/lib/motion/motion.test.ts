@@ -3,6 +3,7 @@ import { glideFrames } from './glide.ts';
 import { stepsOf, type Spot } from './list.ts';
 import { move, whereIs } from './move.ts';
 import { closes, Pull } from './pull.ts';
+import { shownByBrowser, turnFrames } from './turn.ts';
 import { feel, milliseconds } from './values.ts';
 
 afterEach(() => {
@@ -191,5 +192,26 @@ describe('a list that changes', () => {
 		const shorter = { a: ['a1', 'a3', 'a4', 'a5', 'a6'], b: ['b1'] };
 		expect(steps(lay(long, -200), lay(shorter, -200))).toEqual([]);
 		expect(steps(lay(all), lay({ x: ['x1', 'x2'] }))).toEqual([]);
+	});
+});
+
+describe('from page to page', () => {
+	it('deeper comes from the right, back from the left, beside only fades', () => {
+		const from = (way: 'in' | 'out' | 'across') => turnFrames(way, 0.2)[0];
+		expect(from('in')).toEqual({
+			transform: 'translateX(calc(1 * var(--motion-page-way)))',
+			opacity: 0.2
+		});
+		expect(from('out')?.transform).toContain('calc(-1 *');
+		// A `transform` would take along what is fixed to the window.
+		expect(turnFrames('across', 0.2).some((frame) => 'transform' in frame)).toBe(false);
+	});
+	it('knows a swipe that the browser has shown already', () => {
+		const event = (swiped?: boolean) => ({ hasUAVisualTransition: swiped }) as PopStateEvent;
+		expect(shownByBrowser(event(true), 10)).toBe(true);
+		expect(shownByBrowser(event(false), Infinity)).toBe(false);
+		// An older Safari says nothing: only a step a click just asked for is surely no swipe.
+		expect(shownByBrowser(event(), 10)).toBe(false);
+		expect(shownByBrowser(event(), 2000)).toBe(true);
 	});
 });

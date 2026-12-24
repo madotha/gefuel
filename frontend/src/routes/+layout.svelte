@@ -24,6 +24,7 @@
 	// Listens for the browser's offer to install the app, which comes once and early.
 	import '#lib/pwa/install.svelte.ts';
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
+	import { movePages } from '#lib/nav.ts';
 	import { currentTab, hasNavigation, isSection, type TabPath } from '#lib/shell.ts';
 	import { isAdding, openAdd } from '#lib/stops/adding.svelte.ts';
 	import AddSheet from '#lib/stops/AddSheet.svelte';
@@ -75,6 +76,7 @@
 	const loggable = $derived(canLog(activeVehicle(data.vehicles, data.me?.default_vehicle_id)));
 
 	$effect(startUpdateWatch);
+	movePages();
 
 	// On the desktop the page stays usable beside a form.
 	beforeNavigate(({ type, to, shallow, willUnload, cancel, ...navigation }) => {
@@ -190,9 +192,12 @@
 		<VehicleNav {tabs} vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
 	{/if}
 	<!-- The same element on both layouts: a window that changes its width keeps what is typed on the page. -->
-	<div class={{ sections }}>
-		{#if sections && data.me}<MoreNav me={data.me} vehicles={data.vehicles} />{/if}
-		{@render children()}
+	<div data-page>
+		<div class={{ sections }}>
+			{#if sections && data.me}<MoreNav me={data.me} vehicles={data.vehicles} />{/if}
+			<!-- From section to section the list beside them stands still. -->
+			<div data-page={sections ? '' : undefined}>{@render children()}</div>
+		</div>
 	</div>
 	{#if navigation && !desktop.current}
 		<TabBar

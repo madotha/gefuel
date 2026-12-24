@@ -202,6 +202,15 @@
 	/* The line of a chart, once, when it is first there */
 	--motion-draw-time: 420ms;
 	--motion-draw-curve: cubic-bezier(0.3, 0.1, 0.2, 1);
+	/* The next page: deeper from the right, back up from the left (how far, how visible it starts), beside it only a fade */
+	--motion-page-way: 3rem;
+	--motion-page-from: 0.3;
+	--motion-page-in-time: 220ms;
+	--motion-page-in-curve: cubic-bezier(0.15, 0.85, 0.25, 1);
+	--motion-page-out-time: 200ms;
+	--motion-page-out-curve: cubic-bezier(0.15, 0.85, 0.25, 1);
+	--motion-page-across-time: 150ms;
+	--motion-page-across-curve: ease-out;
 
 	/* Phone rules */
 	--tap: 44px; /* minimum size of anything tappable */
@@ -216,6 +225,13 @@
 	--safe-right: env(safe-area-inset-right, 0px);
 	--safe-bottom: env(safe-area-inset-bottom, 0px);
 	--safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* On a wide window the eye follows a shorter way. */
+@media (min-width: 52rem) {
+	:root {
+		--motion-page-way: 0.75rem;
+	}
 }
 
 /* A soft spring: 1.5 % too far, then it settles. */
@@ -351,6 +367,11 @@ html {
 /* The page behind an open sheet does not scroll; beside one it does. */
 html:has(dialog[open]:not(.beside)) {
 	overflow: hidden;
+}
+
+/* A page on its way from the right does not make the window wider. */
+[data-turning] {
+	overflow-x: clip;
 }
 
 body {

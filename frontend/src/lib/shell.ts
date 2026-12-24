@@ -1,3 +1,5 @@
+import type { Way } from './motion/index.ts';
+
 /** The four tabs; the add button in the middle leads to /add. */
 export const tabPaths = ['/', '/history', '/stats', '/more'] as const;
 export type TabPath = (typeof tabPaths)[number];
@@ -54,4 +56,37 @@ export const isSection = (path: string): boolean =>
 export function currentTab(tab: TabPath, path: string): 'page' | 'true' | undefined {
 	if (tab === path) return 'page';
 	return parentOf(path) === tab ? 'true' : undefined;
+}
+
+/** The pages a page lies below, the nearest last; none for the pages beside each other. Null: before the app starts. */
+function above(path: string, wide: boolean): string[] | null {
+	if (isTab(path)) return [];
+	// On the desktop a stop is open beside the table, the form over a page, and the sections of "More" beside its list.
+	if (wide && (path === '/add' || parentOf(path) === '/history' || isSection(path))) return [];
+	if (path === '/add') return ['/'];
+	if (/^\/vehicles\/[^/]+$/.test(path)) return ['/more', '/vehicles'];
+	const tab = parentOf(path);
+	if (tab === undefined) return null;
+	return path.startsWith('/settings/') ? [tab, '/settings'] : [tab];
+}
+
+/**
+ * How the page `to` comes in after `from`. Deeper than before: `in`. Up to a page it lies below: `out`. Anything else only fades:
+ * another tab, a page of another area, signing in and out. Null: the page stays (a stop beside the desktop's table).
+ */
+export function wayTo(from: string, to: string, wide: boolean): Way | null {
+	const table = (path: string) => path === '/history' || parentOf(path) === '/history';
+	if (from === to || (wide && table(from) && table(to))) return null;
+	const [before, after] = [above(from, wide), above(to, wide)];
+	if (before === null || after === null) return 'across';
+	if (after.length > before.length) return 'in';
+	return before.includes(to) ? 'out' : 'across';
+}
+
+/** A step in the browser's history. Back is the way that led here, turned around: also from a stop to the dashboard. */
+export function wayBy(delta: number, from: string, to: string, wide: boolean): Way | null {
+	if (delta >= 0) return wayTo(from, to, wide);
+	const way = wayTo(to, from, wide);
+	if (way === 'in') return 'out';
+	return way === 'out' ? 'in' : way;
 }

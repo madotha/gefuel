@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentTab, hasNavigation, isSection } from './shell.ts';
+import { currentTab, hasNavigation, isSection, wayBy, wayTo } from './shell.ts';
 
 describe('navigation of the app shell', () => {
 	it('shows on the tabs and the pages below them', () => {
@@ -75,5 +75,41 @@ describe('navigation of the app shell', () => {
 		expect(currentTab('/more', '/vehicles/0190f5d4')).toBe('true');
 		expect(currentTab('/history', '/history/0190f5d4')).toBe('true');
 		expect(currentTab('/', '/settings')).toBeUndefined();
+	});
+});
+
+describe('which page is deeper', () => {
+	it.each([
+		['/', '/history', 'across', 'across'],
+		['/', '/history/1', 'in', 'across'],
+		['/history', '/history/1', 'in', null],
+		['/history/1', '/history/2', 'across', null],
+		['/history/1', '/history', 'out', null],
+		// The tab of another area is not the way back.
+		['/history/1', '/stats', 'across', 'across'],
+		['/stats', '/add', 'in', 'across'],
+		['/add', '/', 'out', 'across'],
+		['/more', '/settings', 'in', 'across'],
+		['/settings', '/settings/fields', 'in', 'across'],
+		['/settings/fields', '/settings', 'out', 'across'],
+		['/settings/fields', '/more', 'out', 'across'],
+		['/more', '/admin', 'in', 'in'],
+		['/admin', '/more', 'out', 'out'],
+		['/vehicles', '/vehicles/1', 'in', 'in'],
+		['/vehicles/new', '/vehicles/1', 'across', 'across'],
+		['/vehicles/1', '/vehicles', 'out', 'out'],
+		['/vehicles/1', '/settings', 'across', 'across'],
+		['/login', '/', 'across', 'across'],
+		['/settings', '/login', 'across', 'across'],
+		['/stats', '/stats', null, null]
+	])('%s to %s', (from, to, phone, wide) => {
+		expect([wayTo(from, to, false), wayTo(from, to, true)]).toEqual([phone, wide]);
+	});
+	it('a step back turns the way around that led there', () => {
+		expect(wayBy(-1, '/history/1', '/', false)).toBe('out');
+		expect(wayBy(1, '/', '/history/1', false)).toBe('in');
+		expect(wayBy(-1, '/add', '/stats', false)).toBe('out');
+		expect(wayBy(-1, '/stats', '/history/1', false)).toBe('across');
+		expect(wayBy(-1, '/history/1', '/history', true)).toBeNull();
 	});
 });

@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { BATCH_MAX } from '#lib/api/client.ts';
 	import { currencyDecimals } from '#lib/currency.ts';
 	import { formatDecimals, regionLocale } from '#lib/number.ts';
+	import { settlePages } from '#lib/motion/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { desktop, Icon } from '#lib/ui/index.ts';
 	import { batch } from './batch.svelte.ts';
@@ -40,6 +42,9 @@
 	}: Props = $props();
 
 	const phone = $derived(!desktop.current);
+
+	// It is fixed to the window, which a page on its way would not let it be.
+	onMount(settlePages);
 
 	const sums = $derived(sumsOf(selection.stops, currency));
 	const count = $derived(String(sums.count));

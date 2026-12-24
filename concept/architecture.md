@@ -1494,7 +1494,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
     horizontal way takes the row. `OneOpen`: the next one closes the last. `--motion-swipe-...`
   - `leave()`: what closes is closed at once, and an inert copy of it slides out in the top layer. *Why a copy: a dialog kept
     open for its way out would hold the focus and the taps, and a page that is left would have to stay.* `takeOver()`: opened again meanwhile,
-    it starts where the copy is.
+    it starts where the copy is. Passwords and chosen files are not in the copy, and pictures are painted, not loaded again.
   - `follow()`: the gliding marker; at rest the chosen element has its mark from the styles, so nothing is measured. `pullable()`:
     pulling down.
   - `Gaps`: a list of groups with entries (the history's months). `before()` right before the change measures where everything stands, `after()`
@@ -1502,6 +1502,12 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
     moves as a whole, and what is on its way goes on from there. `--motion-gap-...`
   - `drawIn()` and `fadeIn()`: attachments for a chart; they run when the element is made, so not with new numbers. Drawing animates
     `stroke-dashoffset`, no transform. *Why: a line that is scaled or uncovered does not look drawn, and it is one small line.* `--motion-draw-...`
+  - `turning()`: page changes (0.7.1). The root layout marks what changes with `data-page`: around all pages, and inside "More" on the desktop around
+    the open section; the innermost part that stays is moved. `movePages()` (`src/lib/nav.ts`) calls it, `wayTo()` and `wayBy()` (`src/lib/shell.ts`) say which
+    page is deeper. The new page is in place before it moves, so SvelteKit's scroll position and focus stay as they are. It moves only after a tap or a step in
+    the history, not when the app leads on by itself, and not when the browser has shown the change (`hasUAVisualTransition`). `--motion-page-...`
+    A `transform` takes along what is `position: fixed` inside: the top bar corrects its place by `--page-scrolled`, which `turning()` sets while the page moves;
+    a sheet beside the page and the bar of a selection call `settlePages()`, which ends the movement. Fading uses no `transform`.
   - Sheets move with `transform` and `opacity` only, and are solid while they move (no moving blur).
   - The browser tests run with reduced motion, set in `tests/fixtures.ts`; only `tests/motion.spec.ts` has the movements.
 - **Contrast**: WCAG AA everywhere, AAA for key numbers, against the worst case behind the glass (black in light mode,

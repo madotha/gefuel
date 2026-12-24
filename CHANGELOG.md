@@ -8,6 +8,13 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.7.1] - 2026-12-24
+
+### Added
+
+- Movement from page to page: a page you open comes in a short way from the right, going back a short way from the left, and between the tabs
+  it fades. You never have to wait for it, and with "reduce motion" nothing of it.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

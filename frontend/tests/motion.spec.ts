@@ -39,6 +39,33 @@ const left = async (what: Locator) => (await what.boundingBox())?.x ?? NaN;
 /** It stands: nothing moves it any more. */
 const stands = (sheet: Locator) => expect(sheet).not.toHaveAttribute('data-moving');
 
+/** What of the page moves right now, the outer part first: how far across, how visible; and whether it is moved at all. */
+const turning = (page: Page) =>
+	page.locator('[data-page]').evaluateAll((parts) =>
+		parts.flatMap((part, at) => {
+			if (part.getAnimations().length === 0) return [];
+			const { transform, opacity } = getComputedStyle(part);
+			const x = transform === 'none' ? null : new DOMMatrix(transform).m41;
+			return [{ at, x, faded: Number(opacity) < 1 }];
+		})
+	);
+/** Page changes that take a minute, or are over soon. */
+const pages = (page: Page, time: string) =>
+	pace(page, {
+		'page-in-time': time,
+		'page-out-time': time,
+		'page-across-time': time,
+		'page-in-curve': 'linear',
+		'page-out-curve': 'linear'
+	});
+/** A tap at the place where it is now: `click()` would wait until it stands. */
+async function tap(page: Page, what: Locator): Promise<void> {
+	await expect(what).toBeVisible();
+	const box = await what.boundingBox();
+	if (!box) throw new Error('nothing to tap');
+	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 /** The finger goes down on `what`, by `way` px, and stays there. */
 async function pull(page: Page, what: Locator, way: number): Promise<void> {
 	const box = await what.boundingBox();
@@ -267,9 +294,71 @@ test.describe('the phone', () => {
 		await expect.poll(async () => Math.round((await top(entries.last())) - below)).toBe(0);
 	});
 
+	test('a page comes in from the right and back from the left, tabs fade, a sheet moves no page', async ({
+		page
+	}) => {
+		await pages(page, SLOW);
+		await tab(page, 'Verlauf').click();
+		await expect(page).toHaveURL(/\/history$/);
+		// No transform at all: what is fixed to the window keeps its place.
+		expect(await turning(page)).toEqual([{ at: 0, x: null, faded: true }]);
+
+		await pages(page, '50ms');
+		await tab(page, 'Statistik').click();
+		await expect(page).toHaveURL(/\/stats$/);
+		await tab(page, 'Verlauf').click();
+		await expect(page).toHaveURL(/\/history$/);
+		await expect.poll(() => turning(page)).toEqual([]);
+
+		// Something to scroll, whatever the page holds.
+		await page.evaluate(() => {
+			document.body.style.minHeight = '300vh';
+			scrollTo(0, 60);
+		});
+		await pages(page, SLOW);
+		await page.getByRole('main').locator('li a').first().click();
+		await expect(page).toHaveURL(/\/history\/.+/);
+		const [coming] = await turning(page);
+		expect(coming?.x).toBeGreaterThan(0);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+		// Nobody waits: the tap during the movement counts, and the next movement takes its place.
+		await tap(page, button(page, 'Zurück'));
+		await expect(page).toHaveURL(/\/history$/);
+		const [back] = await turning(page);
+		expect(back?.x).toBeLessThan(0);
+		// Where the list was, and the bar is at the top of the window although the page that carries it is scrolled.
+		expect(await page.evaluate(() => scrollY)).toBe(60);
+		const bar = page.getByRole('main').locator('header');
+		expect(await top(bar)).toBeCloseTo(0, 0);
+		await page.evaluate(() => scrollTo(0, 90));
+		await expect.poll(async () => Math.round(await top(bar))).toBe(0);
+
+		await pages(page, '50ms');
+		await tab(page, 'Statistik').click();
+		await expect(page).toHaveURL(/\/stats$/);
+		await expect.poll(() => turning(page)).toEqual([]);
+		await pages(page, SLOW);
+		await pill(page).click();
+		await stands(picker(page));
+		expect(await turning(page)).toEqual([]);
+		await page.goBack();
+		await expect(picker(page)).toHaveCount(0);
+		expect(await turning(page)).toEqual([]);
+
+		// A swipe that the browser has shown itself.
+		await page.evaluate(() =>
+			Object.defineProperty(PopStateEvent.prototype, 'hasUAVisualTransition', { get: () => true })
+		);
+		await page.goBack();
+		await expect(page).toHaveURL(/\/history$/);
+		expect(await turning(page)).toEqual([]);
+	});
+
 	test('with reduced motion everything is where it ends at once', async ({ page }) => {
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await pace(page, { ...byWay, 'in-time': SLOW, 'out-time': SLOW, 'glide-time': SLOW });
+		await pages(page, SLOW);
 		const sheet = picker(page);
 		await pill(page).click();
 		await stands(sheet);
@@ -286,6 +375,7 @@ test.describe('the phone', () => {
 		await tab(page, 'Verlauf').click();
 		await expect(page).toHaveURL(/\/history$/);
 		await expect(page.locator('[data-gliding]')).toHaveCount(0);
+		expect(await turning(page)).toEqual([]);
 	});
 });
 
@@ -329,4 +419,27 @@ test('the desktop: a stop slides in and out at the right edge, messages leave, n
 	await messages.getByRole('button', { name: 'Schließen', exact: true }).click();
 	await expect(messages.getByRole('button')).toHaveCount(0);
 	await expect(leaving(page, 'toast')).toBeVisible();
+});
+
+test('the desktop: beside the table and from section to section only what changes moves', async ({
+	page
+}) => {
+	test.skip(!isDesktop(page), 'the table and the list of "More"');
+	await signIn(page, newUsername, newPassword);
+	await tab(page, 'Verlauf').click();
+	const row = page.locator('table a[data-stop]').first();
+	await expect(row).toBeVisible();
+	await expect.poll(() => turning(page)).toEqual([]);
+	await pages(page, SLOW);
+	await row.click();
+	await expect(page.locator('dialog.beside[open]')).toContainText('Tankhof Lindenau');
+	expect(await turning(page)).toEqual([]);
+
+	await tab(page, 'Mehr').click();
+	await expect(page).toHaveURL(/\/more$/);
+	expect(await turning(page)).toEqual([{ at: 0, x: null, faded: true }]);
+	const list = page.getByRole('navigation', { name: 'Mehr', exact: true });
+	await list.getByRole('link', { name: 'Über Gefuel', exact: true }).click();
+	await expect(page).toHaveURL(/\/about$/);
+	expect(await turning(page)).toEqual([{ at: 1, x: null, faded: true }]);
 });

@@ -26,32 +26,86 @@ export interface Exit {
 	scroll?: number;
 }
 
-function copyOf(source: HTMLElement): HTMLElement {
-	const copy = source.cloneNode(true) as HTMLElement;
+/** Not in a copy: other dialogs, what would load or play again, secrets, and what lives on (the app's message). */
+const NOT_COPIED =
+	'dialog, iframe, object, embed, video, audio, script, input[type="password"], input[type="file"], [data-lives-on]';
+
+/** What a picture takes from its place and its styles, which may only name an `img`. */
+const PLACED = [
+	'display',
+	'position',
+	'inset',
+	'margin',
+	'flex',
+	'max-width',
+	'max-height',
+	'object-fit',
+	'object-position',
+	'border-radius',
+	'transform',
+	'visibility'
+];
+
+/** A copied picture may be asked of the server again. So it is painted; out of the page, the picture itself is free to go. */
+function pictureOf(image: HTMLImageElement): Element {
+	if (!image.isConnected) return image;
+	const canvas = document.createElement('canvas');
+	const { offsetWidth: width, offsetHeight: height, naturalWidth, naturalHeight } = image;
+	const styles = getComputedStyle(image);
+	for (const name of PLACED) canvas.style.setProperty(name, styles.getPropertyValue(name));
+	canvas.style.width = `${width}px`;
+	canvas.style.height = `${height}px`;
+	if (!image.complete || !naturalWidth || !width || !height) return canvas;
+	// Not larger than it shows.
+	const scale = Math.min(
+		1,
+		Math.max(width / naturalWidth, height / naturalHeight) * devicePixelRatio
+	);
+	canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+	canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+	canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+	return canvas;
+}
+
+function copyOf(source: HTMLElement): { copy: HTMLElement; scrolled: [Element, number, number][] } {
+	// In a document of its own nothing loads, so nothing is asked of the server before it is taken out below.
+	const copy = document.implementation.createHTMLDocument('').importNode(source, true);
 	const chosen = copy.querySelectorAll('select');
 	source.querySelectorAll('select').forEach((select, at) => {
 		const other = chosen[at];
 		if (other) other.selectedIndex = select.selectedIndex;
 	});
-	copy.querySelectorAll('dialog').forEach((dialog) => dialog.remove());
+	const copies = [copy, ...copy.querySelectorAll('*')];
+	const scrolled: [Element, number, number][] = [];
+	[source, ...source.querySelectorAll('*')].forEach((element, at) => {
+		const other = copies[at];
+		if (!other) return;
+		if (element.scrollTop || element.scrollLeft)
+			scrolled.push([other, element.scrollTop, element.scrollLeft]);
+		if (element instanceof HTMLImageElement) other.replaceWith(pictureOf(element));
+	});
+	copy.removeAttribute('open');
+	copy.querySelectorAll(NOT_COPIED).forEach((element) => element.remove());
 	// A name would take the choice from the radio buttons of the page, an id its labels.
 	for (const element of [copy, ...copy.querySelectorAll('*')])
-		for (const name of ['id', 'name', 'open', 'autofocus']) element.removeAttribute(name);
-	return copy;
+		for (const name of ['id', 'name', 'autofocus', 'popover', 'aria-live'])
+			element.removeAttribute(name);
+	return { copy, scrolled };
 }
 
 /** Call it while `source` still shows what is to be seen, before or right after it is taken out of the page. */
 export function leave(source: HTMLElement, exit: Exit): void {
 	const out = feel('out');
 	if (!out) return;
-	const copy = copyOf(source);
+	const { copy, scrolled } = copyOf(source);
 	const layer = document.createElement('div');
 	layer.inert = true;
 	layer.setAttribute('aria-hidden', 'true');
 	layer.dataset.leaving = exit.kind;
 	layer.style.cssText =
 		'position:fixed;inset:0;z-index:30;width:auto;height:auto;margin:0;padding:0;border:0;overflow:hidden;background:none;color:inherit;pointer-events:none';
-	copy.style.display = getComputedStyle(source).display === 'flex' ? 'flex' : 'block';
+	const { display } = getComputedStyle(source);
+	copy.style.display = display && display !== 'none' ? display : 'block';
 	copy.style.position = 'absolute';
 	copy.style.inset = '0';
 	copy.style.pointerEvents = 'none';
@@ -71,12 +125,31 @@ export function leave(source: HTMLElement, exit: Exit): void {
 	}
 	layer.append(copy);
 	document.body.append(layer);
+	const scroll = () => {
+		for (const [element, top, left] of scrolled)
+			element.scrollTo({ top, left, behavior: 'instant' });
+		if (exit.scroll) (copy.querySelector('[data-scrolls]') ?? copy).scrollTop = exit.scroll;
+	};
 	// Above a modal dialog that stays open. An older browser shows it below.
 	if (typeof layer.showPopover === 'function') {
 		layer.popover = 'manual';
-		layer.showPopover();
+		try {
+			layer.showPopover();
+		} catch {
+			// A popover on its way out (`beforetoggle`): until it is gone, the browser shows no other. Right after, before
+			// anything is drawn, it does.
+			queueMicrotask(() => {
+				if (!layer.isConnected) return;
+				try {
+					layer.showPopover();
+				} catch {
+					layer.removeAttribute('popover');
+				}
+				scroll();
+			});
+		}
 	}
-	if (exit.scroll) copy.scrollTop = exit.scroll;
+	scroll();
 
 	const entry = { kind: exit.kind, layer, copy, veil };
 	leaving.push(entry);

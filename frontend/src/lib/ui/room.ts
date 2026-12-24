@@ -1,4 +1,4 @@
-import { feel, amount, move } from '#lib/motion/index.ts';
+import { feel, amount, move, moving } from '#lib/motion/index.ts';
 
 /** A sheet stood beside the page the last time somebody looked. */
 let taken = false;
@@ -20,6 +20,8 @@ export function roomChanged(): void {
 		const settle = feel(now ? 'in' : 'out');
 		const page = document.querySelector<HTMLElement>('.with-nav .sections, .with-nav .page');
 		if (!settle || !page) return;
+		// Another page has come with it: that one was never at the old place.
+		if ([...document.querySelectorAll('[data-page]')].some(moving)) return;
 
 		const parts = partsOf(page);
 		const root = document.documentElement.style;
@@ -47,7 +49,8 @@ function partsOf(element: HTMLElement): HTMLElement[] {
 	return [...element.children].flatMap((child) => {
 		if (!(child instanceof HTMLElement) || child instanceof HTMLDialogElement) return [];
 		if (getComputedStyle(child).position === 'fixed') return [];
-		const holds = child.matches('.page') || child.querySelector('dialog[open]') !== null;
+		const holds =
+			child.matches('.page, [data-page]') || child.querySelector('dialog[open]') !== null;
 		return holds ? partsOf(child) : [child];
 	});
 }

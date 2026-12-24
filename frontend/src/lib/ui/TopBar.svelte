@@ -89,7 +89,8 @@
 <style>
 	header {
 		position: fixed;
-		inset: 0 0 auto var(--nav-width);
+		/* While its page moves it lies in the page, not in the window (src/lib/motion/turn.ts). */
+		inset: var(--page-scrolled, 0px) 0 auto var(--nav-width);
 		z-index: 10;
 		padding: calc(var(--safe-top) + var(--bar-gap)) max(var(--space-4), var(--safe-right))
 			var(--bar-gap) max(var(--space-4), var(--safe-left));

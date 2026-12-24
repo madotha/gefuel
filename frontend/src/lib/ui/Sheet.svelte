@@ -8,6 +8,7 @@
 		leave,
 		move,
 		pullable,
+		settlePages,
 		takeOver,
 		time,
 		whereIs
@@ -210,7 +211,11 @@
 			if (dialog.open) dialog.close();
 			openedModal = modal;
 			if (modal) dialog.showModal();
-			else dialog.show();
+			else {
+				// It is fixed to the window, which a page on its way would not let it be.
+				settlePages();
+				dialog.show();
+			}
 			// On the title, not on the first button: a screen reader starts at the top, and a
 			// tap on a phone shows no focus ring. After a change of the window it stays where it was.
 			if (inside instanceof HTMLElement && dialog.contains(inside)) inside.focus();
