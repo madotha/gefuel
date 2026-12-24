@@ -34,3 +34,43 @@ export async function roomFor(count: number): Promise<void> {
 	refill();
 	if (left < count) await new Promise((done) => setTimeout(done, (count - left) * EVERY_MS));
 }
+
+/**
+ * Everything else: 300 requests at once for one session, then five more every second. Test files whose tests share a session count
+ * along, and sign in again before it gets tight: a new session has all of them again. A fast machine gets there in half a minute.
+ */
+const GENERAL = 300;
+/** What the longest test needs, with some to spare. */
+const TIGHT = 140;
+let general = GENERAL;
+let since = Date.now();
+const counted = new WeakSet<BrowserContext>();
+
+function refillGeneral(): void {
+	const now = Date.now();
+	general = Math.min(GENERAL, general + (now - since) / 200);
+	since = now;
+}
+
+/** Counts the requests of a context that uses the shared session. */
+export function countGeneral(context: BrowserContext): void {
+	if (counted.has(context)) return;
+	counted.add(context);
+	context.on('request', (request) => {
+		if (!new URL(request.url()).pathname.startsWith('/api/')) return;
+		refillGeneral();
+		general -= 1;
+	});
+}
+
+/** The shared session should be given up for a new one. */
+export function sessionTight(): boolean {
+	refillGeneral();
+	return general < TIGHT;
+}
+
+/** Right after signing in again. */
+export function sessionFresh(): void {
+	general = GENERAL;
+	since = Date.now();
+}

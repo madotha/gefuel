@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
+import { countGeneral, sessionFresh, sessionTight } from './limits.ts';
 import { expectHome, firstRunToTotpStep, newPassword, newUsername } from './totp-flow.ts';
 
 /**
@@ -82,14 +83,17 @@ async function visit(page: Page, day: string, name: string, place?: { lat: strin
 }
 
 async function start(page: Page, path = '/add'): Promise<void> {
-	if (session.length === 0) {
-		// A failed test starts a new worker, which knows nothing of the first test: only then sign in again.
+	// Signing in again: before the requests of this session are used up, and after a failed test, which starts a new worker
+	// that knows nothing of the first test.
+	if (session.length === 0 || sessionTight()) {
 		await page.goto('/login');
 		const login = { username: newUsername, password: newPassword };
 		expect((await call(page, 'POST', '/auth/login', login)).status).toBe(200);
 		session = await page.context().cookies();
+		sessionFresh();
 		kombi = (await call(page, 'GET', '/vehicles')).json[0].id;
 	}
+	countGeneral(page.context());
 	await page.context().addCookies(session);
 	await page.goto(path);
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -131,6 +135,7 @@ const withoutOutbox = (page: Page) =>
 test('the most visited stations are one tap away, told apart by their last visit', async ({
 	page
 }) => {
+	countGeneral(page.context());
 	await firstRunToTotpStep(page);
 	await button(page, 'Überspringen').click();
 	await button(page, 'Überspringen').click();

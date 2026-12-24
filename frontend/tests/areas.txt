@@ -22,6 +22,7 @@ test history-select-phone browser-3 -
 test invitations    browser-3  phone-small
 test login          browser-1  phone-small
 test offline        browser-3  -
+test missing-stop   browser-3  -
 test motion         browser-1  -
 test news           browser-3  -
 test oidc           browser-1  phone-small
@@ -57,13 +58,13 @@ when frontend/tests/areas.txt : none
 # Fuel stops
 when frontend/tests/finger.ts : history-select-phone offline
 when frontend/src/lib/offline/* : offline add-stop history dashboard stations vehicles shell login
-when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop stop-fields offline stations history dashboard history-table
+when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop missing-stop stop-fields offline stations history dashboard history-table
 when frontend/src/routes/add/* : add-stop offline stations vehicles shell history-table
 when frontend/src/lib/history/* frontend/src/routes/history/* : history stop-fields offline stations shell history-table history-select history-select-phone
 when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles news
 when frontend/src/routes/stats/* : stats shell theme
 when frontend/src/lib/stats/* : stats
-when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop stop-fields offline stations history dashboard sharing history-table history-select
+when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop missing-stop stop-fields offline stations history dashboard sharing history-table history-select
 when backend/crates/gefuel/src/api/summary.rs : dashboard stats
 # Exchange rates and the background jobs: files and rules have their own API tests.
 when backend/crates/gefuel/src/api/exchange_rates.rs backend/crates/gefuel/src/db/exchange_rates.rs backend/crates/gefuel/src/rates.rs backend/crates/gefuel/src/ecb.rs : add-stop history

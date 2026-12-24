@@ -1,5 +1,6 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
+import { countGeneral, sessionFresh, sessionTight } from './limits.ts';
 import {
 	expectHome,
 	expectVehicle,
@@ -67,17 +68,20 @@ const daysAgo = (page: Page, days: number) =>
 	}, days);
 
 async function start(page: Page, path = '/'): Promise<void> {
-	if (session.length === 0) {
-		// A failed test starts a new worker, which knows nothing of the first test: only then sign in again.
+	// Signing in again: before the requests of this session are used up, and after a failed test, which starts a new worker
+	// that knows nothing of the first test.
+	if (session.length === 0 || sessionTight()) {
 		await page.goto('/login');
 		const login = { username: newUsername, password: newPassword };
 		expect((await call(page, 'POST', '/auth/login', login)).status).toBe(200);
 		session = await page.context().cookies();
+		sessionFresh();
 		for (const vehicle of (await call(page, 'GET', '/vehicles')).json) {
 			if (vehicle.name === 'Kombi') kombi = vehicle.id;
 			else moped = vehicle.id;
 		}
 	}
+	countGeneral(page.context());
 	await page.context().addCookies(session);
 	await page.goto(path);
 	// Leaving while the page still loads its files would be reported as an error.
@@ -142,6 +146,7 @@ async function atThePump(
 }
 
 test('at the pump: at most four taps besides typing', async ({ page }) => {
+	countGeneral(page.context());
 	await firstRunToTotpStep(page);
 	await button(page, 'Überspringen').click();
 	await button(page, 'Überspringen').click();
@@ -384,65 +389,6 @@ test('unusual values ask once, wrong ones say why', async ({ page }) => {
 	await expect(field(page, 'Liter')).toBeFocused();
 	await field(page, 'Liter').fill('1');
 	await expect(page.getByText('Bitte ausfüllen.', { exact: true })).toHaveCount(2);
-});
-
-test('a stop that was not logged: one question in the form, and a quiet line on the page of the stop', async ({
-	page
-}) => {
-	await start(page);
-	const body = { name: 'Oldtimer', fuel_type: 'petrol', currency: 'CHF' };
-	const vehicle = (await call(page, 'POST', '/vehicles', body)).json.id;
-	const log = async (days: number, km: number, litres: string) => {
-		const { status } = await call(page, 'POST', `/vehicles/${vehicle}/fuel-stops`, {
-			occurred_at: new Date(Date.now() - days * 86_400_000).toISOString(),
-			odometer_km: String(km),
-			volume_l: litres,
-			price_entry: 'total',
-			pump_total: '80.00'
-		});
-		expect(status).toBe(201);
-	};
-	// 7.0 L/100 km, five times. Then 1600 km with one tank.
-	for (let n = 0; n <= 5; n += 1) await log(70 - n * 10, 10_000 + n * 600, '42');
-	await page.reload();
-	await useVehicle(page, 'Oldtimer');
-	await openForm(page);
-	await fill(page, '44', '80', '14600', 1);
-	await field(page, 'Kilometerstand').blur();
-	const question = page.getByText(
-		/^Das ergibt nur 2[.,]8 statt .* 7[.,]0 L\/100 km\.\s+Fehlt ein Tankstopp\?$/
-	);
-	const yes = button(page, 'Ja, davor fehlt ein Tankstopp');
-	await expect(question).toBeVisible();
-	await expect(page.locator('.warning')).toHaveCount(1);
-	await expect(page.getByText(/ungewöhnlich viel/)).toHaveCount(0);
-	await checkPage(page);
-
-	await yes.click();
-	await expect(page.getByText(/^Vermerkt: Davor fehlt ein Tankstopp/)).toBeVisible();
-	await expect(page.locator('.warning')).toHaveCount(0);
-	await button(page, 'Rückgängig').click();
-	await expect(question).toBeVisible();
-
-	// As far as this it is asked once more before saving, like before.
-	await save(page).click();
-	await expect(save(page)).toHaveText('Trotzdem speichern');
-	await save(page).click();
-	await expectSaved(page, /^Gespeichert/);
-
-	const [stored] = await stops(page, vehicle);
-	await page.goto(`/history/${stored.id}`);
-	await expect(question).toBeVisible();
-	await yes.click();
-	await expect(question).toHaveCount(0);
-	await expect(page.getByText('Nicht erfasst', { exact: true })).toBeVisible();
-	expect((await stops(page, vehicle))[0].missed_previous).toBe(true);
-	await message(page).getByRole('button', { name: 'Rückgängig', exact: true }).click();
-	await expect(question).toBeVisible();
-	expect((await stops(page, vehicle))[0].missed_previous).toBe(false);
-	await checkPage(page);
-	await page.goto('/');
-	await useVehicle(page, 'Kombi');
 });
 
 test('an odometer that does not fit names the stops next to it', async ({ page, guard }) => {
