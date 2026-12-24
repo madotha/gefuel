@@ -438,16 +438,24 @@ test('a real finger scrolls the form for a new stop, and pulls it down only from
 	};
 	const form = addForm(page);
 	const scrolled = () => form.evaluate((sheet) => sheet.scrollTop);
+	/** The finger scrolls, and the form has come to rest: it runs on for a while after the finger let go. */
+	const scrolls = async (from: number, to: number) => {
+		const rests = await form.evaluateHandle((sheet) => ({
+			end: new Promise((done) => sheet.addEventListener('scrollend', done, { once: true }))
+		}));
+		await finger(from, to);
+		await rests.evaluate(async ({ end }) => void (await end));
+	};
 	await tab(page, 'Tankstopp erfassen').click();
 	await stands(form);
 	const rest = await top(form);
 	// Only the way counts, however fast the test's finger is.
 	await pace(page, byWay);
-	await finger(480, 180);
-	await expect.poll(scrolled).toBeGreaterThan(150);
+	await scrolls(480, 180);
 	const down = await scrolled();
-	await finger(200, 300);
-	await expect.poll(scrolled).toBeLessThan(down - 50);
+	expect(down).toBeGreaterThan(150);
+	await scrolls(200, 300);
+	expect(await scrolled()).toBeLessThan(down - 50);
 	expect(await scrolled()).toBeGreaterThan(0);
 	expect(await top(form)).toBeCloseTo(rest, 0);
 	await form.evaluate((sheet) => sheet.scrollTo(0, 0));
