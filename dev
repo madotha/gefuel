@@ -65,6 +65,9 @@ Checks
                   E2E_ONLY='<regex>' limits the browser tests to <file>:<project>.
                   E2E_REAL_LOOK=on draws with the glass blur and all pixels of
                   a phone, which most tests leave out (slow)
+                  E2E_SLOW=<number> holds back every request by a random time
+                  (the same number: the same times) and slows Chromium down:
+                  finds tests that depend on the moment
   quickstart [image]
                   The README's quick start: deploy/compose.yaml alone in an
                   empty directory, `docker compose up -d` without settings;
@@ -437,7 +440,7 @@ e2e_browser_tests() {
   client_secret="$(LC_ALL=C tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 32)"
   docker run -d --name "$E2E_PLAYWRIGHT" --init --ipc=host --network "$web" --network-alias oidc \
     --cpus "$(env_value DEV_PLAYWRIGHT_CPUS 2)" --memory "$(env_value DEV_PLAYWRIGHT_MEMORY 2g)" \
-    --user "$HOST_UID:$HOST_GID" -e HOME=/tmp/home -e CI=1 -e E2E_BASE_URL=http://localhost:8080 -e E2E_REAL_LOOK \
+    --user "$HOST_UID:$HOST_GID" -e HOME=/tmp/home -e CI=1 -e E2E_BASE_URL=http://localhost:8080 -e E2E_REAL_LOOK -e E2E_SLOW \
     --tmpfs /tmp:mode=1777,exec --tmpfs /work/node_modules:mode=1777,size=2g,exec \
     -v "$ROOT/frontend/package.json:/work/package.json:ro" \
     -v "$ROOT/frontend/package-lock.json:/work/package-lock.json:ro" \

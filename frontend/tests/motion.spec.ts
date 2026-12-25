@@ -298,8 +298,8 @@ test.describe('the phone', () => {
 		// Nobody waits: the tap during the movement counts, and the next movement takes its place.
 		await tap(page, button(page, 'Zurück'));
 		await expect(page).toHaveURL(/\/history$/);
-		const [back] = await turning(page);
-		expect(back?.x).toBeLessThan(0);
+		// Going back the address is there before the page: until then the movement from the right goes on.
+		await expect.poll(async () => (await turning(page))[0]?.x ?? 0).toBeLessThan(0);
 		// Where the list was, and the bar is at the top of the window although the page that carries it is scrolled.
 		expect(await page.evaluate(() => scrollY)).toBe(60);
 		const bar = page.getByRole('main').locator('header');

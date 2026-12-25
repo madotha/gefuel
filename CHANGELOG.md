@@ -29,6 +29,8 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 
 ### Fixed
 
+- "Undo" right after deleting several fuel stops always brings them back. While the list was still loading, for example on a slow connection, the
+  tap did nothing and the fuel stops stayed deleted.
 - On the phone the message "Saved" no longer covers the save button when you edit a fuel stop again right away.
 
 ## [0.7.3] - 2026-12-25

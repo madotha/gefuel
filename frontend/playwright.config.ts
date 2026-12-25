@@ -26,7 +26,7 @@ export default defineConfig({
 	fullyParallel: false,
 	retries: 0,
 	// A whole flow with axe on every page, in a slow emulated phone browser.
-	timeout: 90_000,
+	timeout: process.env.E2E_SLOW ? 300_000 : 90_000,
 	expect: { timeout: 10_000 },
 	forbidOnly: true,
 	reporter: [['list']],

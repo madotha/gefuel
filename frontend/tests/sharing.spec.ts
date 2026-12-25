@@ -97,8 +97,11 @@ async function call(page: Page, method: string, path: string, body?: unknown) {
 async function become(page: Page, who: Account, path = '/'): Promise<void> {
 	// The new session replaces the old one in one step. Clearing first left a moment without any: a request of the page
 	// that was still loading then got a 401.
-	if (who.session.length > 0) await page.context().addCookies(who.session);
-	else {
+	// The page is left before that: it loads things in the background, and would ask for its vehicles as someone else.
+	if (who.session.length > 0) {
+		await page.goto('about:blank');
+		await page.context().addCookies(who.session);
+	} else {
 		await dropSession(page);
 		// A failed test starts a new worker, which knows nothing of the first one.
 		await page.goto('/login');
@@ -408,8 +411,10 @@ test('a read-only member is offered nothing that writes', async ({ page }) => {
 	]);
 	await checkPage(page);
 
-	await become(page, mia);
-	expect((await call(page, 'DELETE', `/vehicles/${empty.json.id}`)).status).toBe(204);
+	// Without a page: it would still be loading what it keeps of this vehicle for offline use.
+	await page.goto('about:blank');
+	await page.context().addCookies(mia.session);
+	await ask(page.context(), `/vehicles/${empty.json.id}`, undefined, 'DELETE');
 });
 
 test('change a role, remove, leave and hand over, while the others have the app open', async ({

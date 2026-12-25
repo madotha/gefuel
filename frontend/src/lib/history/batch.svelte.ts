@@ -188,6 +188,7 @@ class Batch {
 				toast.show({ text: progressText(action, count, total), ms: Infinity });
 		};
 		progress(0);
+		let reload: boolean;
 		try {
 			let cancelled = false;
 			const send = (part: FuelStop[]) =>
@@ -209,15 +210,23 @@ class Batch {
 				if (message) toast.show(message);
 				return;
 			}
-			await this.#finish(vehicle, outcome, work.ways());
+			reload = await this.#finish(vehicle, outcome, work.ways());
 		} finally {
 			this.running = null;
+		}
+		// The rest is not part of the action: "Undo" is on the screen by now, and has to count at once.
+		if (reload) {
+			// Before the app loads again: a step back in the browser's history would cancel that.
+			if (outcome.action !== 'restore' && stopHistory.vehicle === vehicle && selection.size === 0)
+				await this.ended?.();
+			await Promise.all([stopHistory.refresh(), refreshAll()]);
 		}
 		await tick();
 		if (document.activeElement === null || document.activeElement === document.body) this.home?.();
 	}
 
-	async #finish(vehicle: string, outcome: Outcome, ways: Ways): Promise<void> {
+	/** Says how it went. True: what is on the screen has to be loaded again. */
+	async #finish(vehicle: string, outcome: Outcome, ways: Ways): Promise<boolean> {
 		const { action, done, changed, gone, unknown, failure } = outcome;
 		this.#remember(outcome);
 		if (stopHistory.vehicle === vehicle) {
@@ -235,7 +244,7 @@ class Batch {
 			await goto(resolve(target), { invalidateAll: true });
 			// Signed out takes everything off the screen; what was done until then is still worth a word.
 			toast.show({ text: reportOf(outcome)?.title ?? '', ms: 20_000 });
-			return;
+			return false;
 		}
 		if (action === 'delete' && done.length > 0)
 			ways.undo = () => void this.restore(vehicle, outcome.done);
@@ -250,11 +259,7 @@ class Batch {
 			const report: Report | null = reportOf(outcome, ways);
 			toast.report = report && { ...report, onclosed: () => this.home?.() };
 		}
-		// Before the app loads again: a step back in the browser's history would cancel that.
-		if (action !== 'restore' && stopHistory.vehicle === vehicle && selection.size === 0)
-			await this.ended?.();
-		if (unknown.length > 0 || done.length + changed.length + gone.length > 0 || failure !== null)
-			await Promise.all([stopHistory.refresh(), refreshAll()]);
+		return unknown.length > 0 || done.length + changed.length + gone.length > 0 || failure !== null;
 	}
 
 	#remember({ action, done, unknown, failure }: Outcome): void {

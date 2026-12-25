@@ -140,10 +140,46 @@ async function withoutBlur(context: BrowserContext): Promise<void> {
 	});
 }
 
+/**
+ * A slow day, for finding tests that depend on the moment: E2E_SLOW=<number> holds back every request of the app and every
+ * answer by up to 0.4 s, each by another time, and gives Chromium a quarter of the processor. The same number gives the same
+ * times. What is right must also be right then; only the limits for a whole test are longer (playwright.config.ts).
+ */
+async function slowly(context: BrowserContext, browserName: string): Promise<void> {
+	const seed = Number(process.env.E2E_SLOW);
+	if (!seed) return;
+	await context.addInitScript((start) => {
+		// Taken before a test can put its own clock in their place.
+		const [send, later] = [window.fetch.bind(window), window.setTimeout.bind(window)];
+		let state = (start * 7919 + location.pathname.length * 104729) >>> 0;
+		const pause = () => {
+			state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+			return new Promise((done) => later(done, (state / 2 ** 32) * 400));
+		};
+		window.fetch = async (what, how) => {
+			const signal = how?.signal ?? (what instanceof Request ? what.signal : undefined);
+			await pause();
+			const answer = await send(what, how);
+			await pause();
+			signal?.throwIfAborted();
+			return answer;
+		};
+	}, seed);
+	if (browserName !== 'chromium') return;
+	context.on('page', (page) => {
+		void context
+			.newCDPSession(page)
+			.then((session) => session.send('Emulation.setCPUThrottlingRate', { rate: 4 }))
+			// Closed already.
+			.catch(() => undefined);
+	});
+}
+
 /** Another device: a context like the test's own. Use this instead of browser.newContext(). */
 export async function newDevice(browser: Browser): Promise<BrowserContext> {
 	const context = await browser.newContext({ ...test.info().project.use, ...stillness() });
 	await withoutBlur(context);
+	await slowly(context, browser.browserType().name());
 	return context;
 }
 
@@ -151,8 +187,9 @@ export const test = base.extend<{ guard: Guard }>({
 	contextOptions: async ({ contextOptions }, use) => {
 		await use({ ...contextOptions, ...stillness() });
 	},
-	context: async ({ context }, use) => {
+	context: async ({ context, browserName }, use) => {
 		await withoutBlur(context);
+		await slowly(context, browserName);
 		await use(context);
 	},
 	guard: [
