@@ -180,10 +180,28 @@ async function slowly(context: BrowserContext, browserName: string): Promise<voi
 	});
 }
 
+/**
+ * Chromium sometimes answers `navigator.languages` with its own English although the test's language was set and is sent with every request:
+ * a page then came up in English, about once in 150 loads. The app reads it once, at the start.
+ */
+async function speaks(
+	context: BrowserContext,
+	browserName: string,
+	locale: string | undefined
+): Promise<void> {
+	if (browserName !== 'chromium' || locale === undefined) return;
+	await context.addInitScript((language) => {
+		const languages = Object.freeze([language]);
+		Object.defineProperty(Navigator.prototype, 'language', { get: () => language });
+		Object.defineProperty(Navigator.prototype, 'languages', { get: () => languages });
+	}, locale);
+}
+
 /** Another device: a context like the test's own. Use this instead of browser.newContext(). */
 export async function newDevice(browser: Browser): Promise<BrowserContext> {
 	const context = await browser.newContext({ ...test.info().project.use, ...stillness() });
 	await withoutBlur(context);
+	await speaks(context, browser.browserType().name(), test.info().project.use.locale);
 	await slowly(context, browser.browserType().name());
 	return context;
 }
@@ -192,8 +210,9 @@ export const test = base.extend<{ guard: Guard }>({
 	contextOptions: async ({ contextOptions }, use) => {
 		await use({ ...contextOptions, ...stillness() });
 	},
-	context: async ({ context, browserName }, use) => {
+	context: async ({ context, browserName, locale }, use) => {
 		await withoutBlur(context);
+		await speaks(context, browserName, locale);
 		await slowly(context, browserName);
 		await use(context);
 	},

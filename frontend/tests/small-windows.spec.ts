@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
+import { countGeneral, sessionFresh, sessionTight } from './limits.ts';
 import {
 	acceptElsewhere,
 	addForm,
@@ -19,8 +20,16 @@ type Session = Awaited<ReturnType<ReturnType<Page['context']>['cookies']>>;
 let session: Session = [];
 
 test.beforeEach(async ({ page }) => {
-	if (session.length > 0) {
+	// The windows ask for many pages in a short time: a new session before the server's limit for one is reached.
+	countGeneral(page.context());
+	if (session.length > 0 && !sessionTight()) {
 		await page.context().addCookies(session);
+		return;
+	}
+	if (session.length > 0) {
+		await signedIn(page, newUsername, newPassword);
+		session = await page.context().cookies();
+		sessionFresh();
 		return;
 	}
 	// After a failed test a new worker goes on with the same database.

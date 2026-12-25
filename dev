@@ -422,6 +422,16 @@ quickstart_all() {
 # Playwright's output of the last run, for the times at the end of ./dev ci.
 E2E_LOG="$ROOT/frontend/test-results/run.log"
 
+# What was on the page when a test failed, as text: on GitHub the log is all that is left of a run.
+e2e_seen() { # <folder of the results>
+  local file
+  for file in "$1"/*/error-context.md; do
+    [[ -f "$file" ]] || continue
+    echo "==> e2e: on the page at the failure ($(basename "$(dirname "$file")"))"
+    sed -n '/^# Page snapshot/,/^# Test source/p' "$file" | sed '1d;$d' | head -n 120 || true
+  done
+}
+
 # Browser tests: one long-lived Playwright container on the install's web network. The
 # browser reaches the app as http://localhost:8080 (a small forwarder inside the
 # container), which is the PUBLIC_URL the install was started with. Every test file runs
@@ -510,7 +520,7 @@ e2e_browser_tests() {
     [[ -n "$password" ]] || { echo "e2e: no generated admin password in the app log" >&2; return 1; }
     docker exec -e "E2E_ADMIN_PASSWORD=$password" -e "E2E_SLOW=$slow" "$E2E_PLAYWRIGHT" \
       npx playwright test --project="$p" ${stop[@]+"${stop[@]}"} --output "test-results/$name-$p" "tests/$name.spec.ts" 2>&1 \
-      | tee -a "$E2E_LOG" || failed=1
+      | tee -a "$E2E_LOG" || { failed=1; e2e_seen "frontend/test-results/$name-$p"; }
     [[ $failed -eq 0 || -z "${E2E_STOP:-}" ]] || return 1
   done
   [[ $ran -gt 0 ]] || { echo "e2e: no browser test was selected" >&2; return 1; }
