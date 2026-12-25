@@ -25,7 +25,13 @@ test('the details of the instance: refused and saved, and used at once', async (
 	await expect(groups).toHaveText(
 		isDesktop(page)
 			? ['Profil', 'Anmeldung und Sicherheit']
-			: ['Profil', 'Fahrzeuge und Tankstopps', 'Anmeldung und Sicherheit', 'Exportieren']
+			: [
+					'Profil',
+					'Fahrzeuge und Tankstopps',
+					'Anmeldung und Sicherheit',
+					'Importieren',
+					'Exportieren'
+				]
 	);
 	// Every part of the administration is a page of its own.
 	for (const name of ['Benutzer', 'Zugang', 'Funktionen', 'Karte', 'Instanz'] as const) {
