@@ -21,6 +21,7 @@
 	let name = $state('');
 	let lat = $state('');
 	let lon = $state('');
+	let osmId = $state('');
 	let error = $state<string>();
 	let form = $state<HTMLFormElement>();
 
@@ -37,7 +38,7 @@
 	// Nothing of the last time, and nothing of the location, stays.
 	$effect(() => {
 		if (open) return;
-		name = lat = lon = '';
+		name = lat = lon = osmId = '';
 		error = undefined;
 		nearby.forget();
 	});
@@ -49,7 +50,7 @@
 			form?.querySelector('input')?.focus();
 			return;
 		}
-		onset({ name: name.trim(), pin: lat && lon ? { lat, lon } : null });
+		onset({ name: name.trim(), pin: lat && lon ? { lat, lon } : null, osmId });
 	}
 </script>
 
@@ -70,6 +71,7 @@
 			bind:name
 			bind:lat
 			bind:lon
+			bind:osmId
 			{nearby}
 			occurredAt={oldest.slice(0, 16)}
 			{error}

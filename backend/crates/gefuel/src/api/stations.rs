@@ -17,7 +17,7 @@ use crate::{
     },
     db,
     error::{ApiError, ProblemDoc},
-    stations::stations,
+    stations::{Station, stations},
     web::AppState,
 };
 
@@ -50,6 +50,21 @@ pub struct StationResponse {
     /// The date as entered on the newest stop.
     #[schema(format = Date)]
     pub last_visit: String,
+    /// When stops were taken over from the map: the station of OpenStreetMap, e.g. `node/123`.
+    pub osm_id: Option<String>,
+}
+
+impl From<&Station> for StationResponse {
+    fn from(station: &Station) -> Self {
+        Self {
+            name: station.name.clone(),
+            lat: station.position.map(|(lat, _)| decimal_text(lat)),
+            lon: station.position.map(|(_, lon)| decimal_text(lon)),
+            visits: station.visits,
+            last_visit: date_text(station.last_visit),
+            osm_id: station.osm_id.clone(),
+        }
+    }
 }
 
 fn parse_limit(typed: Option<&str>) -> Result<usize, &'static str> {
@@ -75,7 +90,7 @@ fn parse_limit(typed: Option<&str>) -> Result<usize, &'static str> {
     tag = "fuel-stops",
     params(("vehicle_id" = Uuid, Path, description = "The vehicle"), StationsQuery),
     responses(
-        (status = 200, description = "The stations; the same name at places more than about 500 m apart is several", body = Vec<StationResponse>),
+        (status = 200, description = "The stations; the same `osm_id` is one whatever its name, else the same name at places more than about 500 m apart is several", body = Vec<StationResponse>),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`q`: `too_long`; `limit`: `invalid`, `out_of_range`", body = ProblemDoc, content_type = "application/problem+json"),
@@ -96,14 +111,8 @@ pub async fn list(
     let stops = db::fuel_stops::station_stops(&state.pool, &access).await?;
     Ok(Json(
         stations(stops, &query_text, limit)
-            .into_iter()
-            .map(|station| StationResponse {
-                name: station.name,
-                lat: station.position.map(|(lat, _)| decimal_text(lat)),
-                lon: station.position.map(|(_, lon)| decimal_text(lon)),
-                visits: station.visits,
-                last_visit: date_text(station.last_visit),
-            })
+            .iter()
+            .map(StationResponse::from)
             .collect(),
     ))
 }

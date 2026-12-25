@@ -57,8 +57,12 @@ LABEL org.opencontainers.image.title="Gefuel" \
 
 COPY --from=server /out/gefuel /app/gefuel
 COPY --from=web /src/frontend/build /app/public
+# The notice, and stations.tsv.gz when it is there (made by .github/workflows/stations.yml;
+# by hand: scripts/station-file.py).
+COPY --chmod=a+rX stations/ /app/stations/
 
 ENV STATIC_DIR=/app/public \
+    STATIONS_FILE=/app/stations/stations.tsv.gz \
     BIND_ADDR=0.0.0.0:8080
 USER 65532:65532
 WORKDIR /app

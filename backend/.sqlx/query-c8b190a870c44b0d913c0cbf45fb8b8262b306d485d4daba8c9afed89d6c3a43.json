@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO station_data (version, stations, places) VALUES ($1, $2, $3)\n         ON CONFLICT (id) DO UPDATE SET version = excluded.version, stations = excluded.stations,\n                                        places = excluded.places, loaded_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8b190a870c44b0d913c0cbf45fb8b8262b306d485d4daba8c9afed89d6c3a43"
+}

@@ -5,6 +5,8 @@
 	import type { IconName } from './icons.ts';
 
 	interface Props {
+		/** Stable: an address can point to it. */
+		id?: string;
 		label?: string;
 		/** Small text below the label. */
 		hint?: string;
@@ -27,6 +29,7 @@
 	}
 
 	let {
+		id,
 		label,
 		hint,
 		below,
@@ -61,7 +64,7 @@
 	{/if}
 {/snippet}
 
-<li>
+<li {id}>
 	{#if href !== undefined && external !== undefined}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an address outside the app -->
 		<a class="row" {href} target="_blank" rel="noopener noreferrer">

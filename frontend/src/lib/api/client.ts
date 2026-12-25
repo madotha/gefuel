@@ -58,6 +58,15 @@ export type CreateFuelStop = Schemas['CreateFuelStop'];
 export type UpdateFuelStop = Schemas['UpdateFuelStop'];
 export type VehicleSummary = Schemas['SummaryResponse'];
 export type Station = Schemas['StationResponse'];
+export type MapInfo = Schemas['MapInfo'];
+export type MapTiles = Schemas['MapTiles'];
+export type MapPicture = Schemas['MapPicture'];
+export type MapStation = Schemas['MapStationResponse'];
+export type AreaStations = Schemas['AreaStations'];
+export type FoundOnMap = Schemas['SearchResults'];
+export type MapPlace = Schemas['PlaceResponse'];
+export type MapAdministration = Schemas['MapAdministration'];
+export type MapCountry = Schemas['MapCountry'];
 export type OdometerNeighbours = Schemas['OdometerNeighbours'];
 /** The stop a deletion with a gap can mark. */
 export type NextStop = Schemas['NextStop'];
@@ -81,6 +90,16 @@ export interface StationChoice {
 	name: string;
 	/** Latitude and longitude as decimal strings. */
 	pin?: { lat: string; lon: string } | null;
+	/** The station of OpenStreetMap, when it was taken over from the map. */
+	osmId?: string | null;
+}
+
+/** A part of the map, in degrees with up to 6 decimals. */
+export interface MapArea {
+	south: string;
+	west: string;
+	north: string;
+	east: string;
 }
 
 /** Most stops `changeFuelStops` takes at once, and the most per page of `fuelStops`. */
@@ -235,7 +254,9 @@ export async function request<T>(
 	body?: unknown,
 	fetchFn: Fetch = fetch,
 	/** Give up after this time and count it as a network failure. */
-	timeoutMs?: number
+	timeoutMs?: number,
+	/** Ends the request when its answer is not needed any more; counts as a network failure, too. */
+	cancel?: AbortSignal
 ): Promise<T> {
 	// Relative paths only: the app never talks to another origin.
 	if (!path.startsWith('/api/v1/') || path.includes('//')) {
@@ -252,7 +273,7 @@ export async function request<T>(
 			credentials: 'same-origin',
 			cache: 'no-store',
 			redirect: 'error',
-			signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs)
+			signal: cancel ?? (timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs))
 		});
 	} catch {
 		throw new ApiError({ kind: 'network' });
@@ -273,6 +294,9 @@ export async function request<T>(
 const vehiclePath = (id: string) => `/api/v1/vehicles/${encodeURIComponent(id)}` as const;
 const stopPath = (vehicle: string, id: string) =>
 	`${vehiclePath(vehicle)}/fuel-stops/${encodeURIComponent(id)}` as const;
+
+const countryPath = (code: string) =>
+	`/api/v1/admin/map/countries/${encodeURIComponent(code)}` as const;
 
 /** The filter as query parameters; an empty text is no filter. */
 function filterQuery(filter: StopFilter): URLSearchParams {
@@ -483,7 +507,8 @@ export const api = {
 			action: 'set_station',
 			stops,
 			station_name: station.name,
-			...(station.pin ? { station_lat: station.pin.lat, station_lon: station.pin.lon } : {})
+			...(station.pin ? { station_lat: station.pin.lat, station_lon: station.pin.lon } : {}),
+			...(station.osmId ? { station_osm_id: station.osmId } : {})
 		}),
 	/** The stations the vehicle's stops name, the most visited first; `query`: a part of the name. */
 	stations: (vehicle: string, query: string, limit: number) =>
@@ -491,6 +516,40 @@ export const api = {
 			'GET',
 			`${vehiclePath(vehicle)}/stations?limit=${limit}${query.trim() === '' ? '' : `&q=${encodeURIComponent(query.trim())}`}`
 		),
+	/** What the map can show: its picture and the station data. */
+	mapInfo: () => request<MapInfo>('GET', '/api/v1/map', undefined, undefined, START_TIMEOUT_MS),
+	/** The stations of OpenStreetMap in an area of at most 6 degrees each way, with the vehicle's own names. */
+	mapStations: (vehicle: string, area: MapArea, cancel?: AbortSignal) =>
+		request<AreaStations>(
+			'GET',
+			`${vehiclePath(vehicle)}/map-stations?${new URLSearchParams({ ...area })}`,
+			undefined,
+			undefined,
+			undefined,
+			cancel
+		),
+	/** Places and stations by name; `near`: the nearest stations come first. */
+	searchMap: (
+		vehicle: string,
+		text: string,
+		near: { lat: string; lon: string } | null,
+		cancel?: AbortSignal
+	) =>
+		request<FoundOnMap>(
+			'GET',
+			`${vehiclePath(vehicle)}/map-stations/search?${new URLSearchParams({ q: text, ...near })}`,
+			undefined,
+			undefined,
+			undefined,
+			cancel
+		),
+	/** The countries whose maps can be fetched, and the folder they lie in (admins). */
+	mapAdministration: () => request<MapAdministration>('GET', '/api/v1/admin/map'),
+	startMapDownload: (code: string) =>
+		request<MapAdministration>('POST', `${countryPath(code)}/download`),
+	cancelMapDownload: (code: string) =>
+		request<MapAdministration>('DELETE', `${countryPath(code)}/download`),
+	removeMap: (code: string) => request<MapAdministration>('DELETE', countryPath(code)),
 	/** The automatic rate a stop of this date would get, or why there is none. May take some seconds for an old date. */
 	exchangeRate: (from: string, to: string, date: string) =>
 		request<ExchangeRate>(

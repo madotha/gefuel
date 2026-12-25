@@ -57,6 +57,8 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'own_vehicle') return m.error_own_vehicle();
 			if (failure.code === 'owner_cannot_leave') return m.error_owner_cannot_leave();
 			if (failure.code === 'instance_invitation') return m.error_instance_invitation();
+			if (failure.code === 'map_folder_missing') return m.map_folder_missing();
+			if (failure.code === 'map_folder_read_only') return m.map_folder_read_only();
 			if (failure.code === 'not_found') return m.error_not_found();
 			return failure.requestId === null
 				? m.error_unexpected()

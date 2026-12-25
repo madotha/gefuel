@@ -40,6 +40,7 @@ export const stop = (overrides: Partial<FuelStop> = {}): FuelStop => ({
 	station_name: null,
 	station_lat: null,
 	station_lon: null,
+	station_osm_id: null,
 	tags: [],
 	note: null,
 	consumption: { state: 'none', l_per_100km: null },

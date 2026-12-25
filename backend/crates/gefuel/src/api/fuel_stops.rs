@@ -27,7 +27,7 @@ use gefuel_calc::{
     flags_after_restore, price_per_l, resolve_fx, round_half_away, stop_consumptions, stop_order,
     stops_after_gaps, validate_fx_rate, validate_pricing,
 };
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -236,6 +236,8 @@ pub struct FuelStopResponse {
     pub station_name: Option<String>,
     pub station_lat: Option<String>,
     pub station_lon: Option<String>,
+    /// The station of OpenStreetMap it was taken over from, e.g. `node/123`.
+    pub station_osm_id: Option<String>,
     pub tags: Vec<String>,
     pub note: Option<String>,
     pub consumption: ConsumptionResponse,
@@ -292,6 +294,7 @@ impl FuelStopResponse {
             station_name: stop.station_name,
             station_lat: stop.station_lat.map(decimal_text),
             station_lon: stop.station_lon.map(decimal_text),
+            station_osm_id: stop.station_osm_id,
             tags: stop.tags,
             note: stop.note,
             consumption: consumption.into(),
@@ -418,6 +421,10 @@ pub struct CreateFuelStop {
     /// Degrees, -180 to 180, up to 6 decimals.
     #[serde(default)]
     pub station_lon: Option<String>,
+    /// The `osm_id` of a station taken over from the map, whatever name it is given here.
+    /// Only with `station_name`.
+    #[serde(default)]
+    pub station_osm_id: Option<String>,
     /// Up to 10, each up to 30 characters; empty ones and repeated ones
     /// (ignoring case) are dropped.
     #[serde(default)]
@@ -482,6 +489,11 @@ pub struct UpdateFuelStop {
     pub station_lat: Option<String>,
     #[serde(default)]
     pub station_lon: Option<String>,
+    /// Left out: stays as long as the place stays (an app that does not know the field).
+    /// `null`: emptied.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub station_osm_id: Option<Option<String>>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
@@ -511,6 +523,7 @@ struct Typed {
     station_name: Option<String>,
     station_lat: Option<String>,
     station_lon: Option<String>,
+    station_osm_id: Option<String>,
     tags: Vec<String>,
     note: Option<String>,
 }
@@ -538,6 +551,7 @@ impl From<CreateFuelStop> for Typed {
             station_name: body.station_name,
             station_lat: body.station_lat,
             station_lon: body.station_lon,
+            station_osm_id: body.station_osm_id,
             tags: body.tags,
             note: body.note,
         }
@@ -545,13 +559,25 @@ impl From<CreateFuelStop> for Typed {
 }
 
 impl UpdateFuelStop {
-    /// What the request does not say about the trip meters stays as it is stored.
-    fn keep_trips(&mut self, stored: &FuelStop) {
+    /// What the request does not say about the trip meters and the station's OSM ID stays as
+    /// it is stored; the ID only if the stop is still at that station.
+    fn keep_unsaid(&mut self, stored: &FuelStop) {
         let as_stored = |km: Option<Decimal>| km.map(decimal_text);
         self.trip_a_km
             .get_or_insert_with(|| as_stored(stored.trip_a_km));
         self.trip_b_km
             .get_or_insert_with(|| as_stored(stored.trip_b_km));
+        let same = |typed: &Option<String>, stored: Option<Decimal>| {
+            typed.as_deref().and_then(|typed| number(typed).ok()) == stored
+        };
+        let stays = self
+            .station_name
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty())
+            && same(&self.station_lat, stored.station_lat)
+            && same(&self.station_lon, stored.station_lon);
+        self.station_osm_id
+            .get_or_insert_with(|| stored.station_osm_id.clone().filter(|_| stays));
     }
 }
 
@@ -578,6 +604,7 @@ impl From<UpdateFuelStop> for Typed {
             station_name: body.station_name,
             station_lat: body.station_lat,
             station_lon: body.station_lon,
+            station_osm_id: body.station_osm_id.flatten(),
             tags: body.tags,
             note: body.note,
         }
@@ -604,6 +631,7 @@ struct Draft {
     fuel_type_other: Option<String>,
     station_name: Option<String>,
     pin: Option<(Decimal, Decimal)>,
+    station_osm_id: Option<String>,
     tags: Vec<String>,
     note: Option<String>,
 }
@@ -686,6 +714,14 @@ fn parse_coordinate(typed: &str, limit: Decimal) -> Result<Decimal, &'static str
     check_decimals(degrees, COORDINATE_DECIMALS)
 }
 
+/// A coordinate in millionths of a degree; `limit` in degrees.
+pub(super) fn parse_coordinate_micro(typed: &str, limit: i32) -> Result<i32, &'static str> {
+    let degrees = parse_coordinate(typed, Decimal::from(limit))?;
+    (degrees * Decimal::from(1_000_000))
+        .to_i32()
+        .ok_or("out_of_range")
+}
+
 /// The instant in the offset it was typed with, to the microsecond (what the
 /// database keeps).
 fn parse_occurred_at(typed: &str, now: OffsetDateTime) -> Result<OffsetDateTime, &'static str> {
@@ -714,6 +750,27 @@ fn parse_station_name(typed: Option<&str>) -> Result<Option<String>, &'static st
         return Err("invalid");
     }
     Ok(Some(name.to_owned()))
+}
+
+/// `node/1`, `way/1` or `relation/1`; whether there is such a station is not checked, it
+/// may be gone from the map.
+fn parse_osm_id(typed: Option<&str>, named: bool) -> Result<Option<String>, &'static str> {
+    let Some(typed) = typed else {
+        return Ok(None);
+    };
+    let valid = typed.split_once('/').is_some_and(|(kind, number)| {
+        matches!(kind, "node" | "way" | "relation")
+            && (1..=18).contains(&number.len())
+            && !number.starts_with('0')
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    if !valid {
+        Err("invalid")
+    } else if named {
+        Ok(Some(typed.to_owned()))
+    } else {
+        Err("not_allowed")
+    }
 }
 
 /// Like the station name, but with line breaks.
@@ -817,6 +874,11 @@ impl Typed {
             "station_name",
             parse_station_name(self.station_name.as_deref()),
         );
+        let named = !matches!(station_name, Some(None));
+        let station_osm_id = errors.take(
+            "station_osm_id",
+            parse_osm_id(self.station_osm_id.as_deref(), named),
+        );
         let tags = errors.take("tags", parse_tags(&self.tags));
         let note = errors.take("note", parse_note(self.note.as_deref()));
 
@@ -843,6 +905,7 @@ impl Typed {
             fuel_type_other: fuel_type_other.flatten(),
             station_name: station_name.flatten(),
             pin,
+            station_osm_id: station_osm_id.flatten(),
             tags: tags.unwrap_or_default(),
             note: note.flatten(),
         })
@@ -992,6 +1055,7 @@ impl Draft {
         add("note", self.note.clone());
         add("trip_a_km", self.trip_a_km.map(decimal_text));
         add("trip_b_km", self.trip_b_km.map(decimal_text));
+        add("station_osm_id", self.station_osm_id.clone());
         let mut hasher = Sha256::new();
         for (name, value) in parts {
             // The length keeps a value from running into the next name.
@@ -1057,6 +1121,7 @@ impl Draft {
             station_name: self.station_name,
             station_lat: self.pin.map(|(lat, _)| lat),
             station_lon: self.pin.map(|(_, lon)| lon),
+            station_osm_id: self.station_osm_id,
             tags: self.tags,
             note: self.note,
         })
@@ -1126,6 +1191,10 @@ fn changed_fields(before: &FuelStop, after: &StopFields) -> Vec<&'static str> {
         (
             "station_position",
             before.station_lat != after.station_lat || before.station_lon != after.station_lon,
+        ),
+        (
+            "station_osm_id",
+            before.station_osm_id != after.station_osm_id,
         ),
         ("tags", before.tags != after.tags),
         ("note", before.note != after.note),
@@ -1603,7 +1672,7 @@ pub async fn list(
         (status = 403, description = "`forbidden`: read-only members add no stops", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 409, description = "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn create(
@@ -1730,7 +1799,7 @@ pub async fn update(
     let before = db::fuel_stops::get(&mut *tx, &access, stop_id)
         .await?
         .ok_or(ApiError::NotFound)?;
-    body.keep_trips(&before);
+    body.keep_unsaid(&before);
     let draft = Typed::from(body).check(&vehicle_currency, OffsetDateTime::now_utc())?;
     if before.version != version {
         let current = load(&mut tx, &access, stop_id).await?;
@@ -1942,6 +2011,9 @@ pub struct BatchFuelStops {
     pub station_lat: Option<String>,
     #[serde(default)]
     pub station_lon: Option<String>,
+    /// Only with `set_station`: as for one stop. Left out: the stops have none any more.
+    #[serde(default)]
+    pub station_osm_id: Option<String>,
     /// Only with `delete`. Left out: delete whatever it does to the consumption.
     #[serde(default)]
     pub on_gap: Option<OnGap>,
@@ -1965,8 +2037,12 @@ fn wrong_count(stops: &[StopVersion], max: usize) -> Option<&'static str> {
     }
 }
 
-/// The name and the pin of `set_station`.
-type Station = (String, Option<(Decimal, Decimal)>);
+/// What `set_station` sets.
+struct Station {
+    name: String,
+    pin: Option<(Decimal, Decimal)>,
+    osm_id: Option<String>,
+}
 
 impl BatchFuelStops {
     /// The station (only with `set_station`), or every rejected field at once.
@@ -1983,12 +2059,15 @@ impl BatchFuelStops {
             let name = errors.take("station_name", name);
             let lat = self.station_lat.as_deref();
             let pin = parse_pin(&mut errors, lat, self.station_lon.as_deref());
-            station = name.map(|name| (name, pin));
+            let osm_id = parse_osm_id(self.station_osm_id.as_deref(), true);
+            let osm_id = errors.take("station_osm_id", osm_id).flatten();
+            station = name.map(|name| Station { name, pin, osm_id });
         } else {
             for (field, sent) in [
                 ("station_name", self.station_name.is_some()),
                 ("station_lat", self.station_lat.is_some()),
                 ("station_lon", self.station_lon.is_some()),
+                ("station_osm_id", self.station_osm_id.is_some()),
             ] {
                 if sent {
                     errors.push(field, "not_allowed");
@@ -2066,7 +2145,7 @@ impl Fate {
 }
 
 /// Everything the stop has now, with another station.
-fn with_station(stop: &FuelStop, (name, pin): &Station) -> StopFields {
+fn with_station(stop: &FuelStop, station: &Station) -> StopFields {
     StopFields {
         occurred_at: stop.occurred_at,
         local_date: stop.local_date,
@@ -2093,9 +2172,10 @@ fn with_station(stop: &FuelStop, (name, pin): &Station) -> StopFields {
             .as_deref()
             .map(|fuel| FuelType::parse(fuel).as_str()),
         fuel_type_other: stop.fuel_type_other.clone(),
-        station_name: Some(name.clone()),
-        station_lat: pin.map(|(lat, _)| lat),
-        station_lon: pin.map(|(_, lon)| lon),
+        station_name: Some(station.name.clone()),
+        station_lat: station.pin.map(|(lat, _)| lat),
+        station_lon: station.pin.map(|(_, lon)| lon),
+        station_osm_id: station.osm_id.clone(),
         tags: stop.tags.clone(),
         note: stop.note.clone(),
     }
@@ -2323,7 +2403,7 @@ impl Batch<'_> {
         (status = 403, description = "`forbidden`: read-only members change no stops", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 409, description = "`consumption_gap`: nothing is deleted; `next_stops` are the stops to mark. With `on_gap` `mark`: they are not all among those sent, or not in that version", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`, `station_osm_id`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn batch(

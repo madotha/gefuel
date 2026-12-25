@@ -9,9 +9,9 @@
 #              this size instead of phone-small (tests of the desktop's layout).
 test about          browser-1  -
 test admin          browser-2  -
-test add-stop       browser-2  phone-small
+test add-stop       browser-2  -
 test dashboard      browser-1  -
-test desktop        browser-3  desktop
+test desktop        browser-3  *desktop
 test export         browser-1  -
 test flow           browser-2  phone-small desktop
 test flow-en        browser-3  -
@@ -22,6 +22,7 @@ test history-select-phone browser-3 -
 test invitations    browser-3  phone-small
 test login          browser-1  phone-small
 test offline        browser-3  -
+test map            browser-1  -
 test missing-stop   browser-3  -
 test motion         browser-1  -
 test news           browser-3  -
@@ -41,24 +42,25 @@ test totp-recovery  browser-2  -
 test totp-settings  browser-1  -
 test vehicles       browser-1  -
 
-# when <changed files, * also matches /> : <test files to run on phone-small, or all, or none>
-#   The first line that matches a changed file counts. A file that no line matches selects ALL
-#   tests, so shared parts (styles, lib/ui, the API client, the layout, migrations, deploy/, dev,
-#   the test helpers) need no line. A changed test file selects itself. Changed texts in messages/
-#   count as changes of the files that use them.
+# when <changed files, * also matches /> : <test files to run on phone-small, or none>
+#   The first line that matches a changed file counts. A file that no line matches (the API client,
+#   migrations, deploy/, dev, dependencies) selects those of the "else" line. A changed test
+#   file selects itself. Changed texts in messages/ count as changes of the files that use them.
+#   Gefuel's own version, which every release changes, selects nothing (scripts/browser-tests.sh).
 
 # Not visible to a browser test, or checked by something else that always runs.
 when frontend/src/*.test.ts : none
 when concept/* docs/* testdata/* *.md LICENSE NOTICE .github/* .gitignore .env.example : none
 when backend/crates/gefuel/tests/* backend/crates/calc/tests/* backend/.sqlx/* backend/deny.toml : none
 when backend/openapi.json frontend/src/lib/api/schema.d.ts : none
+when stations/* scripts/station-file.py scripts/map-countries.py : none
 when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-check.sh scripts/upgrade-api.sh scripts/wiki.sh : none
 when frontend/tests/areas.txt : none
 
 # Fuel stops
 when frontend/tests/finger.ts : history-select-phone offline
 when frontend/src/lib/offline/* : offline add-stop history dashboard stations vehicles shell login
-when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop motion missing-stop stop-fields offline stations history dashboard history-table
+when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop motion missing-stop stop-fields offline stations map history dashboard history-table
 when frontend/src/routes/add/* : add-stop offline stations vehicles shell news history-table
 when frontend/src/lib/history/* frontend/src/routes/history/* : history stop-fields offline stations shell history-table history-select history-select-phone
 when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles news
@@ -70,6 +72,10 @@ when backend/crates/gefuel/src/api/summary.rs : dashboard stats
 when backend/crates/gefuel/src/api/exchange_rates.rs backend/crates/gefuel/src/db/exchange_rates.rs backend/crates/gefuel/src/rates.rs backend/crates/gefuel/src/ecb.rs : add-stop history
 when backend/crates/gefuel/src/jobs.rs backend/crates/gefuel/src/db/purge.rs : history
 when backend/crates/gefuel/src/stations.rs backend/crates/gefuel/src/api/stations.rs : stations
+
+# The search for a station on the map, its fonts and symbols, and the server's part of it
+when frontend/src/lib/map/* frontend/static/map/* : map stations
+when backend/crates/gefuel/src/api/map.rs backend/crates/gefuel/src/api/map_stations.rs backend/crates/gefuel/src/maps.rs backend/crates/gefuel/src/map_download.rs backend/crates/gefuel/src/pmtiles.rs : map
 
 # Vehicles
 when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : vehicles shell sharing dashboard add-stop export
@@ -93,18 +99,29 @@ when frontend/src/lib/export/* backend/crates/gefuel/src/api/export.rs backend/c
 # How things move: sheets, markers, messages
 when frontend/src/lib/motion/* : motion shell vehicles add-stop history-select history-select-phone
 
+# Shared by nearly every page: one test file per kind of page, besides the core (every sign-in, access
+# rights, updates of the app). The full check on GitHub runs the others before a release.
+when frontend/src/lib/ui/* frontend/src/app.css frontend/src/routes/+layout.svelte : add-stop vehicles history shell motion desktop offline
+when frontend/tests/fixtures.ts frontend/tests/totp-flow.ts : vehicles history desktop
+
 # The rest
 when frontend/src/routes/settings/fields/* backend/crates/gefuel/src/form_fields.rs : stop-fields desktop
 when frontend/src/routes/settings/* : totp-settings totp-recovery oidc vehicles shell export
-# "More" on the desktop and the table of users: the core runs their test.
+# "More" on the desktop and the table of users.
 when frontend/src/lib/more/* : desktop
-when frontend/src/lib/admin/* : admin desktop
+when frontend/src/lib/admin/* : admin desktop map
 when frontend/src/routes/admin/* : admin invitations oidc-invite sharing oidc-sharing prices shell
 when frontend/src/lib/about/* frontend/src/routes/about/* : about login invitations
 when frontend/src/routes/more/* : about offline shell theme prices history sharing
 when frontend/src/lib/appearance/* : theme pwa
 when frontend/src/lib/prices/* frontend/src/routes/prices/* : prices dashboard
-when frontend/src/lib/pwa/* : pwa offline news
+when frontend/src/lib/pwa/* : pwa offline news map
 when frontend/src/lib/news/* : news about
 when frontend/src/routes/install/* : news
 when frontend/tests/limits.ts : sharing oidc-sharing
+
+# What no line above knows can touch everything, and so can a change that selects more than a dozen files. Both run
+# this set, a wide change instead of what it selects. Besides the core (signing in, invitations, sharing, updates of
+# the app) it holds the rest of the sign-in, access rights, and that no fuel stop gets lost; tests of
+# these always belong to one of the two. The full check on GitHub runs all others, and a release needs it green.
+else add-stop history vehicles offline oidc-invite oidc-sharing totp-recovery totp-settings desktop

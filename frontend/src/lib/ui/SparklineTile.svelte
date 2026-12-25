@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { drawIn, fadeIn } from '#lib/motion/index.ts';
+	import ChartNote from './ChartNote.svelte';
+	import ChartPicker, { type Reading } from './ChartPicker.svelte';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons.ts';
 	import { sparkline } from './sparkline.ts';
@@ -11,31 +13,49 @@
 		note: string;
 		/** Oldest first. */
 		values: number[];
+		/** The same in words, for the one that is touched. */
+		readings: Reading[];
 		/** The same in words, for screen readers: from, to, unit. */
 		description: string;
 	}
 
-	let { icon, label, note, values, description }: Props = $props();
+	let { icon, label, note, values, readings, description }: Props = $props();
 
 	const width = 326;
 	const height = 46;
 	const points = $derived(sparkline(values, width, height, 6));
 	const line = $derived(points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
 	const last = $derived(points.at(-1));
+	let chosen = $state<number | null>(null);
+	/** There may be fewer points after a refresh. */
+	const at = $derived(chosen !== null && chosen < points.length ? chosen : null);
+	const touched = $derived(at === null ? undefined : points[at]);
+	const dot = $derived(touched ?? last);
 </script>
 
 <div class="card tile">
 	<span class="top">
 		<span class="label"><Icon name={icon} size={16} />{label}</span>
-		<span class="note">{note}</span>
+		<span class="note"><ChartNote {note} {readings} {at} /></span>
 	</span>
-	<svg role="img" aria-label={description} viewBox="0 0 {width} {height}">
-		{#if last}
-			<polygon points="{points[0].x},{height} {line} {last.x},{height}" {@attach fadeIn} />
-			<polyline points={line} pathLength="1" {@attach drawIn} />
-			<circle cx={last.x} cy={last.y} r="4.5" {@attach fadeIn} />
+	<div class="drawing">
+		<svg role="img" aria-label={description} viewBox="0 0 {width} {height}">
+			{#if touched}<line x1={touched.x} x2={touched.x} y1="0" y2={height} />{/if}
+			{#if last && dot}
+				<polygon points="{points[0].x},{height} {line} {last.x},{height}" {@attach fadeIn} />
+				<polyline points={line} pathLength="1" {@attach drawIn} />
+				<circle cx={dot.x} cy={dot.y} r={touched ? 6 : 4.5} {@attach fadeIn} />
+			{/if}
+		</svg>
+		{#if points.length > 0}
+			<ChartPicker
+				{label}
+				{readings}
+				places={points.map(({ x }) => x / width)}
+				bind:at={() => at, (next) => (chosen = next)}
+			/>
 		{/if}
-	</svg>
+	</div>
 </div>
 
 <style>
@@ -63,9 +83,17 @@
 	.note {
 		color: var(--text-secondary);
 	}
+	.drawing {
+		position: relative;
+	}
 	svg {
 		display: block;
 		width: 100%;
+	}
+	line {
+		stroke: var(--accent);
+		stroke-width: 1.5;
+		opacity: 0.6;
 	}
 	polygon {
 		fill: var(--tint);

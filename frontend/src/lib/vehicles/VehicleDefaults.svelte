@@ -19,10 +19,11 @@
 	interface Props {
 		me: Me;
 		vehicles: Vehicle[] | null;
+		/** Left out where the group around it says it. */
 		title?: string;
 	}
 
-	let { me, vehicles, title = m.vehicles_title() }: Props = $props();
+	let { me, vehicles, title }: Props = $props();
 
 	// Chosen elsewhere meanwhile (the sidebar stands beside this form): saving must not turn it back.
 	const current = $derived(me.default_vehicle_id ?? '');
@@ -84,7 +85,7 @@
 <form onsubmit={save}>
 	<ListGroup header={title}>
 		{#if choice}
-			<Cell>
+			<Cell id="default-vehicle">
 				<SelectField
 					label={m.defaults_vehicle()}
 					{options}
@@ -96,6 +97,7 @@
 			</Cell>
 		{:else}
 			<Cell
+				id="default-vehicle"
 				icon={vehicleIcon(vehicles?.[0]?.vehicle_kind)}
 				label={m.defaults_vehicle()}
 				value={vehicles === null
@@ -103,7 +105,7 @@
 					: (vehicles[0]?.name ?? m.vehicle_none())}
 			/>
 		{/if}
-		<Cell>
+		<Cell id="default-currency">
 			<CurrencyField
 				label={m.defaults_currency()}
 				bind:value={currency}

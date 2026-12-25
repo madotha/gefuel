@@ -19,6 +19,7 @@ use tracing::level_filters::LevelFilter;
 use crate::{
     auth::password::{self, Rejected},
     first_run,
+    maps::MapPicture,
     secret::Secret,
     secrets_dir::{self, DB_PASSWORD_FILE, SECRET_KEY_FILE, Source},
 };
@@ -30,6 +31,9 @@ pub const DEFAULT_PUBLIC_URL: &str = "http://localhost:8080";
 
 /// Where the source code is unless `SOURCE_URL` says otherwise.
 pub const DEFAULT_SOURCE_URL: &str = "https://github.com/madotha/gefuel";
+
+/// `MAP_SOURCE` when it is not set: the daily builds of Protomaps, kept for about a week.
+pub const DEFAULT_MAP_SOURCE: &str = "https://build.protomaps.com/{date}.pmtiles";
 
 /// Longest `SOURCE_URL`, in bytes.
 const SOURCE_URL_MAX: usize = 500;
@@ -73,6 +77,14 @@ pub struct Config {
     pub oidc: Option<OidcSettings>,
     /// Where automatic exchange rates come from (`FX_PROVIDER`).
     pub fx_provider: FxProvider,
+    /// The file with OpenStreetMap's fuel stations (`STATIONS_FILE`), when there is one.
+    pub stations_file: Option<PathBuf>,
+    /// The picture on the map (`MAP_PICTURE`); `None`: an admin chooses.
+    pub map_picture: Option<MapPicture>,
+    /// The folder for the maps of countries (`MAP_DIR`), whether it is there or not.
+    pub map_dir: Option<PathBuf>,
+    /// Where they are cut out from (`MAP_SOURCE`), with `{date}` for the day of a build.
+    pub map_source: String,
     /// Where the source code of a modified version is (`SOURCE_URL`); `None`: this
     /// is Gefuel as published, at [`DEFAULT_SOURCE_URL`].
     pub source_url: Option<String>,
@@ -308,6 +320,27 @@ impl Config {
             },
         };
 
+        let map_picture = match get("MAP_PICTURE") {
+            None => Some(None),
+            Some(value) => {
+                let picture = MapPicture::parse(&value.trim().to_ascii_lowercase());
+                if picture.is_none() {
+                    fail(
+                        "MAP_PICTURE",
+                        "must be none, own or osm (or unset: an admin chooses)",
+                    );
+                }
+                picture.map(Some)
+            }
+        };
+        let map_dir = get("MAP_DIR").map(|dir| PathBuf::from(dir.trim()));
+        let map_source = match get("MAP_SOURCE") {
+            None => Some(DEFAULT_MAP_SOURCE.to_owned()),
+            Some(value) => parse_map_source(value.trim())
+                .map_err(|message| fail("MAP_SOURCE", message))
+                .ok(),
+        };
+
         let source_url = match get("SOURCE_URL") {
             None => Some(None),
             Some(value) => parse_source_url(value.trim())
@@ -315,6 +348,11 @@ impl Config {
                 .ok()
                 .map(Some),
         };
+
+        // The image names one, but may have been built without it.
+        let stations_file = get("STATIONS_FILE")
+            .map(|file| PathBuf::from(file.trim()))
+            .filter(|file| file.is_file());
 
         let static_dir = match get("STATIC_DIR") {
             None => Some(None),
@@ -370,6 +408,8 @@ impl Config {
             initial_admin_password,
             oidc,
             fx_provider,
+            map_picture,
+            map_source,
             source_url,
         ) {
             (
@@ -384,6 +424,8 @@ impl Config {
                 Some(initial_admin_password),
                 Some(oidc),
                 Some(fx_provider),
+                Some(map_picture),
+                Some(map_source),
                 Some(source_url),
             ) => Ok(Self {
                 public_url,
@@ -397,6 +439,10 @@ impl Config {
                 initial_admin_password,
                 oidc,
                 fx_provider,
+                stations_file,
+                map_picture,
+                map_dir,
+                map_source,
                 source_url,
                 sources: Sources {
                     secret_key: secret_key_source,
@@ -596,6 +642,19 @@ fn read_oidc(
         })),
         _ => Err(()),
     }
+}
+
+/// `https://`; plain `http://` only for a server on this machine (tests).
+fn parse_map_source(value: &str) -> Result<String, &'static str> {
+    const FORM: &str = "must be the https:// address of a PMTiles file, {date} in it stands for \
+                        the day of a build (YYYYMMDD)";
+    let url =
+        openidconnect::url::Url::parse(&value.replace("{date}", "20260101")).map_err(|_| FORM)?;
+    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let fits = url.scheme() == "https" || (url.scheme() == "http" && loopback);
+    (fits && url.fragment().is_none())
+        .then(|| value.to_owned())
+        .ok_or(FORM)
 }
 
 /// An issuer URL: `https://`, without query or fragment. Plain `http://` only

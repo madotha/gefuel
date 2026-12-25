@@ -1,21 +1,32 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import { pushState } from '$app/navigation';
 	import { page } from '$app/state';
-	import type { Station } from '#lib/api/client.ts';
+	import type { MapInfo, Station } from '#lib/api/client.ts';
+	import StationMap from '#lib/map/StationMap.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { stationsOf } from '#lib/offline/cache.ts';
+	import { mapOf, stationsOf } from '#lib/offline/cache.ts';
 	import { problemText } from '#lib/history/position.ts';
 	import { Button, Icon, TextField } from '#lib/ui/index.ts';
 	import { topEdge } from '#lib/ui/keyboard.ts';
 	import { distanceText, judge } from './nearby.ts';
 	import type { Nearby } from './nearby.svelte.ts';
-	import { countText, nameKey, pick, SUGGESTIONS, typeName, visitsText } from './stations.ts';
+	import {
+		countText,
+		nameKey,
+		pick,
+		SUGGESTIONS,
+		typeName,
+		visitsText,
+		type StationValues
+	} from './stations.ts';
 
 	/**
 	 * The station's name as a combobox: the most visited stations of the vehicle stand below it as soon as it is reached,
 	 * typing narrows them down, and one tap takes over the name and its place. Without an answer from the server it is a
 	 * plain text field. With `nearby` a button stands above the list: it asks for the location and shows the stations by
-	 * distance instead, and a name typed after that gets the phone's place.
+	 * distance instead, and a name typed after that gets the phone's place. A second button opens the map, for stations the
+	 * vehicle was never at.
 	 */
 	interface Props {
 		vehicleId: string;
@@ -23,6 +34,8 @@
 		/** The coordinates that belong to the name, as decimal strings; both or neither. */
 		lat: string;
 		lon: string;
+		/** The station of OpenStreetMap, when it was taken over from the map. */
+		osmId: string;
 		/**
 		 * The coordinates may be the stop's own (a stored one, or the device's location, as when editing), not only a
 		 * station's: only a picked station's place goes with its name. Else every place is a station's.
@@ -40,6 +53,7 @@
 		name = $bindable(),
 		lat = $bindable(),
 		lon = $bindable(),
+		osmId = $bindable(),
 		own = false,
 		nearby,
 		occurredAt = '',
@@ -67,7 +81,10 @@
 	const phones = $derived(lat !== '' && lon !== '' && (nearby?.holds(lat, lon) ?? false));
 	/** The button; not needed any more once the phone's place goes with the name. */
 	const button = $derived(open && !phones && (nearby?.offered ?? false));
-	const popup = $derived(shown || button);
+	/** What the map can show; null: not known, or there is nothing. */
+	let map = $state.raw<(MapInfo & { offline: boolean }) | null>(null);
+	const onMap = $derived(page.state.stationMap === id);
+	const popup = $derived(shown || button || (open && map !== null));
 	const verdict = $derived(nearby?.place ? judge(nearby.place, occurredAt) : null);
 	const hint = $derived.by(() => {
 		if (lat && lon) return phones || !popup ? m.station_pin() : undefined;
@@ -118,6 +135,16 @@
 		if (popup) await reveal();
 	}
 
+	async function loadMap() {
+		try {
+			const info = await mapOf(page.data.me?.id);
+			map = info.tiles || info.stations ? info : null;
+		} catch {
+			map = null;
+		}
+		if (open && map) await reveal();
+	}
+
 	/** The phone's place goes with a typed name, or not (any more): the name, the time or the location changed. */
 	function follow() {
 		const place = nearby?.place;
@@ -125,10 +152,12 @@
 		if (phones && verdict !== 'ok') {
 			lat = '';
 			lon = '';
+			osmId = '';
 			announced = m.station_nearby_only_name();
 		} else if (!lat && name.trim() !== '' && verdict === 'ok') {
 			lat = place.lat;
 			lon = place.lon;
+			osmId = '';
 			announced = m.station_pin();
 		}
 	}
@@ -188,6 +217,7 @@
 		nearby?.forget();
 		lat = '';
 		lon = '';
+		osmId = '';
 		announced = m.station_nearby_only_name();
 		// The button is gone: whoever used it with the keyboard goes on in the field.
 		if (focused) focusQuietly();
@@ -237,6 +267,7 @@
 		open = true;
 		// The most visited, whatever is in the field: to change a station is to choose another one.
 		void load('');
+		void loadMap();
 		// An answer of "Nearby" that came while the list was closed.
 		if (nearby?.result) {
 			announced = resultText();
@@ -274,13 +305,14 @@
 
 	function typed(event: Event & { currentTarget: HTMLInputElement }) {
 		const next = typeName(
-			{ station_name: name, station_lat: lat, station_lon: lon },
+			{ station_name: name, station_lat: lat, station_lon: lon, station_osm_id: osmId },
 			event.currentTarget.value,
 			pinnedAs
 		);
 		name = next.station_name;
 		lat = next.station_lat;
 		lon = next.station_lon;
+		osmId = next.station_osm_id;
 		nearby?.typed();
 		follow();
 		active = -1;
@@ -289,13 +321,13 @@
 		typing = setTimeout(() => void load(name), 150);
 	}
 
-	function choose(station: Station) {
+	function choose(next: StationValues) {
 		// Its own place counts, not the phone's, also when the phone is still looking.
 		nearby?.forget();
-		const next = pick(station);
 		name = next.station_name;
 		lat = next.station_lat;
 		lon = next.station_lon;
+		osmId = next.station_osm_id;
 		pinnedAs = nameKey(name);
 		pinnedAt = lat && lon ? `${lat} ${lon}` : '';
 		close();
@@ -304,6 +336,30 @@
 		field?.focus({ preventScroll: true });
 		// The form takes what was typed at a change.
 		field?.dispatchEvent(new Event('change', { bubbles: true }));
+	}
+
+	/** A step in the browser's history, so "Back" closes the map and not the form. */
+	function openMap() {
+		close();
+		pushState('', { ...page.state, stationMap: id });
+	}
+
+	let closing = false;
+	function closeMap(station: StationValues | null) {
+		// Escape and a tap at the same time must not go back twice.
+		if (closing || !onMap) return;
+		closing = true;
+		addEventListener(
+			'popstate',
+			() =>
+				setTimeout(() => {
+					closing = false;
+					if (station) choose(station);
+					else focusQuietly();
+				}),
+			{ once: true }
+		);
+		history.back();
 	}
 
 	function keys(event: KeyboardEvent) {
@@ -332,7 +388,7 @@
 		} else if (event.key === 'Enter' && shown && active >= 0) {
 			event.preventDefault();
 			event.stopPropagation();
-			choose(stations[active]);
+			choose(pick(stations[active]));
 		}
 	}
 
@@ -394,6 +450,21 @@
 				</button>
 				{#if nearby?.problem}<p class="text">{problemText(nearby.problem)}</p>{/if}
 			{/if}
+			{#if map?.offline}
+				<p class="text">{m.map_offline()}</p>
+			{:else if map}
+				<button
+					type="button"
+					class="nearby"
+					aria-haspopup="dialog"
+					onmousedown={(event) => event.preventDefault()}
+					onkeydown={buttonKeys}
+					onclick={openMap}
+				>
+					<Icon name={map.tiles ? 'map' : 'search'} size={20} />
+					{map.tiles ? m.map_open() : m.map_open_list()}
+				</button>
+			{/if}
 			{#if near?.length === 0}<p class="text">{emptyText()}</p>{/if}
 			{#if shown}
 				<ul
@@ -410,7 +481,7 @@
 							aria-selected={selected(station)}
 							class={{ active: index === active }}
 							onmousedown={(event) => event.preventDefault()}
-							onclick={() => choose(station)}
+							onclick={() => choose(pick(station))}
 						>
 							<span class="name">{station.name}</span>
 							<span class="meta">
@@ -425,6 +496,9 @@
 	{/if}
 	<p class="visually-hidden" role="status">{announced}</p>
 </div>
+{#if onMap && map}
+	<StationMap {vehicleId} info={map} ontake={closeMap} onclose={() => closeMap(null)} />
+{/if}
 
 <style>
 	.station {

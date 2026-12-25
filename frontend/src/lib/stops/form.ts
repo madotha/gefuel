@@ -64,6 +64,8 @@ export interface StopValues {
 	 */
 	station_lat: string;
 	station_lon: string;
+	/** The station of OpenStreetMap, when it was taken over from the map; goes with the coordinates. */
+	station_osm_id: string;
 	/** Separated by commas. */
 	tags: string;
 	note: string;
@@ -113,6 +115,7 @@ export const emptyStop = (currency: string, now: Date): StopValues => ({
 	station_name: '',
 	station_lat: '',
 	station_lon: '',
+	station_osm_id: '',
 	tags: '',
 	note: ''
 });
@@ -138,6 +141,7 @@ type Typed = Pick<
 > & {
 	trip_a_km?: string | null;
 	trip_b_km?: string | null;
+	station_osm_id?: string | null;
 	pump_total?: string | null;
 	pump_price_per_l?: string | null;
 	/** Only a typed one. */
@@ -215,6 +219,7 @@ function valuesOf(stop: Typed): StopValues {
 		station_name: stop.station_name ?? '',
 		station_lat: stop.station_lat && stop.station_lon ? stop.station_lat : '',
 		station_lon: stop.station_lat && stop.station_lon ? stop.station_lon : '',
+		station_osm_id: stop.station_osm_id ?? '',
 		tags: stop.tags.join(', '),
 		note: stop.note ?? ''
 	};
@@ -372,10 +377,12 @@ type Trips = 'trip_a_km' | 'trip_b_km';
 
 /**
  * What a stop is created with; an edit takes the same fields and adds the version. A trip meter is in it only with a
- * value: an edit has to say that one is empty (`tripsOf`).
+ * value: an edit has to say that one is empty (`tripsOf`). The station's OSM ID only when it was picked on the map.
  */
-export type StopBody = Required<Omit<CreateFuelStop, 'id' | 'currency' | Trips>> &
-	Pick<CreateFuelStop, Trips> & { currency: string };
+export type StopBody = Required<
+	Omit<CreateFuelStop, 'id' | 'currency' | 'station_osm_id' | Trips>
+> &
+	Pick<CreateFuelStop, 'station_osm_id' | Trips> & { currency: string };
 
 /** The trip meters for an edit: left out, the server would keep the old ones. */
 export const tripsOf = (body: StopBody): Record<Trips, string | null> => ({
@@ -507,6 +514,7 @@ export function checkStop(values: StopValues, context: StopContext): CheckedStop
 			station_name: values.station_name.trim() || null,
 			// Both or neither, as typed before: a repeated send must be the same request.
 			...pinOf(values),
+			...(osmIdOf(values) && { station_osm_id: osmIdOf(values) }),
 			tags: tagsOf(values),
 			note: values.note.trim() || null,
 			...(tripA && { trip_a_km: formatDecimal(tripA) }),
@@ -527,6 +535,11 @@ export function pinOf(values: Pick<StopValues, 'station_lat' | 'station_lon'>): 
 		? { station_lat: lat, station_lon: lon }
 		: { station_lat: null, station_lon: null };
 }
+
+/** The station of OpenStreetMap for the API: only with a name. */
+export const osmIdOf = (
+	values: Pick<StopValues, 'station_name' | 'station_osm_id'>
+): string | null => (values.station_name.trim() && values.station_osm_id) || null;
 
 /** The server's fields as the form shows them: a rejected derived price stands at what was typed. */
 export function visibleField(field: string, values: StopValues): string {

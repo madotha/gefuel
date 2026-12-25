@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { drawIn, fadeIn } from '#lib/motion/index.ts';
+	import ChartNote from './ChartNote.svelte';
+	import ChartPicker, { type Reading } from './ChartPicker.svelte';
 	import { sparkline } from './sparkline.ts';
 
 	interface Props {
@@ -8,13 +10,15 @@
 		note: string;
 		/** Oldest first, each with the day below it. */
 		points: { value: number; day: string }[];
+		/** The same points in words, for the one that is touched. */
+		readings: Reading[];
 		/** The newest value, formatted: written next to its point. */
 		latest: string;
 		/** The same in words, for screen readers. */
 		description: string;
 	}
 
-	let { label, note, points, latest, description }: Props = $props();
+	let { label, note, points, readings, latest, description }: Props = $props();
 
 	const HEIGHT = 130;
 	const PAD = 12;
@@ -36,24 +40,29 @@
 	);
 	const path = $derived(line.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
 	const last = $derived(line.at(-1));
+	let chosen = $state<number | null>(null);
+	/** There may be fewer points after a refresh. */
+	const at = $derived(chosen !== null && chosen < line.length ? chosen : null);
+	const touched = $derived(at === null ? undefined : line[at]);
 </script>
 
 <!-- On the teal card only: white on the accent surface. -->
 <div class="chart">
 	<div class="top">
 		<span class="label">{label}</span>
-		<span class="note">{note}</span>
+		<span class="note"><ChartNote {note} {readings} {at} /></span>
 	</div>
 	<div class="drawing" bind:clientWidth={width}>
 		<svg role="img" aria-label={description} {width} height={HEIGHT}>
 			{#each [1, HEIGHT / 2, HEIGHT - 1] as y (y)}
 				<line x1="0" x2={width} y1={y} y2={y} />
 			{/each}
+			{#if touched}<line class="guide" x1={touched.x} x2={touched.x} y1="0" y2={HEIGHT} />{/if}
 			{#if last}
 				<polygon points="{line[0].x},{HEIGHT} {path} {last.x},{HEIGHT}" {@attach fadeIn} />
 				<polyline points={path} pathLength="1" {@attach drawIn} />
 				<g {@attach fadeIn}>
-					{#each line as { x, y } (x)}<circle cx={x} cy={y} r="4" />{/each}
+					{#each line as { x, y } (x)}<circle cx={x} cy={y} r={touched?.x === x ? 7 : 4} />{/each}
 					<!-- Below the point when it stands at the top. -->
 					<text x={last.x} y={last.y < 30 ? last.y + 22 : last.y - 12} text-anchor="middle">
 						{latest}
@@ -61,6 +70,14 @@
 				</g>
 			{/if}
 		</svg>
+		{#if line.length > 0}
+			<ChartPicker
+				{label}
+				{readings}
+				places={line.map(({ x }) => x / width)}
+				bind:at={() => at, (next) => (chosen = next)}
+			/>
+		{/if}
 	</div>
 	<div class="days" aria-hidden="true">
 		{#each points as { day }, index (index)}<span>{day}</span>{/each}
@@ -91,6 +108,7 @@
 		font-weight: 600;
 	}
 	.drawing {
+		position: relative;
 		min-width: 0;
 		overflow: hidden;
 	}
@@ -99,6 +117,16 @@
 	}
 	line {
 		stroke: var(--hero-divider);
+	}
+	line.guide {
+		stroke: var(--on-hero);
+		stroke-width: 1.5;
+		opacity: 0.6;
+	}
+	/* The drawing clips what is outside. */
+	.drawing > :global([role='slider']:focus-visible) {
+		outline-color: var(--on-hero);
+		outline-offset: -3px;
 	}
 	polygon {
 		fill: var(--hero-slot);

@@ -11,6 +11,7 @@
 - [Users and administration](Users-and-Administration.md)
 - [Single sign-on](Single-Sign-On.md)
 - [Exchange rates](Exchange-Rates.md)
+- [Fuel stations and the map](Map.md)
 - [Updates](Updates.md)
 - [Backups](Backups.md)
 - [Deleted entries](Deleted-Entries.md)

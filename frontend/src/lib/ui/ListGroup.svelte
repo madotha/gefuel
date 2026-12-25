@@ -1,7 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { inGroup } from './Group.svelte';
 
 	interface Props {
+		/** Stable: an address can point to it. */
+		id?: string;
 		/** Heading above the group. */
 		header?: string;
 		/** Small note below the group. */
@@ -11,17 +14,23 @@
 		children: Snippet;
 	}
 
-	let { header, footer, actions, children }: Props = $props();
+	let { id, header, footer, actions, children }: Props = $props();
+
+	const small = inGroup();
 </script>
 
-<section>
+{#snippet heading()}
+	<svelte:element this={small ? 'h3' : 'h2'} class={['title', { small }]}>{header}</svelte:element>
+{/snippet}
+
+<section {id}>
 	{#if header && actions}
 		<div class="line">
-			<h2>{header}</h2>
+			{@render heading()}
 			<div class="group-actions">{@render actions()}</div>
 		</div>
 	{:else if header}
-		<h2>{header}</h2>
+		{@render heading()}
 	{/if}
 	<ul class="card">{@render children()}</ul>
 	{#if footer}<p>{footer}</p>{/if}
@@ -31,7 +40,7 @@
 	section {
 		margin-block: var(--space-5) var(--space-4);
 	}
-	h2,
+	.title,
 	p {
 		padding-inline: var(--space-1);
 	}
@@ -44,7 +53,7 @@
 		min-height: var(--tap);
 		margin-bottom: var(--space-2);
 	}
-	.line h2 {
+	.line .title {
 		margin: 0;
 	}
 	.group-actions {
@@ -52,12 +61,17 @@
 		flex-wrap: wrap;
 		gap: var(--space-2);
 	}
-	h2 {
-		margin-bottom: var(--space-2);
+	.title {
+		margin: 0 0 var(--space-2);
 		font-size: var(--text-heading);
 		font-weight: 800;
 		letter-spacing: -0.01em;
 		overflow-wrap: anywhere;
+	}
+	.small {
+		font-size: var(--text-callout);
+		font-weight: 700;
+		letter-spacing: 0;
 	}
 	p {
 		margin-top: var(--space-2);

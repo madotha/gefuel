@@ -1,11 +1,16 @@
 //! The stations of a vehicle, derived from its stops: nothing is stored.
 //!
-//! - A station is a name, ignoring case and repeated spaces. The same name at
+//! - Stops with the same OSM ID are one station, whatever their names: the newest name counts.
+//!   Two IDs are two stations, also with the same name side by side.
+//! - Otherwise a station is a name, ignoring case and repeated spaces. The same name at
 //!   clearly different places (a chain has many) is several stations: stops whose
 //!   coordinates are further apart than [`SAME_PLACE_M`] are split.
+//!   A stop without an ID also joins a station with an ID by its name and place, never by the place alone.
 //! - Stops without coordinates join the group of that name that is nearest in time.
 //! - Distances are integers (millionths of a degree), no floating point: a
 //!   table of cosines stands in for the narrowing of the longitudes.
+
+use std::collections::BTreeMap;
 
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use time::{Date, OffsetDateTime};
@@ -13,6 +18,8 @@ use uuid::Uuid;
 
 /// Stops of one name closer than this (metres) are one station.
 pub const SAME_PLACE_M: i128 = 500;
+/// An own station this close (metres) to one of the map may be the same: the app asks.
+pub const MAYBE_SAME_M: i128 = 100;
 /// Metres of one degree of latitude.
 const M_PER_DEGREE: i128 = 111_195;
 /// Cosine of whole degrees (0 to 90) in ten-thousandths.
@@ -24,9 +31,6 @@ const COS_E4: [i128; 91] = [
     4540, 4384, 4226, 4067, 3907, 3746, 3584, 3420, 3256, 3090, 2924, 2756, 2588, 2419, 2250, 2079,
     1908, 1736, 1564, 1392, 1219, 1045, 872, 698, 523, 349, 175, 0,
 ];
-/// Both axes below are in 1e-10 metres: millionths of a degree times 111 195 m/degree
-/// times 1e-6 degree, times 1e4 to keep the cosine's four digits.
-const LIMIT: i128 = SAME_PLACE_M * 10_000_000_000;
 const MICRO: i64 = 1_000_000;
 
 /// What a stop tells about its station.
@@ -38,6 +42,7 @@ pub struct StationStop {
     pub local_date: Date,
     pub lat: Option<Decimal>,
     pub lon: Option<Decimal>,
+    pub osm_id: Option<String>,
 }
 
 /// One station of the vehicle.
@@ -50,6 +55,8 @@ pub struct Station {
     pub visits: usize,
     /// The date as entered on the newest stop.
     pub last_visit: Date,
+    /// When its stops were taken over from the map.
+    pub osm_id: Option<String>,
 }
 
 /// The name without case and without repeated or surrounding spaces.
@@ -70,73 +77,96 @@ fn pin(stop: &StationStop) -> Option<(i64, i64)> {
     Some((micro(stop.lat?)?, micro(stop.lon?)?))
 }
 
-/// The squared distance (1e-10 m squared) when it is within [`SAME_PLACE_M`], else `None`.
-fn near(a: (i64, i64), b: (i64, i64)) -> Option<i128> {
-    let mid_lat = i128::midpoint(i128::from(a.0), i128::from(b.0));
-    let degrees = usize::try_from((mid_lat.abs() + 500_000) / i128::from(MICRO))
-        .unwrap_or(90)
-        .min(90);
+/// The cosine of a latitude in ten-thousandths: degrees of longitude are that much shorter.
+#[must_use]
+pub fn narrowing(lat: i64) -> i128 {
+    let degrees = (i128::from(lat).abs() + 500_000) / i128::from(MICRO);
+    COS_E4[usize::try_from(degrees).unwrap_or(90).min(90)]
+}
+
+/// The squared distance (1e-10 m squared) when it is within `metres`, else `None`.
+fn near(a: (i64, i64), b: (i64, i64), metres: i128) -> Option<i128> {
+    // Both axes are in 1e-10 metres: millionths of a degree times 111 195 m/degree
+    // times 1e-6 degree, times 1e4 to keep the cosine's four digits.
+    let limit = metres * 10_000_000_000;
     let dy = i128::from((a.0 - b.0).abs()) * M_PER_DEGREE * 10_000;
     // Over the 180th meridian the short way round.
     let around = i128::from((a.1 - b.1).abs());
-    let dx = around.min(360 * i128::from(MICRO) - around) * COS_E4[degrees] * M_PER_DEGREE;
-    if dy > LIMIT || dx > LIMIT {
+    let dx = around.min(360 * i128::from(MICRO) - around)
+        * narrowing(i64::midpoint(a.0, b.0))
+        * M_PER_DEGREE;
+    if dy > limit || dx > limit {
         return None;
     }
     let square = dx * dx + dy * dy;
-    (square <= LIMIT * LIMIT).then_some(square)
+    (square <= limit * limit).then_some(square)
 }
 
-/// The stops of one name, split into places. Each group holds indexes of `stops`,
-/// which is sorted by time.
-fn places(stops: &[StationStop]) -> Vec<Vec<usize>> {
-    // The newest member's position stands for the group.
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut at: Vec<(i64, i64)> = Vec::new();
+/// The stops of one station, as indexes of the stops sorted by time.
+struct Group {
+    /// The newest member's position stands for the group.
+    at: Option<(i64, i64)>,
+    members: Vec<usize>,
+}
+
+/// Adds the stops `named`, which have one name and no OSM ID, to the groups: to those
+/// in `same`, which have that name too, or to new ones.
+fn add_by_name(
+    stops: &[StationStop],
+    named: &[usize],
+    mut same: Vec<usize>,
+    groups: &mut Vec<Group>,
+) {
     let mut loose = Vec::new();
-    for (index, stop) in stops.iter().enumerate() {
-        let Some(here) = pin(stop) else {
+    for &index in named {
+        let Some(here) = pin(&stops[index]) else {
             loose.push(index);
             continue;
         };
-        let nearest = at
+        let nearest = same
             .iter()
-            .enumerate()
-            .filter_map(|(group, there)| Some((near(here, *there)?, group)))
+            .filter_map(|group| Some((near(here, groups[*group].at?, SAME_PLACE_M)?, *group)))
             .min();
         if let Some((_, group)) = nearest {
-            groups[group].push(index);
-            at[group] = here;
+            groups[group].members.push(index);
+            groups[group].at = Some(here);
         } else {
-            groups.push(vec![index]);
-            at.push(here);
+            same.push(groups.len());
+            groups.push(Group {
+                at: Some(here),
+                members: vec![index],
+            });
         }
     }
-    if groups.is_empty() {
-        return vec![loose];
+    if same.is_empty() {
+        groups.push(Group {
+            at: None,
+            members: loose,
+        });
+        return;
     }
-    let located: Vec<Vec<usize>> = groups.clone();
+    // The gaps are measured to the stops that have a group by themselves.
+    let own: Vec<(usize, Vec<usize>)> = same
+        .into_iter()
+        .map(|group| (group, groups[group].members.clone()))
+        .collect();
     for index in loose {
         let time = stops[index].occurred_at;
-        let gap = |group: &[usize]| {
-            group
-                .iter()
-                .map(|member| (stops[*member].occurred_at - time).abs())
-                .min()
-                .unwrap_or_default()
-        };
-        let nearest = (0..located.len())
-            .min_by_key(|group| {
-                (
-                    gap(&located[*group]),
-                    usize::MAX - located[*group].len(),
-                    *group,
-                )
+        let nearest = own
+            .iter()
+            .enumerate()
+            .min_by_key(|(order, (_, members))| {
+                let gap = members
+                    .iter()
+                    .map(|member| (stops[*member].occurred_at - time).abs())
+                    .min();
+                (gap, usize::MAX - members.len(), *order)
             })
-            .unwrap_or_default();
-        groups[nearest].push(index);
+            .map(|(_, (group, _))| *group);
+        if let Some(group) = nearest {
+            groups[group].members.push(index);
+        }
     }
-    groups
 }
 
 /// The stations of the stops that match `query` (a part of the name, ignoring case
@@ -145,34 +175,61 @@ fn places(stops: &[StationStop]) -> Vec<Vec<usize>> {
 #[must_use]
 pub fn stations(stops: Vec<StationStop>, query: &str, limit: usize) -> Vec<Station> {
     let wanted = name_key(query);
-    let mut by_name = std::collections::BTreeMap::<String, Vec<StationStop>>::new();
-    for stop in stops {
-        by_name.entry(name_key(&stop.name)).or_default().push(stop);
+    let mut stops = stops;
+    stops.sort_by_key(|stop| (stop.occurred_at, stop.id));
+    let keys: Vec<String> = stops.iter().map(|stop| name_key(&stop.name)).collect();
+
+    let mut by_id = BTreeMap::<&str, Vec<usize>>::new();
+    let mut by_name = BTreeMap::<&str, Vec<usize>>::new();
+    for (index, stop) in stops.iter().enumerate() {
+        match &stop.osm_id {
+            Some(id) => by_id.entry(id).or_default().push(index),
+            None => by_name.entry(&keys[index]).or_default().push(index),
+        }
     }
+    let mut groups: Vec<Group> = by_id
+        .into_values()
+        .map(|members| Group {
+            at: members.iter().rev().find_map(|index| pin(&stops[*index])),
+            members,
+        })
+        .collect();
+    let with_id = groups.len();
+    for (key, named) in by_name {
+        let same = (0..with_id)
+            .filter(|group| {
+                groups[*group]
+                    .members
+                    .iter()
+                    .any(|index| keys[*index] == key)
+            })
+            .collect();
+        add_by_name(&stops, &named, same, &mut groups);
+    }
+
     let mut found: Vec<(OffsetDateTime, Station)> = Vec::new();
-    for (key, mut stops) in by_name {
-        if !key.contains(&wanted) {
+    for Group { mut members, .. } in groups {
+        members.sort_unstable();
+        let Some(newest) = members.last().filter(|last| keys[**last].contains(&wanted)) else {
             continue;
-        }
-        stops.sort_by_key(|stop| (stop.occurred_at, stop.id));
-        for group in places(&stops) {
-            let Some(newest) = group.iter().max().map(|index| &stops[*index]) else {
-                continue;
-            };
-            let position = group
-                .iter()
-                .rev()
-                .find_map(|index| Some((stops[*index].lat?, stops[*index].lon?)));
-            found.push((
-                newest.occurred_at,
-                Station {
-                    name: newest.name.clone(),
-                    position,
-                    visits: group.len(),
-                    last_visit: newest.local_date,
-                },
-            ));
-        }
+        };
+        let newest = &stops[*newest];
+        let position = members
+            .iter()
+            .rev()
+            .find_map(|index| Some((stops[*index].lat?, stops[*index].lon?)));
+        found.push((
+            newest.occurred_at,
+            Station {
+                name: newest.name.clone(),
+                position,
+                visits: members.len(),
+                last_visit: newest.local_date,
+                osm_id: members
+                    .iter()
+                    .find_map(|index| stops[*index].osm_id.clone()),
+            },
+        ));
     }
     found.sort_by(|(at_a, a), (at_b, b)| {
         b.visits
@@ -186,6 +243,33 @@ pub fn stations(stops: Vec<StationStop>, query: &str, limit: usize) -> Vec<Stati
         .take(limit)
         .map(|(_, station)| station)
         .collect()
+}
+
+/// What a vehicle knows of a station of the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Known<'a> {
+    /// The same OSM ID: its name is the vehicle's name for the station.
+    Same(&'a Station),
+    /// No ID, but within [`MAYBE_SAME_M`]: only the user can tell.
+    Maybe(&'a Station),
+}
+
+/// Looks for a station of the map among the vehicle's `own` ones; its place in millionths
+/// of a degree.
+#[must_use]
+pub fn known<'a>(own: &'a [Station], osm_id: &str, at: (i32, i32)) -> Option<Known<'a>> {
+    if let Some(same) = own.iter().find(|own| own.osm_id.as_deref() == Some(osm_id)) {
+        return Some(Known::Same(same));
+    }
+    let at = (i64::from(at.0), i64::from(at.1));
+    own.iter()
+        .filter(|own| own.osm_id.is_none())
+        .filter_map(|own| {
+            let (lat, lon) = own.position?;
+            Some((near(at, (micro(lat)?, micro(lon)?), MAYBE_SAME_M)?, own))
+        })
+        .min_by_key(|(away, _)| *away)
+        .map(|(_, own)| Known::Maybe(own))
 }
 
 #[cfg(test)]
@@ -203,6 +287,14 @@ mod tests {
             local_date: date,
             lat: pin.map(|(lat, _)| lat.parse().unwrap()),
             lon: pin.map(|(_, lon)| lon.parse().unwrap()),
+            osm_id: None,
+        }
+    }
+
+    fn from_map(osm_id: &str, stop: StationStop) -> StationStop {
+        StationStop {
+            osm_id: Some(osm_id.to_owned()),
+            ..stop
         }
     }
 
@@ -307,18 +399,18 @@ mod tests {
     #[test]
     fn distance_narrows_with_the_latitude_and_wraps_at_the_date_line() {
         // 0.0075 degrees of longitude: 830 m at the equator, 290 m at 70 degrees north.
-        assert!(near((0, 0), (0, 7_500)).is_none());
-        assert!(near((70_000_000, 0), (70_000_000, 7_500)).is_some());
-        assert!(near((0, 179_999_000), (0, -179_999_500)).is_some());
-        assert!(near((0, 179_000_000), (0, -179_000_000)).is_none());
-        assert!(near((89_999_999, 0), (89_999_999, 180_000_000)).is_some());
+        assert!(near((0, 0), (0, 7_500), SAME_PLACE_M).is_none());
+        assert!(near((70_000_000, 0), (70_000_000, 7_500), SAME_PLACE_M).is_some());
+        assert!(near((0, 179_999_000), (0, -179_999_500), SAME_PLACE_M).is_some());
+        assert!(near((0, 179_000_000), (0, -179_000_000), SAME_PLACE_M).is_none());
+        assert!(near((89_999_999, 0), (89_999_999, 180_000_000), SAME_PLACE_M).is_some());
     }
 
     #[test]
     fn the_limit_is_five_hundred_metres() {
         // 0.0044 degrees of latitude are 489 m, 0.0046 are 511 m.
-        assert!(near((47_000_000, 0), (47_004_400, 0)).is_some());
-        assert!(near((47_000_000, 0), (47_004_600, 0)).is_none());
+        assert!(near((47_000_000, 0), (47_004_400, 0), SAME_PLACE_M).is_some());
+        assert!(near((47_000_000, 0), (47_004_600, 0), SAME_PLACE_M).is_none());
     }
 
     #[test]
@@ -372,5 +464,95 @@ mod tests {
         assert_eq!(names(&stations(all(), "_", 5)), [("Alpha_Fuel", 1)]);
         assert_eq!(names(&stations(all(), "\\", 5)), [("Beta \\ Stop", 1)]);
         assert_eq!(stations(all(), "gamma", 5).len(), 0);
+    }
+
+    #[test]
+    fn the_same_osm_id_is_one_station_whatever_its_name_and_place() {
+        let found = stations(
+            vec![
+                from_map("node/1", stop(1, "Alpha", 1, Some(A))),
+                from_map("node/1", stop(2, "Village pump", 2, Some(FAR_A))),
+                stop(3, "Village pump", 3, None),
+            ],
+            "",
+            5,
+        );
+        assert_eq!(names(&found), [("Village pump", 3)]);
+        assert_eq!(found[0].osm_id.as_deref(), Some("node/1"));
+        assert_eq!(found[0].position.unwrap().0.to_string(), "47.010000");
+    }
+
+    #[test]
+    fn two_osm_ids_are_two_stations_also_with_one_name_side_by_side() {
+        let found = stations(
+            vec![
+                from_map("node/1", stop(1, "Alpha", 1, Some(A))),
+                from_map("node/2", stop(2, "Alpha", 2, Some(NEAR_A))),
+                // Without an ID: to the nearest one of its name.
+                stop(3, "alpha", 3, Some(("47.001900", "8.000000"))),
+            ],
+            "",
+            5,
+        );
+        assert_eq!(names(&found), [("alpha", 2), ("Alpha", 1)]);
+        assert_eq!(found[0].osm_id.as_deref(), Some("node/2"));
+    }
+
+    #[test]
+    fn the_distance_alone_never_merges() {
+        let found = stations(
+            vec![
+                from_map("node/1", stop(1, "Alpha", 1, Some(A))),
+                stop(2, "Village pump", 2, Some(A)),
+            ],
+            "",
+            5,
+        );
+        assert_eq!(names(&found), [("Village pump", 1), ("Alpha", 1)]);
+        assert_eq!(found[0].osm_id, None);
+        // The same name far away is another station.
+        let found = stations(
+            vec![
+                from_map("node/1", stop(1, "Alpha", 1, Some(A))),
+                stop(2, "Alpha", 2, Some(FAR_A)),
+            ],
+            "",
+            5,
+        );
+        assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn a_station_of_the_map_is_known_by_its_id_or_maybe_by_its_place() {
+        let own = stations(
+            vec![
+                from_map("node/1", stop(1, "Mine", 1, Some(A))),
+                stop(2, "Old pump", 2, Some(("47.010000", "8.000000"))),
+                stop(3, "Nowhere", 3, None),
+            ],
+            "",
+            5,
+        );
+        let name = |found: Option<Known>| match found {
+            Some(Known::Same(own)) => format!("same {}", own.name),
+            Some(Known::Maybe(own)) => format!("maybe {}", own.name),
+            None => "unknown".to_owned(),
+        };
+        // The ID counts wherever the stop was logged.
+        assert_eq!(name(known(&own, "node/1", (10_000_000, 0))), "same Mine");
+        // About 89 m and 111 m from the old pump.
+        assert_eq!(
+            name(known(&own, "node/2", (47_010_800, 8_000_000))),
+            "maybe Old pump"
+        );
+        assert_eq!(
+            name(known(&own, "node/2", (47_011_000, 8_000_000))),
+            "unknown"
+        );
+        // Side by side with a station that has another ID.
+        assert_eq!(
+            name(known(&own, "node/2", (47_000_000, 8_000_000))),
+            "unknown"
+        );
     }
 }

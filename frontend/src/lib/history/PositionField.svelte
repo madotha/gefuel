@@ -8,9 +8,11 @@
 		/** Decimal strings of the API; both set or both empty. */
 		lat: string;
 		lon: string;
+		/** Taken from the device, or removed. */
+		onmoved: () => void;
 	}
 
-	let { lat = $bindable(), lon = $bindable() }: Props = $props();
+	let { lat = $bindable(), lon = $bindable(), onmoved }: Props = $props();
 	const position = $derived(lat && lon ? { lat, lon } : null);
 
 	let searching = $state(false);
@@ -26,12 +28,14 @@
 		else {
 			lat = answer.lat;
 			lon = answer.lon;
+			onmoved();
 		}
 	}
 
 	function remove() {
 		lat = '';
 		lon = '';
+		onmoved();
 		problem = '';
 	}
 </script>

@@ -37,6 +37,9 @@ export async function firstRunToTotpStep(page: Page): Promise<void> {
 	await expect(page.getByLabel('Name der Instanz', { exact: true })).not.toHaveValue('');
 	await page.getByLabel('Standardwährung', { exact: true }).fill('CHF');
 	await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+	// No picture for the map: that is the choice until another one is made.
+	await expect(page.getByRole('radio', { name: 'Keine', exact: true })).toBeChecked();
+	await page.getByRole('button', { name: 'Weiter', exact: true }).click();
 	await expect(
 		page.getByRole('heading', { level: 1, name: 'Zwei-Faktor-Anmeldung' })
 	).toBeVisible();

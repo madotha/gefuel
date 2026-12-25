@@ -143,6 +143,7 @@ function shape(
 			station_name: body.station_name ?? null,
 			station_lat: body.station_lat ?? null,
 			station_lon: body.station_lon ?? null,
+			station_osm_id: body.station_osm_id ?? null,
 			tags: body.tags ?? [],
 			note: body.note ?? null,
 			consumption:

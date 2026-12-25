@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, station_name AS \"name!\", occurred_at, local_date, station_lat AS lat,\n                  station_lon AS lon\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL",
+  "query": "SELECT id, station_name AS \"name!\", occurred_at, local_date, station_lat AS lat,\n                  station_lon AS lon, station_osm_id AS osm_id\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "station_lon"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "osm_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "station_osm_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -81,8 +92,9 @@
       false,
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "f80feb8d98ea5120efe4fdcb762c1bcf4bae393a8b51a57961a4d5eaa14cdf7e"
+  "hash": "bc3124b6e318070e619ebfbb40a6a334b60081b417a37cc3a27c87c6b8972822"
 }

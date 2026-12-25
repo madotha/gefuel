@@ -75,6 +75,7 @@ pub async fn ping(pool: &PgPool) -> Result<(), sqlx::Error> {
 pub enum JobLock {
     Purge = 1,
     ExchangeRates = 2,
+    Stations = 3,
 }
 
 /// First half of the advisory lock keys of the jobs ("GFUL"), apart from sqlx's own lock.
@@ -117,6 +118,7 @@ pub mod fuel_stops;
 pub mod instance;
 pub mod invitations;
 pub mod login_failures;
+pub mod map_stations;
 pub mod members;
 pub mod oidc;
 pub mod purge;

@@ -5,6 +5,7 @@ import {
 	type Failure,
 	type FuelStop,
 	type InstanceInfo,
+	type MapInfo,
 	type Me,
 	type MonthTotal,
 	type Station,
@@ -12,6 +13,7 @@ import {
 	type VehicleSummary
 } from '#lib/api/client.ts';
 import { localDate } from '#lib/stops/form.ts';
+import { forgetAnswers } from '#lib/map/asking.ts';
 import { COMPARED } from '#lib/stops/nearby.ts';
 import { nameKey } from '#lib/stops/stations.ts';
 import { device } from './device.ts';
@@ -58,6 +60,7 @@ export async function savedAccount(): Promise<SavedAccount | null> {
 export async function clearCache(): Promise<void> {
 	signOuts += 1;
 	dropVehicleChoice();
+	forgetAnswers();
 	await quietly(device.clearCache());
 }
 
@@ -117,6 +120,25 @@ export async function stationsOf(
 		if (stations === null) throw caught;
 		const wanted = nameKey(query);
 		return stations.filter(({ name }) => nameKey(name).includes(wanted)).slice(0, limit);
+	}
+}
+
+const MAP = 'map';
+
+/**
+ * What the map can show. `offline`: there is no connection, so this is what it could show the last time. Throws like the API
+ * when that is not known.
+ */
+export async function mapOf(user: string | undefined): Promise<MapInfo & { offline: boolean }> {
+	try {
+		const info = await api.mapInfo();
+		if (user !== undefined) void write(user, MAP, info);
+		return { ...info, offline: false };
+	} catch (caught) {
+		if (user === undefined || !unreachable(failureOf(caught))) throw caught;
+		const info = await read<MapInfo>(user, MAP);
+		if (info === null) throw caught;
+		return { ...info, offline: true };
 	}
 }
 

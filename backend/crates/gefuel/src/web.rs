@@ -21,8 +21,9 @@ use crate::{
     error::{ApiError, REQUEST_ID},
     first_run,
     jobs::Jobs,
+    maps::{ChosenPicture, Maps},
     rates::Rates,
-    security::{self, SecurityPolicy},
+    security::{self, AppCsp, SecurityPolicy},
     static_app::{self, StaticApp},
 };
 
@@ -43,6 +44,9 @@ pub struct AppState {
     pub oidc: Option<Arc<Oidc>>,
     /// Automatic exchange rates.
     pub rates: Arc<Rates>,
+    /// The maps of countries on this server.
+    pub maps: Arc<Maps>,
+    pub map_picture: Arc<ChosenPicture>,
 }
 
 impl AppState {
@@ -57,12 +61,16 @@ impl AppState {
     pub fn with_auth(config: Config, pool: PgPool, auth: Auth) -> Self {
         let oidc = Oidc::new(config.oidc.as_ref(), &config.public_url).map(Arc::new);
         let rates = Arc::new(Rates::new(config.fx_provider));
+        let maps = Maps::new(config.map_dir.clone(), config.map_source.clone());
+        let map_picture = ChosenPicture::new(config.map_picture);
         Self {
             config: Arc::new(config),
             pool,
             auth: Arc::new(auth),
             oidc,
             rates,
+            maps: Arc::new(maps),
+            map_picture: Arc::new(map_picture),
         }
     }
 }
@@ -78,12 +86,13 @@ pub fn router(state: AppState) -> Router {
 pub fn try_router(state: AppState) -> std::io::Result<Router> {
     let mut policy = SecurityPolicy {
         app_csp: None,
+        picture: Arc::clone(&state.map_picture),
         hsts: state.config.public_url.starts_with("https://"),
     };
     let mut app = Router::new().nest("/api/v1", api::router(&state));
     app = if let Some(dir) = &state.config.static_dir {
         let files = StaticApp::load(dir)?;
-        policy.app_csp = Some(security::app_csp(&files.index_html));
+        policy.app_csp = Some(AppCsp::new(&files.index_html));
         app.fallback(static_app::handler).layer(Extension(files))
     } else {
         app.fallback(api::not_found)
@@ -172,6 +181,7 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error + Sen
         state.config.initial_admin_password.is_some(),
     );
     drop(outcome);
+    state.map_picture.refresh(&state.pool).await?;
     // The dummy hash for unknown users is made now, not at the first login.
     state.auth.hasher.warm_up().await?;
     let app = try_router(state.clone())?;

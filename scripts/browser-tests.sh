@@ -14,6 +14,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 TABLE=frontend/tests/areas.txt
+MANY=12 # so many selected files: the change is a wide one, and the short check runs the set of "else"
 SIZES="phone-small phone-large desktop phone-landscape" # the projects of playwright.config.ts
 WORKFLOW=.github/workflows/checks.yml
 
@@ -49,12 +50,14 @@ cmd_check() {
       colon = 0
       for (i = 2; i <= NF; i++) if ($i == ":") colon = i
       if (colon < 3 || colon == NF) { print "a when line needs <files> : <tests>: " $0; bad = 1; next }
-      for (i = colon + 1; i <= NF; i++) { used[$i] = 1; if ($i == "all" || $i == "none") alone[$i] = 1 }
+      for (i = colon + 1; i <= NF; i++) if ($i != "none") used[$i] = 1
       next
     }
-    { print "a line starts with test, when or #: " $0; bad = 1 }
+    $1 == "else" { others++; for (i = 2; i <= NF; i++) used[$i] = 1; next }
+    { print "a line starts with test, when, else or #: " $0; bad = 1 }
     END {
-      for (n in used) if (!(n in known) && !(n in alone)) { print "a when line names " n ", which is no test"; bad = 1 }
+      for (n in used) if (!(n in known)) { print "a line names " n ", which is no test"; bad = 1 }
+      if (others != 1) { print "there must be one line with else"; bad = 1 }
       exit bad
     }' "$TABLE" | sed 's/^/browser-tests: /' >&2 || bad=1
   # A test in the table that neither the core nor any line selects would never run before a push.
@@ -83,7 +86,7 @@ cmd_check() {
   echo "browser-tests: ok ($(echo "$files" | grep -c .) files)"
 }
 
-# The tests that a changed file selects: names, all or none.
+# The tests that a changed file selects: names, none, or else (no line knows the file).
 tests_for() { # <path>
   local line pattern
   if [[ "$1" == frontend/tests/*.spec.ts ]]; then
@@ -97,7 +100,7 @@ tests_for() { # <path>
       case "$1" in $pattern) echo "${line#* : }"; return ;; esac
     done
   done <<<"$WHEN"
-  echo all
+  echo else
 }
 
 # The source files that use the texts changed since <ref>; "?" when that cannot be told.
@@ -114,12 +117,24 @@ text_users() { # <ref>
   done <<<"$(sed -E 's/^.."([A-Za-z0-9_]+)".*/\1/' <<<"$changed" | sort -u)" | sort -u
 }
 
+# Every release changes Gefuel's own version in these files. Whether nothing else changed there since <ref>, not
+# even the version of a dependency.
+only_version() { # <path> <ref>
+  local blank='/^\[workspace\.package\]/ || /name"? *[=:] *"gefuel/ {own = 1}
+    own && /^[ \t]*"?version"? *[=:]/ {print "version"; own = 0; next} {print}'
+  case "$1" in
+    backend/Cargo.toml|backend/Cargo.lock|frontend/package.json|frontend/package-lock.json) ;;
+    *) return 1 ;;
+  esac
+  [[ -f "$1" ]] && cmp -s <(git show "$2:$1" 2>/dev/null | awk "$blank") <(awk "$blank" "$1")
+}
+
 cmd_short() {
-  local ref="${1:-origin/main}" files="" file tests n picked=" " all=""
+  local ref="${1:-origin/main}" files="" file tests n picked=" " unknown="" changed=" "
   WHEN="$(sed -n 's/^when //p' "$TABLE")"
   set -f # the patterns are not for the files here
   if ! git rev-parse -q --verify "$ref^{commit}" >/dev/null; then
-    all="there is no $ref to compare with"
+    unknown="there is no $ref to compare with"
   else
     # Both names of a moved file; tracked files as they are now, and new ones.
     files="$({ git diff --name-only --no-renames "$ref"; git ls-files --others --exclude-standard; } | sort -u)"
@@ -128,20 +143,26 @@ cmd_short() {
     fi
   fi
   while read -r file; do
-    [[ -n "$file" && -z "$all" ]] || continue
-    if [[ "$file" == '?' ]]; then all="changed texts whose use is not clear"; continue; fi
+    [[ -n "$file" ]] || continue
+    if [[ "$file" == '?' ]]; then unknown="changed texts whose use is not clear"; continue; fi
     tests="$(tests_for "$file")"
+    [[ "$file" != frontend/tests/*.spec.ts || "$tests" == none ]] || changed+="$tests "
+    if [[ "$tests" == else ]] && only_version "$file" "$ref"; then continue; fi
     case "$tests" in
       none) ;;
-      all) all="$file is shared or not in the table" ;;
+      else) unknown="${unknown:-$file is not in the table}" ;;
       *) for n in $tests; do
           [[ "$picked" == *" $n "* ]] || { picked+="$n "; echo "  $n: $file" >&2; }
         done ;;
     esac
   done <<<"$files"
-  if [[ -n "$all" ]]; then
-    echo "  all files on phone-small: $all" >&2
-    picked=" $(names | tr '\n' ' ')"
+  tests="$(sed -n 's/^else //p' "$TABLE")"
+  if (($(wc -w <<<"$picked") > MANY)); then
+    echo "  that is a wide change: instead only the changed test files, and $tests" >&2
+    picked="$changed$tests "
+  elif [[ -n "$unknown" ]]; then
+    echo "  $tests: $unknown" >&2
+    picked+="$tests "
   fi
   # What changed comes first: it is the most likely to fail.
   { for n in $picked; do at_size "$n"; done; core; } | awk '!seen[$0]++'

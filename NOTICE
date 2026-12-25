@@ -15,6 +15,16 @@ Not covered by the AGPL (all rights reserved):
   in this repository.
 A fork may use the code, but must use its own name and logo.
 
+The image also holds a file with fuel stations and place names, a database made
+from OpenStreetMap, (c) OpenStreetMap contributors, under the Open Database
+License 1.0. See stations/NOTICE.
+
+The app comes with fonts and symbols for the map (Noto Sans, SIL Open Font
+License 1.1; symbols derived from tangrams/icons, MIT) and with the programs that
+draw it (MapLibre GL JS and Protomaps basemaps, BSD 3-Clause). Their licenses are
+in frontend/static/map/LICENCES.txt and next to the fonts, and in every install at
+/map/LICENCES.txt.
+
 Third-party parts keep their own licenses; they are installed as
 dependencies and listed in their own package metadata.
 

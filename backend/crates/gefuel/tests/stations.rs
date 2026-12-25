@@ -103,7 +103,7 @@ impl Setup {
 fn entry(name: &str, visits: u64, last: &str, pin: Option<(&str, &str)>) -> Value {
     json!({
         "name": name, "visits": visits, "last_visit": last,
-        "lat": pin.map(|p| p.0), "lon": pin.map(|p| p.1)
+        "lat": pin.map(|p| p.0), "lon": pin.map(|p| p.1), "osm_id": null
     })
 }
 

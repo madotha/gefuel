@@ -134,6 +134,10 @@ pub enum Action {
     VehicleExported,
     /// A user downloaded their JSON backup (detail: how many vehicles).
     BackupExported,
+    /// An admin had the map of a country fetched (detail: its code) ...
+    MapDownloadStarted,
+    /// ... or deleted.
+    MapRemoved,
 }
 
 impl Action {
@@ -195,6 +199,8 @@ impl Action {
             Self::DeletedDataPurged => "deleted_data_purged",
             Self::VehicleExported => "vehicle_exported",
             Self::BackupExported => "backup_exported",
+            Self::MapDownloadStarted => "map_download_started",
+            Self::MapRemoved => "map_removed",
         }
     }
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT instance_name, default_language, default_currency AS \"default_currency!\",\n                  password_login, invite_new_users, share_from_list,\n                  share_by_link, fuel_price_links, setup_completed_at\n           FROM instance_settings",
+  "query": "SELECT instance_name, default_language, default_currency AS \"default_currency!\",\n                  password_login, invite_new_users, share_from_list,\n                  share_by_link, fuel_price_links, map_picture, setup_completed_at\n           FROM instance_settings",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,17 @@
       },
       {
         "ordinal": 8,
+        "name": "map_picture",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "map_picture"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -115,8 +126,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "be5ad83d1ff1229748bcb8c9a62686d40a18773fffc90837ea97b960a5943d3b"
+  "hash": "e3ad61dd01c9b3027d3a87ba5fe8e4c19ac0d858625454132b0eaac28aad1abe"
 }

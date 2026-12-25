@@ -125,6 +125,7 @@ describe('a refused stop in the form', () => {
 			station_name: 'Hauptstrasse',
 			station_lat: '47.1',
 			station_lon: '8.2',
+			station_osm_id: 'way/2',
 			tags: 'Ferien, Winter',
 			note: 'Zeile 1\nZeile 2'
 		};

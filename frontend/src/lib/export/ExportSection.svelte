@@ -6,17 +6,17 @@
 	import { BACKUP_PATH, csvPath } from './download.ts';
 	import ExportRow from './ExportRow.svelte';
 
-	/** The files a user can take along: in the settings on the phone, a section of "More" on the desktop. */
+	/** The files a user can take along: in the settings on the phone, a section of "More" on the desktop. The title is theirs. */
 	interface Props {
 		vehicles: Vehicle[] | null;
-		/** The page has the title already, and there is room for the icons of the vehicles. */
+		/** On its own page there is room for the icons of the vehicles. */
 		page?: boolean;
 	}
 
 	let { vehicles, page = false }: Props = $props();
 </script>
 
-<ListGroup header={page ? undefined : m.export_section()} footer={m.export_footer()}>
+<ListGroup id="export-all" footer={m.export_footer()}>
 	<ExportRow
 		label={m.export_backup_label()}
 		hint={m.export_backup_hint()}
@@ -25,7 +25,7 @@
 	/>
 </ListGroup>
 {#if vehicles && vehicles.length > 0}
-	<ListGroup header={m.export_csv_label()} footer={m.export_csv_footer()}>
+	<ListGroup id="export-csv" header={m.export_csv_label()} footer={m.export_csv_footer()}>
 		{#each vehicles as vehicle (vehicle.id)}
 			<ExportRow
 				icon={page ? vehicleIcon(vehicle.vehicle_kind) : undefined}

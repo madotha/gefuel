@@ -93,6 +93,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The countries with their maps and downloads. Ask again every few seconds while one is
+         *     being fetched.
+         */
+        get: operations["map_administration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/map/countries/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes a country's map, and breaks off its download. */
+        delete: operations["remove_map"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/map/countries/{code}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts fetching a country's map from the source; a map that is there is used until the
+         *     new one is complete. Asked again while it is fetched, it changes nothing.
+         */
+        post: operations["start_map_download"];
+        /** Breaks a download off, or clears away that it failed. A map from before stays. */
+        delete: operations["cancel_map_download"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/setup/complete": {
         parameters: {
             query?: never;
@@ -544,6 +602,43 @@ export interface paths {
          *     user's invitation, and one that is used, revoked or expired, gives 404.
          */
         delete: operations["revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the map can show on this instance. */
+        get: operations["map_info"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/map/{z}/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A tile of the maps on this server (`picture` `own`), packed with gzip. Has a rate limit of
+         *     its own. Browsers do not keep it: after signing out nothing tells where somebody has looked.
+         */
+        get: operations["map_tile"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1186,6 +1281,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/map-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The fuel stations of `OpenStreetMap` in a part of the map. Without station data
+         *     (`GET /map`) the answer is empty.
+         */
+        get: operations["list_map_stations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/map-stations/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Searches places and fuel stations of `OpenStreetMap`. The vehicle's own names are not
+         *     searched here: they are in `GET /vehicles/{vehicle_id}/stations?q=`.
+         */
+        get: operations["search_map_stations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/member-candidates": {
         parameters: {
             query?: never;
@@ -1432,6 +1567,12 @@ export interface components {
             totp_enabled: boolean;
             username: string;
         };
+        AreaStations: {
+            /** @description There are more in this area: zoom in to see them. */
+            more: boolean;
+            /** @description Up to 300, those nearest to the middle first. */
+            stations: components["schemas"]["MapStationResponse"][];
+        };
         AuditEntry: {
             action: string;
             /** Format: uuid */
@@ -1504,6 +1645,8 @@ export interface components {
             station_lon?: string | null;
             /** @description Only with `set_station`, and required there: up to 100 characters. */
             station_name?: string | null;
+            /** @description Only with `set_station`: as for one stop. Left out: the stops have none any more. */
+            station_osm_id?: string | null;
             /**
              * @description 1 to 200 stops, each once. For `restore` the versions that the deletion answered
              *     (one more than the version it was sent).
@@ -1570,6 +1713,20 @@ export interface components {
         };
         /** @enum {string} */
         ConsumptionState: "none" | "void" | "known";
+        /** @description The map of a country that is there. */
+        CountryMap: {
+            /** Format: int64 */
+            bytes?: number | null;
+            /** @description The file is there but cannot be used: it counts as none. Fetch it again or remove it. */
+            damaged: boolean;
+            /**
+             * Format: date
+             * @description The date of its data; `null` when the file does not tell.
+             */
+            data_date?: string | null;
+            /** Format: int32 */
+            max_zoom?: number | null;
+        };
         /** @description A new fuel stop, as typed. Numbers are decimal strings with a point. */
         CreateFuelStop: {
             /** @description Discount per litre, up to 4 decimals. */
@@ -1627,6 +1784,11 @@ export interface components {
             station_lon?: string | null;
             /** @description Up to 100 characters; empty means none. */
             station_name?: string | null;
+            /**
+             * @description The `osm_id` of a station taken over from the map, whatever name it is given here.
+             *     Only with `station_name`.
+             */
+            station_osm_id?: string | null;
             /**
              * @description Up to 10, each up to 30 characters; empty ones and repeated ones
              *     (ignoring case) are dropped.
@@ -1831,6 +1993,8 @@ export interface components {
             station_lat?: string | null;
             station_lon?: string | null;
             station_name?: string | null;
+            /** @description The station of OpenStreetMap it was taken over from, e.g. `node/123`. */
+            station_osm_id?: string | null;
             tags: string[];
             /** @description Trip meter A: the distance since the last stop, as read; `null`: not logged. */
             trip_a_km?: string | null;
@@ -1907,6 +2071,10 @@ export interface components {
             instance_name: string;
             /** @description `admins` or `everyone`: who may invite people without an account. */
             invite_new_users: string;
+            /** @description The picture behind the stations on the map, as it counts now. */
+            map_picture: components["schemas"]["MapPicture"];
+            /** @description It comes from the environment (`MAP_PICTURE`) and cannot be changed here. */
+            map_picture_fixed: boolean;
             /** @description `all`, or `break_glass` (only admins may use the password form). */
             password_login: string;
             /**
@@ -2006,6 +2174,99 @@ export interface components {
         LoginRequest: {
             password: string;
             username: string;
+        };
+        MapAdministration: {
+            /** @description By code. */
+            countries: components["schemas"]["MapCountry"][];
+            folder: components["schemas"]["MapFolder"];
+            /**
+             * Format: int64
+             * @description Free space on its disk. 500 MB of it always stay free.
+             */
+            free_bytes?: number | null;
+            /** @description The server the maps come from. */
+            source: string;
+        };
+        MapCountry: {
+            /** @description ISO 3166 code, e.g. `CH`; the app knows its name. */
+            code: string;
+            download?: components["schemas"]["MapDownload"] | null;
+            /**
+             * Format: int64
+             * @description About how large its map is; `null` when it cannot be fetched (a file put into the folder by hand).
+             */
+            estimated_bytes?: number | null;
+            map?: components["schemas"]["CountryMap"] | null;
+        };
+        MapDownload: {
+            /**
+             * Format: int64
+             * @description Bytes written so far.
+             */
+            done_bytes: number;
+            error?: components["schemas"]["MapDownloadError"] | null;
+            state: components["schemas"]["MapDownloadState"];
+            /**
+             * Format: int64
+             * @description `null` until the source has told what there is.
+             */
+            total_bytes?: number | null;
+        };
+        /**
+         * @description Why a download ended without a map.
+         * @enum {string}
+         */
+        MapDownloadError: "source_unavailable" | "source_unusable" | "not_enough_space" | "cannot_write";
+        /** @enum {string} */
+        MapDownloadState: "waiting" | "running" | "failed";
+        /**
+         * @description What can be done with the folder.
+         * @enum {string}
+         */
+        MapFolder: "missing" | "read_only" | "ready";
+        MapInfo: {
+            picture: components["schemas"]["MapPicture"];
+            stations?: components["schemas"]["StationData"] | null;
+            tiles?: components["schemas"]["MapTiles"] | null;
+        };
+        /**
+         * @description The picture behind the stations on the map (`instance_settings.map_picture`, or fixed by
+         *     `MAP_PICTURE`).
+         * @enum {string}
+         */
+        MapPicture: "none" | "own" | "osm";
+        /** @description A fuel station of OpenStreetMap. */
+        MapStationResponse: {
+            /** @description Only when it differs from the name. */
+            brand?: string | null;
+            /** @description ISO 3166 code, e.g. `CH`. */
+            country: string;
+            /** @description Degrees. */
+            lat: string;
+            lon: string;
+            /** @description The name, else the brand or the operator; `null` when the map knows none. */
+            name?: string | null;
+            /** @description The nearest place; only when the map does not know the town. */
+            nearby?: string | null;
+            /** @description `node/1`, `way/1` or `relation/1`; the `station_osm_id` of a stop there. */
+            osm_id: string;
+            own?: components["schemas"]["OwnStation"] | null;
+            postcode?: string | null;
+            /** @description With the number. */
+            street?: string | null;
+            town?: string | null;
+        };
+        MapTiles: {
+            /** @description The countries with a detailed map; empty for `osm`, which has the whole world. */
+            countries: string[];
+            kind: components["schemas"]["TileKind"];
+            /**
+             * Format: int32
+             * @description The deepest zoom there is; below it the map enlarges this one.
+             */
+            max_zoom: number;
+            /** @description With `{z}`, `{x}` and `{y}`: a path on this server, or another server's address. */
+            url: string;
         };
         /** @description Everything that matches `year` and `q`, on all pages together. */
         Matching: {
@@ -2198,6 +2459,16 @@ export interface components {
              */
             password: string;
         };
+        /** @description What the vehicle knows of a station of the map. */
+        OwnStation: {
+            /**
+             * @description True: the same station (`osm_id`), so its `name` is the one to show. False: a station
+             *     of the vehicle without an OSM ID within about 100 m; only the user can say whether
+             *     it is the same.
+             */
+            same: boolean;
+            station: components["schemas"]["StationResponse"];
+        };
         /**
          * @description Whether the amount paid is calculated or typed from the receipt.
          * @enum {string}
@@ -2208,6 +2479,18 @@ export interface components {
          * @enum {string}
          */
         PasswordLoginMode: "all" | "break_glass";
+        /** @enum {string} */
+        PlaceKind: "city" | "town" | "village";
+        /** @description A city, town or village. */
+        PlaceResponse: {
+            /** @description ISO 3166 code, e.g. `CH`. */
+            country: string;
+            kind: components["schemas"]["PlaceKind"];
+            /** @description Degrees. */
+            lat: string;
+            lon: string;
+            name: string;
+        };
         /** @description One plate of a vehicle. */
         PlateResponse: {
             /** Format: uuid */
@@ -2298,6 +2581,12 @@ export interface components {
              */
             recovery_codes: string[];
         };
+        SearchResults: {
+            /** @description Up to 6, the larger ones first. */
+            places: components["schemas"]["PlaceResponse"][];
+            /** @description Up to 30, the nearest first; by name when `lat` and `lon` are left out. */
+            stations: components["schemas"]["MapStationResponse"][];
+        };
         /** @description The password was right; the login needs the second factor next. */
         SecondFactorRequired: {
             /** @description The factor to send to `POST /auth/totp`: always `totp`. */
@@ -2343,6 +2632,15 @@ export interface components {
             /** @description Default `settings`. */
             return_to?: components["schemas"]["LinkReturn"];
         };
+        StationData: {
+            /**
+             * Format: date
+             * @description The date of the data.
+             */
+            date: string;
+            /** Format: int32 */
+            stations: number;
+        };
         /** @description A station of the vehicle. */
         StationResponse: {
             /**
@@ -2355,6 +2653,8 @@ export interface components {
             lon?: string | null;
             /** @description As written on the newest stop. */
             name: string;
+            /** @description When stops were taken over from the map: the station of OpenStreetMap, e.g. `node/123`. */
+            osm_id?: string | null;
             /** @description Stops of the group, not deleted ones. */
             visits: number;
         };
@@ -2385,6 +2685,8 @@ export interface components {
             /** @description All stops. */
             stop_count: number;
         };
+        /** @enum {string} */
+        TileKind: "vector" | "raster";
         /** @description A code from the authenticator app (6 digits) or one of the recovery codes. */
         TotpCode: {
             /** @description Spaces and hyphens are ignored; recovery codes are not case-sensitive. */
@@ -2465,6 +2767,11 @@ export interface components {
             station_lat?: string | null;
             station_lon?: string | null;
             station_name?: string | null;
+            /**
+             * @description Left out: stays as long as the place stays (an app that does not know the field).
+             *     `null`: emptied.
+             */
+            station_osm_id?: string | null;
             tags?: string[];
             /**
              * @description Left out: stays as it is (an app that does not know the field must not delete it).
@@ -2494,6 +2801,7 @@ export interface components {
             fuel_price_links?: boolean | null;
             /** @description 1 to 100 characters (surrounding spaces are removed), no control characters. */
             instance_name: string;
+            map_picture?: components["schemas"]["MapPicture"] | null;
             /**
              * @description Owners may share a vehicle with a link. Switched off, the open links to
              *     vehicles end for good. Left out: stays. A change needs the step-up.
@@ -2816,7 +3124,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency` */
+            /** @description `instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency`; `map_picture`: `fixed` (set by the environment) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2929,6 +3237,212 @@ export interface operations {
             };
             /** @description `body`: `invalid` */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    map_administration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The folder and the countries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapAdministration"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_map: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ISO 3166 code from the list */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone; everything as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapAdministration"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: not in the list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `map_folder_missing`, `map_folder_read_only` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    start_map_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ISO 3166 code from the list, e.g. `CH` */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It waits or runs; everything as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapAdministration"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: not in the list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `map_folder_missing`, `map_folder_read_only` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancel_map_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ISO 3166 code from the list */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nothing is fetched any more; everything as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapAdministration"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: not an instance admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: not in the list */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3965,6 +4479,96 @@ export interface operations {
             };
             /** @description `not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    map_info: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture and the station data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapInfo"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    map_tile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Zoom, 0 to `max_zoom` */
+                z: number;
+                /** @description Column */
+                x: number;
+                /** @description Row, from the north */
+                y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A vector tile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.mapbox-vector-tile": number[];
+                };
+            };
+            /** @description No map has this tile: nothing to draw */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such tile, or the picture is not `own` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests` */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5308,7 +5912,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
+            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5380,7 +5984,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action) */
+            /** @description `stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`, `station_osm_id`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5991,6 +6595,127 @@ export interface operations {
             };
         };
     };
+    list_map_stations: {
+        parameters: {
+            query: {
+                /** @description Degrees with up to 6 decimals, like the other three. */
+                south: string;
+                west: string;
+                /** @description At most 6 degrees north of `south`. */
+                north: string;
+                /** @description At most 6 degrees east of `west`. */
+                east: string;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle whose own names count */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreaStations"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `south`, `west`, `north`, `east`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `north`, `east`: `too_large` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    search_map_stations: {
+        parameters: {
+            query: {
+                /**
+                 * @description Words of a place, or of a station's name, brand or address; the beginnings
+                 *     suffice. Accents and case do not matter. Up to 100 characters; fewer than two letters
+                 *     or digits find nothing.
+                 */
+                q: string;
+                /**
+                 * @description The middle of the map, or where the user is: the stations nearest to it come first.
+                 *     Both or neither.
+                 */
+                lat?: string;
+                lon?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle whose own names count */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `q`: `required`, `too_long`; `lat`, `lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     member_candidates: {
         parameters: {
             query?: {
@@ -6541,7 +7266,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The stations; the same name at places more than about 500 m apart is several */
+            /** @description The stations; the same `osm_id` is one whatever its name, else the same name at places more than about 500 m apart is several */
             200: {
                 headers: {
                     [name: string]: unknown;

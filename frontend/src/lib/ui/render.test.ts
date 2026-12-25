@@ -73,9 +73,21 @@ describe('components for the later steps', () => {
 			'T C · S'
 		);
 		const spark = render(SparklineTile, {
-			props: { icon: 'tag', label: 'L', note: 'N', values: [1, 2], description: 'from 1 to 2' }
+			props: {
+				icon: 'tag',
+				label: 'L',
+				note: 'N',
+				values: [1, 2],
+				readings: [
+					{ day: 'Mon', value: '1', spoken: '1 on Monday' },
+					{ day: 'Tue', value: '2', spoken: '2 on Tuesday' }
+				],
+				description: 'from 1 to 2'
+			}
 		}).body;
 		expect(spark).toContain('role="img" aria-label="from 1 to 2"');
+		// Before anything is touched: the newest value, as the chart is reached with Tab.
+		expect(spark).toContain('aria-valuetext="2 on Tuesday"');
 		const footer = render(FormFooter, {
 			props: {
 				main: { label: 'A', value: '1' },

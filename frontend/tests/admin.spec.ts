@@ -1,7 +1,7 @@
-import { checkPage, expect, test } from './fixtures.ts';
+import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import { expectHome, firstRunToTotpStep, openFromMore, signOut, skipVehicle } from './totp-flow.ts';
 
-/** The administration, what no other file tests: the instance's own details. Needs a fresh database. */
+/** The administration, what no other file tests: its groups (and those of the settings), the instance's own details. Needs a fresh database. */
 
 test('the details of the instance: refused and saved, and used at once', async ({
 	page,
@@ -12,7 +12,16 @@ test('the details of the instance: refused and saved, and used at once', async (
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
 	await skipVehicle(page);
 	await expectHome(page);
+	// The groups of both pages, in their order.
+	const groups = page.getByRole('main').getByRole('heading', { level: 2 });
+	await openFromMore(page, 'Einstellungen');
+	await expect(groups).toHaveText(
+		isDesktop(page)
+			? ['Profil', 'Anmeldung und Sicherheit']
+			: ['Profil', 'Fahrzeuge und Tankstopps', 'Anmeldung und Sicherheit', 'Exportieren']
+	);
 	await openFromMore(page, 'Verwaltung');
+	await expect(groups).toHaveText(['Benutzer', 'Zugang', 'Funktionen', 'Instanz']);
 
 	const name = page.getByLabel('Name der Instanz', { exact: true });
 	const currency = page.getByLabel('Standardwährung', { exact: true });

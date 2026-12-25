@@ -8,14 +8,17 @@
 		failureOf,
 		fieldErrors,
 		redirectFor,
+		type MapPicture,
 		type Vehicle,
 		type Failure
 	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
+	import MapChoice from '#lib/admin/MapChoice.svelte';
 	import AddVehicle from '#lib/vehicles/AddVehicle.svelte';
 	import CurrencyField from '#lib/vehicles/CurrencyField.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { reloadFresh } from '#lib/pwa/shell.ts';
 	import { providerName } from '#lib/sso/name.ts';
 	import SsoConnect from '#lib/sso/SsoConnect.svelte';
 	import TotpEnrol from '#lib/totp/TotpEnrol.svelte';
@@ -33,12 +36,17 @@
 	let { data } = $props();
 
 	// Step 1, the new password, is done on /password before the setup starts.
-	type Step = 'instance' | 'totp' | 'sso' | 'vehicle';
-	const steps: Step[] = $derived(
-		data.instance?.oidc_enabled
-			? ['instance', 'totp', 'sso', 'vehicle']
-			: ['instance', 'totp', 'vehicle']
-	);
+	/** Step "map": left out when the installation has decided it. */
+	let pictureFixed = $state(false);
+	type Step = 'instance' | 'map' | 'totp' | 'sso' | 'vehicle';
+	const steps: Step[] = $derived([
+		'instance',
+		...(pictureFixed ? [] : (['map'] as const)),
+		'totp',
+		...(data.instance?.oidc_enabled ? (['sso'] as const) : []),
+		'vehicle'
+	]);
+	let picture = $state<MapPicture>('none');
 	let index = $state(0);
 	const step = $derived(steps[index]);
 
@@ -75,6 +83,8 @@
 			const settings = await api.instanceSettings();
 			name = settings.instance_name;
 			currency = settings.default_currency;
+			picture = settings.map_picture;
+			pictureFixed = settings.map_picture_fixed;
 			vehicle = (await api.vehicles())[0] ?? null;
 			totpOn = (await api.totpStatus()).enabled;
 			if (data.instance?.oidc_enabled) {
@@ -93,6 +103,7 @@
 		}
 	});
 
+	/** The first two steps: the second one sends what the first one has with it. */
 	async function saveInstance(event: SubmitEvent) {
 		event.preventDefault();
 		busy = true;
@@ -102,7 +113,8 @@
 			await api.updateInstanceSettings({
 				instance_name: name,
 				default_language: language,
-				default_currency: currency.trim().toUpperCase()
+				default_currency: currency.trim().toUpperCase(),
+				...(step === 'map' ? { map_picture: picture } : {})
 			});
 			index += 1;
 		} catch (caught) {
@@ -143,6 +155,12 @@
 		message = '';
 		try {
 			await api.completeSetup();
+			if (picture === 'osm') {
+				// The page was loaded before its picture was allowed.
+				history.replaceState(history.state, '', resolve('/'));
+				await reloadFresh();
+				return;
+			}
 			await goto(resolve('/'), { invalidateAll: true });
 		} catch (caught) {
 			await fail(failureOf(caught));
@@ -190,6 +208,17 @@
 			{#if message}<Notice>{message}</Notice>{/if}
 			<div class="actions">
 				<Button type="submit" disabled={busy}>{m.action_continue()}</Button>
+			</div>
+		</form>
+	{:else if step === 'map'}
+		<h1 class="page-title">{m.setup_map_title()}</h1>
+		<p class="page-intro">{m.setup_map_text()}</p>
+		<form onsubmit={saveInstance}>
+			<MapChoice bind:picture footer={picture === 'own' ? m.setup_map_countries() : undefined} />
+			{#if message}<Notice>{message}</Notice>{/if}
+			<div class="actions">
+				<Button type="submit" disabled={busy}>{m.action_continue()}</Button>
+				<Button variant="tinted" onclick={() => (index -= 1)}>{m.action_back()}</Button>
 			</div>
 		</form>
 	{:else if step === 'totp'}

@@ -10,6 +10,8 @@ declare global {
 			vehicleKinds?: boolean;
 			/** The form for a new stop is open in its sheet, over the page. */
 			addStop?: boolean;
+			/** The search for a station on the map, by the ID of the field it belongs to (as above). */
+			stationMap?: string;
 			/** The question whether to discard an unsaved stop is open (shallow routing, as above). */
 			discardStop?: boolean;
 			/** The question whether to discard a stop that waits to be sent is open (shallow routing, as above). */

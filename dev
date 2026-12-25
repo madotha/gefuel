@@ -245,7 +245,7 @@ PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cb
 
 # A new, empty directory for a test install (compose.yaml and settings).
 #
-# Its folders (postgres/, secrets/, backup/) are always reached through their own bind
+# Its folders (postgres/, secrets/, backup/, maps/) are always reached through their own bind
 # mounts, never through the parent directory: on Linux that is the same, but Docker
 # Desktop keeps folders that do not exist on the Mac inside its VM, with real owners
 # like on a server, while the parent directory exists on the Mac and is shared from it.
@@ -267,7 +267,7 @@ install_remove() { # <install dir> <compose command...>
   local dir="$1"
   shift
   "$@" --profile backup down --volumes --remove-orphans >/dev/null 2>&1 || true
-  install_wipe "$dir" postgres secrets backup >/dev/null 2>&1 || true
+  install_wipe "$dir" postgres secrets backup maps >/dev/null 2>&1 || true
   rm -rf -- "$dir"
 }
 
@@ -386,6 +386,7 @@ quickstart_all() {
   modes="$(peek 'stat -c "%n %a %u:%g" /install/secrets/secret_key /install/secrets/db_password' 2>&1 || true)"
   grep -qx '/install/secrets/secret_key 600 65532:65532' <<<"$modes" && ok "secret_key: mode 600, owned by the app" || bad "secret_key: $modes"
   grep -qx '/install/secrets/db_password 440 70:65532' <<<"$modes" && ok "db_password: mode 440, postgres and the app's group" || bad "db_password: $modes"
+  [[ "$(docker run --rm -v "$dir/maps:/maps:ro" --entrypoint stat "$CURL_IMAGE" -c %u /maps)" == 65532 ]] && ok "maps/ belongs to the app" || bad "maps/ does not belong to the app"
   key="$(peek 'cat /install/secrets/secret_key')"
   [[ "$(printf '%s' "$key" | base64 -d 2>/dev/null | wc -c | tr -d ' ')" == 32 ]] && ok "secret_key holds 32 bytes" || bad "secret_key is not 32 bytes of base64"
   log="$("${qs[@]}" logs app 2>&1)"
@@ -620,7 +621,8 @@ applied_migrations() {
 count_lines() { grep -c . <<<"$1" || true; }
 
 # compare_counts <counts before> <counts after> <migrations before>: every table is still
-# there with as many rows. Two exceptions: audit_log may grow (the app writes to it), and
+# there with as many rows. Exceptions: audit_log may grow (the app writes to it), the public
+# data of OpenStreetMap comes with the image (the app loads it at its start), and
 # a migration that changes rows on purpose names each table in a comment line:
 #   -- migrate-check: rows may change: <table>
 compare_counts() {
@@ -634,6 +636,7 @@ compare_counts() {
   while read -r table before; do
     after="$(awk -v t="$table" '$1 == t {print $2}' <<<"$2")"
     [[ "$after" != "$before" ]] || continue
+    if [[ -n "$after" && "$table" =~ ^(stations|places|station_data)$ ]]; then continue; fi
     if grep -qx "$table" <<<"$announced"; then
       echo "  ok   $table: $before rows before, ${after:-table gone} after (announced by a migration)"
     elif [[ "$table" == audit_log && -n "$after" ]] && (( after > before )); then
@@ -940,8 +943,8 @@ ci_all() {
 
 # The short check must stay short. How long it took never fails it: everything passed, and running it again
 # would prove nothing. It is said loudly instead, with what the machine did besides, because other projects' work
-# counts too. A change of shared parts selects every browser test file; that run is long by design.
-ci_budget() { # <browser tests of this run>
+# counts too.
+ci_budget() {
   local warn most said load
   warn="$(env_value DEV_CI_WARN_MIN 15)"
   most="$(env_value DEV_CI_MOST_MIN 20)"
@@ -950,12 +953,8 @@ ci_budget() { # <browser tests of this run>
   if ((CI_TEST_S <= warn * 60)); then echo "ci: $said"; return 0; fi
   echo "ci: WARNING: $said" >&2
   ((CI_TEST_S > most * 60)) || return 0
-  if [[ "$(scripts/browser-tests.sh left-out "$1")" == *"  not at all: "* ]]; then
-    echo "ci: WARNING: TOO LONG. Say so, and move tests to a cheaper level or out of the core" >&2
-    echo "    (concept/architecture.md, section 9), unless the machine was busy with something else." >&2
-  else
-    echo "ci: the change selected every browser test file, so a long run is expected" >&2
-  fi
+  echo "ci: WARNING: TOO LONG. Say so, and move tests to a cheaper level or out of the core" >&2
+  echo "    (concept/architecture.md, section 9), unless the machine was busy with something else." >&2
 }
 
 # The tree hash is recorded only for a clean working tree: the hash describes the commit, so

@@ -43,6 +43,9 @@ const STRICT_GLOBAL_PER_MINUTE: u32 = 60;
 const NETWORK_PER_MINUTE: u32 = 600;
 const GENERAL_PER_MINUTE: u32 = 300;
 const SEARCH_PER_MINUTE: u32 = 60;
+/// A phone shows about ten tiles at once, a wide screen thirty, and moving the map asks for more.
+const TILES_PER_MINUTE: u32 = 1200;
+const TILES_NETWORK_PER_MINUTE: u32 = 2400;
 /// Above this many tracked keys, old entries are dropped on the next check.
 const RETAIN_ABOVE: usize = 10_000;
 
@@ -132,6 +135,8 @@ pub struct Limiters {
     strict_global: DirectLimiter,
     network: KeyedLimiter<IpNet>,
     general: KeyedLimiter<Requester>,
+    tiles: KeyedLimiter<Requester>,
+    tiles_network: KeyedLimiter<IpNet>,
     /// At most one audit entry per (action, key) and minute, so refused
     /// requests cannot flood the audit log.
     search: KeyedLimiter<Uuid>,
@@ -165,6 +170,8 @@ impl Limiters {
             ),
             network: keyed(per_minute(NETWORK_PER_MINUTE), clock),
             general: keyed(per_minute(GENERAL_PER_MINUTE), clock),
+            tiles: keyed(per_minute(TILES_PER_MINUTE), clock),
+            tiles_network: keyed(per_minute(TILES_NETWORK_PER_MINUTE), clock),
             search: keyed(per_minute(SEARCH_PER_MINUTE), clock),
             audit: keyed(Quota::per_minute(NonZeroU32::MIN), clock),
         }
@@ -194,6 +201,16 @@ impl Limiters {
     /// without a session.
     pub fn check_general(&self, requester: Requester) -> Result<(), ApiError> {
         check(&self.general, &requester)
+    }
+
+    /// Requests for map tiles count apart, in the place of [`Self::check_network`] and
+    /// [`Self::check_general`]: looking at a map must not use up what the rest of the app needs.
+    pub fn check_tiles_network(&self, network: IpNet) -> Result<(), ApiError> {
+        check(&self.tiles_network, &network)
+    }
+
+    pub fn check_tiles(&self, requester: Requester) -> Result<(), ApiError> {
+        check(&self.tiles, &requester)
     }
 
     /// Searching the accounts of the instance (to share a vehicle): 60 per

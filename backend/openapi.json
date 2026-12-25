@@ -150,7 +150,7 @@
             }
           },
           "422": {
-            "description": "`instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency`",
+            "description": "`instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency`; `map_picture`: `fixed` (set by the environment)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -283,6 +283,251 @@
           },
           "422": {
             "description": "`body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/map": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The countries with their maps and downloads. Ask again every few seconds while one is\nbeing fetched.",
+        "operationId": "map_administration",
+        "responses": {
+          "200": {
+            "description": "The folder and the countries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapAdministration"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/map/countries/{code}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a country's map, and breaks off its download.",
+        "operationId": "remove_map",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "ISO 3166 code from the list",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It is gone; everything as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapAdministration"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: not in the list",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`map_folder_missing`, `map_folder_read_only`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/map/countries/{code}/download": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Starts fetching a country's map from the source; a map that is there is used until the\nnew one is complete. Asked again while it is fetched, it changes nothing.",
+        "operationId": "start_map_download",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "ISO 3166 code from the list, e.g. `CH`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It waits or runs; everything as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapAdministration"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: not in the list",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`map_folder_missing`, `map_folder_read_only`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Breaks a download off, or clears away that it failed. A map from before stays.",
+        "operationId": "cancel_map_download",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "ISO 3166 code from the list",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nothing is fetched any more; everything as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapAdministration"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an instance admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: not in the list",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1532,6 +1777,131 @@
           },
           "404": {
             "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/map": {
+      "get": {
+        "tags": [
+          "map"
+        ],
+        "summary": "What the map can show on this instance.",
+        "operationId": "map_info",
+        "responses": {
+          "200": {
+            "description": "The picture and the station data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/map/{z}/{x}/{y}": {
+      "get": {
+        "tags": [
+          "map"
+        ],
+        "summary": "A tile of the maps on this server (`picture` `own`), packed with gzip. Has a rate limit of\nits own. Browsers do not keep it: after signing out nothing tells where somebody has looked.",
+        "operationId": "map_tile",
+        "parameters": [
+          {
+            "name": "z",
+            "in": "path",
+            "description": "Zoom, 0 to `max_zoom`",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "x",
+            "in": "path",
+            "description": "Column",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "y",
+            "in": "path",
+            "description": "Row, from the north",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A vector tile",
+            "content": {
+              "application/vnd.mapbox-vector-tile": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No map has this tile: nothing to draw"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such tile, or the picture is not `own`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3131,7 +3501,7 @@
             }
           },
           "422": {
-            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`",
+            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3225,7 +3595,7 @@
             }
           },
           "422": {
-            "description": "`stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action)",
+            "description": "`stops`: `required`, `too_many`, `duplicate`; `station_name`: `required`, `too_long`, `invalid`; `station_lat`, `station_lon`, `station_osm_id`: as at creation; `next_stops`: `required`, `too_many`; `not_allowed`: the field belongs to another action or `on_gap`; `body`: `invalid` (also an unknown action)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4062,6 +4432,193 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/map-stations": {
+      "get": {
+        "tags": [
+          "map"
+        ],
+        "summary": "The fuel stations of `OpenStreetMap` in a part of the map. Without station data\n(`GET /map`) the answer is empty.",
+        "operationId": "list_map_stations",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle whose own names count",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "south",
+            "in": "query",
+            "description": "Degrees with up to 6 decimals, like the other three.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "west",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "north",
+            "in": "query",
+            "description": "At most 6 degrees north of `south`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "east",
+            "in": "query",
+            "description": "At most 6 degrees east of `west`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreaStations"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`south`, `west`, `north`, `east`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `north`, `east`: `too_large`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/map-stations/search": {
+      "get": {
+        "tags": [
+          "map"
+        ],
+        "summary": "Searches places and fuel stations of `OpenStreetMap`. The vehicle's own names are not\nsearched here: they are in `GET /vehicles/{vehicle_id}/stations?q=`.",
+        "operationId": "search_map_stations",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle whose own names count",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words of a place, or of a station's name, brand or address; the beginnings\nsuffice. Accents and case do not matter. Up to 100 characters; fewer than two letters\nor digits find nothing.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "description": "The middle of the map, or where the user is: the stations nearest to it come first.\nBoth or neither.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`q`: `required`, `too_long`; `lat`, `lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/member-candidates": {
       "get": {
         "tags": [
@@ -4803,7 +5360,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The stations; the same name at places more than about 500 m apart is several",
+            "description": "The stations; the same `osm_id` is one whatever its name, else the same name at places more than about 500 m apart is several",
             "content": {
               "application/json": {
                 "schema": {
@@ -5204,6 +5761,26 @@
           }
         }
       },
+      "AreaStations": {
+        "type": "object",
+        "required": [
+          "stations",
+          "more"
+        ],
+        "properties": {
+          "more": {
+            "type": "boolean",
+            "description": "There are more in this area: zoom in to see them."
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapStationResponse"
+            },
+            "description": "Up to 300, those nearest to the middle first."
+          }
+        }
+      },
       "AuditEntry": {
         "type": "object",
         "required": [
@@ -5398,6 +5975,13 @@
             ],
             "description": "Only with `set_station`, and required there: up to 100 characters."
           },
+          "station_osm_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `set_station`: as for one stop. Left out: the stops have none any more."
+          },
           "stops": {
             "type": "array",
             "items": {
@@ -5559,6 +6143,43 @@
           "known"
         ]
       },
+      "CountryMap": {
+        "type": "object",
+        "description": "The map of a country that is there.",
+        "required": [
+          "damaged"
+        ],
+        "properties": {
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "damaged": {
+            "type": "boolean",
+            "description": "The file is there but cannot be used: it counts as none. Fetch it again or remove it."
+          },
+          "data_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The date of its data; `null` when the file does not tell."
+          },
+          "max_zoom": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "CreateFuelStop": {
         "type": "object",
         "description": "A new fuel stop, as typed. Numbers are decimal strings with a point.",
@@ -5692,6 +6313,13 @@
               "null"
             ],
             "description": "Up to 100 characters; empty means none."
+          },
+          "station_osm_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `osm_id` of a station taken over from the map, whatever name it is given here.\nOnly with `station_name`."
           },
           "tags": {
             "type": "array",
@@ -6182,6 +6810,13 @@
               "null"
             ]
           },
+          "station_osm_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The station of OpenStreetMap it was taken over from, e.g. `node/123`."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -6341,7 +6976,9 @@
           "invite_new_users",
           "share_from_list",
           "share_by_link",
-          "fuel_price_links"
+          "fuel_price_links",
+          "map_picture",
+          "map_picture_fixed"
         ],
         "properties": {
           "default_currency": {
@@ -6362,6 +6999,14 @@
           "invite_new_users": {
             "type": "string",
             "description": "`admins` or `everyone`: who may invite people without an account."
+          },
+          "map_picture": {
+            "$ref": "#/components/schemas/MapPicture",
+            "description": "The picture behind the stations on the map, as it counts now."
+          },
+          "map_picture_fixed": {
+            "type": "boolean",
+            "description": "It comes from the environment (`MAP_PICTURE`) and cannot be changed here."
           },
           "password_login": {
             "type": "string",
@@ -6595,6 +7240,297 @@
           }
         },
         "additionalProperties": false
+      },
+      "MapAdministration": {
+        "type": "object",
+        "required": [
+          "folder",
+          "source",
+          "countries"
+        ],
+        "properties": {
+          "countries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapCountry"
+            },
+            "description": "By code."
+          },
+          "folder": {
+            "$ref": "#/components/schemas/MapFolder"
+          },
+          "free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Free space on its disk. 500 MB of it always stay free.",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "description": "The server the maps come from."
+          }
+        }
+      },
+      "MapCountry": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "ISO 3166 code, e.g. `CH`; the app knows its name."
+          },
+          "download": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MapDownload",
+                "description": "`null`: nothing is being fetched. A newer map replaces the one that is there at the end."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimated_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "About how large its map is; `null` when it cannot be fetched (a file put into the folder by hand).",
+            "minimum": 0
+          },
+          "map": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountryMap",
+                "description": "`null`: not there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MapDownload": {
+        "type": "object",
+        "required": [
+          "state",
+          "done_bytes"
+        ],
+        "properties": {
+          "done_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes written so far.",
+            "minimum": 0
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MapDownloadError",
+                "description": "Only for `failed`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/MapDownloadState"
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` until the source has told what there is.",
+            "minimum": 0
+          }
+        }
+      },
+      "MapDownloadError": {
+        "type": "string",
+        "description": "Why a download ended without a map.",
+        "enum": [
+          "source_unavailable",
+          "source_unusable",
+          "not_enough_space",
+          "cannot_write"
+        ]
+      },
+      "MapDownloadState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "running",
+          "failed"
+        ]
+      },
+      "MapFolder": {
+        "type": "string",
+        "description": "What can be done with the folder.",
+        "enum": [
+          "missing",
+          "read_only",
+          "ready"
+        ]
+      },
+      "MapInfo": {
+        "type": "object",
+        "required": [
+          "picture"
+        ],
+        "properties": {
+          "picture": {
+            "$ref": "#/components/schemas/MapPicture"
+          },
+          "stations": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StationData",
+                "description": "`null`: no stations are loaded, so there is nothing to search on the map."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tiles": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MapTiles",
+                "description": "`null`: no picture, only the list. Also when `own` is chosen and no map is there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MapPicture": {
+        "type": "string",
+        "description": "The picture behind the stations on the map (`instance_settings.map_picture`, or fixed by\n`MAP_PICTURE`).",
+        "enum": [
+          "none",
+          "own",
+          "osm"
+        ]
+      },
+      "MapStationResponse": {
+        "type": "object",
+        "description": "A fuel station of OpenStreetMap.",
+        "required": [
+          "osm_id",
+          "country",
+          "lat",
+          "lon"
+        ],
+        "properties": {
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only when it differs from the name."
+          },
+          "country": {
+            "type": "string",
+            "description": "ISO 3166 code, e.g. `CH`."
+          },
+          "lat": {
+            "type": "string",
+            "description": "Degrees."
+          },
+          "lon": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name, else the brand or the operator; `null` when the map knows none."
+          },
+          "nearby": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The nearest place; only when the map does not know the town."
+          },
+          "osm_id": {
+            "type": "string",
+            "description": "`node/1`, `way/1` or `relation/1`; the `station_osm_id` of a stop there."
+          },
+          "own": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OwnStation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "postcode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "street": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With the number."
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MapTiles": {
+        "type": "object",
+        "required": [
+          "kind",
+          "url",
+          "max_zoom",
+          "countries"
+        ],
+        "properties": {
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The countries with a detailed map; empty for `osm`, which has the whole world."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TileKind"
+          },
+          "max_zoom": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The deepest zoom there is; below it the map enlarges this one.",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string",
+            "description": "With `{z}`, `{x}` and `{y}`: a path on this server, or another server's address."
+          }
+        }
       },
       "Matching": {
         "type": "object",
@@ -6955,6 +7891,23 @@
           }
         }
       },
+      "OwnStation": {
+        "type": "object",
+        "description": "What the vehicle knows of a station of the map.",
+        "required": [
+          "same",
+          "station"
+        ],
+        "properties": {
+          "same": {
+            "type": "boolean",
+            "description": "True: the same station (`osm_id`), so its `name` is the one to show. False: a station\nof the vehicle without an OSM ID within about 100 m; only the user can say whether\nit is the same."
+          },
+          "station": {
+            "$ref": "#/components/schemas/StationResponse"
+          }
+        }
+      },
       "PaidEntryKind": {
         "type": "string",
         "description": "Whether the amount paid is calculated or typed from the receipt.",
@@ -6970,6 +7923,44 @@
           "all",
           "break_glass"
         ]
+      },
+      "PlaceKind": {
+        "type": "string",
+        "enum": [
+          "city",
+          "town",
+          "village"
+        ]
+      },
+      "PlaceResponse": {
+        "type": "object",
+        "description": "A city, town or village.",
+        "required": [
+          "name",
+          "kind",
+          "country",
+          "lat",
+          "lon"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "ISO 3166 code, e.g. `CH`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PlaceKind"
+          },
+          "lat": {
+            "type": "string",
+            "description": "Degrees."
+          },
+          "lon": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "PlateResponse": {
         "type": "object",
@@ -7204,6 +8195,29 @@
           }
         }
       },
+      "SearchResults": {
+        "type": "object",
+        "required": [
+          "places",
+          "stations"
+        ],
+        "properties": {
+          "places": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceResponse"
+            },
+            "description": "Up to 6, the larger ones first."
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapStationResponse"
+            },
+            "description": "Up to 30, the nearest first; by name when `lat` and `lon` are left out."
+          }
+        }
+      },
       "SecondFactorRequired": {
         "type": "object",
         "description": "The password was right; the login needs the second factor next.",
@@ -7334,6 +8348,24 @@
         },
         "additionalProperties": false
       },
+      "StationData": {
+        "type": "object",
+        "required": [
+          "date",
+          "stations"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The date of the data."
+          },
+          "stations": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "StationResponse": {
         "type": "object",
         "description": "A station of the vehicle.",
@@ -7364,6 +8396,13 @@
           "name": {
             "type": "string",
             "description": "As written on the newest stop."
+          },
+          "osm_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When stops were taken over from the map: the station of OpenStreetMap, e.g. `node/123`."
           },
           "visits": {
             "type": "integer",
@@ -7460,6 +8499,13 @@
             "minimum": 0
           }
         }
+      },
+      "TileKind": {
+        "type": "string",
+        "enum": [
+          "vector",
+          "raster"
+        ]
       },
       "TotpCode": {
         "type": "object",
@@ -7669,6 +8715,13 @@
               "null"
             ]
           },
+          "station_osm_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out: stays as long as the place stays (an app that does not know the field).\n`null`: emptied."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -7727,6 +8780,17 @@
           "instance_name": {
             "type": "string",
             "description": "1 to 100 characters (surrounding spaces are removed), no control characters."
+          },
+          "map_picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MapPicture",
+                "description": "The picture behind the stations on the map. Left out: stays. With `osm` every user's\nbrowser asks `OpenStreetMap`'s server for the picture: say so before."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "share_by_link": {
             "type": [
@@ -8227,6 +9291,10 @@
     {
       "name": "fuel-stops",
       "description": "The fuel stops of a vehicle, with the consumption each full stop closes"
+    },
+    {
+      "name": "map",
+      "description": "The map's picture, and the fuel stations and places of OpenStreetMap ((c) OpenStreetMap contributors, ODbL)"
     },
     {
       "name": "export",

@@ -4,11 +4,12 @@
 
 - Runs in Docker behind a reverse proxy with HTTPS; OIDC is optional.
 - Quick start: `compose.yaml` alone in an empty folder and `docker compose up -d`; secrets are generated into
-  `secrets/`, the data lives in `postgres/`, dumps in `backup/`, all next to `compose.yaml`.
+  `secrets/`, the data lives in `postgres/`, dumps in `backup/`, maps of countries in `maps/`, all next to `compose.yaml`.
 
 ## Backups
 
 - Nightly database dump, kept 30 days plus 12 monthly ones.
+- The dump leaves out the stations and places of OpenStreetMap (the app loads them again from its image), and `maps/` needs no backup.
 - `secrets/` is backed up together with the dumps (without `SECRET_KEY` the second factors in a dump are lost).
 - A dump is restored into an emptied database, never over a filled one. *Why: tables of a newer version would stay and stop the migrations of the restored state.* The steps are in the wiki (`docs/wiki/Backups.md`).
 - Export in the app (settings): a JSON backup of one user's data and a CSV per vehicle (see [data-model.md](data-model.md)). It is a personal copy, not a replacement for the dumps: it holds no other users' data, no accounts and no settings.

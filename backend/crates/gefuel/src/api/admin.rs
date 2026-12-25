@@ -22,6 +22,7 @@ use crate::{
     currency,
     db::{self, audit::Action, instance::Sharing},
     error::{ApiError, FieldError, ProblemDoc},
+    maps::MapPicture,
     web::AppState,
 };
 
@@ -104,6 +105,7 @@ pub async fn audit_log(
 
 /// All instance settings (admins only).
 #[derive(Debug, Serialize, ToSchema)]
+#[allow(clippy::struct_excessive_bools)] // independent switches
 pub struct InstanceSettings {
     pub instance_name: String,
     /// Language for people who have not picked one (`de` or `en`).
@@ -121,14 +123,18 @@ pub struct InstanceSettings {
     pub share_by_link: bool,
     /// The page with links to fuel price services is on for everyone.
     pub fuel_price_links: bool,
+    /// The picture behind the stations on the map, as it counts now.
+    pub map_picture: MapPicture,
+    /// It comes from the environment (`MAP_PICTURE`) and cannot be changed here.
+    pub map_picture_fixed: bool,
     /// When the first-run setup was finished; `null` while it is not.
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(value_type = Option<String>, format = DateTime)]
     pub setup_completed_at: Option<OffsetDateTime>,
 }
 
-impl From<db::instance::Settings> for InstanceSettings {
-    fn from(settings: db::instance::Settings) -> Self {
+impl InstanceSettings {
+    fn new(settings: db::instance::Settings, state: &AppState) -> Self {
         Self {
             instance_name: settings.instance_name,
             default_language: settings.default_language,
@@ -138,6 +144,8 @@ impl From<db::instance::Settings> for InstanceSettings {
             share_from_list: settings.share_from_list,
             share_by_link: settings.share_by_link,
             fuel_price_links: settings.fuel_price_links,
+            map_picture: state.map_picture.set(&settings.map_picture),
+            map_picture_fixed: state.map_picture.fixed().is_some(),
             setup_completed_at: settings.setup_completed_at,
         }
     }
@@ -157,7 +165,8 @@ pub async fn instance_settings(
     State(state): State<AppState>,
     _admin: AdminUser,
 ) -> Result<Json<InstanceSettings>, ApiError> {
-    Ok(Json(db::instance::settings(&state.pool).await?.into()))
+    let settings = db::instance::settings(&state.pool).await?;
+    Ok(Json(InstanceSettings::new(settings, &state)))
 }
 
 /// The settings of the setup wizard (step 2) and the administration.
@@ -184,6 +193,10 @@ pub struct UpdateInstanceSettings {
     /// hides links.
     #[serde(default)]
     pub fuel_price_links: Option<bool>,
+    /// The picture behind the stations on the map. Left out: stays. With `osm` every user's
+    /// browser asks `OpenStreetMap`'s server for the picture: say so before.
+    #[serde(default)]
+    pub map_picture: Option<MapPicture>,
 }
 
 /// Longest instance name, in characters.
@@ -231,7 +244,7 @@ impl UpdateInstanceSettings {
         (status = 200, description = "Saved; the settings now", body = InstanceSettings),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: not an instance admin; `reauthentication_required`: to change how vehicles are shared, type the password again first", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`instance_name`: `required`, `too_long`, `invalid`; `default_language`: `unsupported`; `default_currency`: `unknown_currency`; `map_picture`: `fixed` (set by the environment)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update_instance_settings(
@@ -240,6 +253,13 @@ pub async fn update_instance_settings(
     ApiJson(body): ApiJson<UpdateInstanceSettings>,
 ) -> Result<Json<InstanceSettings>, ApiError> {
     let (name, language, currency) = body.validate()?;
+    let before_picture = state.map_picture.refresh(&state.pool).await?;
+    let picture = body
+        .map_picture
+        .filter(|picture| *picture != before_picture);
+    if picture.is_some() && state.map_picture.fixed().is_some() {
+        return Err(ApiError::field("map_picture", "fixed"));
+    }
     let mut tx = state.pool.begin().await?;
     let before = db::instance::sharing_for_update(&mut *tx).await?;
     let before_links = db::instance::fuel_price_links(&mut *tx).await?;
@@ -258,6 +278,7 @@ pub async fn update_instance_settings(
         currency,
         sharing,
         fuel_price_links,
+        picture.map(MapPicture::as_str),
     )
     .await?;
     let mut detail = json!({
@@ -272,6 +293,9 @@ pub async fn update_instance_settings(
     if fuel_price_links != before_links {
         detail["fuel_price_links"] = json!(fuel_price_links);
     }
+    if let Some(picture) = picture {
+        detail["map_picture"] = json!(picture);
+    }
     if before.by_link && !sharing.by_link {
         let revoked = db::invitations::revoke_all_to_vehicles(&mut *tx).await?;
         detail["invitations_revoked"] = json!(revoked);
@@ -285,7 +309,7 @@ pub async fn update_instance_settings(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(settings.into()))
+    Ok(Json(InstanceSettings::new(settings, &state)))
 }
 
 /// Finishes the first-run setup wizard (sets `setup_completed_at`). Calling it
@@ -317,7 +341,7 @@ pub async fn complete_setup(
     }
     let settings = db::instance::settings(&mut *tx).await?;
     tx.commit().await?;
-    Ok(Json(settings.into()))
+    Ok(Json(InstanceSettings::new(settings, &state)))
 }
 
 /// Removes another user's TOTP (lost phone and no recovery codes left) and
@@ -462,7 +486,7 @@ pub async fn set_password_login(
         .await?;
     }
     tx.commit().await?;
-    Ok(Json(settings.into()))
+    Ok(Json(InstanceSettings::new(settings, &state)))
 }
 
 /// Who may invite people who have no account yet.
@@ -529,5 +553,5 @@ pub async fn set_invite_new_users(
         .await?;
     }
     tx.commit().await?;
-    Ok(Json(settings.into()))
+    Ok(Json(InstanceSettings::new(settings, &state)))
 }

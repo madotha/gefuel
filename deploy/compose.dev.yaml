@@ -65,6 +65,12 @@ services:
       FX_PROVIDER: ${FX_PROVIDER:-}
       SOURCE_URL: ${SOURCE_URL:-}
       STATIC_DIR: /work/frontend/build
+      # Made with scripts/station-file.py; without it there are no stations on the map.
+      STATIONS_FILE: /work/stations/stations.tsv.gz
+      # Create the folder data/maps to try the maps of countries (git-ignored).
+      MAP_DIR: /work/data/maps
+      MAP_PICTURE: ${MAP_PICTURE:-}
+      MAP_SOURCE: ${MAP_SOURCE:-}
 
   # Node.js toolchain for one-off commands: ./dev npm <args>
   node:

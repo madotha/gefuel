@@ -33,6 +33,8 @@ export interface DashboardView {
 		/** For the larger chart of the desktop: the day of each value, and the newest value. */
 		points: { value: number; day: string }[];
 		latest: string;
+		/** Each price in words, for the point that is touched. */
+		readings: { day: string; value: string; spoken: string }[];
 	} | null;
 	/** Small lines below the numbers, where the desktop has room for them. */
 	wide: { since: string; recent: string };
@@ -151,6 +153,11 @@ export function dashboardView(
 							day: dateText(price.local_date, { day: 'numeric', month: 'short' }, locale)
 						})),
 						latest: number(prices[prices.length - 1].price_per_l),
+						readings: prices.map((price) => {
+							const day = date(price.local_date);
+							const value = `${number(price.price_per_l)} ${price.currency}/L`;
+							return { day, value, spoken: m.home_price_on({ price: value, date: day }) };
+						}),
 						description: m.home_prices_spoken({
 							currency: prices[0].currency,
 							prices: prices
@@ -194,7 +201,9 @@ export function placeholderView(currency: string): DashboardView {
 			values: [],
 			description: '',
 			points: [],
-			latest: ''
+			latest: '',
+			// Takes the room of the longest one.
+			readings: [{ day: '00. Mmm. 0000', value: `0.000 ${currency}/L`, spoken: '' }]
 		}
 	};
 }

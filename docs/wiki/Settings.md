@@ -75,6 +75,16 @@ Set it before the first start: changing it later starts with an empty database.
 
 Details: [Exchange rates](Exchange-Rates.md).
 
+## Map
+
+| Setting | Default | What it does |
+|---|---|---|
+| `MAP_PICTURE` | an admin chooses | `none`: stations as a list. `own`: maps of countries on this server. `osm`: live from OpenStreetMap |
+| `MAP_PATH` | `./maps` | The folder for the maps of countries |
+| `MAP_SOURCE` | Protomaps' daily builds | Where they are cut out from |
+
+Details: [Fuel stations and the map](Map.md).
+
 ## Image and logs
 
 | Setting | Default | What it does |

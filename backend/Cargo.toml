@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/calc", "crates/gefuel"]
 
 [workspace.package]
-version = "0.7.3"
+version = "0.8.0-dev"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 rust-version = "1.100"
@@ -26,16 +26,21 @@ argon2 = "0.6.0"
 axum = "0.8.9"
 base64 = "0.22.1"
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 governor = { version = "0.10.4", default-features = false, features = ["std", "dashmap"] }
 hkdf = "0.13.0"
 hmac = "0.13.0"
 # Single sign-on. Its own reqwest (0.12, rustls) is the one outbound HTTP client.
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls", "timing-resistant-secret-traits"] }
+# The station file and the map tiles are gzip.
+flate2 = "1.1"
 ipnet = "2.12.3"
 qrcodegen = "1.8.0"
 # The files of the ECB with the exchange rates.
 quick-xml = { version = "0.42.0", default-features = false }
 rand = "0.10.5"
+# The free space of the folder with the maps.
+rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
 rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -43,14 +48,15 @@ sha2 = "0.11.3"
 subtle = "2.6.1"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros", "uuid", "time", "ipnet", "rust_decimal"] }
 thiserror = "2.0.21"
-time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros"] }
 totp-rs = { version = "6.0.0", default-features = false, features = ["std"] }
-tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "time", "io-util", "sync"] }
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "time", "fs", "io-util", "sync"] }
 tokio-stream = "0.1.19"
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std", "json"] }
+unicode-normalization = "0.1.26"
 utoipa = { version = "6.0.0", features = ["uuid", "time"] }
 utoipa-axum = "0.3.0"
 uuid = { version = "1.29.3", features = ["v7", "serde"] }

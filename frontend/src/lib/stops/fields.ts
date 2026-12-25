@@ -48,7 +48,7 @@ export const stopFields = {
 	station: {
 		name: m.stop_station,
 		standard: 'form',
-		inputs: ['station_name', 'station_lat', 'station_lon'],
+		inputs: ['station_name', 'station_lat', 'station_lon', 'station_osm_id'],
 		filled: (values) => values.station_name !== '' || values.station_lat !== ''
 	},
 	coupon: {

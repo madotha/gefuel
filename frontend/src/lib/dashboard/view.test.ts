@@ -74,6 +74,11 @@ describe('dashboardView', () => {
 			{ value: 1.839, day: '13 Dec' }
 		]);
 		expect(shown.prices?.latest).toBe('1.839');
+		expect(shown.prices?.readings[0]).toEqual({
+			day: '30 Nov',
+			value: '1.799 CHF/L',
+			spoken: m.home_price_on({ price: '1.799 CHF/L', date: '30 Nov' })
+		});
 		expect(shown.wide).toEqual({
 			since: m.home_since_note({ date: '13 Dec' }),
 			recent: m.history_month_count({ count: '2' })

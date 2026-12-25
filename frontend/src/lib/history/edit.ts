@@ -11,6 +11,7 @@ import {
 	checkStop,
 	currencyOf,
 	isTouched,
+	osmIdOf,
 	tagsOf,
 	tripsOf,
 	valuesOfStop,
@@ -57,7 +58,7 @@ export const editFields = {
 	missed_previous: ['missed_previous'],
 	fuel_type: ['fuel_type', 'fuel_type_other'],
 	station_name: ['station_name'],
-	position: ['station_lat', 'station_lon'],
+	position: ['station_lat', 'station_lon', 'station_osm_id'],
 	tags: ['tags'],
 	note: ['note']
 } as const satisfies Record<string, readonly StopField[]>;
@@ -84,7 +85,7 @@ function canonical(field: EditField, form: EditValues): string {
 		case 'fuel_type':
 			return `${form.fuel_type} ${form.fuel_type === 'other' ? form.fuel_type_other.trim() : ''}`;
 		case 'position':
-			return `${form.station_lat} ${form.station_lon}`.trim();
+			return `${form.station_lat} ${form.station_lon} ${form.station_osm_id}`.trim();
 		case 'tags':
 			return tagsOf(form).join(',');
 		case 'volume_l':
@@ -143,6 +144,8 @@ export function editBody(body: StopBody, values: EditValues, stored: FuelStop): 
 	return {
 		...rest,
 		...tripsOf(body),
+		// Said in any case: left out, the server would keep the station while the place is the same.
+		station_osm_id: osmIdOf(values),
 		// Left out, the stop keeps its rate and where it came from.
 		...(rateKept || fx_rate === null ? {} : { fx_rate }),
 		...(refresh ? { refresh_fx_rate: true } : {}),

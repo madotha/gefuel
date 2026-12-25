@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT version FROM station_data",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "station_data",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b154335cbfbf41b56d44cc2c3c73c896172acf78c6e32488f67ccd8a5cc895b1"
+}

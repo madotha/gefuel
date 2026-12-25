@@ -70,6 +70,12 @@ describe('checkStop', () => {
 			station_lat: '47.002',
 			station_lon: '8.0005'
 		});
+		expect(checkStop(picked, context).body).not.toHaveProperty('station_osm_id');
+		const onMap = { ...picked, station_osm_id: 'node/1' };
+		expect(checkStop(onMap, context).body?.station_osm_id).toBe('node/1');
+		// The API takes it only with a name.
+		const unnamed = checkStop({ ...onMap, station_name: ' ' }, context).body;
+		expect(unnamed).not.toHaveProperty('station_osm_id');
 		// A place without its other half is no place.
 		const half = checkStop(typed({ station_name: 'Alpha', station_lat: '47.002' }), context).body;
 		expect([half?.station_lat, half?.station_lon]).toEqual([null, null]);

@@ -32,6 +32,8 @@ pub struct Settings {
     pub share_by_link: bool,
     /// The page with links to fuel price services is on.
     pub fuel_price_links: bool,
+    /// `none`, `own` or `osm`; `MAP_PICTURE` goes before it.
+    pub map_picture: String,
     pub setup_completed_at: Option<OffsetDateTime>,
 }
 
@@ -40,7 +42,7 @@ pub async fn settings(executor: impl PgExecutor<'_>) -> Result<Settings, sqlx::E
         Settings,
         r#"SELECT instance_name, default_language, default_currency AS "default_currency!",
                   password_login, invite_new_users, share_from_list,
-                  share_by_link, fuel_price_links, setup_completed_at
+                  share_by_link, fuel_price_links, map_picture, setup_completed_at
            FROM instance_settings"#
     )
     .fetch_one(executor)
@@ -96,6 +98,13 @@ pub async fn fuel_price_links(executor: impl PgExecutor<'_>) -> Result<bool, sql
         .await
 }
 
+/// The stored picture of the map.
+pub async fn map_picture(executor: impl PgExecutor<'_>) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar!("SELECT map_picture FROM instance_settings")
+        .fetch_one(executor)
+        .await
+}
+
 /// The settings an admin edits together (already validated).
 pub async fn update_basics(
     executor: impl PgExecutor<'_>,
@@ -104,21 +113,24 @@ pub async fn update_basics(
     default_currency: &str,
     sharing: Sharing,
     fuel_price_links: bool,
+    map_picture: Option<&str>,
 ) -> Result<Settings, sqlx::Error> {
     sqlx::query_as!(
         Settings,
         r#"UPDATE instance_settings
            SET instance_name = $1, default_language = $2, default_currency = $3,
-               share_from_list = $4, share_by_link = $5, fuel_price_links = $6
+               share_from_list = $4, share_by_link = $5, fuel_price_links = $6,
+               map_picture = COALESCE($7, map_picture)
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list, share_by_link,
-                     fuel_price_links, setup_completed_at"#,
+                     fuel_price_links, map_picture, setup_completed_at"#,
         instance_name,
         default_language,
         default_currency,
         sharing.from_list,
         sharing.by_link,
         fuel_price_links,
+        map_picture,
     )
     .fetch_one(executor)
     .await
@@ -168,7 +180,7 @@ pub async fn set_password_login(
         r#"UPDATE instance_settings SET password_login = $1
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
-                     share_by_link, fuel_price_links, setup_completed_at"#,
+                     share_by_link, fuel_price_links, map_picture, setup_completed_at"#,
         mode,
     )
     .fetch_one(executor)
@@ -196,7 +208,7 @@ pub async fn set_invite_new_users(
         r#"UPDATE instance_settings SET invite_new_users = $1
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
-                     share_by_link, fuel_price_links, setup_completed_at"#,
+                     share_by_link, fuel_price_links, map_picture, setup_completed_at"#,
         value,
     )
     .fetch_one(executor)

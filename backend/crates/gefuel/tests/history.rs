@@ -672,7 +672,7 @@ async fn the_station_is_set_and_nothing_else(pool: PgPool) {
     // With a pin.
     let set = with(
         set,
-        &json!({ "station_lat": "47.5", "station_lon": "8.5",
+        &json!({ "station_lat": "47.5", "station_lon": "8.5", "station_osm_id": "node/1",
         "stops": [{ "id": one["id"], "version": 2 }] }),
     );
     assert_eq!(outcomes(&s.batch(&set).await), [DONE]);
@@ -681,6 +681,7 @@ async fn the_station_is_set_and_nothing_else(pool: PgPool) {
         (&now["station_lat"], &now["station_lon"]),
         (&json!("47.5"), &json!("8.5"))
     );
+    assert_eq!(now["station_osm_id"], "node/1");
 }
 
 /// A request that is wrong as a whole does nothing.

@@ -4,7 +4,10 @@ import { m } from '#lib/paraglide/messages.js';
 import type { StopValues } from './form.ts';
 
 /** The part of a form that names the station. */
-export type StationValues = Pick<StopValues, 'station_name' | 'station_lat' | 'station_lon'>;
+export type StationValues = Pick<
+	StopValues,
+	'station_name' | 'station_lat' | 'station_lon' | 'station_osm_id'
+>;
 
 /** How many suggestions the list shows. */
 export const SUGGESTIONS = 5;
@@ -12,11 +15,12 @@ export const SUGGESTIONS = 5;
 /** The name without case and repeated spaces: what the server calls the same station. */
 export const nameKey = (name: string): string => name.trim().split(/\s+/).join(' ').toLowerCase();
 
-/** A picked station: its name and, when it has some, its place. */
+/** A picked station: its name and, when it has them, its place and its ID on the map. */
 export const pick = (station: Station): StationValues => ({
 	station_name: station.name,
 	station_lat: station.lat && station.lon ? station.lat : '',
-	station_lon: station.lat && station.lon ? station.lon : ''
+	station_lon: station.lat && station.lon ? station.lon : '',
+	station_osm_id: station.osm_id ?? ''
 });
 
 /**
@@ -30,7 +34,7 @@ export function typeName(
 ): StationValues {
 	const other = typed.trim() === '' || (pinnedAs !== null && nameKey(typed) !== pinnedAs);
 	return other
-		? { station_name: typed, station_lat: '', station_lon: '' }
+		? { station_name: typed, station_lat: '', station_lon: '', station_osm_id: '' }
 		: { ...current, station_name: typed };
 }
 

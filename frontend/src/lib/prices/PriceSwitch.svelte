@@ -43,7 +43,7 @@
 	}
 </script>
 
-<ListGroup header={m.admin_prices_header()} footer={m.admin_prices_hint()}>
+<ListGroup id="fuel-prices" header={m.admin_prices_header()} footer={m.admin_prices_hint()}>
 	<Cell>
 		<SwitchRow
 			label={m.admin_prices_label()}

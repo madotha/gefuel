@@ -25,7 +25,7 @@ are the truth afterwards.
 |---|---|---|
 | `app` container | One Rust binary: JSON API under `/api/v1`, the static PWA, background jobs (exchange rates, clean-up) | One process to run, update and secure |
 | `db` container | PostgreSQL 18 (pinned minor and digest) | Exact decimals, constraints, native `uuidv7()`; 19.0 is too fresh |
-| `init` container (one-shot) | Before `db` starts: owners of `postgres/` and `secrets/`, writes `secrets/db_password` unless it exists | Bind-mounted folders are created by Docker as root; the hardened containers cannot fix that themselves |
+| `init` container (one-shot) | Before `db` starts: owners of `postgres/`, `secrets/` and `maps/`, writes `secrets/db_password` unless it exists | Bind-mounted folders are created by Docker as root; the hardened containers cannot fix that themselves |
 | `backup` container (optional profile) | `pg_dump` nightly, keeps 30 daily + 12 monthly dumps | Concept requirement; same image as `db`, no extra software |
 | Reverse proxy | Not part of Gefuel; the installer brings their own | Every self-hoster already has one; TLS stays in one place |
 
@@ -52,7 +52,9 @@ are the truth afterwards.
   everything off except `geolocation=(self)`.
 - CSP: `default-src 'self'; script-src 'self' 'sha256-<start script>'; style-src 'self'; img-src 'self' data: blob:;
   font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none';
-  form-action 'self'; frame-ancestors 'none'`. The hash of SvelteKit's one inline start script is computed from
+  form-action 'self'; frame-ancestors 'none'`. Only while an admin has chosen the live picture of OpenStreetMap (section 10),
+  `img-src` and `connect-src` also allow `https://tile.openstreetmap.org`, and the `Referrer-Policy` is
+  `strict-origin-when-cross-origin`, because that server refuses requests that do not name their site. The hash of SvelteKit's one inline start script is computed from
   `index.html` at startup. *Why: injected markup cannot run or send data anywhere.* API responses get
   `default-src 'none'`.
 
@@ -81,8 +83,8 @@ are the truth afterwards.
 - `app`: distroless `cc-debian13` base (pinned by digest; `cc`, not `static`, because the Rust binary links glibc;
   about 50 MB in total), non-root, `read_only: true`, `cap_drop: [ALL]`,
   `no-new-privileges`, a small `tmpfs` for `/tmp`, memory and PID limits. Health check is a subcommand of the binary
-  (`gefuel healthcheck`). *Why: no shell, no package manager, nothing writable.* The only writable place is
-  the bind-mounted `secrets/` (for a generated `SECRET_KEY`).
+  (`gefuel healthcheck`). *Why: no shell, no package manager, nothing writable.* The only writable places are
+  the bind-mounted `secrets/` (for a generated `SECRET_KEY`) and `maps/` (section 10; `MAP_PATH` moves it).
 - `db`: runs as the image's `postgres` user, read-only root filesystem with `tmpfs` for run files, all capabilities
   dropped, data in the bind-mounted folder `postgres/` (`POSTGRES_PATH` moves it, e.g. to a named volume on Docker
   Desktop, whose shared folders do not keep owners reliably), on an internal network (no route out) that only `app` and `backup` join. It is
@@ -91,7 +93,7 @@ are the truth afterwards.
   monthly; inline so the install needs no other file), read-only root, all capabilities dropped, root user inside (so
   a bind-mounted backup directory only needs to be writable by root), group 65532 to read `secrets/db_password`.
 - `init`: the `db` image as root with only `CHOWN`, `DAC_OVERRIDE` and `FOWNER`, no network, read-only root; exits
-  after setting owners (`postgres/` 70, `secrets/` 65532 mode 0711, `db_password` 70:65532 mode 0440).
+  after setting owners (`postgres/` 70, `maps/` 65532, `secrets/` 65532 mode 0711, `db_password` 70:65532 mode 0440).
 
 ### Secrets and defaults (M0 step 18)
 
@@ -252,9 +254,10 @@ none), `SECRET_KEY` (32 random bytes, base64; required unless `SECRETS_DIR` is s
 `[::1]`), `SECRETS_DIR` (generated `secret_key`, `db_password`; see section 1), `BIND_ADDR`, `TRUSTED_PROXIES`,
 `INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
 `OIDC_SIGNUP` (`invited` default: only an invitation creates an account through the provider; `open`: an unknown
-identity gets a new account at its first sign-in, username suggested from `preferred_username` or `email`), `FX_PROVIDER` (`ecb` default, `none`), `SOURCE_URL` (section 8, "Source code"), `LOG_LEVEL`, `LOG_FORMAT`,
+identity gets a new account at its first sign-in, username suggested from `preferred_username` or `email`), `FX_PROVIDER` (`ecb` default, `none`), `MAP_PICTURE`, `MAP_DIR`, `MAP_SOURCE`, `STATIONS_FILE` (section 10),
+`SOURCE_URL` (section 8, "Source code"), `LOG_LEVEL`, `LOG_FORMAT`,
 `STATIC_DIR`. The compose file adds `GEFUEL_VERSION`, `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
-`GEFUEL_SUBNET`, `GEFUEL_INTERNAL_SUBNET`, `POSTGRES_PATH`, `BACKUP_PATH`, `BACKUP_HOUR`, `BACKUP_KEEP_DAILY` and `BACKUP_KEEP_MONTHLY` (in
+`GEFUEL_SUBNET`, `GEFUEL_INTERNAL_SUBNET`, `POSTGRES_PATH`, `MAP_PATH`, `BACKUP_PATH`, `BACKUP_HOUR`, `BACKUP_KEEP_DAILY` and `BACKUP_KEEP_MONTHLY` (in
 `deploy/.env.example`, grouped from "try it" to a full setup). None of them is required.
 
 ## 4. Data
@@ -317,7 +320,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services) | Typed columns, not key/value |
+| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services), `map_picture` (`none` default, `own`, `osm`; section 10) | Typed columns, not key/value |
 | `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
@@ -363,9 +366,12 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `fx_rate`, `fx_source`, `fx_rate_date` | NUMERIC(18,8), (`same`, `ecb`, `manual`), date | Vehicle currency per 1 unit of stop currency; `same` is always 1; the date is set for `ecb` only |
 | `paid_total_vehicle` | NUMERIC(12,3) | > 0. Derived: what statistics use |
 | `fuel_type`, `fuel_type_other` | nullable, text (1 to 50) | Override of the vehicle's; the typed name only with `other` (`CHECK`) |
-| `station_name`, `station_lat`, `station_lon`, `station_osm_id` | text (1 to 100), NUMERIC(9,6) x2, text (1 to 64); all nullable | A name, a pin or both. Latitude and longitude both or neither; `station_osm_id` is filled from M3 |
+| `station_name`, `station_lat`, `station_lon`, `station_osm_id` | text (1 to 100), NUMERIC(9,6) x2, text (1 to 64); all nullable | A name, a pin or both. Latitude and longitude both or neither; `station_osm_id` (`node/1`, `way/1`, `relation/1`; since 0.8.0) is that of a station taken over from the map, only with a name |
 | `tags`, `note` | text[] (max 10, each 1 to 30), text (1 to 1000, line breaks allowed) | Tags: trimmed, runs of spaces as one, repeated ones (ignoring case) dropped |
 | `created_by`, `updated_by`, `version`, `deleted_at` | FK users, set null | Index (`vehicle_id`, `occurred_at`) where not deleted |
+
+Since 0.8.0 also `stations`, `places` and `station_data`: public data of OpenStreetMap that comes with the image, see section 10. Nothing
+refers to them, and the nightly dump leaves their rows out.
 
 `fuel_stops` does not refer to `exchange_rates`: a stop keeps its own copy of the rate and its date. *Why: nothing that
 is fetched later can change a saved stop.*
@@ -398,7 +404,8 @@ is fetched later can change a saved stop.*
 - **A field added later** (0.7.0, the trip meters): left out of an edit it stays as it is, `null` empties it. *Why: an app that is
   still open from before the update edits a stop without knowing the field, and must not delete what somebody else entered.* The
   older optional fields keep their rule (left out = emptied). In `create_hash` such a field counts only when it has a value, so a
-  repeat of an older request stays a repeat. The app sends a trip meter with a new stop only when one is entered, so that a stop
+  repeat of an older request stays a repeat. `station_osm_id` (0.8.0) follows the same rule, but left out it stays only as long as
+  the place stays: at another place it is another station. The app sends a trip meter with a new stop only when one is entered, so that a stop
   without one can still be sent after going back to 0.6.1.
 - Restore undoes a delete until the purge; it checks the odometer order again (`409`, the stop stays deleted) and is
   harmless on a stop that is not deleted.
@@ -464,7 +471,6 @@ purge job all change visibility; a rule kept in one place cannot be forgotten in
 |---|---|---|
 | `api_tokens` (M3) | `id`, `user_id` FK, `name`, `kind` (`personal`, `device`), `prefix`, `token_hash`, `scopes` text[], `vehicle_id` (optional limit), `expires_at` (required), `last_used_at`, `revoked_at` | The auth code already has the seam (section 6) |
 | `vehicle_photos` (M1 or later) | `vehicle_id` PK, `content_type`, `bytes` | In the database, so the container stays read-only and a dump is a full backup |
-| `stations` (M3) | see section 10 | |
 
 ## 5. Calculations
 
@@ -723,8 +729,13 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
 `GET /vehicles/{vehicle_id}/stations?q=&limit=`, for everyone with a role for the vehicle. Nothing is stored (no table,
 no migration): the answer is made from the vehicle's stops that are not deleted and have a station name
 (`src/stations.rs`, plain code with unit tests, no floating point). Each entry: `name` (as written on the newest stop of
-the group), `lat` and `lon` (those of the newest stop of the group that has some, else `null`), `visits` and
-`last_visit` (the date as entered on the newest stop).
+the group), `lat` and `lon` (those of the newest stop of the group that has some, else `null`), `visits`,
+`last_visit` (the date as entered on the newest stop) and `osm_id` (0.8.0, `null` without one).
+
+- **The same OSM ID is the same station** (0.8.0), before every other rule and whatever the names and places: the user's name
+  wins, and a new name for a station of the map is only the name on the stops. Two IDs are two stations, also with one name side
+  by side. A stop without an ID joins a station with an ID only by the rule below, by name and place. *Why never by the place alone:
+  more than half of the Swiss stations have another one within 500 m, 15 % within 100 m.*
 
 - **Grouping**: by name, ignoring case and repeated spaces. The same name in places further apart than 500 m is
   several stations (chains have many): a stop with coordinates joins the nearest group of its name whose newest member
@@ -1126,6 +1137,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Wrong TOTP codes per password step | 3, then the password step ends | Database |
 | Wrong TOTP codes per account since the last accepted one | 100, then only recovery codes (or a reset) | Database |
 | Every API request, before the session is looked up | 600 per minute per client network | Memory |
+| Tiles of the map (0.8.0), instead of the line above and the one below | 2400 per minute per client network, 1200 per session | Memory |
 | Everything else | 300 requests per minute per session or client network | Memory |
 
 - Pauses, never permanent locks (the one exception: TOTP codes after 100 wrong ones, with recovery codes and
@@ -1330,6 +1342,7 @@ Routes below `/vehicles/{vehicle_id}`; for the owner only unless noted:
 | Build | Vite | 8.4 | |
 | Language | TypeScript, strict | 6.0 (7.x exists; wait until the Svelte tooling supports it) | |
 | i18n | Paraglide JS | 3.5 | Typed message functions, unused texts drop out of the bundle |
+| Map | `maplibre-gl` (BSD-3), `@protomaps/basemaps` (BSD-3, its design CC0) | 6.23.1, 5.7.2 | Section 10; used only in `src/lib/map/` |
 | Offline store | `idb` | 8.0.4 | Thin, typed IndexedDB wrapper (ISC, no dependencies of its own) |
 | Icons | Own inline SVG line icons (`src/lib/ui/icons.ts`, drawn by `Icon.svelte`) | - | About twenty icons: no dependency, no icon font, no CDN |
 | QR code of a sharing link | `uqr` (MIT) | 0.1.3 | Encodes in the browser; small, no dependencies. Bundled, so it stands in `dependencies` like `idb`, which `./dev audit` checks |
@@ -1752,7 +1765,9 @@ counts only when trip A says nothing (no comparison possible); a trip A that mat
   (`self`); the file has its own `tsconfig.service-worker.json`, checked by `npm run check`.
 - It pre-caches the shell (`/index.html`), the build's hashed files and the static files in one cache named by the
   build version, answers navigations (any app route, not file paths) from the cached shell and files cache-first.
-  Nothing is cached at run time. **It never caches or answers `/api` requests**, and refuses to cache `no-store`
+  Nothing is cached at run time. The files of the map (`static/map/`, MapLibre) are left out: the browser loads them when a map is opened.
+  With every start the shell is fetched again in the background and replaces its copy when it is the same page, because the copy carries the
+  headers of its time (section 10, `osm`); the page can also ask for that (`RENEW_SHELL`). **It never caches or answers `/api` requests**, and refuses to cache `no-store`
   responses. *Why: no personal data in a cache nobody clears.* What the app keeps for offline use is in IndexedDB (below). Old caches (prefix `gefuel-shell-`) are deleted on
   activation; the worker claims open pages.
 - Registration is SvelteKit's own (no inline script, so the CSP needs no new hash). `/service-worker.js` is sent with
@@ -1905,9 +1920,10 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 | GitHub, weekly | The full check drawn as on a real phone (glass blur, all pixels) |
 
 - `frontend/tests/areas.txt` holds the core, the map from folders to test files, and the GitHub job of each file.
-  Changes are compared with `origin/main`, uncommitted ones included. Shared parts (styles, `lib/ui`, API client, test
-  helpers, migrations, `deploy/`, `dev`) and every path the map does not know select all files on `phone-small`: if it
-  is unclear what a change touches, more runs, not less. Changed texts count as changes of the files that use them.
+  Changes are compared with `origin/main`, uncommitted ones included. Changed texts count as changes of the files that
+  use them. A path the map does not know (API client, migrations, `deploy/`, `dev`, dependencies) selects a fixed set:
+  with the core it covers every sign-in, access rights, data loss and updates. A change that selects more than a
+  dozen files runs this set and the changed test files instead. The others run on GitHub, before any release.
 - Sign-in, sharing and invitation code also selects `oidc-invite`, `oidc-sharing`, `totp-recovery` and `totp-settings`.
 - Each run prints its times and the five slowest tests, and the short one what it left out and where that runs. It
   warns above 15 minutes of test time and loudly above 20 (`DEV_CI_WARN_MIN`, `DEV_CI_MOST_MIN`), together with the machine's load; builds
@@ -1936,6 +1952,7 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 | `release.yml` | Tag `vX.Y.Z`; manual (dry run: build and test only) | Check that the tag is on `main` and matches `Cargo.toml`, the changelog section `## [X.Y.Z] - date` and the major tag `compose.yaml` follows; repo checks; wait for the green full check of this commit (below); then `image.yml`; then the GitHub release with the changelog section and the assets `compose.yaml` and `env.example` (the quick start downloads them from `releases/latest`, so releases are never marked as pre-releases). `X` and `latest` move only for the newest release of their line |
 | `image.yml` | Called by the two above | Build natively on `ubuntu-26.04` (amd64) and `ubuntu-26.04-arm` (arm64); `./dev quickstart` on each (compose.yaml alone, no settings: smoke checks, generated secrets, restart, backup); push by digest to GHCR with provenance and SBOM attestations; join into one manifest with the given tags |
 | `wiki.yml` | Called by `release.yml` after the GitHub release, only for the newest release; manual | Copies `docs/wiki/` to the wiki repository (`<repo>.wiki.git`) with the built-in token |
+| `stations.yml` | Monthly, manual | Makes the file with Europe's fuel stations and place names (section 10) and puts it as `stations.tsv.gz` on the pre-release `stations`, from where `image.yml` takes the newest one; without it the image is built all the same |
 | `rebuild.yml` | Weekly, manual | Rebuild the newest release on the newest digest of its distroless base (`ARG RUNTIME_BASE` in the Dockerfile; the label `org.opencontainers.image.base.name` records it; a scheduled run skips when it did not change); move `X.Y`, `X`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
 
 - Every action is pinned by commit SHA with the version as a comment; workflows start with `permissions: {}` and
@@ -1988,7 +2005,8 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 
 ## 10. Maps, stations and fuel prices
 
-- **Rule: the browser never talks to a third party.** Every map, station or price request goes to our backend, so
+- **Rule: the browser never talks to a third party**, with one exception that an admin has to choose: the live picture of
+  OpenStreetMap (0.8.0, below). Every other map, station or price request goes to our backend, so
   `connect-src 'self'` stays. Device location is used only when the user taps for it and is sent only to our backend.
 - MVP (M1): the station is free text plus optional pin coordinates on the stop. No external requests. Stations used
   before are offered from the vehicle's own stops (section 5, 11b); the `stations` table below is for M3's OSM extract.
@@ -2015,16 +2033,73 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
     field was left meanwhile, nothing opens; the answer is there when it is reached again.
   - While an earlier send may have arrived (retry), the button is hidden, so the request stays the same.
   - Without a secure context or `navigator.geolocation` there is no button.
-- Direction for the map (0.8.0; prices stay in M3; provider details stay open until K1):
-  - Stations: a local extract of OpenStreetMap fuel stations in a `stations` table (`osm_id`, `name`, `brand`,
-    `lat`, `lon`, `country`, `updated_at`), loaded by an admin command; nearest-station queries run on our server.
-    A stop stores the OSM ID and a copy of the name. OpenStreetMap is credited (ODbL) wherever the data is shown.
-  - Maps: a self-hosted vector tile file (PMTiles) from a read-only mounted folder, served by the app with range
-    requests and drawn with MapLibre GL JS in its CSP build, so `worker-src 'self'` also stays. Without a map file
-    the app shows coordinates and a pin without a background map.
-  - An own pin is not a row in `stations`: it is the name and the place on the stop, as today. So everyone who shares the
-    vehicle gets it as a suggestion and in "Nearby", other vehicles do not, and nothing goes to OpenStreetMap.
-  - Prices: optional server-side providers per country, off by default, keys in `.env`.
+- **Stations and places (0.8.0)**: OpenStreetMap's fuel stations and the cities, towns and villages of Europe, on our server.
+  - *The file.* `scripts/station-file.py` reads Geofabrik's country extracts one after the other and writes one packed text file (its
+    head describes the format): stations without those marked `access=private` or `no`, with the name (else brand, else operator),
+    address and, where the town is unknown, the nearest place within 15 km. Measured for CH, AT, LU and LI: 6,945 stations and 10,498
+    places in 0.42 MB; scaled up about 14 MB for Europe. Russia is left out, its extract has no European part.
+  - *Into the image.* `stations.yml` makes it, `image.yml` copies the newest one. A missing or slow source never holds a release up.
+    The data stays under the ODbL, apart from our code: `stations/NOTICE` goes with it, and everyone can download file and script.
+  - *Into the database.* A job loads it when its date is newer than that in `station_data` (at the start, then daily): copied into
+    temporary tables, then only what differs is written, in one transaction. A broken file changes nothing. What has left
+    OpenStreetMap leaves the tables; stops keep their own copy of name and place. Another file (`STATIONS_FILE`) can hold other regions.
+  - *Searching* (`GET /vehicles/{vehicle_id}/map-stations`, every role for the vehicle): `south`, `west`, `north`, `east`, at most 6
+    degrees each way, gives up to 300 stations, those nearest to the middle first, and `more`. `/map-stations/search?q=&lat=&lon=` gives
+    up to 6 places (whole words first, then by size) and up to 30 stations (the nearest first) with words that begin like all typed ones,
+    without accents and case; a full-text index over plain words, no extension. With Europe's size (scaled up, 172,505 stations and
+    439,141 places): loaded in 17 s, 123 MB with indexes, 95 % of the searches within 22 ms, of the areas within 12 ms.
+  - *Own names.* Each station has `own`: with `same: true` the vehicle's station with this OSM ID, whose name is shown; with `same: false`
+    a station of the vehicle without an ID within about 100 m, about which the app asks. Nothing old is rewritten by itself.
+    *Why the vehicle is in the address: its stops hold the names, and its access rule is the right one.*
+- **The picture (0.8.0)**: `none` (default), `own` or `osm`, chosen by an admin (`PUT /admin/instance`, `map_picture`) or fixed by
+  `MAP_PICTURE` (`map_picture_fixed`; another value is refused with `fixed`). `GET /map` tells signed-in users what to draw: the tiles'
+  address, kind and deepest zoom, and the date of the station data.
+  - *`osm`*: the browser itself fetches OpenStreetMap's tiles. Not through our server: its policy allows ordinary use by a page that
+    names itself and credits it, and no proxies that hide who asks. CSP and `Referrer-Policy` allow it only then (section 2). A page
+    that is open has the old headers until it is loaded again, and the service worker keeps the page together with its headers. So
+    the administration has the worker renew its copy before it reloads, and the worker renews it with every start of the app
+    (section 8, PWA). Whoever opens the map with the old headers is told to reload. The browser keeps these tiles as long as
+    OpenStreetMap says, also after signing out: the policy asks for that, and a page cannot clear what belongs to another site.
+  - *`own`*: one PMTiles file per country in the folder `MAP_DIR` (`maps/` in the install), vector tiles down to zoom 13. `GET
+    /map/{z}/{x}/{y}` answers a single tile, `204` where no file has one, `no-store` like the rest of the API. *Why not kept by the
+    browser: the tiles tell where somebody has looked, and must not outlive signing out. `Clear-Site-Data` would do it only with a
+    connection, only over HTTPS and not in every browser; the tiles come from the own server and are small.* *Why single
+    tiles and no byte ranges of the file: ordinary answers work with every cache, the browser needs no reader, and the access rules are
+    those of the API.* Every country holds the world from above and one tile (about 7 km at zoom 12) beyond its border; every tile is
+    a whole one, so the first file that has it answers and nothing is merged. The files are read, never mapped into memory, at most
+    16 at a time. The log has the route, never the numbers of a tile. Measured with Switzerland in the 256 MB container: 1,000 tiles, 20 at
+    a time, in 0.9 s, the app at about 31 MB and not growing.
+- **Fetching a country (0.8.0)**: `GET /admin/map` lists the countries with size, date and state, `POST` and `DELETE
+  /admin/map/countries/{code}/download` start and cancel, `DELETE /admin/map/countries/{code}` removes. Admins only.
+  - The app cuts the country out of a PMTiles file of the world (`MAP_SOURCE`) with range requests: header, the directories it needs,
+    then the tiles, four requests at a time. *Why in Rust and not with the `pmtiles` program: the app needs a reader anyway, and the
+    program would add 50 MB of another language to an image of 60 MB, with its own security updates, and tell its progress only as text.*
+  - Which tiles a country has is a list in the code (`map-countries.tsv`, made by `scripts/map-countries.py` from Natural Earth's
+    outlines): the app needs no geometry, and nothing typed gets into a file name or an address.
+  - It writes beside the file and renames at the end; before that it checks the space (500 MB stay free) and afterwards that the file
+    can be used. One country after the other. Cancelling, a failure or a restart leave the map from before, and no rest: the
+    app deletes unfinished files when it starts. A file that cannot be used counts as none and is shown as damaged.
+  - Without the folder the app works as before and says so (`folder`: `missing`, `read_only`, `ready`).
+  - The default source are the daily builds of Protomaps. They are kept for about a week, so the address holds the day (`{date}`) and the
+    app looks back up to seven days. Protomaps discourages linking to these files and recommends a copy; each download is
+    such a copy of a small part, but the address may change, hence the setting.
+- **The map in the browser (0.8.0)**: `src/lib/map/`. `StationMap` is the dialog with search, list and questions, complete without a
+  map; `MapView` the only file that knows MapLibre; `spots.ts` puts the vehicle's stations and the map's together (pure, unit-tested).
+  - *MapLibre GL JS 6* (BSD-3, pinned), vector maps need WebGL2: without it, or when the system takes it away, the list is there.
+    One map at a time, removed on closing. It works under the CSP as it is. *Why not Leaflet: its plugin for vector maps is only maintained, and a
+    dark map needs vectors.* The look comes from `@protomaps/basemaps`, light and dark, with names in the app's language.
+  - *Loaded only when the map is opened*: library, worker and look are files of their own (`?url`), fonts and symbols lie in
+    `static/map/` (Noto Sans for Latin, Greek and Cyrillic, licences beside them). The service worker leaves all of it out of its first download. Together about 430 KB
+    compressed, then fonts and tiles. Names in other scripts are left out; the name in the app's language stands there.
+  - *Requests while the map moves* wait a quarter of a second and are ended when they are out of date (`newest.ts`). A part of the map larger than 6
+    degrees asks for nothing and says "zoom in".
+  - *The chosen station* goes into the form's fields as name, place and `station_osm_id`, and so into draft and outbox. Another name typed afterwards, or
+    another place, drops the ID.
+  - *What stays on the device*: that the location was refused, and that the live map was agreed to; both go on signing out. The location itself is
+    in the memory of the open dialog. The own server gets the areas and, for the order of the results, the place searched around; neither is logged.
+- **An own pin** is not a row in `stations`: it is the name and the place on the stop, as today. So everyone who shares the
+  vehicle gets it as a suggestion and in "Nearby", other vehicles do not, and nothing goes to OpenStreetMap.
+- Later, prices: optional server-side providers per country, off by default, keys in `.env`.
 
 ## 11. M0 build order
 
@@ -2138,9 +2213,9 @@ phone came with 0.7.0.
 
 | # | Step | Done when |
 |---|---|---|
-| K1 | Research and decision: size, source and renewal of the station extract, place names and map file; what an admin has to do | Written down in section 10, with measured sizes |
-| K2 | `stations` table, place names, loading them with one admin command; search by name or place and by map area, on our server only | API tests; no request to a third party while the app is used |
-| K3 | Map file served by the app, map in the station field: pick a station, set and name an own pin | Browser tests: pick, own pin, keyboard, no map file, no connection |
+| K1 | Research and decision: size, source and renewal of the station extract, place names and map file; what an admin has to do (done) | Written down in section 10, with measured sizes |
+| K2 | Station file, `stations` and `places`, loading them, search by name or place and by map area; the picture's setting, the maps of countries with their downloads (built, API only) | API tests; no request to a third party while the app is used, except the live picture an admin chose |
+| K3 | The pages: administration and setup of the picture, map in the station field: pick a station, set and name an own pin (built) | Browser tests: pick, own pin, keyboard, no map file, no connection |
 | K4 | Release 0.8.0 | |
 
 

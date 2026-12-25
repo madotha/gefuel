@@ -150,6 +150,16 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
     ("GET", "/api/v1/vehicles/{vehicle_id}/stations", Need::Read),
     (
         "GET",
+        "/api/v1/vehicles/{vehicle_id}/map-stations",
+        Need::Read,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/map-stations/search",
+        Need::Read,
+    ),
+    (
+        "GET",
         "/api/v1/vehicles/{vehicle_id}/export.csv",
         Need::Read,
     ),
@@ -240,6 +250,10 @@ fn fill(template: &str, ids: &Ids) -> String {
     assert!(!path.contains('{'), "an ID is missing: {path}");
     if template.ends_with("/summary") {
         path + "?today=2026-03-08"
+    } else if template.ends_with("/map-stations") {
+        path + "?south=47&west=8&north=48&east=9"
+    } else if template.ends_with("/map-stations/search") {
+        path + "?q=alpha"
     } else {
         path
     }

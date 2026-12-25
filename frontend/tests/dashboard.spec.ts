@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
+import { swipe } from './finger.ts';
 import {
 	expectHome,
 	firstRunToTotpStep,
@@ -67,6 +68,50 @@ const average = 'Durchschnittlicher Verbrauch';
 const cost = 'Durchschnittliche Kosten pro 100 km';
 const month = 'Kosten der letzten 30 Tage';
 const line = (page: Page) => page.getByRole('img', { name: /^(Preis pro Liter|Price per litre)/ });
+
+/** One point of the line after the other, by finger or mouse and by keyboard. Three stops: 28 Feb, 3 and 11 March. */
+async function readTheLine(page: Page): Promise<void> {
+	const chart = page.getByRole('slider', { name: 'Säulenpreis', exact: true });
+	const note = page.getByText('letzte 3 Tankstopps in CHF', { exact: true });
+	const reading = (text: string) => page.locator('.reading').filter({ hasText: text });
+	const [first, middle, last] = ['28. Feb. · 1.800', '3. März · 1.810', '11. März · 1.850'];
+	await expect(chart).toHaveCSS('touch-action', 'pan-y');
+	await expect(note).toBeVisible();
+	if (isDesktop(page)) {
+		await chart.hover({ position: { x: 4, y: 40 } });
+		await expect(reading(first)).toBeVisible();
+		await expect(note).toBeHidden();
+		await chart.hover();
+		await expect(reading(middle)).toBeVisible();
+		await page.mouse.move(0, 0);
+	} else {
+		// Up and down only scrolls; across chooses, and what was read stays when the finger is lifted.
+		await swipe(chart, 10, 60);
+		await expect(note).toBeVisible();
+		await swipe(chart, -200);
+		await expect(reading(first)).toBeVisible();
+		await expect(note).toBeHidden();
+		await checkPage(page);
+		await page.getByRole('heading', { level: 1 }).dispatchEvent('pointerdown');
+	}
+	await expect(note).toBeVisible();
+	await expect(page.locator('.reading:visible')).toHaveCount(0);
+
+	// Tab leads to the newest one.
+	await (isDesktop(page) ? hero(page) : page.getByRole('link', { name: 'Übersicht' })).focus();
+	for (let i = 0; i < 12 && !(await chart.evaluate((c) => c === document.activeElement)); i += 1)
+		await page.keyboard.press(isDesktop(page) ? 'Tab' : 'Shift+Tab');
+	await expect(reading(last)).toBeVisible();
+	await page.keyboard.press('ArrowRight');
+	await expect(chart).toHaveAttribute('aria-valuetext', '1.850 CHF/L am 11. März');
+	await page.keyboard.press('ArrowLeft');
+	await expect(chart).toHaveAttribute('aria-valuetext', '1.810 CHF/L am 3. März');
+	await expect(reading(middle)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(note).toBeVisible();
+	await expect(chart).toBeFocused();
+	await chart.blur();
+}
 
 const boxes = (page: Page) =>
 	page
@@ -136,6 +181,7 @@ test('the dashboard from no stop to many', async ({ page, guard }) => {
 	await expect(line(page)).toHaveAccessibleName(
 		'Preis pro Liter an der Säule in CHF: 1.800 am 28. Feb., 1.810 am 3. März, 1.850 am 11. März'
 	);
+	await readTheLine(page);
 
 	// More than 12 months of data: the averages cover the last 12, 1500 km here.
 	await addStop(page, vehicle, ['2025-02-13', '9000', '50', '90.00']);

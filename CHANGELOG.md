@@ -8,6 +8,25 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [Unreleased]
+
+### Added
+
+- Find a fuel station you are not at: "Search on the map" in the station field opens a map and a list of Europe's stations from OpenStreetMap, with
+  a search by place or name. Your own stations and your names for them come first.
+- Not on the map? Press and hold, or tap "Set here", and give the pin a name. Everyone who sees the vehicle sees it; nothing goes to OpenStreetMap.
+- Gefuel asks "Do you mean this one?" when a station lies very close to one you entered yourself.
+- Admins choose the map's picture in the administration or the setup: none (as before), own maps downloaded per country, or live from OpenStreetMap,
+  which then learns the IP address and the area of whoever looks at the map. `MAP_PICTURE` fixes the choice.
+- Touch the price line on the overview to read date and price of a fuel stop; the mouse and the arrow keys work too.
+
+### Changed
+
+- Settings and administration have clear groups.
+- The app's files are sent compressed, also without a reverse proxy that does it.
+- `compose.yaml` has a new folder `maps/` for the own maps, and the nightly dump leaves out the public data of the stations. Take over the new
+  `compose.yaml` when you update; without it own maps cannot be kept.
+
 ## [0.7.3] - 2026-12-25
 
 ### Fixed

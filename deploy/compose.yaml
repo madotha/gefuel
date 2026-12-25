@@ -8,12 +8,14 @@
 # PUBLIC_URL, single sign-on, backups ...), then `docker compose up -d` again.
 # With the nightly backup: `docker compose --profile backup up -d`.
 #
-# Everything the install keeps lives in three folders next to this file:
+# Everything the install keeps lives in four folders next to this file:
 #   postgres/   the database
 #   secrets/    the database password and SECRET_KEY, generated at the first start
 #               (unless set in .env); keep it private and back it up WITH the dumps:
 #               without secrets/secret_key no TOTP code and no recovery code works
 #   backup/     the nightly dumps (or BACKUP_PATH)
+#   maps/       the maps of countries an admin has fetched in the app (or MAP_PATH), 5 MB to
+#               1.5 GB each; empty unless you want them, and they need no backup
 # The folders belong to the containers' users (postgres: 70, app: 65532); read them
 # with sudo on the host.
 #
@@ -27,7 +29,7 @@
 name: gefuel
 
 services:
-  # One-shot preparation before the database starts: gives postgres/ and secrets/ their
+  # One-shot preparation before the database starts: gives postgres/, secrets/ and maps/ their
   # owners and writes a database password to secrets/db_password unless the file exists
   # (DB_PASSWORD from .env if set, else 32 random letters and digits). Runs at every
   # `up` and exits; it changes nothing once everything is in place.
@@ -40,6 +42,7 @@ services:
     volumes:
       - ${POSTGRES_PATH:-./postgres}:/srv/postgres
       - ./secrets:/srv/secrets # repo-check: allow (a path)
+      - ${MAP_PATH:-./maps}:/srv/maps
     entrypoint: ["sh", "-euc"]
     command:
       - |
@@ -57,6 +60,8 @@ services:
         # The app (65532) writes secret_key here; others may only open files by name.
         own 65532:65532 /srv/secrets
         mode 711 /srv/secrets
+        # Some network shares refuse this; the app then says that it cannot write there.
+        own 65532:65532 /srv/maps || echo "init: maps/ keeps its owner" >&2
         f=/srv/secrets/db_password
         # Written once, never replaced: the database was created with this password.
         if [ ! -e "$$f" ]; then
@@ -125,16 +130,22 @@ services:
       OIDC_SIGNUP: ${OIDC_SIGNUP:-}
       # Automatic exchange rates: ecb (default) or none; see .env.example.
       FX_PROVIDER: ${FX_PROVIDER:-}
+      # The picture on the map (none, own, osm), unless an admin shall choose it in the app,
+      # and where the maps of countries come from; see .env.example.
+      MAP_PICTURE: ${MAP_PICTURE:-}
+      MAP_SOURCE: ${MAP_SOURCE:-}
+      MAP_DIR: /maps
       # Only for a modified version: the address of its source code; see .env.example.
       SOURCE_URL: ${SOURCE_URL:-}
     volumes:
       - ./secrets:/secrets
+      - ${MAP_PATH:-./maps}:/maps
     ports:
       # Only the app port, only on this address. 127.0.0.1: a reverse proxy on the same
       # host. Another proxy host: set GEFUEL_BIND to an address on a private network.
       - "${GEFUEL_BIND:-127.0.0.1}:${GEFUEL_PORT:-8080}:8080"
     networks: [web, internal]
-    # Hardening: the image has no shell; the only writable place is secrets/.
+    # Hardening: the image has no shell; the only writable places are secrets/ and maps/.
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
@@ -229,7 +240,11 @@ services:
           target="$$dir/daily/gefuel-$$(date -u +%Y-%m-%d).dump"
           # Custom format (compressed, restorable with pg_restore). Written under a
           # temporary name first, so an interrupted dump never looks like a good one.
-          pg_dump --format=custom --no-owner --file="$$target.tmp" || return 1
+          # The stations and places of OpenStreetMap stay out: the app loads them again
+          # from its image.
+          pg_dump --format=custom --no-owner --exclude-table-data=stations \
+            --exclude-table-data=places --exclude-table-data=station_data \
+            --file="$$target.tmp" || return 1
           mv "$$target.tmp" "$$target" || return 1
           # The first dump of a month is also kept as the monthly one.
           monthly="$$dir/monthly/gefuel-$$(date -u +%Y-%m).dump"

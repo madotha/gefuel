@@ -37,13 +37,19 @@ Requirements from the first line of code.
 ## Privacy
 
 - Only the locations of fuel stops are stored (needed for station prices and fuel-stop habits); no other location data.
-- The phone's location is asked for only on a tap. In the form for a new stop it is compared with the vehicle's stations on
-  the phone; it leaves the phone only as the place of a stop that is saved, and is not logged or kept otherwise.
+- The phone's location is asked for only on a tap, or when the map is opened; refused there, the map does not ask again by itself. In the form for a new stop it is compared with the vehicle's stations on
+  the phone; it leaves the phone only as the place of a stop that is saved, and is not logged or kept otherwise. On the map the own server is asked for the
+  stations around it, without a log and without keeping it.
 - On the phone, for use without a connection, the app keeps the account's name, its vehicles, their newest stops, numbers and
   stations, and the last exchange rates (not encrypted, like everything a browser stores). Signing out, a session the
   server has ended, or another account signing in deletes all of it. Only stops that are not synced yet stay, for their
   owner alone; the app says so before signing out. The service worker's cache never holds data of an account.
-- The server asks other servers for two things only: single sign-on at the configured provider, and exchange rates at the
-  ECB (fixed addresses, no user data in the request, `FX_PROVIDER=none` switches it off).
+- The server asks other servers for three things only: single sign-on at the configured provider, exchange rates at the
+  ECB (fixed addresses, no user data in the request, `FX_PROVIDER=none` switches it off), and the map of a country when an
+  admin fetches one (the source learns the server's address and the country).
+- Searching stations and places asks nobody else. The map's picture is off by default; with maps on the own server nobody else learns
+  anything, with OpenStreetMap's live picture its server learns each user's address and the area they look at. The app says so where an
+  admin chooses it, and to the users.
+- Which area someone looks at on the map is not logged, and the tiles of the own map are not kept in the browser.
 - Deleted vehicles and fuel stops are deleted for good after 30 days.
 - Legal pages (privacy policy, imprint) are required as soon as open sign-up exists.

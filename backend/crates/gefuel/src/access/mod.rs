@@ -44,6 +44,8 @@ use crate::{
 pub const API_PREFIX: &str = "/api/v1";
 /// Admin routes: only instance admins.
 pub const ADMIN_PREFIX: &str = "/api/v1/admin/";
+/// The tiles of the map have rate limits of their own.
+const TILE_ROUTE: &str = "/api/v1/map/{z}/{x}/{y}";
 /// What a session with `must_change_password` may still call.
 pub const PASSWORD_CHANGE_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/v1/me/password"),
@@ -131,8 +133,19 @@ pub async fn guard(State(guard): State<GuardState>, mut request: Request, next: 
     let state = &guard.app;
     let client = ClientIp::resolve(&request, &state.config.trusted_proxies);
     request.extensions_mut().insert(client);
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| path.as_str().to_owned());
+    let limiters = &state.auth.limiters;
+    let tile = route.as_deref() == Some(TILE_ROUTE);
     // Before any database work: made-up cookies must not buy unlimited lookups.
-    if let Err(error) = state.auth.limiters.check_network(client.network()) {
+    let within = if tile {
+        limiters.check_tiles_network(client.network())
+    } else {
+        limiters.check_network(client.network())
+    };
+    if let Err(error) = within {
         return error.into_response();
     }
 
@@ -155,17 +168,18 @@ pub async fn guard(State(guard): State<GuardState>, mut request: Request, next: 
         .as_ref()
         .and_then(Principal::session_id)
         .map_or(Requester::Network(client.network()), Requester::Session);
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map(|path| path.as_str().to_owned());
     let pending_allowed = pending.is_some()
         && route.as_deref().is_some_and(|route| {
             PENDING_SESSION_ROUTES
                 .iter()
                 .any(|(m, p)| *m == request.method().as_str() && *p == route)
         });
-    let decision = state.auth.limiters.check_general(requester).and_then(|()| {
+    let within = if tile {
+        limiters.check_tiles(requester)
+    } else {
+        limiters.check_general(requester)
+    };
+    let decision = within.and_then(|()| {
         if pending_allowed {
             return Ok(());
         }

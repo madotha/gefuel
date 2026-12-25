@@ -20,6 +20,7 @@ secrets/
 # Runtime data (databases, uploads, logs); the folders of an install next to its compose.yaml
 /deploy/postgres/
 /deploy/backup/
+/deploy/maps/
 data/
 *.db
 *.db-*
@@ -37,6 +38,9 @@ logs/
 
 # Personal TODO list (local only)
 TODO.md
+
+# The data for the image (scripts/station-file.py); only its notice is in the repository
+/stations/*.gz
 
 # Build output and dependencies (the dev containers keep these in Docker volumes)
 backend/target/

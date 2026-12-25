@@ -54,7 +54,7 @@
 			void save(false);
 		}}
 	>
-		<ListGroup {header} footer={m.password_login_hint({ provider })}>
+		<ListGroup id="password-login" {header} footer={m.password_login_hint({ provider })}>
 			<Cell>
 				<SegmentedControl
 					label={m.password_login_label()}

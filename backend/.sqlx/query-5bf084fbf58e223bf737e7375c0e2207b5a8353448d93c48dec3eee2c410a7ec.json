@@ -1,0 +1,143 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT osm_id, name, brand, street, postcode, town, nearby, country, lat, lon\n         FROM stations\n         WHERE lat BETWEEN $1 AND $2 AND lon BETWEEN $3 AND $4\n         ORDER BY (lat - $5)::bigint * (lat - $5)\n             + (lon - $6) * $7::bigint / 10000 * ((lon - $6) * $7::bigint / 10000), osm_id\n         LIMIT $8",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "osm_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "osm_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "brand",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "brand"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "street",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "street"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "postcode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "postcode"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "town",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "town"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "nearby",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "nearby"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "country",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "country"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "lat",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "lat"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "lon",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "stations",
+            "name": "lon"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5bf084fbf58e223bf737e7375c0e2207b5a8353448d93c48dec3eee2c410a7ec"
+}

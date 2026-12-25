@@ -58,8 +58,8 @@
 
 {#if loaded}
 	<form onsubmit={save}>
-		<ListGroup header={m.admin_section()} footer={m.admin_instance_hint()}>
-			<Cell>
+		<ListGroup footer={m.admin_instance_hint()}>
+			<Cell id="instance-name">
 				<TextField
 					label={m.setup_instance_name()}
 					bind:value={name}
@@ -70,7 +70,7 @@
 					required
 				/>
 			</Cell>
-			<Cell>
+			<Cell id="instance-language">
 				<SegmentedControl
 					label={m.setup_language()}
 					options={languages}
@@ -78,7 +78,7 @@
 					bind:value={language}
 				/>
 			</Cell>
-			<Cell>
+			<Cell id="instance-currency">
 				<CurrencyField
 					label={m.setup_currency()}
 					bind:value={currency}

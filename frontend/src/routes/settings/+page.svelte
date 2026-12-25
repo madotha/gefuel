@@ -23,7 +23,16 @@
 	import SsoConnect from '#lib/sso/SsoConnect.svelte';
 	import RecoveryRenew from '#lib/totp/RecoveryRenew.svelte';
 	import TotpEnrol from '#lib/totp/TotpEnrol.svelte';
-	import { Button, Cell, desktop, ListGroup, Notice, TextField, TopBar } from '#lib/ui/index.ts';
+	import {
+		Button,
+		Cell,
+		desktop,
+		Group,
+		ListGroup,
+		Notice,
+		TextField,
+		TopBar
+	} from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -245,225 +254,242 @@
 		section
 	/>
 
-	<div class="columns">
-		<div>
-			{#if data.me}
-				<form onsubmit={saveProfile}>
-					<ListGroup header={m.profile_section()}>
-						<Cell label={m.profile_username()} value={data.me.username} />
-						<Cell>
-							<TextField
-								label={m.profile_display_name()}
-								bind:value={displayName}
-								autocomplete="name"
-								hint={m.profile_display_name_hint()}
-								error={profileErrors.display_name
-									? fieldMessage('display_name', profileErrors.display_name)
-									: undefined}
-							/>
-						</Cell>
-					</ListGroup>
-					{#if profileNotice}<Notice tone="info">{profileNotice}</Notice>{/if}
-					{#if profileMessage}<Notice>{profileMessage}</Notice>{/if}
-					<div class="actions">
-						<Button type="submit" disabled={busy}>{m.profile_save()}</Button>
-					</div>
-				</form>
-			{/if}
-
-			<!-- On the desktop they stand under the vehicles. -->
-			{#if data.me && !desktop.current}
-				<VehicleDefaults me={data.me} vehicles={data.vehicles} />
+	{#if data.me}
+		<Group id="profile" title={m.profile_section()}>
+			<form onsubmit={saveProfile}>
 				<ListGroup>
-					<Cell
-						icon="list"
-						label={m.fields_title()}
-						hint={m.fields_entry_hint()}
-						href={resolve('/settings/fields')}
-					/>
+					<Cell label={m.profile_username()} value={data.me.username} />
+					<Cell id="display-name">
+						<TextField
+							label={m.profile_display_name()}
+							bind:value={displayName}
+							autocomplete="name"
+							hint={m.profile_display_name_hint()}
+							error={profileErrors.display_name
+								? fieldMessage('display_name', profileErrors.display_name)
+								: undefined}
+						/>
+					</Cell>
 				</ListGroup>
-			{/if}
+				{#if profileNotice}<Notice tone="info">{profileNotice}</Notice>{/if}
+				{#if profileMessage}<Notice>{profileMessage}</Notice>{/if}
+				<div class="actions">
+					<Button type="submit" disabled={busy}>{m.profile_save()}</Button>
+				</div>
+			</form>
+		</Group>
+	{/if}
 
-			{#if sso}
-				<form onsubmit={savePassword}>
-					<!-- Lets password managers store the new password under the right name. -->
-					<input
-						class="visually-hidden"
-						type="text"
-						name="username"
-						autocomplete="username"
-						value={data.me?.username ?? ''}
-						readonly
-						tabindex="-1"
-						aria-hidden="true"
-					/>
-					<ListGroup
-						header={m.password_section()}
-						footer={hasPassword ? m.password_change_hint() : m.password_set_hint({ provider })}
-					>
-						{#if hasPassword}
+	<!-- On the desktop they stand under the vehicles. -->
+	{#if data.me && !desktop.current}
+		<Group id="vehicles" title={m.settings_group_vehicles()}>
+			<VehicleDefaults me={data.me} vehicles={data.vehicles} />
+			<ListGroup id="form-fields">
+				<Cell
+					icon="list"
+					label={m.fields_title()}
+					hint={m.fields_entry_hint()}
+					href={resolve('/settings/fields')}
+				/>
+			</ListGroup>
+		</Group>
+	{/if}
+
+	<Group id="security" title={m.settings_group_security()}>
+		<div class="columns">
+			<div>
+				{#if sso}
+					<form onsubmit={savePassword}>
+						<!-- Lets password managers store the new password under the right name. -->
+						<input
+							class="visually-hidden"
+							type="text"
+							name="username"
+							autocomplete="username"
+							value={data.me?.username ?? ''}
+							readonly
+							tabindex="-1"
+							aria-hidden="true"
+						/>
+						<ListGroup
+							id="password"
+							header={m.password_section()}
+							footer={hasPassword ? m.password_change_hint() : m.password_set_hint({ provider })}
+						>
+							{#if hasPassword}
+								<Cell>
+									<TextField
+										label={m.password_current()}
+										type="password"
+										bind:value={currentPassword}
+										autocomplete="current-password"
+										error={passwordErrors.current_password
+											? fieldMessage('current_password', passwordErrors.current_password)
+											: undefined}
+										required
+									/>
+								</Cell>
+							{/if}
 							<Cell>
 								<TextField
-									label={m.password_current()}
+									label={m.password_new()}
 									type="password"
-									bind:value={currentPassword}
-									autocomplete="current-password"
-									error={passwordErrors.current_password
-										? fieldMessage('current_password', passwordErrors.current_password)
+									bind:value={newPassword}
+									autocomplete="new-password"
+									minlength={12}
+									maxlength={128}
+									error={passwordErrors.new_password
+										? fieldMessage('new_password', passwordErrors.new_password)
 										: undefined}
 									required
 								/>
 							</Cell>
-						{/if}
-						<Cell>
-							<TextField
-								label={m.password_new()}
-								type="password"
-								bind:value={newPassword}
-								autocomplete="new-password"
-								minlength={12}
-								maxlength={128}
-								error={passwordErrors.new_password
-									? fieldMessage('new_password', passwordErrors.new_password)
-									: undefined}
-								required
-							/>
-						</Cell>
-						<Cell>
-							<TextField
-								label={m.password_repeat()}
-								type="password"
-								bind:value={repeatPassword}
-								autocomplete="new-password"
-								error={passwordErrors.repeat ? m.field_password_mismatch() : undefined}
-								required
-							/>
-						</Cell>
-					</ListGroup>
-					{#if passwordNotice}<Notice tone="info">{passwordNotice}</Notice>{/if}
-					{#if passwordMessage}<Notice>{passwordMessage}</Notice>{/if}
-					{#if pending?.section !== 'password'}
-						<div class="actions">
-							<Button type="submit">
-								{hasPassword ? m.password_change_submit() : m.password_set_submit()}
-							</Button>
-						</div>
-					{/if}
-				</form>
-				{#if pending?.section === 'password'}
-					<Reauthenticate
-						returnTo="settings"
-						ondone={pending.retry}
-						oncancel={() => (pending = null)}
-					/>
-				{/if}
-			{/if}
-		</div>
-		<div>
-			{#if status}
-				<ListGroup header={m.totp_section()} footer={m.totp_intro()}>
-					<Cell
-						label={m.totp_status_label()}
-						value={status.enabled ? m.totp_status_on() : m.totp_status_off()}
-					/>
-					{#if status.enabled}
-						<Cell label={m.totp_codes_left_label()} value={String(status.recovery_codes_left)} />
-					{/if}
-				</ListGroup>
-
-				{#if notice}<Notice tone="info">{notice}</Notice>{/if}
-
-				{#if status.enabled && renewing}
-					<RecoveryRenew ondone={renewed} />
-				{:else if status.enabled}
-					<div class="actions">
-						<Button variant="tinted" onclick={startRenew}>{m.totp_renew_start()}</Button>
-					</div>
-					<form onsubmit={disable}>
-						<ListGroup header={m.totp_disable_title()} footer={m.totp_disable_intro()}>
 							<Cell>
 								<TextField
-									label={m.login_password()}
+									label={m.password_repeat()}
 									type="password"
-									bind:value={password}
-									autocomplete="current-password"
-									error={error('password')}
-									required
-								/>
-							</Cell>
-							<Cell>
-								<TextField
-									label={m.totp_disable_code_label()}
-									bind:value={code}
-									autocomplete="one-time-code"
-									autocapitalize="none"
-									spellcheck="false"
-									error={error('code')}
+									bind:value={repeatPassword}
+									autocomplete="new-password"
+									error={passwordErrors.repeat ? m.field_password_mismatch() : undefined}
 									required
 								/>
 							</Cell>
 						</ListGroup>
-						{#if message}<Notice>{message}</Notice>{/if}
-						<div class="actions">
-							<Button type="submit" disabled={busy}>{m.totp_disable_submit()}</Button>
-						</div>
+						{#if passwordNotice}<Notice tone="info">{passwordNotice}</Notice>{/if}
+						{#if passwordMessage}<Notice>{passwordMessage}</Notice>{/if}
+						{#if pending?.section !== 'password'}
+							<div class="actions">
+								<Button type="submit">
+									{hasPassword ? m.password_change_submit() : m.password_set_submit()}
+								</Button>
+							</div>
+						{/if}
 					</form>
-				{:else if enrolling}
-					<TotpEnrol ondone={enrolled} />
-				{:else}
-					<div class="actions">
-						<Button onclick={startEnrol}>{m.totp_setup_start()}</Button>
-					</div>
-				{/if}
-			{:else if message}
-				<Notice>{message}</Notice>
-			{/if}
-
-			{#if sso && (sso.enabled || sso.identities.length > 0)}
-				<ListGroup header={m.sso_section()} footer={m.sso_intro({ provider })}>
-					{#each sso.identities as identity (identity.id)}
-						<Cell
-							label={provider}
-							value={identity.display_label
-								? m.sso_connected_as({
-										label: identity.display_label,
-										date: dateFormat.format(new Date(identity.linked_at))
-									})
-								: m.sso_connected_since({ date: dateFormat.format(new Date(identity.linked_at)) })}
+					{#if pending?.section === 'password'}
+						<Reauthenticate
+							returnTo="settings"
+							ondone={pending.retry}
+							oncancel={() => (pending = null)}
 						/>
-					{:else}
-						<Cell label={provider} value={m.sso_not_connected()} />
-					{/each}
-				</ListGroup>
-				{#if ssoNotice}<Notice tone="info">{ssoNotice}</Notice>{/if}
-				{#if ssoMessage}<Notice>{ssoMessage}</Notice>{/if}
-				{#if pending?.section === 'sso'}
-					<Reauthenticate
-						returnTo="settings"
-						ondone={pending.retry}
-						oncancel={() => (pending = null)}
-					/>
-				{:else if sso.identities.length > 0}
-					<div class="actions">
-						{#each sso.identities as identity (identity.id)}
-							<Button variant="tinted" onclick={() => unlink(identity.id)}>
-								{m.sso_disconnect({ provider })}
-							</Button>
-						{/each}
-					</div>
-				{:else if sso.enabled}
-					<SsoConnect {provider} returnTo="settings" />
+					{/if}
 				{/if}
-			{/if}
+			</div>
+			<div>
+				{#if status}
+					<ListGroup id="two-factor" header={m.totp_section()} footer={m.totp_intro()}>
+						<Cell
+							label={m.totp_status_label()}
+							value={status.enabled ? m.totp_status_on() : m.totp_status_off()}
+						/>
+						{#if status.enabled}
+							<Cell label={m.totp_codes_left_label()} value={String(status.recovery_codes_left)} />
+						{/if}
+					</ListGroup>
 
-			{#if data.me?.can_invite && !data.me.is_admin}
-				<!-- Admins manage invitations on the administration page. -->
-				<Invitations returnTo="settings" />
-			{/if}
+					{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 
-			{#if data.me && !desktop.current}
-				<ExportSection vehicles={data.vehicles} />
-			{/if}
+					{#if status.enabled && renewing}
+						<RecoveryRenew ondone={renewed} />
+					{:else if status.enabled}
+						<div class="actions">
+							<Button variant="tinted" onclick={startRenew}>{m.totp_renew_start()}</Button>
+						</div>
+						<form onsubmit={disable}>
+							<ListGroup header={m.totp_disable_title()} footer={m.totp_disable_intro()}>
+								<Cell>
+									<TextField
+										label={m.login_password()}
+										type="password"
+										bind:value={password}
+										autocomplete="current-password"
+										error={error('password')}
+										required
+									/>
+								</Cell>
+								<Cell>
+									<TextField
+										label={m.totp_disable_code_label()}
+										bind:value={code}
+										autocomplete="one-time-code"
+										autocapitalize="none"
+										spellcheck="false"
+										error={error('code')}
+										required
+									/>
+								</Cell>
+							</ListGroup>
+							{#if message}<Notice>{message}</Notice>{/if}
+							<div class="actions">
+								<Button type="submit" disabled={busy}>{m.totp_disable_submit()}</Button>
+							</div>
+						</form>
+					{:else if enrolling}
+						<TotpEnrol ondone={enrolled} />
+					{:else}
+						<div class="actions">
+							<Button onclick={startEnrol}>{m.totp_setup_start()}</Button>
+						</div>
+					{/if}
+				{:else if message}
+					<Notice>{message}</Notice>
+				{/if}
+
+				{#if sso && (sso.enabled || sso.identities.length > 0)}
+					<ListGroup
+						id="single-sign-on"
+						header={m.sso_section()}
+						footer={m.sso_intro({ provider })}
+					>
+						{#each sso.identities as identity (identity.id)}
+							<Cell
+								label={provider}
+								value={identity.display_label
+									? m.sso_connected_as({
+											label: identity.display_label,
+											date: dateFormat.format(new Date(identity.linked_at))
+										})
+									: m.sso_connected_since({
+											date: dateFormat.format(new Date(identity.linked_at))
+										})}
+							/>
+						{:else}
+							<Cell label={provider} value={m.sso_not_connected()} />
+						{/each}
+					</ListGroup>
+					{#if ssoNotice}<Notice tone="info">{ssoNotice}</Notice>{/if}
+					{#if ssoMessage}<Notice>{ssoMessage}</Notice>{/if}
+					{#if pending?.section === 'sso'}
+						<Reauthenticate
+							returnTo="settings"
+							ondone={pending.retry}
+							oncancel={() => (pending = null)}
+						/>
+					{:else if sso.identities.length > 0}
+						<div class="actions">
+							{#each sso.identities as identity (identity.id)}
+								<Button variant="tinted" onclick={() => unlink(identity.id)}>
+									{m.sso_disconnect({ provider })}
+								</Button>
+							{/each}
+						</div>
+					{:else if sso.enabled}
+						<SsoConnect {provider} returnTo="settings" />
+					{/if}
+				{/if}
+			</div>
 		</div>
-	</div>
+	</Group>
+
+	{#if data.me?.can_invite && !data.me.is_admin}
+		<!-- Admins manage invitations on the administration page. -->
+		<Group id="invitations" title={m.invitations_section()}>
+			<Invitations returnTo="settings" titled />
+		</Group>
+	{/if}
+
+	{#if data.me && !desktop.current}
+		<Group id="export" title={m.export_section()}>
+			<ExportSection vehicles={data.vehicles} />
+		</Group>
+	{/if}
 </main>

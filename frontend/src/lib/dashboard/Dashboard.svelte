@@ -182,6 +182,7 @@
 				label={m.home_pump_price()}
 				note={shown.prices.note}
 				values={shown.prices.values}
+				readings={shown.prices.readings}
 				description={shown.prices.description}
 			/>
 		{/if}
@@ -198,6 +199,7 @@
 			label={m.home_pump_price()}
 			note={shown.prices.note}
 			points={shown.prices.points}
+			readings={shown.prices.readings}
 			latest={shown.prices.latest}
 			description={shown.prices.description}
 		/>

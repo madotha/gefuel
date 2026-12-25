@@ -1,0 +1,52 @@
+# The file with the fuel stations and place names of Europe (scripts/station-file.py), published
+# as the asset stations.tsv.gz of the GitHub release "stations". image.yml puts the newest one into
+# the image. Apart from the releases, so a slow or missing source never holds one up: the
+# file from before stays until a new one is complete.
+name: stations
+
+on:
+  schedule:
+    - cron: "17 2 3 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: stations
+  cancel-in-progress: false
+
+jobs:
+  stations:
+    name: make and publish the station file
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    permissions:
+      contents: write # the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install osmium
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends osmium-tool
+
+      - name: Make the file
+        run: python3 scripts/station-file.py stations/stations.tsv.gz
+
+      # A source that suddenly lacks a lot must not reach the installs.
+      - name: Check its size
+        run: |
+          set -eu
+          zcat stations/stations.tsv.gz | head -n 1
+          count="$(zcat stations/stations.tsv.gz | grep -c '^S' || true)"
+          [ "$count" -ge 120000 ] || { echo "::error::only $count stations"; exit 1; }
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          gh release view stations >/dev/null 2>&1 || gh release create stations --prerelease --latest=false \
+            --title "Fuel stations (data)" --notes-file stations/NOTICE
+          gh release upload stations stations/stations.tsv.gz --clobber

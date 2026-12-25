@@ -8,6 +8,7 @@ const station = (overrides: Partial<Station> = {}): Station => ({
 	lon: '8.0005',
 	visits: 3,
 	last_visit: '2026-12-12',
+	osm_id: null,
 	...overrides
 });
 
@@ -24,28 +25,32 @@ describe('picking a station', () => {
 		expect(pick(station())).toEqual({
 			station_name: 'Alpha Fuel',
 			station_lat: '47.002',
-			station_lon: '8.0005'
+			station_lon: '8.0005',
+			station_osm_id: ''
 		});
+		expect(pick(station({ osm_id: 'node/1' })).station_osm_id).toBe('node/1');
 	});
 
 	it('takes only the name of a station without a place', () => {
 		expect(pick(station({ lat: null, lon: null }))).toEqual({
 			station_name: 'Alpha Fuel',
 			station_lat: '',
-			station_lon: ''
+			station_lon: '',
+			station_osm_id: ''
 		});
 	});
 });
 
 describe('typing a name', () => {
-	const picked = pick(station());
+	const picked = pick(station({ osm_id: 'node/1' }));
 	const key = nameKey('Alpha Fuel');
 
 	it('drops the place of another name', () => {
 		expect(typeName(picked, 'Alpha Fue', key)).toEqual({
 			station_name: 'Alpha Fue',
 			station_lat: '',
-			station_lon: ''
+			station_lon: '',
+			station_osm_id: ''
 		});
 		expect(typeName(picked, 'Beta', key).station_lat).toBe('');
 	});
@@ -62,17 +67,21 @@ describe('typing a name', () => {
 			expect(typeName(picked, typed, key)).toEqual({
 				station_name: typed,
 				station_lat: '',
-				station_lon: ''
+				station_lon: '',
+				station_osm_id: ''
 			});
 		}
 		expect(typeName(picked, '', null).station_lat).toBe('');
 	});
 
 	it('treats a name without any place as only a name', () => {
-		expect(typeName({ ...picked, station_lat: '', station_lon: '' }, 'Beta', null)).toEqual({
+		expect(
+			typeName({ ...picked, station_lat: '', station_lon: '', station_osm_id: '' }, 'Beta', null)
+		).toEqual({
 			station_name: 'Beta',
 			station_lat: '',
-			station_lon: ''
+			station_lon: '',
+			station_osm_id: ''
 		});
 	});
 });

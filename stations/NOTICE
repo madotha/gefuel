@@ -1,0 +1,10 @@
+stations.tsv.gz, in this folder of the image (/app/stations), holds the fuel stations and place
+names of Europe: a database made from OpenStreetMap, through the country extracts of
+Geofabrik (https://download.geofabrik.de).
+
+(c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright
+Available under the Open Database License 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+
+It is not covered by Gefuel's own licence. The file itself says how old its data is. It is made
+by scripts/station-file.py, where its format is described; the newest one can be downloaded at
+https://github.com/madotha/gefuel/releases/tag/stations

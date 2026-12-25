@@ -22,9 +22,11 @@
 		returnTo: LinkReturn;
 		/** Admins see everyone's invitations: show who created each. */
 		showCreator?: boolean;
+		/** The group around it has the title already. */
+		titled?: boolean;
 	}
 
-	let { returnTo, showCreator = false }: Props = $props();
+	let { returnTo, showCreator = false, titled = false }: Props = $props();
 
 	let open = $state<InvitationInfo[]>([]);
 	let note = $state('');
@@ -124,7 +126,11 @@
 </script>
 
 <form onsubmit={create}>
-	<ListGroup header={m.invitations_section()} footer={m.invitations_intro()}>
+	<ListGroup
+		id="invite"
+		header={titled ? undefined : m.invitations_section()}
+		footer={m.invitations_intro()}
+	>
 		<Cell>
 			<TextField
 				label={m.invitations_note()}
@@ -167,7 +173,7 @@
 {#if notice}<Notice tone="info">{notice}</Notice>{/if}
 {#if message}<Notice>{message}</Notice>{/if}
 
-<ListGroup header={m.invitations_open_section()}>
+<ListGroup id="open-invitations" header={m.invitations_open_section()}>
 	{#each open as invitation (invitation.id)}
 		<Cell>
 			<div class="invitation">

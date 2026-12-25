@@ -16,3 +16,12 @@ export function sparkline(values: number[], width: number, height: number, pad: 
 		y: span === 0 ? height / 2 : pad + (1 - (value - low) / span) * (height - 2 * pad)
 	}));
 }
+
+/** Which of the `places` along the chart (ascending) is the closest to `at`; between two the later one. */
+export function nearest(places: number[], at: number): number {
+	let found = 0;
+	places.forEach((place, index) => {
+		if (Math.abs(place - at) <= Math.abs(places[found] - at)) found = index;
+	});
+	return found;
+}

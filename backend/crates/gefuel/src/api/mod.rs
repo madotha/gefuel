@@ -31,6 +31,8 @@ mod fuel_stops;
 mod health;
 mod instance;
 mod invitations;
+mod map;
+mod map_stations;
 pub mod me;
 mod oidc;
 mod sharing;
@@ -59,6 +61,7 @@ mod vehicles;
         (name = "invitations", description = "Invitation links: to the instance (a new person creates an account) or to a vehicle"),
         (name = "vehicles", description = "The user's vehicles (owned or shared) and their plates; access per vehicle role"),
         (name = "fuel-stops", description = "The fuel stops of a vehicle, with the consumption each full stop closes"),
+        (name = "map", description = "The map's picture, and the fuel stations and places of OpenStreetMap ((c) OpenStreetMap contributors, ODbL)"),
         (name = "export", description = "Downloads: the CSV of one vehicle and the JSON backup of the signed-in user (no-store, as attachments)"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
@@ -135,6 +138,10 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(exchange_rates::show))
         .routes(routes!(summary::months))
         .routes(routes!(stations::list))
+        .routes(routes!(map::info))
+        .routes(routes!(map::tile))
+        .routes(routes!(map_stations::list))
+        .routes(routes!(map_stations::search))
         .routes(routes!(summary::summary))
         .routes(routes!(summary::years))
         .routes(routes!(export::vehicle_csv, export::selection_csv))
@@ -153,6 +160,9 @@ fn admin() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::reset_user_totp))
         .routes(routes!(admin::set_password_login))
         .routes(routes!(admin::set_invite_new_users))
+        .routes(routes!(map::administration))
+        .routes(routes!(map::start, map::cancel))
+        .routes(routes!(map::remove))
         .routes(routes!(users::list))
         .routes(routes!(users::set_disabled))
         .routes(routes!(users::set_admin))

@@ -131,7 +131,7 @@
 </script>
 
 <ListGroup header={m.sharing_admin_title()} footer={m.sharing_admin_hint()}>
-	<Cell>
+	<Cell id="sharing-list">
 		<SwitchRow
 			label={m.sharing_list()}
 			hint={m.sharing_list_hint()}
@@ -139,7 +139,7 @@
 			bind:checked={() => shown.share_from_list, (on) => toggle('share_from_list', on)}
 		/>
 	</Cell>
-	<Cell>
+	<Cell id="sharing-link">
 		<SwitchRow
 			label={m.sharing_link_way()}
 			hint={m.sharing_link_way_hint()}

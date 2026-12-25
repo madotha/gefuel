@@ -11,6 +11,7 @@
 		type InviteNewUsers
 	} from '#lib/api/client.ts';
 	import InstanceDetails from '#lib/admin/InstanceDetails.svelte';
+	import MapSettings from '#lib/admin/MapSettings.svelte';
 	import UserTable from '#lib/admin/UserTable.svelte';
 	import { failureMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import Invitations from '#lib/invitations/Invitations.svelte';
@@ -29,6 +30,7 @@
 		Button,
 		Cell,
 		desktop,
+		Group,
 		Icon,
 		ListGroup,
 		Notice,
@@ -369,33 +371,44 @@
 	{/if}
 {/snippet}
 
-{#snippet instanceChoices()}
-	<InstanceDetails />
-	<form onsubmit={saveInviteNewUsers}>
-		<ListGroup footer={m.invite_new_users_hint()}>
-			<Cell>
-				<SegmentedControl
-					label={m.invite_new_users_label()}
-					options={[
-						{ value: 'admins', label: m.invite_new_users_admins() },
-						{ value: 'everyone', label: m.invite_new_users_everyone() }
-					]}
-					bind:value={inviteNewUsers}
-				/>
-			</Cell>
-		</ListGroup>
-		{#if settingsNotice}<Notice tone="info">{settingsNotice}</Notice>{/if}
-		{#if settingsMessage}<Notice>{settingsMessage}</Notice>{/if}
-		{#if pending?.section !== 'settings'}
-			<div class="actions">
-				<Button type="submit" disabled={busy}>{m.password_login_save()}</Button>
-			</div>
+{#snippet settings()}
+	<Group id="access" title={m.admin_group_access()}>
+		<Invitations returnTo="admin" showCreator />
+		<form onsubmit={saveInviteNewUsers}>
+			<ListGroup id="invite-new-users" footer={m.invite_new_users_hint()}>
+				<Cell>
+					<SegmentedControl
+						label={m.invite_new_users_label()}
+						options={[
+							{ value: 'admins', label: m.invite_new_users_admins() },
+							{ value: 'everyone', label: m.invite_new_users_everyone() }
+						]}
+						bind:value={inviteNewUsers}
+					/>
+				</Cell>
+			</ListGroup>
+			{#if settingsNotice}<Notice tone="info">{settingsNotice}</Notice>{/if}
+			{#if settingsMessage}<Notice>{settingsMessage}</Notice>{/if}
+			{#if pending?.section !== 'settings'}
+				<div class="actions">
+					<Button type="submit" disabled={busy}>{m.password_login_save()}</Button>
+				</div>
+			{/if}
+		</form>
+		{#if pending?.section === 'settings'}
+			<Reauthenticate returnTo="admin" ondone={pending.retry} oncancel={() => (pending = null)} />
 		{/if}
-	</form>
-	{#if pending?.section === 'settings'}
-		<Reauthenticate returnTo="admin" ondone={pending.retry} oncancel={() => (pending = null)} />
-	{/if}
-	<PasswordLogin instance={data.instance} />
+		<PasswordLogin instance={data.instance} />
+	</Group>
+	<!-- What the app offers everybody; another part to switch on or off goes here, too. -->
+	<Group id="features" title={m.admin_group_features()}>
+		{#if data.me}<SharingSwitches me={data.me} />{/if}
+		<PriceSwitch />
+		<MapSettings />
+	</Group>
+	<Group id="instance" title={m.admin_section()}>
+		<InstanceDetails />
+	</Group>
 {/snippet}
 
 <main class="page wide">
@@ -411,26 +424,25 @@
 			{#if message}<Notice>{message}</Notice>{/if}
 		{/if}
 		<div class={['administration', { narrow: selected !== null }]}>
-			<section bind:this={table}>
-				<div class="line">
-					<h2>{m.admin_users_section()}</h2>
-					<span class="hint">{m.admin_loaded({ count: String(users.length) })}</span>
+			<Group
+				id="users"
+				title={m.admin_users_section()}
+				note={m.admin_loaded({ count: String(users.length) })}
+			>
+				<div bind:this={table}>
+					<UserTable
+						{users}
+						me={data.me?.id}
+						openId={selectedId}
+						{methods}
+						{lastActive}
+						onopen={(id) => void openBeside(id)}
+					/>
 				</div>
-				<UserTable
-					{users}
-					me={data.me?.id}
-					openId={selectedId}
-					{methods}
-					{lastActive}
-					onopen={(id) => void openBeside(id)}
-				/>
 				{@render moreUsers()}
-			</section>
+			</Group>
 			<div class="rest">
-				<Invitations returnTo="admin" showCreator />
-				{@render instanceChoices()}
-				{#if data.me}<SharingSwitches me={data.me} />{/if}
-				<PriceSwitch />
+				{@render settings()}
 			</div>
 		</div>
 		<Sheet
@@ -477,22 +489,19 @@
 	{:else}
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 		{#if message}<Notice>{message}</Notice>{/if}
-		{#if data.me}<SharingSwitches me={data.me} />{/if}
-		<ListGroup header={m.admin_users_section()}>
-			{#each users as user (user.id)}
-				<Cell
-					label={user.display_name}
-					hint={[handle(user), summary(user), methods(user)].filter(Boolean).join(' · ')}
-					onclick={() => select(user.id)}
-				/>
-			{/each}
-		</ListGroup>
-		{@render moreUsers()}
-		{@render instanceChoices()}
-
-		<PriceSwitch />
-
-		<Invitations returnTo="admin" showCreator />
+		<Group id="users" title={m.admin_users_section()}>
+			<ListGroup>
+				{#each users as user (user.id)}
+					<Cell
+						label={user.display_name}
+						hint={[handle(user), summary(user), methods(user)].filter(Boolean).join(' · ')}
+						onclick={() => select(user.id)}
+					/>
+				{/each}
+			</ListGroup>
+			{@render moreUsers()}
+		</Group>
+		{@render settings()}
 	{/if}
 </main>
 
@@ -518,24 +527,13 @@
 			grid-template-columns: minmax(0, 1fr);
 		}
 	}
-	.line {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: var(--space-3);
-		margin-bottom: var(--space-2);
-		padding-inline: var(--space-1);
-	}
-	h2 {
-		font-size: var(--text-heading);
-		font-weight: 800;
-		letter-spacing: -0.01em;
-	}
 	.hint {
 		font-size: var(--text-footnote);
 		color: var(--text-secondary);
 	}
-	.rest > :global(form:first-child > section) {
+	/* Both columns start at the same height. */
+	.administration > :global(section),
+	.rest > :global(section:first-child) {
 		margin-top: 0;
 	}
 	.arrows {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sparkline } from './sparkline.ts';
+import { nearest, sparkline } from './sparkline.ts';
 
 describe('sparkline', () => {
 	it('spreads the values over the width, the highest at the top', () => {
@@ -17,5 +17,16 @@ describe('sparkline', () => {
 
 	it('has no points without values', () => {
 		expect(sparkline([], 100, 50, 5)).toEqual([]);
+	});
+});
+
+describe('nearest', () => {
+	it('finds the closest point, also beyond both ends', () => {
+		const places = [0.1, 0.5, 0.9];
+		expect([-1, 0.1, 0.29, 0.31, 0.69, 0.71, 2].map((at) => nearest(places, at))).toEqual([
+			0, 0, 0, 1, 1, 2, 2
+		]);
+		expect(nearest([0, 1], 0.5)).toBe(1);
+		expect(nearest([0.5], 0)).toBe(0);
 	});
 });

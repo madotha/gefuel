@@ -7,6 +7,7 @@ German version will follow.
 - [How the consumption is calculated](#how-the-consumption-is-calculated)
 - [Coupons and other currencies](#coupons-and-other-currencies)
 - [Fuel stations and "Nearby"](#fuel-stations-and-nearby)
+- [A station on the map](#a-station-on-the-map)
 - [Without a connection](#without-a-connection)
 - [Correct or delete a stop](#correct-or-delete-a-stop)
 - [On the computer](#on-the-computer)
@@ -104,6 +105,21 @@ place is saved with the stop, so it is known the next time. The location is comp
 
 "Fuel prices nearby" on the overview and under "More" leads to websites that show current prices in your country. Gefuel sends them
 nothing. An admin can switch this off.
+
+## A station on the map
+
+For a station you are not at: tap the station field, then "Search on the map". If your admin has not chosen a map, the button is called "Search more
+stations" and opens the list, which can do the same.
+
+- The map starts where you are, or at your last station if you do not share your location. "Map | List" switches between the two.
+- Search for a place or a station. Tap a station to see its address and distance, then "Use this station".
+- Your own stations are drops with a check mark, the others signs with a pump. Your name for a station always wins. "Rename" gives a station another
+  name, for everyone who sees the vehicle.
+- "Do you mean this one?" appears when a station lies very close to one you have entered yourself. Gefuel never merges them without you.
+- Not there? Press and hold the map, or move the map under the cross and tap "Set here". Give the pin a name. Everyone who sees the vehicle sees it,
+  too; nothing goes to OpenStreetMap.
+
+The map needs a connection. Without one you still have your own stations.
 
 ## Without a connection
 

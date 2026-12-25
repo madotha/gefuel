@@ -177,6 +177,22 @@ Movement shows where something comes from and where it goes, and that a tap has 
   slides out. About a quarter of a second for what appears, 0.3 s for a page (0.22 s felt rushed on a phone), at most 0.42 s until a marker has settled.
 - With "reduce motion" in the system nothing moves by itself. A sheet still follows the finger that pulls it.
 
+## Reading a chart
+
+From 0.8.0, for the line of the prices per litre on the dashboard, the only chart so far.
+
+- **Touch it to read the date and the price** of the nearest fuel stop: they stand in the chart's title line in place of "last 6 fuel stops
+  in ...", and a line marks the point. *Why there and not beside the finger: no finger covers them, they never stick out of the card, and
+  nothing moves, because the line has room for the longest of them from the start.*
+- **A finger** that moves across goes from point to point. Up and down scrolls the page as everywhere, and a finger that only scrolls past
+  shows nothing. The phone's own swipe back from the edge is left alone: the chart starts further in and does not listen beside itself.
+- **Lifting the finger leaves what was read**, until something else on the page is touched. *Why: a tap is enough to read, and only
+  then the hand is out of the way. Something that vanishes by itself has to be read in a hurry.*
+- **The mouse** reads by pointing; away from the chart the title line is back.
+- **Keyboard and screen readers:** the chart takes the focus and starts at the newest stop; the arrow keys go from point to point, Home and End
+  to the ends, Escape ends it. A screen reader reads date and price each time.
+- Nothing of it is animated.
+
 ## Phone rules
 
 - Mobile-first, installable PWA from the first version (own icon, no browser bars).
@@ -221,7 +237,7 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
 - **"More" has two columns:** the sections at the left, the open one at the right; no separate page for the settings. The
   account with its sign-in and the export are sections of their own, and "More" opens on the vehicles. Appearance,
   language and signing out are always in view below the sections. Defaults for new vehicles are under "Vehicles".
-- **Administration:** the users as a table, one opens in the sheet; invitations and the instance's switches beside it, below it when
+- **Administration:** the users as a table, one opens in the sheet; the other groups (see "Settings and invitations") beside it, below it when
   there is no room. The switch for signing in with a password moves here from the admin's own settings, on the phone too, and the
   instance's name, language and currency can be changed here.
 - **Several stops at once:** a checkbox in each row, one in the head for all loaded rows (a dash while only some are
@@ -310,17 +326,36 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
 
 ## Picking a station on a map
 
-For 0.8.0. For a station one is not at.
+Since 0.8.0. For a station one is not at.
 
-- In the station field, next to "Nearby", a button "Search on the map". The map opens around the stations the vehicle
-  uses most; no location is needed or asked for.
-- Search by place or station name. Stations are pins; a tap shows name and address, a second one takes it into the form.
-- **Not there?** A long press sets a pin, which then gets a name. A button "Set here" does the same for the middle of the map.
-  *Why: a long press is hard to discover and impossible with a keyboard or a screen reader.* A pin can be moved before it is saved.
-- The search results are also a list, so everything works without seeing the map.
-- Without a map file there is the list alone; without station data and without a connection there is no button. Typing a name
-  always works.
-- OpenStreetMap is credited on the map and in the list.
+- **It opens only on its button** in the station field, next to "Nearby": "Search on the map", without a picture "Search more
+  stations". The form itself goes on suggesting the stations used before and those nearby. Without station data and without a picture there is no
+  button; without a connection a sentence stands in its place, and the own stations are there as always.
+- **One dialog over the form**, on the phone the whole screen, with a switch "Map | List", the map first. *Why a switch and not
+  a sheet over the map: each has the whole small screen, and dragging has one meaning.* Without a picture the switch is not there and the rest is
+  the same. "Back", Escape and the cross close it and leave the form as it was.
+- **Where it starts:** it asks for the location when it opens. Refused or not answered, it starts at the vehicle's last station, without
+  distances, and does not ask again by itself on this device; "My location" stays. The answer of the device moves the map only when no place was chosen meanwhile.
+- **Search** by place or station name, above both; the results are a list. A place leads there, a station opens.
+- **A tap on a station** shows its name, address (else the nearest place) and distance; "Use this station" takes it into the form. The map's
+  pins of the vehicle's own stations are drops with a check mark, the others signs with a pump, so colour alone tells nothing. Many close together
+  are a circle with their number.
+- **An own name wins** over the map's, everywhere. "Rename" in the station's panel gives it one for this stop, and so for the
+  station; with an own name set, one line there takes the map's name back.
+- **"Do you mean this one?"** Gefuel never decides by itself that two stations are one. It asks when a tapped station lies within about 100 m of an own
+  one that is not linked to it (yes: the own name stays and is linked; no: the one of the map), and when a new pin lies that close to a known station.
+- **Not there?** A long press sets a pin, which then gets a name. "Set here" does the same for the cross in the middle of the map: the way with the
+  keyboard. *Why: a long press is hard to discover and impossible with a keyboard or a screen reader.* The pin can be dragged until it is
+  taken. One line says who will see it: everyone who sees this vehicle, and nothing goes to OpenStreetMap.
+- **The list is the way without seeing the map**, with the same stations and the same steps. A device that cannot draw the map, or takes it
+  away in between, gets the list and one sentence why.
+- **Live picture of OpenStreetMap:** before the first map, once per device and sign-in, the dialog says that OpenStreetMap learns the IP address and
+  the area, with "Show the map" and "List only"; a short line stays below the map.
+- OpenStreetMap is credited in a line below the map and the list.
+- **Administration, "Features":** the three choices with what each one means, and "Save map". With "Own map" the countries: those that are there or
+  on their way first, the others folded away, each with size, date, progress and its buttons; what went wrong is said in words at the country. Fixed by the
+  installation, the choice is only shown. The setup has the same three choices as a step of its own, "None" being chosen; it is left out when
+  the choice is fixed.
 
 ## Languages
 
@@ -398,13 +433,22 @@ Chosen on 2026-12-22 from mock-ups.
 
 ## Settings and invitations
 
+- **Groups (0.8.0).** Both pages have a few large headings, and below them the lists with smaller ones. What concerns the person or is used most
+  comes first. A list keeps its own heading only where the group's does not say it already.
+  - Settings: "Profile"; "Vehicles and fuel stops" (default vehicle, currency for new vehicles, the fields of the form); "Sign-in and
+    security" (password, two-factor sign-in, single sign-on); "Invitations" for those who may invite; "Export". On the desktop the second and the
+    last are sections of "More" of their own, and password and two-factor sign-in stand side by side.
+  - Administration: "Users"; "Access" (invitations, who may invite, signing in with a password); "Features" (sharing vehicles, fuel prices, the map:
+    what the app offers everybody and an admin can switch off, also the place for later ones); "Instance" (name, language, currency). The same order on
+    the phone and on the desktop.
+  - Every group and option has a short, stable `id`, so that an address, or later a search, can point to it.
 - People appear with their display name first. Where the account matters (tab "More", user list of the administration,
   accepting an invitation), the username stands small below or behind it as `@username`, unless both are the same.
 - Settings start with a "Profile" section: the username (read-only) and the display name, which the person can change at
   any time (`PATCH /me`; the same rules as at sign-up; empty means the username; no step-up, audit
   `display_name_changed`). Then the password: a change asks for the current one; an account that signs in through single
   sign-on only gets "Set a password" instead (confirmed with the provider, with a hint why: signing in also when the
-  provider is down). Two-factor sign-in, the provider link and invitations follow. Between the profile and the password:
+  provider is down). Two-factor sign-in, the provider link and invitations follow. Between the profile and the password, on the phone:
   the default vehicle (a choice only with several vehicles) and the currency for new vehicles (empty means the
   instance's). The app's version is on the page "About Gefuel" (see "Help").
 - The invitation page, when single sign-on is on: first the account (username, optional display name; the hint says

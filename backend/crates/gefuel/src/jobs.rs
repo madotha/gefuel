@@ -20,6 +20,7 @@ use tokio::{sync::watch, task::JoinSet, time::sleep};
 
 use crate::{
     db::{self, JobLock, audit::Action},
+    station_file,
     web::AppState,
 };
 
@@ -29,6 +30,8 @@ const PURGE_AFTER_START: Duration = Duration::from_mins(15);
 const PURGE_EVERY: Duration = Duration::from_hours(1);
 /// Only looks whether rates are missing; the ECB is asked when they are.
 const RATES_EVERY: Duration = Duration::from_hours(3);
+/// Only looks whether the station file is newer than what is loaded.
+const STATIONS_EVERY: Duration = Duration::from_hours(24);
 /// After a failure.
 const TRY_AGAIN: Duration = Duration::from_mins(30);
 /// How long the shutdown waits for the jobs to end.
@@ -95,6 +98,13 @@ impl Jobs {
             jobs.add("exchange_rates", Duration::ZERO, RATES_EVERY, move || {
                 let (pool, rates) = (pool.clone(), rates.clone());
                 async move { rates.refresh(&pool).await }
+            });
+        }
+        if let Some(file) = state.config.stations_file.clone() {
+            let pool = state.pool.clone();
+            jobs.add("stations", Duration::ZERO, STATIONS_EVERY, move || {
+                let (pool, file) = (pool.clone(), file.clone());
+                async move { station_file::load(&pool, &file).await.map(|_| ()) }
             });
         }
         jobs

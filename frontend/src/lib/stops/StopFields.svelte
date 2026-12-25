@@ -215,6 +215,7 @@
 			bind:name={values.station_name}
 			bind:lat={values.station_lat}
 			bind:lon={values.station_lon}
+			bind:osmId={values.station_osm_id}
 			own={station !== undefined}
 			{nearby}
 			occurredAt={values.occurred_at}

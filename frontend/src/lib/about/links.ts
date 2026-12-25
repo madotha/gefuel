@@ -8,6 +8,8 @@ export const PROJECT = 'https://github.com/madotha/gefuel';
 
 /** The user guide. `scripts/wiki.sh check` looks whether docs/wiki/ has this page. */
 export const GUIDE = `${PROJECT}/wiki/User-Guide`;
+/** The page of the user guide about the map, for admins. */
+export const MAP_GUIDE = `${PROJECT}/wiki/Map`;
 export const LICENCE = `${PROJECT}/blob/main/LICENSE`;
 export const ISSUES = `${PROJECT}/issues`;
 

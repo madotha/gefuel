@@ -29,6 +29,7 @@ const everything: Partial<FuelStop> = {
 	station_name: 'Teststation',
 	station_lat: '1.5',
 	station_lon: '-2.25',
+	station_osm_id: 'node/1',
 	tags: ['a, b', 'c'],
 	note: 'n',
 	trip_a_km: '500.5',
@@ -75,6 +76,7 @@ describe('the body of an edit', () => {
 			station_name: 'Teststation',
 			station_lat: '1.5',
 			station_lon: '-2.25',
+			station_osm_id: 'node/1',
 			tags: ['a, b', 'c'],
 			note: 'changed',
 			trip_a_km: '500.5',
@@ -130,6 +132,11 @@ describe('the body of an edit', () => {
 			values.station_lon = '';
 		});
 		expect([removed.station_lat, removed.station_lon]).toEqual([null, null]);
+		// Another name is the user's own for the same station; at another place it is another one, and that is said.
+		const renamed = bodyOf(stored, (values) => (values.station_name = 'Mine'));
+		expect(renamed.station_osm_id).toBe('node/1');
+		expect(bodyOf(stored, (values) => (values.station_osm_id = '')).station_osm_id).toBeNull();
+		expect(bodyOf(stored, (values) => (values.station_name = '')).station_osm_id).toBeNull();
 		// Never half a position.
 		const half = bodyOf(stored, (values) => (values.station_lon = ''));
 		expect([half.station_lat, half.station_lon]).toEqual([null, null]);

@@ -34,6 +34,7 @@ Under "More", "Administration":
 - switch the two ways to share a vehicle on or off: by link (on at first) and from the list of all users (off at first, because every user
   then sees the names of all others)
 - switch the page with links to fuel prices on or off
+- choose the [picture of the map](Map.md) of fuel stations and download maps of countries
 - with single sign-on: limit the [password form](Single-Sign-On.md#password-form-for-admins-only) to admins
 
 An admin cannot reset the password or two-factor sign-in of another admin; take away the admin rights first, or use the host. One active

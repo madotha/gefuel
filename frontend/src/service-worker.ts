@@ -18,7 +18,17 @@ const SHELL = '/index.html';
  * The SvelteKit manifest lists paths relative to the root; the app lives at the root of its origin.
  */
 const absolute = ({ path }: { path: string }) => `/${path.replace(/^\//, '')}`;
-const PRECACHE = [SHELL, ...immutable.map(absolute), ...assets.map(absolute)];
+/**
+ * The map's program, fonts and symbols (lib/map): some hundred KB that most people never need. They are loaded when the
+ * map is opened, by the browser alone.
+ */
+const ofTheMap = (path: string) =>
+	path.startsWith('/map/') ||
+	/^\/_app\/immutable\/assets\/.*(\.m?js|maplibre-gl.*\.css)$/.test(path);
+const PRECACHE = [
+	SHELL,
+	...[...immutable, ...assets].map(absolute).filter((path) => !ofTheMap(path))
+];
 
 function isApi(path: string): boolean {
 	return path === '/api' || path.startsWith('/api/');
@@ -62,8 +72,30 @@ worker.addEventListener('activate', (event) => {
 	);
 });
 
+/**
+ * The shell is kept with its headers, and an admin can change them (the live map of OpenStreetMap, the server's
+ * security.rs). So it is fetched again now and then, and replaces the copy only when it is the same page: that of a new
+ * version belongs to a new worker.
+ */
+async function renewShell(): Promise<void> {
+	try {
+		const cache = await caches.open(CACHE);
+		const [kept, fresh] = await Promise.all([
+			cache.match(SHELL),
+			fetch(new Request(SHELL, { cache: 'reload' }))
+		]);
+		if (!kept || !cacheable(fresh)) return;
+		const [before, now] = await Promise.all([kept.text(), fresh.clone().text()]);
+		if (before === now) await cache.put(SHELL, fresh);
+	} catch {
+		// No connection: the copy stays.
+	}
+}
+
 worker.addEventListener('message', (event) => {
 	if (event.data?.type === 'SKIP_WAITING') void worker.skipWaiting();
+	if (event.data?.type === 'RENEW_SHELL')
+		event.waitUntil(renewShell().then(() => event.ports[0]?.postMessage('done')));
 });
 
 worker.addEventListener('fetch', (event) => {
@@ -73,7 +105,8 @@ worker.addEventListener('fetch', (event) => {
 	if (url.origin !== worker.location.origin || isApi(url.pathname)) return;
 
 	if (request.mode === 'navigate' && !isFile(url.pathname)) {
-		// Every app route is the one shell page, as on the server.
+		// Every app route is the one shell page, as on the server. The copy answers, and is renewed for the next time.
+		event.waitUntil(renewShell());
 		event.respondWith(
 			caches.open(CACHE).then(async (cache) => (await cache.match(SHELL)) ?? fetch(request))
 		);

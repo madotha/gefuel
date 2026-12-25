@@ -10,9 +10,16 @@ export default defineConfig({
 			outdir: './src/lib/paraglide',
 			strategy: ['localStorage', 'preferredLanguage', 'baseLocale']
 		}),
-		// Single-page app: every route is answered by index.html (the backend serves it as fallback).
+		// Single-page app: every route is answered by index.html (the backend serves it as fallback). `precompress`: the
+		// backend sends the packed files to browsers that take them.
 		sveltekit({
-			adapter: adapter({ pages: 'build', assets: 'build', fallback: 'index.html', strict: true })
+			adapter: adapter({
+				pages: 'build',
+				assets: 'build',
+				fallback: 'index.html',
+				strict: true,
+				precompress: true
+			})
 		})
 	],
 	test: {

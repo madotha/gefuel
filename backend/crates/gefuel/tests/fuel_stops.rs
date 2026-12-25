@@ -281,7 +281,7 @@ async fn a_stop_is_stored_and_answered_as_entered(pool: PgPool) {
             "fx_rate": "1", "fx_source": "same", "fx_rate_date": null, "paid_total_vehicle": "67.99",
             "fuel_type": "other", "fuel_type_other": "E85", "station_name": "Main Street",
             "station_lat": "47.123456",
-            "station_lon": "-8.5", "tags": ["trip", "winter"], "note": "line 1\nline 2",
+            "station_lon": "-8.5", "station_osm_id": null, "tags": ["trip", "winter"], "note": "line 1\nline 2",
             "consumption": { "state": "none", "l_per_100km": null }, "version": 1
         })
     );
@@ -1639,4 +1639,56 @@ async fn the_database_refuses_impossible_stops(pool: PgPool) {
             "{change}: {error}"
         );
     }
+}
+
+/// The station of the map a stop was taken over from: any name goes with it, and an app
+/// that does not know the field keeps it as long as the place stays.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_stop_keeps_the_osm_id_of_its_station(pool: PgPool) {
+    let s = setup(pool).await;
+    let at = json!({ "station_name": "Village pump", "station_lat": "47.1", "station_lon": "8.1",
+                     "station_osm_id": "node/123" });
+    let mut now = s.created(&with(stop(8, json!("10000")), &at)).await;
+    assert_eq!(now["station_osm_id"], "node/123");
+
+    // What each edit sends besides the stop as it is, and the ID afterwards.
+    for (changes, id) in [
+        (json!({ "station_name": "Other name" }), json!("node/123")),
+        (json!({ "station_lat": "47.100" }), json!("node/123")),
+        (json!({ "station_lat": "47.2" }), Value::Null),
+        (json!({ "station_osm_id": "way/9" }), json!("way/9")),
+        (json!({ "station_name": null }), Value::Null),
+        (
+            json!({ "station_name": "A", "station_osm_id": "relation/7" }),
+            json!("relation/7"),
+        ),
+        (json!({ "station_osm_id": null }), Value::Null),
+    ] {
+        let reply = s.put(&now["id"], &with(edit_of(&now), &changes)).await;
+        reply.assert(StatusCode::OK);
+        assert_eq!(reply.json["station_osm_id"], id, "{changes}");
+        now = reply.json;
+    }
+
+    for (osm_id, code) in [
+        ("123", "invalid"),
+        ("node/", "invalid"),
+        ("node/0", "invalid"),
+        ("node/1'", "invalid"),
+        ("area/1", "invalid"),
+        ("node/1234567890123456789", "invalid"),
+    ] {
+        let body = with(
+            stop(9, json!("10500")),
+            &json!({ "station_name": "A", "station_osm_id": osm_id }),
+        );
+        let reply = s.post(s.vehicle, &body).send(&s.app).await;
+        assert_eq!(field_codes(&reply), one("station_osm_id", code), "{osm_id}");
+    }
+    let body = with(
+        stop(9, json!("10500")),
+        &json!({ "station_osm_id": "node/1" }),
+    );
+    let reply = s.post(s.vehicle, &body).send(&s.app).await;
+    assert_eq!(field_codes(&reply), one("station_osm_id", "not_allowed"));
 }

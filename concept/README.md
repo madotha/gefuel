@@ -39,6 +39,7 @@ Newest first.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-24 | Fuel stations and places of Europe come with the image; the map's picture is chosen by the admin: none (default), maps of single countries fetched onto the own server with a button, or live from OpenStreetMap; the user's own name wins, linked by the OpenStreetMap ID (see [architecture.md](architecture.md) section 10) | Works without setting anything up and tells nobody where a user is, unless an admin decides otherwise |
 | 2026-12-23 | After the desktop: 0.7.0 fields each user chooses, trip meters and small additions; 0.8.0 stations on a map; 0.9.0 import from spreadsheets; then M2 (see [architecture.md](architecture.md) section 13) | The fields must exist before old data with them can be imported, and the cost entries of M2 use the same settings |
 | 2026-12-23 | Picking a gas station on a map, and setting an own pin, moves from M3 to 0.8.0, before the vehicle costs; prices on the map stay in M3 (see [ux.md](ux.md) and [architecture.md](architecture.md) section 10) | Needed when logging a stop later, away from the station |
 | 2026-12-23 | Desktop from 1100 px: a sidebar with the vehicles and the history as a table, nothing but a table; sheets at the right edge; several stops at once with an honest report; no letter shortcuts; a choice of columns and their widths later (see [ux.md](ux.md) and [architecture.md](architecture.md) sections 5 and 8) | Comparing and correcting needs density, the sidebar keeps the phone's character and every vehicle in view |

@@ -145,7 +145,12 @@
 {/snippet}
 
 {#snippet station()}
-	<PositionField bind:lat={values.station_lat} bind:lon={values.station_lon} />
+	<!-- At another place it is another station. -->
+	<PositionField
+		bind:lat={values.station_lat}
+		bind:lon={values.station_lon}
+		onmoved={() => (values.station_osm_id = '')}
+	/>
 {/snippet}
 
 <StopForm

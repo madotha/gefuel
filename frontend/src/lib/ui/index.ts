@@ -4,6 +4,7 @@ export { default as Cell } from './Cell.svelte';
 export { default as Disclosure } from './Disclosure.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
 export { default as FormFooter } from './FormFooter.svelte';
+export { default as Group } from './Group.svelte';
 export { default as HeroCard } from './HeroCard.svelte';
 export { default as Icon } from './Icon.svelte';
 export type { IconName } from './icons.ts';

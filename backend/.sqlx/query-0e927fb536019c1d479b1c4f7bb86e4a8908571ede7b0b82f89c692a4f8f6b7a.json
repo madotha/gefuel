@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km, s.is_full,\n                  s.missed_previous, s.volume_l, s.price_entry, s.pump_total, s.pump_price_per_l,\n                  s.coupon_per_l, s.paid_entry, s.paid_total, s.currency AS \"currency!\", s.fx_rate,\n                  s.fx_source, s.fx_rate_date, s.paid_total_vehicle, c.currency AS \"vehicle_currency!\",\n                  s.fuel_type, s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,\n                  s.tags, s.note, s.trip_a_km, s.trip_b_km, s.version, s.created_at,\n                  s.updated_at\n           FROM fuel_stops s JOIN vehicles c ON c.id = s.vehicle_id\n           WHERE s.id = ANY($1) AND s.vehicle_id = $2 AND s.deleted_at IS NULL",
+  "query": "SELECT s.id, s.occurred_at, s.local_date, s.utc_offset_minutes, s.odometer_km, s.is_full,\n                  s.missed_previous, s.volume_l, s.price_entry, s.pump_total, s.pump_price_per_l,\n                  s.coupon_per_l, s.paid_entry, s.paid_total, s.currency AS \"currency!\", s.fx_rate,\n                  s.fx_source, s.fx_rate_date, s.paid_total_vehicle, c.currency AS \"vehicle_currency!\",\n                  s.fuel_type, s.fuel_type_other, s.station_name, s.station_lat, s.station_lon,\n                  s.station_osm_id,\n                  s.tags, s.note, s.trip_a_km, s.trip_b_km, s.version, s.created_at,\n                  s.updated_at\n           FROM fuel_stops s JOIN vehicles c ON c.id = s.vehicle_id\n           WHERE s.id = ANY($1) AND s.vehicle_id = $2 AND s.deleted_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -280,6 +280,17 @@
       },
       {
         "ordinal": 25,
+        "name": "station_osm_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "station_osm_id"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
         "name": "tags",
         "type_info": "TextArray",
         "origin": {
@@ -290,7 +301,7 @@
         }
       },
       {
-        "ordinal": 26,
+        "ordinal": 27,
         "name": "note",
         "type_info": "Text",
         "origin": {
@@ -301,7 +312,7 @@
         }
       },
       {
-        "ordinal": 27,
+        "ordinal": 28,
         "name": "trip_a_km",
         "type_info": "Numeric",
         "origin": {
@@ -312,7 +323,7 @@
         }
       },
       {
-        "ordinal": 28,
+        "ordinal": 29,
         "name": "trip_b_km",
         "type_info": "Numeric",
         "origin": {
@@ -323,7 +334,7 @@
         }
       },
       {
-        "ordinal": 29,
+        "ordinal": 30,
         "name": "version",
         "type_info": "Int4",
         "origin": {
@@ -334,7 +345,7 @@
         }
       },
       {
-        "ordinal": 30,
+        "ordinal": 31,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -345,7 +356,7 @@
         }
       },
       {
-        "ordinal": 31,
+        "ordinal": 32,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -388,6 +399,7 @@
       true,
       true,
       true,
+      true,
       false,
       true,
       true,
@@ -397,5 +409,5 @@
       false
     ]
   },
-  "hash": "8a0fc40c481e8bc51b12393ea1ae3b2ec0f1f6fbb00d3742a0700433286f84a2"
+  "hash": "0e927fb536019c1d479b1c4f7bb86e4a8908571ede7b0b82f89c692a4f8f6b7a"
 }

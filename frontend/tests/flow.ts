@@ -21,6 +21,7 @@ export interface Words {
 	currency: string;
 	next: string;
 	skip: string;
+	mapTitle: string;
 	totpTitle: string;
 	vehicleTitle: string;
 	homeTitle: string;
@@ -51,6 +52,7 @@ export const german: Words = {
 	currency: 'Standardwährung',
 	next: 'Weiter',
 	skip: 'Überspringen',
+	mapTitle: 'Karte für Tankstellen',
 	totpTitle: 'Zwei-Faktor-Anmeldung',
 	vehicleTitle: 'Dein erstes Fahrzeug',
 	homeTitle: 'Übersicht',
@@ -81,6 +83,7 @@ export const english: Words = {
 	currency: 'Default currency',
 	next: 'Continue',
 	skip: 'Skip',
+	mapTitle: 'Map of fuel stations',
 	totpTitle: 'Two-factor sign-in',
 	vehicleTitle: 'Your first vehicle',
 	homeTitle: 'Overview',
@@ -130,6 +133,10 @@ export async function firstRun(page: Page, t: Words): Promise<void> {
 	await page.getByLabel(t.instanceName, { exact: true }).fill(instanceName);
 	await page.getByRole('radio', { name: t.languageOption, exact: true }).check({ force: true });
 	await page.getByLabel(t.currency, { exact: true }).fill('eur');
+	await page.getByRole('button', { name: t.next, exact: true }).click();
+
+	await expect(page.getByRole('heading', { level: 1, name: t.mapTitle })).toBeVisible();
+	await checkPage(page);
 	await page.getByRole('button', { name: t.next, exact: true }).click();
 
 	await expect(page.getByRole('heading', { level: 1, name: t.totpTitle })).toBeVisible();

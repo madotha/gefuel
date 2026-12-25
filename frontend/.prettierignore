@@ -7,3 +7,5 @@ project.inlang/cache/
 # Generated from backend/openapi.json by ./dev openapi
 src/lib/api/schema.d.ts
 test-results/
+# Fonts and symbols of the map, as their makers publish them
+static/map/

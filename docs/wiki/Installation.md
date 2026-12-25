@@ -24,12 +24,13 @@ its own with HTTPS, see [Full setup](#full-setup).
 
 ## What is stored where
 
-Everything the install keeps is in three folders next to `compose.yaml`:
+Everything the install keeps is in four folders next to `compose.yaml`:
 
 | Folder | What | Back it up? |
 |---|---|---|
 | `postgres/` | The database | Through the dumps in `backup/` |
 | `secrets/` | `db_password` and `secret_key`, generated unless set in `.env` | **Yes, together with the dumps** |
+| `maps/` | Maps of countries, if an admin fetches [some](Map.md) | No, they can be fetched again |
 | `backup/` | Nightly dumps, if you start the [backup service](Backups.md) | Copy them to another machine |
 
 The folders belong to the containers' users; read them with `sudo`.
