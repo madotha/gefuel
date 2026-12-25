@@ -1,16 +1,16 @@
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, isDesktop, newDevice, test } from './fixtures.ts';
-import { countStrict, roomFor } from './limits.ts';
+import { checkPage, expect, isDesktop, newDevice, test } from './fixtures.ts';
+import { countStrict, roomFor, usedStrict } from './limits.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
 import {
+	ask,
 	dropSession,
 	expectHome,
-	firstRunToTotpStep,
+	freshInstance,
 	newPassword,
 	newUsername,
 	nextStep,
-	openFromMore,
-	skipVehicle
+	openFromMore
 } from './totp-flow.ts';
 
 /**
@@ -124,12 +124,13 @@ async function device(browser: Browser, who: Account, path = '/'): Promise<Page>
 
 /** The vehicle of these tests, also after a failed test. */
 async function openKombi(page: Page, who: Account, shared = 'Geteilt mit'): Promise<void> {
-	await become(page, who, '/vehicles');
-	if (!kombi) {
+	if (kombi) await become(page, who, `/vehicles/${kombi}`);
+	else {
+		await become(page, who, '/vehicles');
 		const all = (await call(page, 'GET', '/vehicles')).json as { id: string; name: string }[];
 		kombi = all.find((vehicle) => vehicle.name === 'Familienkombi')?.id ?? '';
+		await page.goto(`/vehicles/${kombi}`);
 	}
-	await page.goto(`/vehicles/${kombi}`);
 	await expect(pageTitle(page, 'Familienkombi')).toBeVisible();
 	await expect(page.getByRole('heading', { level: 2, name: shared })).toBeVisible();
 }
@@ -167,10 +168,7 @@ test('the two switches in the administration, in every combination', async ({
 	guard
 }) => {
 	test.setTimeout(240_000);
-	await firstRunToTotpStep(page);
-	await button(page, 'Überspringen').click();
-	await skipVehicle(page);
-	await expectHome(page);
+	await freshInstance(page);
 	admin.session = await page.context().cookies();
 	admin.id = (await call(page, 'GET', '/me')).json.id;
 
@@ -178,17 +176,14 @@ test('the two switches in the administration, in every combination', async ({
 	for (const who of [mia, jonas, lea, otherLea]) {
 		const { json } = await call(page, 'POST', '/invitations', { note: null });
 		const context = await newDevice(browser);
-		countStrict(context);
-		const elsewhere = await context.newPage();
-		await elsewhere.goto('/login');
-		const made = await call(elsewhere, 'POST', '/invitations/accept', {
+		usedStrict(1);
+		const { id } = await ask(context, '/invitations/accept', {
 			token: new URL(json.link).hash.slice(1),
 			username: who.username,
 			display_name: who.name,
 			password: who.password
 		});
-		expect(made.status).toBe(200);
-		who.id = made.json.id;
+		who.id = id;
 		who.session = await context.cookies();
 		await context.close();
 	}
@@ -213,7 +208,8 @@ test('the two switches in the administration, in every combination', async ({
 		await expect(owner.getByText('Noch mit niemandem geteilt.', { exact: false })).toHaveCount(
 			list || link ? 1 : 0
 		);
-		await checkPage(owner);
+		// With one way it has nothing that it does not have with both.
+		if (list === link) await checkPage(owner);
 	};
 
 	await openFromMore(page, 'Verwaltung');
@@ -371,7 +367,23 @@ test('from the list: the other person has the vehicle at once and logs a stop', 
 });
 
 test('a read-only member is offered nothing that writes', async ({ page }) => {
+	// A vehicle without any stop: its empty history does not ask for one.
+	await become(page, mia);
+	const empty = await call(page, 'POST', '/vehicles', { name: 'Leihwagen', fuel_type: 'petrol' });
+	const reads = { user_id: otherLea.id, role: 'read_only' };
+	expect((await call(page, 'POST', `/vehicles/${empty.json.id}/members`, reads)).status).toBe(201);
 	await become(page, otherLea);
+	const { default_vehicle_id } = (await call(page, 'GET', '/me')).json;
+	const show = async (id: string) =>
+		expect((await call(page, 'PATCH', '/me', { default_vehicle_id: id })).status).toBe(200);
+	await show(empty.json.id);
+	await page.goto('/history');
+	await expect(page.getByText(/Du kannst dieses Fahrzeug nur ansehen\.$/)).toBeVisible();
+	await expect(
+		page.getByRole('main').getByRole('link', { name: 'Tankstopp erfassen' })
+	).toHaveCount(0);
+	await show(default_vehicle_id);
+	await page.goto('/');
 	const add = page
 		.getByRole('navigation', { name: 'Hauptnavigation', exact: true })
 		.getByRole('link', { name: 'Tankstopp erfassen', exact: true });
@@ -395,6 +407,9 @@ test('a read-only member is offered nothing that writes', async ({ page }) => {
 		/^\s*Tankstopps als CSV exportieren/
 	]);
 	await checkPage(page);
+
+	await become(page, mia);
+	expect((await call(page, 'DELETE', `/vehicles/${empty.json.id}`)).status).toBe(204);
 });
 
 test('change a role, remove, leave and hand over, while the others have the app open', async ({
@@ -536,6 +551,7 @@ async function expectNoTrace(page: Page, token: string): Promise<void> {
 	expect(kept).not.toContain(token);
 }
 
+/** Who may use a link and when it is used up: sharing.rs. Its other refusals have the same page as the owner's here. */
 test('a link: made, copied, revoked, accepted by someone signed in, refused in words', async ({
 	page,
 	context,
@@ -544,7 +560,7 @@ test('a link: made, copied, revoked, accepted by someone signed in, refused in w
 }) => {
 	test.setTimeout(180_000);
 	guard.allowFailedLoad(/^\/api\/v1\/invitations\/(check|join)$/, /\/invitations$/);
-	await roomFor(9);
+	await roomFor(6);
 	if (browserName === 'chromium')
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await openKombi(page, mia);
@@ -602,30 +618,29 @@ test('a link: made, copied, revoked, accepted by someone signed in, refused in w
 	await expect(pageTitle(page, 'Familienkombi')).toBeVisible();
 	await expect(toast(page)).toContainText('„Familienkombi“ ist jetzt bei deinen Fahrzeugen.');
 	await expectPeople(page, ['Mia Example|Besitzer', 'Lea Muster (du)|Mitglied']);
-
-	// Used up: for someone else like any other dead link.
-	await become(page, otherLea);
-	await page.goto(`/invite${second.hash}`);
-	await expect(page.getByText('Diese Einladung gilt nicht (mehr)', { exact: false })).toBeVisible();
-	await checkPage(page);
-
-	// A link does not change a role: Lea has access already.
-	await openKombi(page, mia);
-	const third = await createLink(page, 'Nur lesen');
-	await become(page, lea);
-	await page.goto(`/invite${third.hash}`);
-	await button(page, 'Annehmen').click();
-	await expect(
-		page.getByText('Du hast schon Zugriff auf dieses Fahrzeug.', { exact: false })
-	).toBeVisible();
-	await checkPage(page);
-	await page.getByRole('link', { name: 'Zum Fahrzeug', exact: true }).click();
-	await expectPeople(page, ['Mia Example|Besitzer', 'Lea Muster (du)|Mitglied']);
 });
 
+test.describe('in English', { tag: '@one-size' }, () => {
+	test.use({ locale: 'en-GB' });
+
+	test('the same pages', async ({ page }) => {
+		await openKombi(page, mia, 'Shared with');
+		await expect(page.locator('.sharing > section .pill').first()).toHaveText('Owner');
+		await button(page, 'Add a person').click();
+		await expect(button(page, 'Choose a person')).toBeVisible();
+		await checkPage(page);
+		await page.keyboard.press('Escape');
+		await button(page, 'Create a link').click();
+		await button(sheet(page), 'Create a link').click();
+		await expect(sheetTitle(page, 'Link to share')).toBeVisible();
+		await checkPage(page);
+	});
+});
+
+// Last: by then the server allows enough limited requests again.
 test('a link opened signed out: password and code first, then accept', async ({ page }) => {
 	test.setTimeout(150_000);
-	await roomFor(8);
+	await roomFor(7);
 	// The second Lea signs in with two factors.
 	await become(page, otherLea);
 	const setup = await call(page, 'POST', '/me/totp/setup');
@@ -670,91 +685,4 @@ test('a link opened signed out: password and code first, then accept', async ({ 
 	// "Back" does not lead to the used link.
 	await page.goBack();
 	await expect(button(page, 'Annehmen')).toHaveCount(0);
-});
-
-test('200 people, small windows, very large text and the on-screen keyboard', async ({ page }) => {
-	test.setTimeout(120_000);
-	const size = (text: string) =>
-		page.evaluate((value) => (document.documentElement.style.fontSize = value), text);
-	// 200 accounts would take 20 minutes to make: the server's first page of them.
-	const everyone = Array.from({ length: 50 }, (_, i) => ({
-		user_id: `0190f5d4-0000-7000-8000-${String(i).padStart(12, '0')}`,
-		display_name: i === 7 ? 'Maximiliane-Alexandra Schlatter-von Hohenstein' : `Person ${i + 1}`,
-		username: null
-	}));
-	await page.route('**/member-candidates*', (route) =>
-		route.fulfill({ json: { users: everyone, more: true } })
-	);
-	const open: [string, () => Promise<void>][] = [
-		['add a person', () => button(page, 'Person hinzufügen').click()],
-		['create a link', () => button(page, 'Link erstellen').click()],
-		['a member', () => memberRow(page, 'Lea Muster').first().click()]
-	];
-	await openKombi(page, mia);
-	for (const [width, height, text] of [
-		[320, 568, '100%'],
-		[320, 568, '200%']
-	] as const) {
-		await page.setViewportSize({ width, height });
-		await size(text);
-		const at = `at ${width}x${height}, text ${text}`;
-		await expectNoOverflow(page, `the vehicle's page ${at}`);
-		await checkPage(page);
-		for (const [what, tap] of open) {
-			await tap();
-			await expect(sheet(page)).toBeVisible();
-			if (what === 'add a person') {
-				await expect(sheet(page).locator('.person')).toHaveCount(50);
-				await expect(
-					sheet(page).getByText('Die ersten 50 Personen.', { exact: false })
-				).toBeVisible();
-			}
-			// The sheet slides in from below the window.
-			await expect
-				.poll(async () => {
-					const box = await sheet(page).boundingBox();
-					return box === null ? null : Math.round(box.y + box.height);
-				})
-				.toBe(height);
-			await expectNoOverflow(page, `${what} ${at}`);
-			await checkPage(page);
-			await page.keyboard.press('Escape');
-			await expect(sheet(page)).toBeHidden();
-		}
-	}
-	await size('');
-
-	// The keyboard is open: the search, someone from the list and the button are all within reach above it.
-	await page.setViewportSize({ width: 390, height: 844 });
-	await button(page, 'Person hinzufügen').click();
-	await expect(sheet(page).locator('.person')).toHaveCount(50);
-	await page.evaluate(() => {
-		const visual = window.visualViewport as VisualViewport;
-		Object.defineProperty(visual, 'height', { configurable: true, get: () => 544 });
-		visual.dispatchEvent(new Event('resize'));
-	});
-	const inView = async (what: Locator) => {
-		const box = await what.boundingBox();
-		return box !== null && box.y >= 0 && box.y + box.height <= 544;
-	};
-	await expect.poll(() => inView(sheet(page).getByRole('searchbox'))).toBe(true);
-	await expect.poll(() => inView(sheet(page).locator('.person').first())).toBe(true);
-	await expect.poll(() => inView(button(page, 'Person wählen'))).toBe(true);
-});
-
-test.describe('in English', { tag: '@one-size' }, () => {
-	test.use({ locale: 'en-GB' });
-
-	test('the same pages', async ({ page }) => {
-		await openKombi(page, mia, 'Shared with');
-		await expect(page.locator('.sharing > section .pill').first()).toHaveText('Owner');
-		await button(page, 'Add a person').click();
-		await expect(button(page, 'Choose a person')).toBeVisible();
-		await checkPage(page);
-		await page.keyboard.press('Escape');
-		await button(page, 'Create a link').click();
-		await button(sheet(page), 'Create a link').click();
-		await expect(sheetTitle(page, 'Link to share')).toBeVisible();
-		await checkPage(page);
-	});
 });

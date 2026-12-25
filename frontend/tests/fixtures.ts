@@ -1,4 +1,3 @@
-import AxeBuilder from '@axe-core/playwright';
 import {
 	expect,
 	test as base,
@@ -7,6 +6,7 @@ import {
 	type BrowserContextOptions,
 	type Page
 } from '@playwright/test';
+import axe from 'axe-core';
 
 /**
  * Collects what must never happen in a test: a request to another origin, a CSP
@@ -231,26 +231,43 @@ const animationsDone = (page: Page) =>
 		Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
 	);
 
-/** axe on the current page: no serious or critical findings. */
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
+
+/** The findings on the page as it is now; null when axe is not in it yet. */
+const axeFindings = (page: Page) =>
+	page.evaluate(async (tags) => {
+		const inPage = (window as unknown as { axe?: typeof axe }).axe;
+		if (!inPage) return null;
+		const { violations } = await inPage.run(document, {
+			runOnly: { type: 'tag', values: tags },
+			resultTypes: ['violations']
+		});
+		return violations
+			.filter(({ impact }) => impact === 'serious' || impact === 'critical')
+			.map(({ id, impact, help, nodes }) => ({
+				rule: id,
+				impact,
+				help,
+				targets: nodes.map((node) => node.target.join(' '))
+			}));
+	}, AXE_TAGS);
+
+/**
+ * axe on the current page: no serious or critical findings. It runs in the page itself and is loaded once per document;
+ * the ready-made AxeBuilder opens a second page for every scan, which took longer than the scan.
+ */
 export async function expectAccessible(page: Page): Promise<void> {
 	// While something fades in, its colours are not the ones people read: wait until it stands.
 	// An animation that never ends would be a reason to look, so it runs into the test's timeout.
 	await animationsDone(page);
-	const results = await new AxeBuilder({ page })
-		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-		.analyze();
-	const serious = results.violations.filter(
-		(violation) => violation.impact === 'serious' || violation.impact === 'critical'
-	);
-	expect(
-		serious.map((violation) => ({
-			rule: violation.id,
-			impact: violation.impact,
-			help: violation.help,
-			targets: violation.nodes.map((node) => node.target.join(' '))
-		})),
-		`axe findings on ${page.url()}`
-	).toEqual([]);
+	// The app has no frames. One that comes would need axe as well.
+	expect(page.frames(), 'frames that axe would not look into').toHaveLength(1);
+	let found = await axeFindings(page);
+	if (found === null) {
+		await page.evaluate(axe.source);
+		found = await axeFindings(page);
+	}
+	expect(found, `axe findings on ${page.url()}`).toEqual([]);
 }
 
 /** Nothing is wider than the window. */

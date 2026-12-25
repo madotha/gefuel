@@ -29,6 +29,12 @@ export function countStrict(context: BrowserContext): void {
 	});
 }
 
+/** Counts requests that no page sends (freshInstance, signedIn). */
+export function usedStrict(count: number): void {
+	refill();
+	left -= count;
+}
+
 /** Waits until `count` more of them are allowed. */
 export async function roomFor(count: number): Promise<void> {
 	refill();

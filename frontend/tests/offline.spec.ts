@@ -2,7 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { swipe } from './finger.ts';
 import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import { newPassword, newUsername } from './flow.ts';
-import { expectHome, expectVehicle, firstRunToTotpStep, openMore } from './totp-flow.ts';
+import { expectHome, expectVehicle, freshInstance, openMore } from './totp-flow.ts';
 
 // The app has to start without a connection, too.
 test.use({ serviceWorkers: 'allow' });
@@ -102,10 +102,7 @@ async function log(page: Page, litres: string, price: string, km: string): Promi
 
 test('logged without a connection, it is synced exactly once', async ({ page, context, guard }) => {
 	guard.allowFailedLoad(/^\/api\/v1\//, /^\/_app\/version\.json$/);
-	await firstRunToTotpStep(page);
-	await button(page, 'Überspringen').click();
-	await button(page, 'Überspringen').click();
-	await expectHome(page);
+	await freshInstance(page);
 	const vehicle = { name: 'Kombi', fuel_type: 'petrol', currency: 'CHF' };
 	kombi = (await call(page, 'POST', '/vehicles', vehicle)).json.id;
 	const first = await call(page, 'POST', `/vehicles/${kombi}/fuel-stops`, stop(9, '1000'));

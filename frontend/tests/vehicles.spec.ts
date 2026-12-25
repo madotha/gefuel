@@ -13,7 +13,7 @@ import {
 	newUsername,
 	openFromMore,
 	openMore,
-	signIn
+	signedIn
 } from './totp-flow.ts';
 
 /**
@@ -58,6 +58,19 @@ const card = (page: Page) => page.getByRole('main').locator('.hero');
 const row = (page: Page, name: string) =>
 	page.getByRole('main').getByRole('link', { name: new RegExp(`^${name} `) });
 
+/** The driver's session goes on from test to test; after a failed one a new worker has to sign in. */
+let session: Awaited<ReturnType<ReturnType<Page['context']>['cookies']>> = [];
+async function asDriver(page: Page): Promise<void> {
+	if (session.length === 0) {
+		await signedIn(page, driver, driverPassword);
+		session = await page.context().cookies();
+		return;
+	}
+	await page.context().addCookies(session);
+	await page.goto('/');
+	await expectHome(page);
+}
+
 /** Calls the API as the signed-in user, as another device of theirs would. */
 async function call(page: Page, method: string, path: string, body?: unknown) {
 	return page.evaluate(
@@ -74,37 +87,6 @@ async function call(page: Page, method: string, path: string, body?: unknown) {
 		[method, path, body] as const
 	);
 }
-
-/** Small windows and very large text; the window and the text are as before afterwards. */
-async function inSmallWindows(
-	page: Page,
-	check: (width: number, text: string) => Promise<void>
-): Promise<void> {
-	// The windows are the same on every device: the large phone, with the browser of the small one, would only repeat them.
-	if (test.info().project.name === 'phone-large') return;
-	const before = page.viewportSize();
-	const size = (text: string) =>
-		page.evaluate((value) => {
-			document.documentElement.style.fontSize = value;
-		}, text);
-	for (const [width, height, text] of [
-		[320, 568, '100%'],
-		[375, 667, '200%'],
-		[320, 568, '200%']
-	] as const) {
-		await page.setViewportSize({ width, height });
-		await size(text);
-		await check(width, text);
-	}
-	if (before) await page.setViewportSize(before);
-	await size('');
-}
-
-const checkSmallWindows = (page: Page, what: string) =>
-	inSmallWindows(page, async (width, text) => {
-		await expectNoOverflow(page, `${what} at ${width}, text ${text}`);
-		await checkPage(page);
-	});
 
 async function openVehicles(page: Page): Promise<void> {
 	await openMore(page);
@@ -135,15 +117,18 @@ test('the wizard ends with the first vehicle, which is ready to use', async ({ p
 		const worker = await (await fetch('/service-worker.js')).text();
 		const files = [...new Set(worker.match(/_app\/immutable\/[\w./-]+\.(?:js|css)/g) ?? [])];
 		const found = worker.includes(wanted) ? ['/service-worker.js'] : [];
-		for (const file of [
+		const all = [
 			...files.map((name) => `/${name}`),
 			'/',
 			'/api/v1/instance',
 			'/api/v1/health',
 			'/api/v1/me'
-		]) {
-			if ((await (await fetch(file)).text()).includes(wanted)) found.push(file);
-		}
+		];
+		await Promise.all(
+			all.map(async (file) => {
+				if ((await (await fetch(file)).text()).includes(wanted)) found.push(file);
+			})
+		);
 		return { found, files: files.length };
 		// Also while a release is in preparation: without "-dev".
 	}, version.split('-')[0]);
@@ -267,7 +252,6 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 	await expect(otherFuel(page)).toHaveCount(0);
 	await chooseFuel(page, 'Anderer Treibstoff');
 	await expect(otherFuel(page)).toHaveValue(' E85 ');
-	await checkSmallWindows(page, 'form with another fuel');
 	await page.getByRole('switch', { name: 'Als Standardfahrzeug verwenden', exact: true }).check();
 	await checkPage(page);
 	await button(page, 'Fahrzeug hinzufügen').click();
@@ -294,7 +278,7 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 
 test('the owner edits a vehicle, also when it changed meanwhile', async ({ page, guard }) => {
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+$/);
-	await signIn(page, driver, driverPassword);
+	await asDriver(page);
 	await openVehicle(page, 'Kombi');
 	const path = new URL(page.url()).pathname;
 	await checkPage(page);
@@ -425,30 +409,11 @@ test('the owner edits a vehicle, also when it changed meanwhile', async ({ page,
 	await page.unroute('**/api/v1/vehicles/*');
 	await button(page, 'Abbrechen').click();
 	await expect(pageTitle(page, 'Kombi')).toBeVisible();
-
-	// Small windows and very large text, on the page and in the form.
-	await inSmallWindows(page, async (width, text) => {
-		await expectNoOverflow(page, `vehicle at ${width}, text ${text}`);
-		await button(page, 'Angaben bearbeiten').click();
-		await expectNoOverflow(page, `form at ${width}, text ${text}`);
-		await kindRow(page).click();
-		await expect(kinds(page)).toBeVisible();
-		await expectNoOverflow(page, `vehicle types at ${width}, text ${text}`);
-		await checkPage(page);
-		await kinds(page).getByRole('button', { name: 'Schließen', exact: true }).click();
-		await expect(kinds(page)).toHaveCount(0);
-		await button(page, 'Abbrechen').click();
-		await button(page, 'Fahrzeug löschen').click();
-		await expectNoOverflow(page, `dialog at ${width}, text ${text}`);
-		await checkPage(page);
-		await button(page, 'Schließen').click();
-		await expect(page.getByRole('dialog')).toHaveCount(0);
-	});
 });
 
 test('plates: add, change, order, remove, at most ten', async ({ page, guard }) => {
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/plates(\/[\w-]+)?$/);
-	await signIn(page, driver, driverPassword);
+	await asDriver(page);
 	await openVehicle(page, 'Kombi');
 	const path = new URL(page.url()).pathname;
 	await expect(page.getByText('Kein Kennzeichen', { exact: true })).toBeVisible();
@@ -534,7 +499,7 @@ test('settings for new vehicles, choosing the default vehicle, deleting it', asy
 	guard
 }) => {
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+$/);
-	await signIn(page, driver, driverPassword);
+	await asDriver(page);
 
 	// Settings: the currency of new vehicles. With one vehicle there is no default to choose.
 	await openDefaults(page);
@@ -622,7 +587,7 @@ test('settings for new vehicles, choosing the default vehicle, deleting it', asy
 });
 
 test('the vehicle types: a sheet of pictures, by touch and with the keyboard', async ({ page }) => {
-	await signIn(page, driver, driverPassword);
+	await asDriver(page);
 	await page.goto('/vehicles/new');
 	await expect(kindRow(page)).toHaveAccessibleName('Fahrzeugart Auto');
 	await expect(kindRow(page)).toHaveAttribute('aria-haspopup', 'dialog');
@@ -726,45 +691,13 @@ test('the vehicle types: a sheet of pictures, by touch and with the keyboard', a
 	expect(stays).toBe(true);
 	await page.keyboard.press('Escape');
 	await expect(kinds(page)).toHaveCount(0);
-
-	// Low windows: it scrolls inside the sheet, and the chosen tile is in view.
-	await chooseKind(page, 'Andere');
-	const before = page.viewportSize();
-	for (const [width, height, text] of [
-		[320, 568, '100%'],
-		[375, 667, '100%'],
-		[375, 667, '200%'],
-		[320, 568, '200%']
-	] as const) {
-		const what = `at ${width}x${height}, text ${text}`;
-		await page.setViewportSize({ width, height });
-		await page.evaluate((size) => {
-			document.documentElement.style.fontSize = size;
-		}, text);
-		await kindRow(page).click();
-		await expect(kind(page, 'Andere'), what).toBeInViewport();
-		const box = await kinds(page).boundingBox();
-		expect(box?.height, what).toBeLessThanOrEqual(height * 0.88 + 1);
-		await expectNoOverflow(page, what);
-		// No name is wider than its tile.
-		const cut = await all.evaluateAll((tiles) =>
-			tiles
-				.filter((tile) => tile.scrollWidth > tile.clientWidth)
-				.map((tile) => tile.textContent?.trim())
-		);
-		expect(cut, what).toEqual([]);
-		await checkPage(page);
-		await kind(page, 'Andere').click();
-		await expect(kinds(page)).toHaveCount(0);
-	}
-	if (before) await page.setViewportSize(before);
 });
 
 test('the plate badge: one, several, none and a long one, in the list, the sheet and on the page', async ({
 	page
 }) => {
 	await phoneLayout(page);
-	await signIn(page, driver, driverPassword);
+	await asDriver(page);
 	const long = 'WOB-LT 1234 H 04-10X';
 	for (const [name, type, plates] of [
 		['Familienkombi', 'estate', ['ZH 123 456', 'ZH 7', 'ZH 8']],
@@ -829,28 +762,13 @@ test('the plate badge: one, several, none and a long one, in the list, the sheet
 	await checkPage(page);
 	await openVehicle(page, 'Stadtroller');
 	await expect(page.locator('.hero')).toHaveText('Benzin · dein Fahrzeug');
-	await openVehicle(page, 'Oldtimer');
-
-	// Small windows and very large text: a long plate is cut where it only names the vehicle, never in its own section.
-	await inSmallWindows(page, async (width, text) => {
-		await expectNoOverflow(page, `vehicle with a long plate at ${width}, text ${text}`);
-		expect(await cut(page.getByRole('list').filter({ hasText: long }), long)).toBe(false);
-		await checkPage(page);
-	});
-	await openVehicles(page);
-	await inSmallWindows(page, async (width, text) => {
-		await expectNoOverflow(page, `list with plates at ${width}, text ${text}`);
-		if (text === '200%') expect(await cut(row(page, 'Oldtimer'), long)).toBe(true);
-		await expect(row(page, 'Familienkombi').getByText('+2', { exact: true })).toBeVisible();
-		await checkPage(page);
-	});
 });
 
 test('members and read-only members see a shared vehicle without the owner’s controls', async ({
 	page
 }) => {
 	// The driver shares a vehicle with the admin, who has none of the rights that come with it by being an admin.
-	await signIn(page, driver, driverPassword);
+	await asDriver(page);
 	for (const vehicle of (await call(page, 'GET', '/vehicles')).json) {
 		expect((await call(page, 'DELETE', `/vehicles/${vehicle.id}`)).status).toBe(204);
 	}
@@ -865,7 +783,7 @@ test('members and read-only members see a shared vehicle without the owner’s c
 	expect(shared.status).toBe(201);
 	const sessions = { driver: await page.context().cookies() };
 	await dropSession(page);
-	await signIn(page, newUsername, newPassword);
+	await signedIn(page, newUsername, newPassword);
 	const token = new URL(shared.json.link).hash.slice(1);
 	expect((await call(page, 'POST', '/invitations/join', { token })).status).toBe(200);
 	const { json: reader } = await call(page, 'GET', '/me');

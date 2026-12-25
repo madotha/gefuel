@@ -1,11 +1,11 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
+import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import { countGeneral, sessionFresh, sessionTight } from './limits.ts';
 import {
 	addForm,
 	expectHome,
 	expectVehicle,
-	firstRunToTotpStep,
+	freshInstance,
 	newPassword,
 	signIn,
 	signOut,
@@ -149,10 +149,7 @@ async function atThePump(
 
 test('at the pump: at most four taps besides typing', async ({ page }) => {
 	countGeneral(page.context());
-	await firstRunToTotpStep(page);
-	await button(page, 'Überspringen').click();
-	await button(page, 'Überspringen').click();
-	await expectHome(page);
+	await freshInstance(page);
 	const add = async (name: string, more = {}) =>
 		(
 			await call(page, 'POST', '/vehicles', {
@@ -216,6 +213,8 @@ test('at the pump: at most four taps besides typing', async ({ page }) => {
 test('values are calculated live; per litre, coupon and the message with the consumption', async ({
 	page
 }) => {
+	// The time that the message stays is wound forward below.
+	await page.clock.install();
 	await start(page, '/add');
 	await expect(footer(page)).toContainText('Preis pro Liter');
 	await expect(footer(page)).toContainText('–');
@@ -267,7 +266,7 @@ test('values are calculated live; per litre, coupon and the message with the con
 		shown.x + shown.width <= plus.x;
 	expect(apart).toBe(true);
 	await message(page).getByRole('button', { name: 'Schließen' }).focus();
-	await page.waitForTimeout(6500);
+	await page.clock.fastForward(6500);
 	await expect(message(page).locator('.toast')).toBeVisible();
 	await message(page).getByRole('button', { name: 'Schließen' }).click();
 	await expect(message(page).locator('.toast')).toHaveCount(0);
@@ -521,45 +520,8 @@ test('the draft: after a reload, for another vehicle, discarded, and gone after 
 	session = await page.context().cookies();
 });
 
-test('the keyboard, small windows and very large text', async ({ page, browserName }) => {
+test('what is typed stays in view above the on-screen keyboard', async ({ page }) => {
 	await start(page, '/add');
-	for (const [width, height, size] of [
-		[320, 568, '100%'],
-		[375, 667, '100%'],
-		[390, 844, '200%'],
-		[320, 568, '200%']
-	] as const) {
-		const what = `${width}x${height}, text ${size}`;
-		await page.setViewportSize({ width, height });
-		await openForm(page);
-		await page.evaluate((text) => {
-			document.documentElement.style.fontSize = text;
-		}, size);
-		await fill(page, '42.2', '78.45', '50700', 1);
-		if (!(await page.locator('details').evaluate((d: HTMLDetailsElement) => d.open)))
-			await more(page);
-		await expectNoOverflow(page, what);
-		await checkPage(page);
-		// Which vehicle it is stays in view, also at the end of the form.
-		await field(page, 'Notiz').scrollIntoViewIfNeeded();
-		const pill = addForm(page).getByRole('button', {
-			name: 'Kombi: Fahrzeug wechseln',
-			exact: true
-		});
-		await expect(pill).toBeInViewport({ ratio: 1 });
-		const cut = await pill.locator('span').evaluate((name) => name.scrollWidth - name.clientWidth);
-		// Firefox sets this name a little wider: at the most extreme size its last letter gives way to the dots.
-		expect(cut, `the vehicle's name at ${what}`).toBeLessThanOrEqual(
-			browserName === 'firefox' ? 4 : 1
-		);
-		// With very large text on the smallest phone the footer stands at the end of the form.
-		if (width === 320 && size === '200%') await save(page).scrollIntoViewIfNeeded();
-		await expect(save(page)).toBeInViewport({ ratio: 1 });
-		await button(page, 'Abbrechen').click();
-		await button(page, 'Verwerfen').click();
-		await expectHome(page);
-	}
-
 	// No browser under test has an on-screen keyboard: the visible part of the window is made smaller by hand.
 	await page.setViewportSize({ width: 375, height: 667 });
 	await openForm(page);

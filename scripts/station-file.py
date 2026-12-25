@@ -129,7 +129,9 @@ def country(extract, code, folder, stations, places):
     pbf = f"{saved or folder}/{extract}.osm.pbf"
     if not saved:
         parent = "africa" if extract == "canary-islands" else "europe"
-        run("curl", "--fail", "--silent", "--show-error", "--location", "--retry", "5",
+        # The source refuses a connection now and then: tried again for about four minutes, with longer and longer pauses.
+        run("curl", "--fail", "--silent", "--show-error", "--location", "--connect-timeout", "30",
+            "--retry", "8", "--retry-all-errors",
             "--user-agent", "gefuel-stations", "--output", pbf, f"{SOURCE}/{parent}/{extract}-latest.osm.pbf")
     date = run("osmium", "fileinfo", "-g", "header.option.osmosis_replication_timestamp", pbf).strip()[:10]
     if len(date) != 10:

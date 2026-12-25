@@ -1,14 +1,6 @@
 import type { Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
-import {
-	dropSession,
-	expectHome,
-	firstRunToTotpStep,
-	newPassword,
-	newUsername,
-	signIn,
-	skipVehicle
-} from './totp-flow.ts';
+import { checkPage, expect, isDesktop, test } from './fixtures.ts';
+import { freshInstance, newPassword, newUsername, signedIn } from './totp-flow.ts';
 
 /**
  * The history and the page of a fuel stop. The tests run in this order on one fresh database (./dev e2e recreates it
@@ -117,10 +109,7 @@ test('history by month: states, paging with the totals of the server, scroll pos
 }) => {
 	test.setTimeout(150_000);
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
-	await firstRunToTotpStep(page);
-	await button(page, 'Überspringen').click();
-	await skipVehicle(page);
-	await expectHome(page);
+	await freshInstance(page);
 
 	await tab(page, 'Verlauf').click();
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Fahrzeug' })).toBeVisible();
@@ -223,7 +212,7 @@ test('a stop with everything set, in another currency; links to stops of other v
 	guard
 }) => {
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
-	await signIn(page, newUsername, newPassword);
+	await signedIn(page, newUsername, newPassword);
 	const vehicle = await useNewVehicle(page, 'Motorrad');
 	await log(page, vehicle, '2025-03-01', 1000, '10');
 	const id = await log(page, vehicle, '2025-03-08', 1300, '12.5', {
@@ -347,10 +336,16 @@ async function openEdit(page: Page, stop: string): Promise<void> {
 	await button(page, 'Bearbeiten').click();
 	await expect(pageTitle(page, 'Tankstopp bearbeiten')).toBeVisible();
 }
+/** It lies over the buttons at the bottom of the next page for as long as it is shown. */
+async function closeMessage(page: Page): Promise<void> {
+	await message(page).getByRole('button', { name: 'Schließen', exact: true }).click();
+	await expect(message(page).locator('.toast')).toHaveCount(0);
+}
 /** Back on the stop's page after saving. */
 async function expectSaved(page: Page): Promise<void> {
 	await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
 	await expect(message(page)).toContainText('Gespeichert');
+	await closeMessage(page);
 }
 /** The pills of the active vehicle's history, once they are as expected. */
 async function expectPills(page: Page, expected: string[]): Promise<void> {
@@ -358,31 +353,16 @@ async function expectPills(page: Page, expected: string[]): Promise<void> {
 	await expect.poll(() => pills(page)).toEqual(expected);
 }
 
-test('editing changes the consumption of the stops around it (C4 to C7)', async ({
+test('editing changes the consumption of the stops around it (C5 and C6)', async ({
 	page,
 	guard
 }) => {
-	test.setTimeout(150_000);
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
-	await signIn(page, newUsername, newPassword);
+	await signedIn(page, newUsername, newPassword);
 	const first = 'Erste Volltankung';
 
-	// C4: a full stop is flagged; the stretch that ends there has no value, the next one starts clean.
-	const c4 = await useNewVehicle(page, 'C4');
-	await log(page, c4, '2025-01-01', 10_000, '30');
-	const flagged = await log(page, c4, '2025-01-10', 11_500, '40');
-	await log(page, c4, '2025-01-20', 12_000, '35');
-	await expectPills(page, ['7.0 L/100 km', '2.7 L/100 km', first]);
-	await openEdit(page, flagged);
-	await checkPage(page);
-	await more(page);
-	await toggle(page, 'Davor fehlt ein Tankstopp');
-	await save(page);
-	await expectSaved(page);
-	await expect(page.getByText(/^Vor diesem Stopp fehlt ein Tankstopp/)).toBeVisible();
-	await expect(cell(page, 'Tankstopp davor')).toContainText('Nicht erfasst');
-	await expectPills(page, ['7.0 L/100 km', 'Stopp davor fehlt', first]);
-
+	// What each of them does to the consumption is tested in fuel_stops.rs, with every row of the table (C1 to C17); here is
+	// that the form sends it and that the pages show it.
 	// C5: a partial fill is flagged; the full stop after it cannot be measured.
 	const c5 = await useNewVehicle(page, 'C5');
 	await log(page, c5, '2025-01-01', 10_000, '30');
@@ -390,11 +370,13 @@ test('editing changes the consumption of the stops around it (C4 to C7)', async 
 	const after = await log(page, c5, '2025-01-20', 11_400, '30');
 	await log(page, c5, '2025-01-30', 11_900, '35');
 	await openEdit(page, partial);
+	await checkPage(page);
 	await toggle(page, 'Voll getankt');
 	await more(page);
 	await toggle(page, 'Davor fehlt ein Tankstopp');
 	await save(page);
 	await expectSaved(page);
+	await expect(cell(page, 'Tankstopp davor')).toContainText('Nicht erfasst');
 	await expectPills(page, ['7.0 L/100 km', 'Nicht messbar', 'Teilfüllung', first]);
 	await page.goto(`/history/${after}`);
 	await expect(page.getByText(/^Seit dem letzten vollen Tank fehlt ein Tankstopp/)).toBeVisible();
@@ -413,21 +395,6 @@ test('editing changes the consumption of the stops around it (C4 to C7)', async 
 	await expectSaved(page);
 	await expect(cell(page, 'Kilometerstand')).toContainText('Unbekannt');
 	await expectPills(page, ['7.0 L/100 km', '8.5 L/100 km', 'km-Stand unbekannt', first]);
-
-	// C7: unknown as the first and as the last stop.
-	const c7 = await useNewVehicle(page, 'C7');
-	const oldest = await log(page, c7, '2025-01-01', 9_000, '30');
-	await log(page, c7, '2025-01-10', 10_000, '40');
-	await log(page, c7, '2025-01-20', 10_500, '35');
-	const newest = await log(page, c7, '2025-01-30', 11_000, '35');
-	for (const stop of [oldest, newest]) {
-		await openEdit(page, stop);
-		await more(page);
-		await toggle(page, 'Kilometerstand unbekannt');
-		await save(page);
-		await expectSaved(page);
-	}
-	await expectPills(page, ['km-Stand unbekannt', '7.0 L/100 km', first, 'km-Stand unbekannt']);
 });
 
 test('the form of a stored stop: nothing gets lost, conflicts, leaving, location', async ({
@@ -437,7 +404,7 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 }) => {
 	test.setTimeout(180_000);
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
-	await signIn(page, newUsername, newPassword);
+	await signedIn(page, newUsername, newPassword);
 	const vehicle = await useNewVehicle(page, 'Kleinwagen');
 	await log(page, vehicle, '2025-04-01', 1000, '30');
 	const id = await log(page, vehicle, '2025-04-10', 1500, '35', {
@@ -474,6 +441,14 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 	await field(page, 'Notiz').fill('Andere Notiz');
 	await save(page);
 	expect((await sent).postDataJSON()).not.toHaveProperty('fx_rate');
+	// Something forgotten: back in the form, "Saved" stands above its footer and not on the save button.
+	await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
+	await button(page, 'Bearbeiten').click();
+	await expect(pageTitle(page, 'Tankstopp bearbeiten')).toBeVisible();
+	await expect(message(page)).toContainText('Gespeichert');
+	await page.locator('.footer button[type=submit]').click({ trial: true, timeout: 2000 });
+	await expect(message(page)).toContainText('Gespeichert');
+	await button(page, 'Abbrechen').click();
 	await expectSaved(page);
 	const saved = await stored();
 	expect(saved).toEqual({
@@ -501,12 +476,13 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 		expect(
 			await page.locator('.footer').evaluate((bar) => getComputedStyle(bar).backgroundImage)
 		).toContain('linear-gradient');
-		await checkPage(page);
 		await question(page).getByRole('button', { name: 'Weiter bearbeiten', exact: true }).click();
 		await expect(question(page)).toBeHidden();
 		await expect(field(page, 'Liter')).toHaveValue('36');
 	}
 	await button(page, 'Abbrechen').click();
+	await expect(question(page)).toBeVisible();
+	await checkPage(page);
 	await question(page).getByRole('button', { name: 'Verwerfen', exact: true }).click();
 	await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
 	await expect(cell(page, 'Liter').filter({ hasText: '35.00 L' })).toHaveCount(1);
@@ -640,41 +616,6 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 	await expectSaved(page);
 	expect(await stored()).toMatchObject({ station_lat: null, station_lon: null });
 
-	// Small windows and very large text: list, page, form and question.
-	const before2 = page.viewportSize();
-	for (const [width, height, text] of [
-		[320, 568, '100%'],
-		[375, 667, '200%'],
-		[320, 568, '200%']
-	] as const) {
-		await page.setViewportSize({ width, height });
-		const size = () =>
-			page.evaluate((value) => {
-				document.documentElement.style.fontSize = value;
-			}, text);
-		const what = `at ${width}, text ${text}`;
-		await page.goto('/history');
-		await expect(rows(page)).toHaveCount(3);
-		await size();
-		await expectNoOverflow(page, `history ${what}`);
-		await checkPage(page);
-		await rows(page).nth(1).click();
-		await expect(cell(page, 'Tankstelle')).toBeVisible();
-		await expectNoOverflow(page, `stop ${what}`);
-		await checkPage(page);
-		await button(page, 'Bearbeiten').click();
-		await expect(place).toBeVisible();
-		await expectNoOverflow(page, `form ${what}`);
-		await checkPage(page);
-		await field(page, 'Notiz').fill('Neu');
-		await button(page, 'Abbrechen').click();
-		await expect(question(page)).toBeVisible();
-		await expectNoOverflow(page, `question ${what}`);
-		await question(page).getByRole('button', { name: 'Verwerfen', exact: true }).click();
-		await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
-	}
-	if (before2) await page.setViewportSize(before2);
-
 	// Deleted elsewhere while the form is open.
 	await page.goto(`/history/${id}`);
 	await button(page, 'Bearbeiten').click();
@@ -686,10 +627,10 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 	).toBeVisible();
 });
 
-test('deleting with undo, a refused undo, and read-only members', async ({ page, guard }) => {
+test('deleting with undo, a refused undo, and the pages in English', async ({ page, guard }) => {
 	test.setTimeout(150_000);
 	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
-	await signIn(page, newUsername, newPassword);
+	await signedIn(page, newUsername, newPassword);
 	const vehicle = await useNewVehicle(page, 'Lieferwagen');
 	await log(page, vehicle, '2025-05-01', 10_000, '30');
 	const id = await log(page, vehicle, '2025-05-10', 10_500, '35');
@@ -707,6 +648,7 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await expect(rows(page)).toHaveCount(2);
 	await undo.click();
 	await expect.poll(() => pills(page)).toEqual(whole);
+	await closeMessage(page);
 
 	// Between two full tanks its litres would be missing: asked first, and nothing happens on "Cancel" and "Back".
 	await rows(page).nth(1).click();
@@ -746,6 +688,7 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	// Undo brings back the stop and takes the mark away.
 	await undo.click();
 	await expect.poll(() => pills(page)).toEqual(whole);
+	await closeMessage(page);
 
 	// Entered twice: just deleted. The history, with the totals and the consumption without it, and the way back.
 	await rows(page).nth(1).click();
@@ -764,6 +707,7 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await expect.poll(() => pills(page)).toEqual(whole);
 
 	// The message goes after its time; one tap on the back gesture leads to the tab before, not to the deleted stop.
+	await page.clock.install();
 	await page.goto(`/history/${id}`);
 	await button(page, 'Löschen').click();
 	await answer('Nein, nur löschen');
@@ -771,9 +715,11 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await expect(undo).toBeVisible();
 	// The message waits while the mouse is on it, and it opens where the button was.
 	await page.mouse.move(1, 1);
-	await page.waitForTimeout(8000);
+	await page.clock.fastForward(6000);
 	await expect(undo).toBeVisible();
-	await expect(undo).toBeHidden({ timeout: 5000 });
+	// The page's clock goes on by itself: a longer wait here would hide a message that stays too long.
+	await page.clock.fastForward(4500);
+	await expect(undo).toBeHidden({ timeout: 2000 });
 	expect((await call(page, 'POST', `/vehicles/${vehicle}/fuel-stops/${id}/restore`)).status).toBe(
 		200
 	);
@@ -801,47 +747,7 @@ test('deleting with undo, a refused undo, and read-only members', async ({ page,
 	await page.unroute('**/fuel-stops/*');
 	await button(page, 'Löschen').click();
 	await expect(rows(page)).toHaveCount(2);
-
-	// Read-only: the same pages without anything to change, for someone the vehicle is shared with.
-	const borrowed = await call(page, 'POST', '/vehicles', {
-		name: 'Leihwagen',
-		fuel_type: 'petrol'
-	});
-	expect(borrowed.status).toBe(201);
-	const tokenOf = async (path: string, body: object) =>
-		new URL((await call(page, 'POST', path, body)).json.link).hash.slice(1);
-	const account = await tokenOf('/invitations', { note: null });
-	const links = [
-		await tokenOf(`/vehicles/${vehicle}/invitations`, { role: 'read_only' }),
-		await tokenOf(`/vehicles/${borrowed.json.id}/invitations`, { role: 'read_only' })
-	];
-	const owner = await page.context().cookies();
-	await dropSession(page);
-	await page.goto('/login');
-	await expect(pageTitle(page, 'Anmelden')).toBeVisible();
-	const reader = { username: 'reader', password: 'a long sentence for the reader' };
-	expect(
-		(await call(page, 'POST', '/invitations/accept', { token: account, ...reader })).status
-	).toBe(200);
-	for (const token of links) {
-		expect((await call(page, 'POST', '/invitations/join', { token })).status).toBe(200);
-	}
-	await useVehicle(page, vehicle);
-	await page.goto('/history');
-	await expect(rows(page)).toHaveCount(2);
-	await expect(tab(page, 'Tankstopp erfassen')).toHaveAttribute('aria-disabled', 'true');
-	await rows(page).first().click();
-	await expect(page.getByText('Du kannst dieses Fahrzeug nur ansehen.')).toBeVisible();
-	await expect(button(page, 'Bearbeiten')).toHaveCount(0);
-	await expect(button(page, 'Löschen')).toHaveCount(0);
-	await checkPage(page);
-	await useVehicle(page, borrowed.json.id);
-	await page.goto('/history');
-	await expect(page.getByText(/Du kannst dieses Fahrzeug nur ansehen\.$/)).toBeVisible();
-	await expect(
-		page.getByRole('main').getByRole('link', { name: 'Tankstopp erfassen' })
-	).toHaveCount(0);
-	await page.context().addCookies(owner);
+	await closeMessage(page);
 
 	// In English.
 	await useVehicle(page, vehicle);

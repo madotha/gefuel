@@ -131,6 +131,9 @@ describe('consumption or the reason why there is none', () => {
 			expect(stopStatus(stop(over))).toEqual({ kind: 'partial', text });
 			expect(noConsumption(stop(over))?.text).not.toBe('');
 		}
+		const why = (over: Partial<FuelStop>) => noConsumption(stop({ consumption: without, ...over }));
+		expect(why({ missed_previous: true })?.text).toMatch(/^Vor diesem Stopp fehlt ein Tankstopp/);
+		expect(why({})?.text).toMatch(/^Seit dem letzten vollen Tank fehlt ein Tankstopp/);
 		const known = stop({ consumption: { state: 'known', l_per_100km: '7.00' } });
 		expect(noConsumption(known)).toBeNull();
 		expect(stopStatus(known).kind).toBe('value');

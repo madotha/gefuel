@@ -44,7 +44,8 @@ export default defineConfig({
 		{
 			name: 'phone-large',
 			use: { ...devices['iPhone 15 Pro Max'], ...density },
-			testIgnore: wide,
+			// The windows of small-windows are the same on every phone: phone-small has them.
+			testIgnore: [...wide, 'small-windows.spec.ts'],
 			grepInvert: notHere
 		},
 		{

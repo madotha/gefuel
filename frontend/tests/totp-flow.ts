@@ -1,7 +1,8 @@
 import { checkPage, expect, initialPassword, isDesktop } from './fixtures.ts';
 import { newPassword, newUsername } from './flow.ts';
 import { codeAt, nowStep, secretOf } from './otp.ts';
-import type { Page } from '@playwright/test';
+import { test, type BrowserContext, type Page } from '@playwright/test';
+import { usedStrict } from './limits.ts';
 
 /**
  * Steps shared by the TOTP browser tests. Each test file runs on a fresh database, and the
@@ -19,6 +20,46 @@ export async function answerTo(page: Page, path: string, button: string): Promis
 		page.getByRole('button', { name: button, exact: true }).click()
 	]);
 	return response.status();
+}
+
+/**
+ * Asks the API with the session of this browser, without a page. For what a test needs but does not look at; the pages for it
+ * (sign-in, first run) have tests of their own.
+ */
+export async function ask(context: BrowserContext, path: string, data?: object, method = 'POST') {
+	const { baseURL = 'http://localhost:8080' } = test.info().project.use;
+	const answer = await context.request.fetch(`${baseURL}/api/v1${path}`, {
+		method,
+		data,
+		// The server refuses changes from elsewhere (csrf.rs); a page sends this by itself.
+		headers: { origin: new URL(baseURL).origin }
+	});
+	expect(answer.ok(), `${method} ${path}: ${answer.status()} ${await answer.text()}`).toBe(true);
+	return answer.status() === 204 ? null : answer.json();
+}
+
+/** The first run on a fresh database, without its pages: the admin is signed in, at home and has no vehicle (2 strict). */
+export async function freshInstance(page: Page): Promise<void> {
+	usedStrict(2);
+	await ask(page.context(), '/auth/login', { username: 'admin', password: initialPassword() });
+	await ask(page.context(), '/me/password', {
+		current_password: initialPassword(),
+		new_password: newPassword,
+		new_username: newUsername
+	});
+	const settings = { instance_name: 'Gefuel', default_language: 'de', default_currency: 'CHF' };
+	await ask(page.context(), '/admin/instance', { ...settings, map_picture: 'none' }, 'PUT');
+	await ask(page.context(), '/admin/setup/complete');
+	await page.goto('/');
+	await expectHome(page);
+}
+
+/** Signed in and at home, without the page for it (1 strict request). */
+export async function signedIn(page: Page, username: string, password: string): Promise<void> {
+	usedStrict(1);
+	await ask(page.context(), '/auth/login', { username, password });
+	await page.goto('/');
+	await expectHome(page);
 }
 
 /** First run on a fresh database up to the wizard's TOTP step (2 rate-limited requests). */

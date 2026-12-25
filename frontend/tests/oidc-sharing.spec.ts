@@ -72,7 +72,7 @@ test('the choice survives the step-up at the provider, and a link the sign-in th
 		/^\/api\/v1\/admin\/instance$/
 	);
 	const confirm = async (who = 'e2e-admin') => {
-		await roomFor(3);
+		await roomFor(1);
 		await button(page, 'Mit Test-ID bestätigen').click();
 		await atProvider(page, who);
 	};
@@ -161,7 +161,8 @@ test('the choice survives the step-up at the provider, and a link the sign-in th
 
 	// Alex opens it signed out and signs in at the provider: the invitation is there afterwards.
 	await signOut(alex);
-	await roomFor(6);
+	// Checked twice, the sign-in, and accepted.
+	await roomFor(4);
 	const seen: string[] = [];
 	alex.on('request', (request) =>
 		seen.push(`${request.url()} ${request.headers().referer ?? ''} ${request.postData() ?? ''}`)

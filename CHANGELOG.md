@@ -8,7 +8,7 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
-## [Unreleased]
+## [0.8.0] - 2026-12-25
 
 ### Added
 
@@ -26,6 +26,10 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 - The app's files are sent compressed, also without a reverse proxy that does it.
 - `compose.yaml` has a new folder `maps/` for the own maps, and the nightly dump leaves out the public data of the stations. Take over the new
   `compose.yaml` when you update; without it own maps cannot be kept.
+
+### Fixed
+
+- On the phone the message "Saved" no longer covers the save button when you edit a fuel stop again right away.
 
 ## [0.7.3] - 2026-12-25
 

@@ -6,7 +6,8 @@
 #              Keep the jobs about as long as each other: every run prints the time per file.
 #   always on  sizes on which the short check (./dev ci) runs it whatever changed: the core.
 #              A dash: only when a line below selects it, or in the full check. A star: the same, and then it runs on
-#              this size instead of phone-small (tests of the desktop's layout).
+#              this size instead of phone-small (tests of the desktop's layout). The word full: only the full check, and
+#              a change of the file itself. For layout alone, never for sign-in, access rights, data loss or updates.
 test about          browser-1  -
 test admin          browser-2  -
 test add-stop       browser-2  -
@@ -33,6 +34,7 @@ test prices         browser-2  -
 test pwa            browser-3  phone-small desktop
 test sharing        browser-2  phone-small
 test shell          browser-1  -
+test small-windows  browser-3  full
 test stations       browser-3  -
 test stats          browser-1  -
 test stop-fields    browser-2  -

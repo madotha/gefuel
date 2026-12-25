@@ -1346,7 +1346,7 @@ Routes below `/vehicles/{vehicle_id}`; for the owner only unless noted:
 | Offline store | `idb` | 8.0.4 | Thin, typed IndexedDB wrapper (ISC, no dependencies of its own) |
 | Icons | Own inline SVG line icons (`src/lib/ui/icons.ts`, drawn by `Icon.svelte`) | - | About twenty icons: no dependency, no icon font, no CDN |
 | QR code of a sharing link | `uqr` (MIT) | 0.1.3 | Encodes in the browser; small, no dependencies. Bundled, so it stands in `dependencies` like `idb`, which `./dev audit` checks |
-| Tests | Vitest, Playwright, `@axe-core/playwright`, `fake-indexeddb` | 5.1, 1.66.1, 4.14, 6.2.9 | |
+| Tests | Vitest, Playwright, `axe-core`, `fake-indexeddb` | 5.1, 1.66.1, 4.14, 6.2.9 | |
 
 - SvelteKit 3 specifics (found in step 5): there is no `svelte.config.js`; the adapter is passed to
   `sveltekit({ adapter })` in `vite.config.ts`. `$lib` is gone; `package.json` maps `#lib/*` to `src/lib/*`.
@@ -1898,7 +1898,11 @@ violation, any console error or uncaught exception; axe on every visited page (s
 check for all visible interactive elements. Known exception: SvelteKit's `#svelte-announcer` sets an inline style
 attribute that the CSP blocks (app.css repeats its rules); the guard tolerates exactly that violation until the CSP allows
 the style by hash. Traces and screenshots of failures go to `frontend/test-results/` (git-ignored). The wizard and login
-tests run in German and, once, in English. Tests that only read the English texts carry the tag `@one-size` and run on
+tests run in German and, once, in English. axe runs inside the page under test, loaded once per document (the ready-made
+builder opens a second page for every scan, which took longer than the scan). Tests that are not about the first run or the
+sign-in page get there through the API (`freshInstance`, `signedIn` in `tests/totp-flow.ts`). Time that a message or a
+timer needs is wound forward with Playwright's clock, not waited for. A message lies over the buttons at the bottom of a phone:
+a test that goes on there closes it first, or the tap waits until the message is gone. Tests that only read the English texts carry the tag `@one-size` and run on
 `phone-small` only.
 
 The glass blur (`backdrop-filter`) is switched off in the browser tests by a style sheet that a script makes, which the
@@ -1930,6 +1934,9 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
   and the wait for the build lock do not count. The time alone never fails it (changed 2026-12-23). *Why: a run that passed proves
   what it should, however busy the machine was; running it again proves nothing more. A warning that comes back is a reason
   to move tests.*
+- A file marked `full` in the table runs only in the full check, and when the file itself changed: `small-windows`, the
+  layout of the forms, lists and sheets in small windows and with very large text. Only for layout, never for sign-in,
+  access rights, data loss or updates.
 - A file marked with a star in the table runs on that size when it is selected, e.g. the table's tests on `desktop`.
 
 ### Rules for new tests
@@ -2156,7 +2163,7 @@ weeks, see [scope.md](scope.md)) and family sharing follows right after. Reviewe
 | 5 | Fuel stops API: migration (`fuel_stops`, every `CHECK` final; `fx_source` includes `ecb` from the start), create with a client UUIDv7 (idempotent; the same ID with another body, vehicle or user, or for a deleted stop, gets a defined answer), list, get, edit (`version` conflicts), delete (soft) and restore, odometer order check, pricing with coupon and typed paid amount, typed exchange rate, fuel type, station (text; optional coordinates), tags, note, consumption per stop | API tests for every rule of section 5 through the API, the idempotency cases, version conflict, child IDs of another vehicle give 404 |
 | 5b | "Vehicle" instead of "car" everywhere (database, API, routes, code), vehicle type with its icons, native pickers with a typed name for another fuel | Tests update a 0.1.3 database and run statements of 0.1.3 on the new schema; API, `CHECK` and form tests for `vehicle_type` and `fuel_type_other`; the form at 320 px and with 200 % text |
 | 6 | Quick-fill form `/add`: number fields, date and time prefilled, last odometer as hint, full/partial, coupon, typed paid amount, currency and rate, plausibility warnings, confirmation with the consumption since the last full tank; an unsent form is kept as a local draft with a retry on network errors | Browser test of the whole flow with a tap count (fixed upper bound), both languages; the draft survives a failed save |
-| 7 | History and detail: `/history` by month (newest first, consumption per anchor), `/history/[id]` read-only first, with the edit form as a view of its own in it: the extra fields (fuel type, station with "use my location" for the coordinates, tags, note), "missed previous stop" and "odometer unknown"; delete with undo | Browser tests: edit, delete and undo, flagged and unknown-odometer stops change the consumption as in C4 to C7 |
+| 7 | History and detail: `/history` by month (newest first, consumption per anchor), `/history/[id]` read-only first, with the edit form as a view of its own in it: the extra fields (fuel type, station with "use my location" for the coordinates, tags, note), "missed previous stop" and "odometer unknown"; delete with undo | Browser tests: edit, delete and undo, flagged and unknown-odometer stops change the consumption as in C5 and C6 (every row of the table: API test) |
 | 8 | Summary endpoint per vehicle (period averages as in C12 to C14, cost per 100 km, last stop, days since it) and the dashboard's fixed tiles with the add button | API test against the calc vectors; browser test with seeded stops |
 | 9 | `./dev migrate-check` (a dump restored into a throwaway database, migrations run), release 0.2.0, update of the homelab instance | migrate-check passes on a copy of the real data; the previous release starts on the new schema; real stops can be logged on the phone |
 

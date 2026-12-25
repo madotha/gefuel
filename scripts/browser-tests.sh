@@ -21,7 +21,7 @@ WORKFLOW=.github/workflows/checks.yml
 die() { echo "browser-tests: $*" >&2; exit 1; }
 
 names() { awk '$1 == "test" {print $2}' "$TABLE"; }
-core() { awk '$1 == "test" {for (i = 4; i <= NF; i++) if ($i !~ /^[-*]/) print $2 ":" $i}' "$TABLE"; }
+core() { awk '$1 == "test" {for (i = 4; i <= NF; i++) if ($i !~ /^([-*]|full$)/) print $2 ":" $i}' "$TABLE"; }
 # The size on which a selected file runs: phone-small, or the one marked with a star.
 at_size() { awk -v n="$1" '$1 == "test" && $2 == n {s = "phone-small"; for (i = 4; i <= NF; i++) if ($i ~ /^\*/) s = substr($i, 2); print n ":" s}' "$TABLE"; }
 jobs_used() { awk '$1 == "test" {print $3}' "$TABLE" | sort -u; }
@@ -42,8 +42,8 @@ cmd_check() {
   awk -v sizes=" $SIZES " '
     /^[[:space:]]*(#|$)/ { next }
     $1 == "test" {
-      if (NF < 4) { print "a test line needs a file, a job and sizes (or -): " $0; bad = 1 }
-      for (i = 4; i <= NF; i++) { size = $i; sub(/^\*/, "", size); if (size != "-" && !index(sizes, " " size " ")) { print "unknown size " $i ": " $0; bad = 1 } }
+      if (NF < 4) { print "a test line needs a file, a job and sizes (or -, or full): " $0; bad = 1 }
+      for (i = 4; i <= NF; i++) { size = $i; sub(/^\*/, "", size); if (size != "-" && !(size == "full" && NF == 4) && !index(sizes, " " size " ")) { print "unknown size " $i ": " $0; bad = 1 } }
       known[$2] = 1; next
     }
     $1 == "when" {
@@ -63,7 +63,7 @@ cmd_check() {
   # A test in the table that neither the core nor any line selects would never run before a push.
   while read -r n; do
     awk -v n="$n" '
-      $1 == "test" && $2 == n && $4 !~ /^[-*]/ { ok = 1 }
+      $1 == "test" && $2 == n && $4 !~ /^[-*]/ { ok = 1 } # in the core, or said to be for the full check only
       $1 == "when" { after = 0; for (i = 2; i <= NF; i++) { if (after && $i == n) ok = 1; if ($i == ":") after = 1 } }
       END { exit !ok }' "$TABLE" || { echo "browser-tests: no change selects $n and it is not in the core ($TABLE)" >&2; bad=1; }
   done <<<"$listed"

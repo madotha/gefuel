@@ -703,8 +703,11 @@ html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 	position: fixed;
 	left: calc(var(--space-4) + var(--nav-width));
 	right: var(--space-4);
-	/* Also above the bar of a selection (SelectionBar.svelte sets its height). */
-	bottom: calc(var(--space-4) + max(var(--nav-bottom), var(--safe-bottom), var(--bar-room, 0px)));
+	/* Also above the bar of a selection and the footer of a form (SelectionBar.svelte and FormFooter.svelte set their height). */
+	bottom: calc(
+		var(--space-4) +
+			max(var(--nav-bottom), var(--safe-bottom), var(--bar-room, 0px), var(--form-room, 0px))
+	);
 	z-index: 20;
 	display: flex;
 	flex-direction: column;

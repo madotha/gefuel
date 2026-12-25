@@ -3,15 +3,14 @@ import { codeAt, nowStep, secretOf } from './otp.ts';
 import {
 	checkPage,
 	expectHome,
-	firstRunToTotpStep,
+	freshInstance,
 	newPassword,
 	newUsername,
 	signOut,
 	openFromMore,
 	openMore,
 	backToMore,
-	expectMore,
-	skipVehicle
+	expectMore
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
 
@@ -46,10 +45,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	guard
 }) => {
 	// First run (2 strict requests), straight home.
-	await firstRunToTotpStep(page);
-	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
-	await skipVehicle(page);
-	await expectHome(page);
+	await freshInstance(page);
 
 	// The admin creates an invitation; its link is shown once.
 	await openFromMore(page, 'Verwaltung');

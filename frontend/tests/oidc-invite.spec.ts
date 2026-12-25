@@ -4,11 +4,10 @@ import {
 	backToMore,
 	checkPage,
 	expectHome,
-	firstRunToTotpStep,
+	freshInstance,
 	newPassword,
 	openFromMore,
-	signOut,
-	skipVehicle
+	signOut
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
 
@@ -54,11 +53,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	guard.allowOrigin(providerOrigin);
 
 	// The admin invites someone.
-	await firstRunToTotpStep(page);
-	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
-	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
-	await skipVehicle(page);
-	await expectHome(page);
+	await freshInstance(page);
 
 	// Someone with a password only, made through the API: the admin goes on in the same browser.
 	const invited = await call(page, '/invitations', { note: null });

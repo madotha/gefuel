@@ -53,6 +53,8 @@
 
 	onMount(() => {
 		const visual = window.visualViewport;
+		const root = document.documentElement;
+		let gone = false;
 		let frame = 0;
 		const later = () => {
 			cancelAnimationFrame(frame);
@@ -65,7 +67,13 @@
 			// A sheet stands on the keyboard itself.
 			footer.style.bottom = footer.closest('dialog') ? '' : `${keyboardInset(viewport)}px`;
 			if (opened) later();
-			void tick().then(() => (loose = footer.offsetHeight > viewport.visualHeight * MOST));
+			void tick().then(() => {
+				if (gone) return;
+				loose = footer.offsetHeight > viewport.visualHeight * MOST;
+				// The messages of the app stand above it (app.css), not on the save button. A sheet covers them anyway.
+				if (loose || footer.closest('dialog')) root.style.removeProperty('--form-room');
+				else root.style.setProperty('--form-room', `${footer.offsetHeight}px`);
+			});
 		};
 		follow();
 		// Also when the text gets larger.
@@ -75,6 +83,8 @@
 		visual?.addEventListener('scroll', follow);
 		document.addEventListener('focusin', later);
 		return () => {
+			gone = true;
+			root.style.removeProperty('--form-room');
 			cancelAnimationFrame(frame);
 			size.disconnect();
 			visual?.removeEventListener('resize', follow);
