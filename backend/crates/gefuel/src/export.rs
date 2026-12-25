@@ -325,6 +325,7 @@ struct BackupVehicle<'a> {
     currency: &'a str,
     purchase_date: Option<String>,
     purchase_odometer_km: Option<String>,
+    purchase_full_tank: bool,
     plates: Vec<BackupPlate<'a>>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
@@ -425,6 +426,7 @@ pub fn backup_vehicle_start(
         currency: &vehicle.currency,
         purchase_date: vehicle.purchase_date.map(date_text),
         purchase_odometer_km: vehicle.purchase_odometer_km.map(plain),
+        purchase_full_tank: vehicle.purchase_full_tank,
         plates: plates
             .iter()
             .map(|plate| BackupPlate {

@@ -437,8 +437,8 @@ Chosen on 2026-12-22 from mock-ups.
 - **Groups (0.8.0).** Both pages have a few large headings, and below them the lists with smaller ones. What concerns the person or is used most
   comes first. A list keeps its own heading only where the group's does not say it already.
   - Settings: "Profile"; "Vehicles and fuel stops" (default vehicle, currency for new vehicles, the fields of the form); "Sign-in and
-    security" (password, two-factor sign-in, single sign-on); "Invitations" for those who may invite; "Export". On the desktop the second and the
-    last are sections of "More" of their own, and password and two-factor sign-in stand side by side.
+    security" (password, two-factor sign-in, single sign-on); "Invitations" for those who may invite; "Import"; "Export". On the desktop the second and the
+    last two are sections of "More" of their own, and password and two-factor sign-in stand side by side.
   - Administration, a page for each part since 0.8.1 (`/admin/users` and so on; one long page before): "Users"; "Access" (invitations, who may invite, signing
     in with a password); "Features" (sharing vehicles, fuel prices: what the app offers everybody and an admin can switch off, also the place for later
     ones); "Map" (its picture, the countries); "Instance" (name, language, currency). On the phone "Administration" is the list of them, on the desktop they
@@ -466,6 +466,37 @@ Chosen on 2026-12-22 from mock-ups.
 - A tap starts the download: a progress bar and the bytes received while it runs; then "Saved: name (size)" with "Save
   again" in a browser, or, in the installed app, "Ready: name (size)" with the button "Save or share" (the share sheet).
   A failure is a red message under the row ("The export did not work." and the reason). The page never changes.
+
+## Import
+
+From a spreadsheet (0.9.0): "Import" above "Export" in the settings, on the desktop a section of "More" (`/settings/import`). Also from the card "No
+vehicle yet", from "New vehicle" and from an empty history: the import makes the vehicles, so nobody has to make one first.
+
+- **Five steps**, each a step in the browser's history, so "Back" and the back gesture go one step back: file, vehicles, columns, check, summary. A line says
+  where one is. Nothing is stored before the last button; leaving the page asks first. What was chosen lives as long as the page.
+- **File:** read on the device, in a worker of its own. What cannot be read is refused with what to do instead. Below it "Earlier imports" with "Undo".
+- **Vehicles:** a list per sheet with the number of stops found: a new vehicle, an existing one, or left out. Vehicles one may only view are listed, but cannot be
+  chosen; a shared one says who will see the stops. A vehicle takes one sheet per import, the page says so at the second. The fuel is always asked for.
+- **Columns:** every column of the file with some of its values and the field it goes to; the uncertain ones stand first with the reason. A line says which
+  of date, litres, price and odometer are still missing; only the odometer may. On the desktop it is the table itself with a choice in the head of every column.
+  Sheets with the same columns are chosen once. Below: full tank, time, currency of the amounts, header row.
+- **A quick question** only for what the file does not say: day or month first, and whether the tank was always full. Nothing is chosen
+  beforehand. *Why: a guess that nobody reads would change the numbers.*
+- **Check:** the app checks the rows, and the server checks them again before the page opens. Groups by reason; what must be settled has a red border and the words
+  "to settle", the rest may stay as it is. A group is answered at once, a row opens between its neighbours (on the desktop beside the list). Every answer is listed and can be taken back.
+  With nothing to look at the step is left out.
+- **A wrong odometer reading** falls between its neighbours, and one of them contradicts it. When leaving out only one of the two makes the order right, only that one has to be
+  settled; else both, and each is answered by itself. What is calculated from the readings after it (trip A, distance, consumption) is asked once it is settled. *Why: one typing error
+  made half a page of questions, and "leave out all" would have dropped a good row.*
+- **Gefuel corrects nothing by itself:** a changed value, a left-out row, a mark or another currency is always the person's answer. Rows that are on the vehicle already
+  stay out unless wanted. Rows that are no stops (totals, texts) are named in one line.
+- **Summary:** per vehicle and year the stops, kilometres, litres, amount paid and consumption, calculated like the app's own, to compare with the sheet. The start row of a new
+  vehicle becomes date and odometer at purchase, with the switch "The tank was full at purchase".
+- **When the server refuses** (somebody logged a stop meanwhile), nothing is stored, and the row stands at "check" with the reason. When the answer is lost, the
+  same button asks again; nothing is stored twice.
+- **Afterwards:** to the history, undo, and the offer to show fields that the import filled and that this person's form hides.
+- **Undo** asks with numbers: how many stops go, how many of them were changed since, which vehicle goes with them. No time limit.
+- **Waiting stops** of a chosen vehicle are sent before the check; as long as one waits, the import does. Without a connection the first three steps work.
 
 ## Fuel price links
 

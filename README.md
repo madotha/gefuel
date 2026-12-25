@@ -49,6 +49,7 @@ Planned for version 1.0; what is already built is marked ✅.
 - ✅ **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
 - ✅ **On your phone:** installs as an app on the home screen, light and dark.
 - ✅ **On your desk:** the history as a table with search, several stops changed at once, everything by keyboard.
+- ✅ **Bring your history:** import a spreadsheet (CSV, Excel, LibreOffice), check it before anything is stored, and undo it if you change your mind.
 - ✅ **No reception at the pump:** stops are saved on the phone and synced later, never twice.
 - **Dashboards:** a read-only API for tiles such as Homepage (days since the last stop, price, litres).
 - ✅ **Export:** a vehicle's stops as CSV for a spreadsheet, and all your data as a JSON backup.

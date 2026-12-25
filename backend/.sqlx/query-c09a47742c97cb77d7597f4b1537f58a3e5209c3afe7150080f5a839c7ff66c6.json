@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT purchase_date AS date, purchase_odometer_km AS \"odometer_km!\"\n           FROM vehicles\n           WHERE id = $1 AND purchase_full_tank AND purchase_odometer_km IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "purchase_date"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "odometer_km!",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "purchase_odometer_km"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "c09a47742c97cb77d7597f4b1537f58a3e5209c3afe7150080f5a839c7ff66c6"
+}

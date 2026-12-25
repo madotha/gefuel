@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, occurred_at, utc_offset_minutes, local_date, odometer_km, volume_l,\n                  currency AS \"currency!\", paid_total\n           FROM fuel_stops WHERE vehicle_id = $1 AND deleted_at IS NULL\n           ORDER BY occurred_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "utc_offset_minutes",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "utc_offset_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "local_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "local_date"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "odometer_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "odometer_km"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "volume_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "volume_l"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "currency!",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "paid_total",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "paid_total"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bec79a1f77aaedb9c0ba41d9f517f4b1b126b27f04166bbda44930181be00f73"
+}

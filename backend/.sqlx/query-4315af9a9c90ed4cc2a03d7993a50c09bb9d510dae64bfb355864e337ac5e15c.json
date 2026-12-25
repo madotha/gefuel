@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE fuel_stops SET deleted_at = now(), updated_by = $3, version = version + 1\n         WHERE id = ANY($1) AND vehicle_id = $2 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4315af9a9c90ed4cc2a03d7993a50c09bb9d510dae64bfb355864e337ac5e15c"
+}

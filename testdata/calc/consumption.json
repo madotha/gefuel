@@ -1,5 +1,5 @@
 {
-	"description": "Consumption vectors (concept/architecture.md, section 5, table C). All decimals are strings, compared as strings (sums keep the largest scale of their terms; values per 100 km have 2 decimals). Each case: 'stops' in any order, each with id, occurred_at (RFC 3339), local_date, odometer_km (null: unknown), is_full, optional missed_previous (default false), volume_l, paid_total_vehicle, and optionally paid_total (stop currency; ignored, shows that only paid_total_vehicle counts). 'expected.segments': oldest first, with start and end stop id, end_local_date, distance_km, volume_l, cost_vehicle, void, l_per_100km and cost_per_100km (null when void). 'expected.stops': every stop in the sorted order with its consumption: a value, 'void' (an anchor ending a void segment) or null. Optional 'periods': from and to (local dates, inclusive, null: open) with the expected summary. Both implementations also run every case in other insertion orders and must get the same results.",
+	"description": "Consumption vectors (concept/architecture.md, section 5, table C). All decimals are strings, compared as strings (sums keep the largest scale of their terms; values per 100 km have 2 decimals). Each case: 'stops' in any order, each with id, occurred_at (RFC 3339), local_date, odometer_km (null: unknown), is_full, optional missed_previous (default false), volume_l, paid_total_vehicle, and optionally paid_total (stop currency; ignored, shows that only paid_total_vehicle counts). 'expected.segments': oldest first, with start and end stop id, end_local_date, distance_km, volume_l, cost_vehicle, void, l_per_100km and cost_per_100km (null when void). 'expected.stops': every stop in the sorted order with its consumption: a value, 'void' (an anchor ending a void segment) or null. Optional 'purchase': the tank was full at purchase, with odometer_km and date (null: unknown); a segment that starts there has 'start' null. Optional 'periods': from and to (local dates, inclusive, null: open) with the expected summary. Both implementations also run every case in other insertion orders and must get the same results.",
 	"cases": [
 		{
 			"id": "C1",
@@ -499,6 +499,125 @@
 			"periods": [
 				{ "from": null, "to": null, "expected": { "stop_count": 2, "volume_l": "70.000", "cost_vehicle": "137.620", "segment_count": 1, "distance_km": "500.0", "segment_volume_l": "30.000", "segment_cost_vehicle": "57.620", "l_per_100km": "6.00", "cost_per_100km": "11.52" } }
 			]
+		},
+		{
+			"id": "B1",
+			"name": "full tank at purchase: the first full stop closes a stretch",
+			"purchase": { "date": "2026-01-02", "odometer_km": "9500.0" },
+			"stops": [
+				{ "id": "s1", "occurred_at": "2026-01-05T08:00:00+01:00", "local_date": "2026-01-05", "odometer_km": "10000.0", "is_full": true, "volume_l": "30.000", "paid_total_vehicle": "60.000" },
+				{ "id": "s2", "occurred_at": "2026-01-08T08:00:00+01:00", "local_date": "2026-01-08", "odometer_km": "10600.0", "is_full": true, "volume_l": "42.000", "paid_total_vehicle": "84.000" }
+			],
+			"expected": {
+				"segments": [
+					{ "start": null, "end": "s1", "end_local_date": "2026-01-05", "distance_km": "500.0", "volume_l": "30.000", "cost_vehicle": "60.000", "void": false, "l_per_100km": "6.00", "cost_per_100km": "12.00" },
+					{ "start": "s1", "end": "s2", "end_local_date": "2026-01-08", "distance_km": "600.0", "volume_l": "42.000", "cost_vehicle": "84.000", "void": false, "l_per_100km": "7.00", "cost_per_100km": "14.00" }
+				],
+				"stops": [
+					{ "id": "s1", "consumption": "6.00" },
+					{ "id": "s2", "consumption": "7.00" }
+				]
+			},
+			"periods": [
+				{ "from": null, "to": null, "expected": { "stop_count": 2, "volume_l": "72.000", "cost_vehicle": "144.000", "segment_count": 2, "distance_km": "1100.0", "segment_volume_l": "72.000", "segment_cost_vehicle": "144.000", "l_per_100km": "6.55", "cost_per_100km": "13.09" } },
+				{ "from": null, "to": "2026-01-05", "expected": { "stop_count": 1, "volume_l": "30.000", "cost_vehicle": "60.000", "segment_count": 1, "distance_km": "500.0", "segment_volume_l": "30.000", "segment_cost_vehicle": "60.000", "l_per_100km": "6.00", "cost_per_100km": "12.00" } }
+			]
+		},
+		{
+			"id": "B2",
+			"name": "a partial fill and one without a reading before the first full stop count in the stretch",
+			"purchase": { "date": "2026-01-02", "odometer_km": "9500.0" },
+			"stops": [
+				{ "id": "s1", "occurred_at": "2026-01-03T08:00:00+01:00", "local_date": "2026-01-03", "odometer_km": "9700.0", "is_full": false, "volume_l": "10.000", "paid_total_vehicle": "20.000" },
+				{ "id": "s2", "occurred_at": "2026-01-04T08:00:00+01:00", "local_date": "2026-01-04", "odometer_km": null, "is_full": true, "volume_l": "10.000", "paid_total_vehicle": "20.000" },
+				{ "id": "s3", "occurred_at": "2026-01-05T08:00:00+01:00", "local_date": "2026-01-05", "odometer_km": "10000.0", "is_full": true, "volume_l": "15.000", "paid_total_vehicle": "30.000" }
+			],
+			"expected": {
+				"segments": [
+					{ "start": null, "end": "s3", "end_local_date": "2026-01-05", "distance_km": "500.0", "volume_l": "35.000", "cost_vehicle": "70.000", "void": false, "l_per_100km": "7.00", "cost_per_100km": "14.00" }
+				],
+				"stops": [
+					{ "id": "s1", "consumption": null },
+					{ "id": "s2", "consumption": null },
+					{ "id": "s3", "consumption": "7.00" }
+				]
+			}
+		},
+		{
+			"id": "B3",
+			"name": "a stop before the first one is missing: void, the next stretch counts",
+			"purchase": { "date": "2026-01-02", "odometer_km": "9500.0" },
+			"stops": [
+				{ "id": "s1", "occurred_at": "2026-01-05T08:00:00+01:00", "local_date": "2026-01-05", "odometer_km": "10000.0", "is_full": true, "missed_previous": true, "volume_l": "30.000", "paid_total_vehicle": "60.000" },
+				{ "id": "s2", "occurred_at": "2026-01-08T08:00:00+01:00", "local_date": "2026-01-08", "odometer_km": "10600.0", "is_full": true, "volume_l": "42.000", "paid_total_vehicle": "84.000" }
+			],
+			"expected": {
+				"segments": [
+					{ "start": null, "end": "s1", "end_local_date": "2026-01-05", "distance_km": "500.0", "volume_l": "30.000", "cost_vehicle": "60.000", "void": true, "l_per_100km": null, "cost_per_100km": null },
+					{ "start": "s1", "end": "s2", "end_local_date": "2026-01-08", "distance_km": "600.0", "volume_l": "42.000", "cost_vehicle": "84.000", "void": false, "l_per_100km": "7.00", "cost_per_100km": "14.00" }
+				],
+				"stops": [
+					{ "id": "s1", "consumption": "void" },
+					{ "id": "s2", "consumption": "7.00" }
+				]
+			}
+		},
+		{
+			"id": "B4",
+			"name": "a stop dated before the purchase: the purchase does not count",
+			"purchase": { "date": "2026-01-06", "odometer_km": "9500.0" },
+			"stops": [
+				{ "id": "s1", "occurred_at": "2026-01-05T08:00:00+01:00", "local_date": "2026-01-05", "odometer_km": "10000.0", "is_full": true, "volume_l": "30.000", "paid_total_vehicle": "60.000" },
+				{ "id": "s2", "occurred_at": "2026-01-08T08:00:00+01:00", "local_date": "2026-01-08", "odometer_km": "10600.0", "is_full": true, "volume_l": "42.000", "paid_total_vehicle": "84.000" }
+			],
+			"expected": {
+				"segments": [
+					{ "start": "s1", "end": "s2", "end_local_date": "2026-01-08", "distance_km": "600.0", "volume_l": "42.000", "cost_vehicle": "84.000", "void": false, "l_per_100km": "7.00", "cost_per_100km": "14.00" }
+				],
+				"stops": [
+					{ "id": "s1", "consumption": null },
+					{ "id": "s2", "consumption": "7.00" }
+				]
+			}
+		},
+		{
+			"id": "B5",
+			"name": "a reading below the one at purchase: the purchase does not count",
+			"purchase": { "date": null, "odometer_km": "9500.0" },
+			"stops": [
+				{ "id": "s0", "occurred_at": "2026-01-03T08:00:00+01:00", "local_date": "2026-01-03", "odometer_km": "9400.0", "is_full": false, "volume_l": "10.000", "paid_total_vehicle": "20.000" },
+				{ "id": "s1", "occurred_at": "2026-01-05T08:00:00+01:00", "local_date": "2026-01-05", "odometer_km": "10000.0", "is_full": true, "volume_l": "30.000", "paid_total_vehicle": "60.000" },
+				{ "id": "s2", "occurred_at": "2026-01-08T08:00:00+01:00", "local_date": "2026-01-08", "odometer_km": "10600.0", "is_full": true, "volume_l": "42.000", "paid_total_vehicle": "84.000" }
+			],
+			"expected": {
+				"segments": [
+					{ "start": "s1", "end": "s2", "end_local_date": "2026-01-08", "distance_km": "600.0", "volume_l": "42.000", "cost_vehicle": "84.000", "void": false, "l_per_100km": "7.00", "cost_per_100km": "14.00" }
+				],
+				"stops": [
+					{ "id": "s0", "consumption": null },
+					{ "id": "s1", "consumption": null },
+					{ "id": "s2", "consumption": "7.00" }
+				]
+			}
+		},
+		{
+			"id": "B6",
+			"name": "the same reading as at purchase: void, no division by zero",
+			"purchase": { "date": null, "odometer_km": "10000.0" },
+			"stops": [
+				{ "id": "s1", "occurred_at": "2026-01-05T08:00:00+01:00", "local_date": "2026-01-05", "odometer_km": "10000.0", "is_full": true, "volume_l": "30.000", "paid_total_vehicle": "60.000" },
+				{ "id": "s2", "occurred_at": "2026-01-08T08:00:00+01:00", "local_date": "2026-01-08", "odometer_km": "10600.0", "is_full": true, "volume_l": "42.000", "paid_total_vehicle": "84.000" }
+			],
+			"expected": {
+				"segments": [
+					{ "start": null, "end": "s1", "end_local_date": "2026-01-05", "distance_km": "0.0", "volume_l": "30.000", "cost_vehicle": "60.000", "void": true, "l_per_100km": null, "cost_per_100km": null },
+					{ "start": "s1", "end": "s2", "end_local_date": "2026-01-08", "distance_km": "600.0", "volume_l": "42.000", "cost_vehicle": "84.000", "void": false, "l_per_100km": "7.00", "cost_per_100km": "14.00" }
+				],
+				"stops": [
+					{ "id": "s1", "consumption": "void" },
+					{ "id": "s2", "consumption": "7.00" }
+				]
+			}
 		}
 	]
 }

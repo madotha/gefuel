@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM imports i\n         WHERE NOT EXISTS (SELECT 1 FROM import_vehicles p WHERE p.import_id = i.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "26fe4e4a410b19727164484c0bb64180844333d0829a1cc2a57cc59a8e0b7e31"
+}

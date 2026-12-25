@@ -348,6 +348,21 @@ async fn pricing_vectors_through_the_api(pool: PgPool) {
     }
 }
 
+/// The tank was full at purchase, as a vector says; `null`: nothing is known.
+async fn set_purchase(pool: &PgPool, vehicle: Uuid, purchase: &Value) {
+    sqlx::query(
+        "UPDATE vehicles SET purchase_full_tank = $2, purchase_odometer_km = $3::numeric,
+                             purchase_date = $4::date WHERE id = $1",
+    )
+    .bind(vehicle)
+    .bind(!purchase.is_null())
+    .bind(purchase["odometer_km"].as_str())
+    .bind(purchase["date"].as_str())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 /// Table C of the architecture through the API: every case logged stop by
 /// stop, newest first, then read as a list.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
@@ -356,6 +371,7 @@ async fn consumption_vectors_through_the_api(pool: PgPool) {
     for case in vectors("consumption.json") {
         let name = case["id"].as_str().unwrap();
         let vehicle = seed_vehicle(&s.pool, s.owner, "CHF").await;
+        set_purchase(&s.pool, vehicle, &case["purchase"]).await;
         let mut inputs = case["stops"].as_array().unwrap().clone();
         // IDs that sort like the ones in the vectors: they break ties.
         inputs.sort_by_key(|stop| stop["id"].as_str().unwrap().to_owned());

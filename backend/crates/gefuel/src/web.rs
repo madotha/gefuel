@@ -14,7 +14,7 @@ use tokio::net::TcpListener;
 use uuid::Uuid;
 
 use crate::{
-    api,
+    api::{self, imports::RunningImports},
     auth::{Auth, oidc::Oidc},
     config::Config,
     db,
@@ -29,10 +29,12 @@ use crate::{
 
 /// JSON bodies are small; anything bigger is refused.
 const BODY_LIMIT: usize = 64 * 1024;
-/// The routes with a bigger body, up to 5000 fuel stops, and their limits: IDs, and IDs with versions.
-const BIGGER_BODIES: [(&str, usize); 2] = [
+/// The routes with a bigger body, up to 5000 fuel stops, and their limits: IDs, IDs with versions,
+/// and whole stops.
+const BIGGER_BODIES: [(&str, usize); 3] = [
     ("/api/v1/vehicles/{vehicle_id}/export.csv", 256 * 1024),
     ("/api/v1/vehicles/{vehicle_id}/fuel-stops/gaps", 384 * 1024),
+    ("/api/v1/imports", 4 * 1024 * 1024),
 ];
 
 #[derive(Clone)]
@@ -42,6 +44,8 @@ pub struct AppState {
     pub auth: Arc<Auth>,
     /// Single sign-on, when configured.
     pub oidc: Option<Arc<Oidc>>,
+    /// Imports at work, at most one per user.
+    pub imports: Arc<RunningImports>,
     /// Automatic exchange rates.
     pub rates: Arc<Rates>,
     /// The maps of countries on this server.
@@ -68,6 +72,7 @@ impl AppState {
             pool,
             auth: Arc::new(auth),
             oidc,
+            imports: Arc::default(),
             rates,
             maps: Arc::new(maps),
             map_picture: Arc::new(map_picture),

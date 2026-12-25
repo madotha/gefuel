@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { VehicleSummary } from '#lib/api/client.ts';
 import { checkStop, valuesOfBody } from '#lib/stops/form.ts';
-import { mergeStops, waitingStops, withWaiting } from './provisional.ts';
+import { mergeStops, purchaseOf, waitingStops, withWaiting } from './provisional.ts';
 import type { OutboxEntry } from './store.ts';
 import { newEntry, stopFor } from './testing.ts';
 
@@ -74,6 +74,17 @@ describe('a waiting stop on the screen', () => {
 			measured: true,
 			stop: { consumption: { state: 'none' } }
 		});
+	});
+
+	it('counts from a purchase with a full tank, when the first stop is known here', () => {
+		const purchase = purchaseOf({ purchase_full_tank: true, purchase_odometer_km: '1000' });
+		const waiting = [entry({ ...day('03'), volume_l: '20', odometer_km: '1250' })];
+		const of = (more: boolean) =>
+			waitingStops(waiting, { stops: [], more }, purchase)[0].stop.consumption;
+		expect(of(false)).toEqual({ state: 'known', l_per_100km: '8.00' });
+		expect(of(true).state).toBe('none');
+		expect(purchaseOf({ purchase_full_tank: false, purchase_odometer_km: '1000' })).toBeNull();
+		expect(purchaseOf({ purchase_full_tank: true, purchase_odometer_km: null })).toBeNull();
 	});
 
 	it('another currency without a rate: the server finds it', () => {

@@ -16,6 +16,7 @@ use axum::{
     extract::{FromRequestParts, Path},
     http::request::Parts,
 };
+use sqlx::PgExecutor;
 use uuid::Uuid;
 
 use crate::{access::CurrentUser, db, error::ApiError, web::AppState};
@@ -147,7 +148,18 @@ impl<R: Requirement> VehicleAccess<R> {
         self.role
     }
 
-    /// The only constructor, for the extractor: `role` is the principal's
+    /// For a vehicle named in the body instead of the path (an import): the role is loaded for the
+    /// signed-in user as the extractor does, with the same answers.
+    pub async fn load(
+        executor: impl PgExecutor<'_>,
+        vehicle_id: Uuid,
+        user: &CurrentUser,
+    ) -> Result<Self, ApiError> {
+        let role = db::vehicles::role(executor, vehicle_id, user.id()).await?;
+        Self::grant(vehicle_id, user.id(), role)
+    }
+
+    /// The only constructor: `role` is the principal's
     /// role for the vehicle as loaded from the database, `None` without one.
     fn grant(vehicle_id: Uuid, user_id: Uuid, role: Option<VehicleRole>) -> Result<Self, ApiError> {
         match role {
@@ -177,8 +189,7 @@ impl<R: Requirement + Send + Sync> FromRequestParts<AppState> for VehicleAccess<
             .get(VEHICLE_ID_PARAM)
             .and_then(|id| Uuid::parse_str(id).ok())
             .ok_or(ApiError::NotFound)?;
-        let role = db::vehicles::role(&state.pool, vehicle_id, user.id()).await?;
-        Self::grant(vehicle_id, user.id(), role)
+        Self::load(&state.pool, vehicle_id, &user).await
     }
 }
 

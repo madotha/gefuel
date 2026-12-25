@@ -188,14 +188,30 @@ On the vehicle's page under "Shared with". The other person needs an account on 
 
 Tap a person to change the role, remove them or hand the vehicle over to them. Members can leave a vehicle themselves.
 
+## Import
+
+Bring the fuel stops you have in a spreadsheet: "Import" in the settings, on a wide screen under "More". It is easier on a computer, where you see the whole
+table.
+
+1. **File:** CSV, XLSX or ODS, at most 10 MB. It is read on your device; only the fuel stops are sent.
+2. **Vehicles:** each sheet goes to a new vehicle or to one you have. One sheet per vehicle and import; import a second one afterwards with the same file.
+3. **Columns:** Gefuel recognises them by their names and values. Look at those marked "please check". Date, litres and a price are needed.
+4. **Check:** rows with something odd, by reason. Gefuel changes nothing by itself: you change the value, leave the row out or import it as it is. Fuel stops that are in Gefuel already are left out.
+5. **Is this right?** Compare the sums per year with your spreadsheet, then import.
+
+- A first row with only a date and an odometer reading becomes the purchase of a new vehicle. If the tank was full then, switch that on: the first distance counts, too.
+- A fuel stop abroad with converted amounts: choose the currency and type the price per litre from there. The amount you paid stays.
+- **Undo:** the whole import, at any time, under "Earlier imports". A vehicle that came with it goes, too, if nothing else is on it.
+- At most 5000 fuel stops at once. XLS, Numbers and files with a password have to be saved as XLSX or CSV first. Miles and gallons are not converted.
+
 ## Export
 
 - **One vehicle**: a CSV file for a spreadsheet, on the vehicle's page or at the end of the settings.
 - **Everything**: "All my data" in the settings, a JSON file with your vehicles, those shared with you, and all their stops.
 
 In the app on the home screen, tap "Save or share" when the file is ready. In the CSV, a text that starts with `=`, `+`, `-` or `@` gets a `'` in
-front, so that a spreadsheet does not run it as a formula. Stops that are not synced yet and deleted ones are not in the files. Gefuel
-cannot import these files yet.
+front, so that a spreadsheet does not run it as a formula. Stops that are not synced yet and deleted ones are not in the files. The CSV
+can be [imported](#import) again; the JSON file cannot yet.
 
 ## Your account
 

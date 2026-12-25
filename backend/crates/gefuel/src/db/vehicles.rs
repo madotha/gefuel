@@ -6,6 +6,7 @@
 //! user's own list, creating a vehicle (the creator is its owner), and whether the
 //! user can see a vehicle.
 
+use gefuel_calc::FullAtPurchase;
 use rust_decimal::Decimal;
 use sqlx::PgExecutor;
 use time::{Date, OffsetDateTime};
@@ -43,6 +44,7 @@ pub struct Vehicle {
     pub currency: String,
     pub purchase_date: Option<Date>,
     pub purchase_odometer_km: Option<Decimal>,
+    pub purchase_full_tank: bool,
     pub version: i32,
     /// The user's role: `owner`, `member` or `read_only`.
     pub role: String,
@@ -66,6 +68,8 @@ pub struct VehicleFields {
     pub currency: String,
     pub purchase_date: Option<Date>,
     pub purchase_odometer_km: Option<Decimal>,
+    /// The tank was full at purchase: with the reading a measuring point before the first stop.
+    pub purchase_full_tank: bool,
 }
 
 /// The vehicles the user owns or is a member of, by name.
@@ -77,7 +81,7 @@ pub async fn list_visible(
         Vehicle,
         r#"SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS "vehicle_kind!",
                   c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
-                  c.purchase_date, c.purchase_odometer_km, c.version, a.role AS "role!",
+                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name, c.created_at, c.updated_at
            FROM vehicle_access a
            JOIN vehicles c ON c.id = a.vehicle_id
@@ -100,7 +104,7 @@ pub async fn get<R: Requirement>(
         Vehicle,
         r#"SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS "vehicle_kind!",
                   c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
-                  c.purchase_date, c.purchase_odometer_km, c.version, a.role AS "role!",
+                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name, c.created_at, c.updated_at
            FROM vehicle_access a
            JOIN vehicles c ON c.id = a.vehicle_id
@@ -108,6 +112,23 @@ pub async fn get<R: Requirement>(
            WHERE a.vehicle_id = $1 AND a.user_id = $2"#,
         access.vehicle_id(),
         access.user_id(),
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// The measuring point before the first stop: the vehicle was bought with a full tank and a known
+/// reading. Everything that measures stretches needs it.
+pub async fn full_at_purchase<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<R>,
+) -> Result<Option<FullAtPurchase>, sqlx::Error> {
+    sqlx::query_as!(
+        FullAtPurchase,
+        r#"SELECT purchase_date AS date, purchase_odometer_km AS "odometer_km!"
+           FROM vehicles
+           WHERE id = $1 AND purchase_full_tank AND purchase_odometer_km IS NOT NULL"#,
+        access.vehicle_id(),
     )
     .fetch_optional(executor)
     .await
@@ -128,23 +149,32 @@ pub async fn default_currency(
     .await
 }
 
-/// A new vehicle owned by `owner_id`, as its owner sees it.
+/// The import that creates a vehicle, and the ID its request gives the vehicle.
+#[derive(Debug, Clone, Copy)]
+pub struct Imported {
+    pub id: Uuid,
+    pub import_id: Uuid,
+}
+
+/// A new vehicle owned by `owner_id`, as its owner sees it. `None`: the ID of `imported` is taken.
 pub async fn create(
     executor: impl PgExecutor<'_>,
     owner_id: Uuid,
     fields: &VehicleFields,
-) -> Result<Vehicle, sqlx::Error> {
+    imported: Option<Imported>,
+) -> Result<Option<Vehicle>, sqlx::Error> {
     sqlx::query_as!(
         Vehicle,
         r#"WITH c AS (
                INSERT INTO vehicles (owner_id, name, vehicle_type, vehicle_kind, fuel_type,
                                      fuel_type_other, tank_capacity_l, currency, purchase_date,
-                                     purchase_odometer_km)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                                     purchase_odometer_km, purchase_full_tank, id, import_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, uuidv7()), $13)
+               ON CONFLICT (id) DO NOTHING
                RETURNING *)
            SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS "vehicle_kind!",
                   c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
-                  c.purchase_date, c.purchase_odometer_km, c.version, 'owner' AS "role!",
+                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS "role!",
                   o.display_name AS owner_display_name, c.created_at, c.updated_at
            FROM c JOIN users o ON o.id = c.owner_id"#,
         owner_id,
@@ -157,8 +187,11 @@ pub async fn create(
         fields.currency,
         fields.purchase_date,
         fields.purchase_odometer_km,
+        fields.purchase_full_tank,
+        imported.map(|imported| imported.id),
+        imported.map(|imported| imported.import_id),
     )
-    .fetch_one(executor)
+    .fetch_optional(executor)
     .await
 }
 
@@ -204,7 +237,8 @@ pub async fn update(
     sqlx::query!(
         "UPDATE vehicles SET name = $3, vehicle_type = $4, vehicle_kind = $5, fuel_type = $6,
                              fuel_type_other = $7, tank_capacity_l = $8, currency = $9,
-                             purchase_date = $10, purchase_odometer_km = $11, version = version + 1
+                             purchase_date = $10, purchase_odometer_km = $11,
+                             purchase_full_tank = $12, version = version + 1
          WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
         access.vehicle_id(),
         access.user_id(),
@@ -217,6 +251,7 @@ pub async fn update(
         fields.currency,
         fields.purchase_date,
         fields.purchase_odometer_km,
+        fields.purchase_full_tank,
     )
     .execute(executor)
     .await?;

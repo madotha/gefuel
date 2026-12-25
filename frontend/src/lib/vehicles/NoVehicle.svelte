@@ -19,6 +19,9 @@
 				<Icon name="plus" size={20} weight={2.6} />
 				{m.home_no_vehicle_action()}
 			</Button>
+			<Button variant="ghost" size="large" href={resolve('/settings/import')}>
+				{m.import_from_table()}
+			</Button>
 		{/snippet}
 	</EmptyState>
 	<InfoCard icon="users" title={m.home_shared_title()} text={m.home_shared_text()} />

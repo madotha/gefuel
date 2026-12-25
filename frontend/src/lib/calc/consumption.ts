@@ -14,6 +14,9 @@
  * the order they come in never changes a result. Sums (litres, km, money) are exact; only the
  * values per 100 km are rounded, once, to 2 decimals (half away from zero). Dates are ISO
  * strings (YYYY-MM-DD); occurredAt is an RFC 3339 instant with an offset.
+ *
+ * What measures stretches also takes FullAtPurchase: null for a vehicle of which nobody says that
+ * it was bought with a full tank.
  */
 import { type Decimal, add, compare, dec, divRound, isPositive, mul, sub } from './decimal.ts';
 
@@ -37,9 +40,34 @@ export interface ConsumptionStop {
 	paidTotalVehicle: Decimal;
 }
 
+/** The vehicle was bought with a full tank and this reading: a measuring point before the first
+ * stop, like a full stop whose litres nobody asks for. */
+export interface FullAtPurchase {
+	/** null: not known. */
+	date: string | null;
+	odometerKm: Decimal;
+}
+
+/** The reading the first stretch starts with. null when a stop contradicts the purchase (it is
+ * dated before it, or its reading is lower): then nobody knows what was in the tank. */
+function startReading(
+	purchase: FullAtPurchase | null,
+	stops: readonly ConsumptionStop[]
+): Decimal | null {
+	if (purchase === null) return null;
+	const { date, odometerKm } = purchase;
+	const fits = stops.every(
+		(stop) =>
+			(date === null || stop.localDate >= date) &&
+			(stop.odometerKm === null || compare(stop.odometerKm, odometerKm) >= 0)
+	);
+	return fits ? odometerKm : null;
+}
+
 /** From one anchor to the next; litres and cost of the stops after startId up to endId. */
 export interface Segment {
-	startId: string;
+	/** null: the purchase with a full tank. */
+	startId: string | null;
 	endId: string;
 	endLocalDate: string;
 	distanceKm: Decimal;
@@ -87,7 +115,7 @@ export function per100Km(amount: Decimal, distanceKm: Decimal): Decimal | null {
 const INSTANT = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/i;
 
 /** An RFC 3339 instant as exact nanoseconds since the epoch (no float rounding of fractions). */
-function instantKey(text: string): bigint {
+export function instantKey(text: string): bigint {
 	const match = INSTANT.exec(text);
 	const millis = match ? Date.parse(match[1] + match[3]) : NaN;
 	if (!match || Number.isNaN(millis)) throw new RangeError(`not an RFC 3339 instant: ${text}`);
@@ -123,10 +151,18 @@ export function sortStops(stops: readonly ConsumptionStop[]): ConsumptionStop[] 
 }
 
 /** All segments, oldest first. Stops before the first anchor and after the last one belong
- * to no segment (the open one closes at the next anchor). */
-export function segments(stops: readonly ConsumptionStop[]): Segment[] {
+ * to no segment (the open one closes at the next anchor). A purchase with a full tank is an
+ * anchor before all stops. */
+export function segments(
+	stops: readonly ConsumptionStop[],
+	purchase: FullAtPurchase | null = null
+): Segment[] {
 	const result: Segment[] = [];
-	let start: { stop: ConsumptionStop; odometer: Decimal } | null = null;
+	const first = startReading(purchase, stops);
+	let start: { id: string | null; odometer: Decimal } | null = first && {
+		id: null,
+		odometer: first
+	};
 	let volume = ZERO;
 	let cost = ZERO;
 	let broken = false;
@@ -141,7 +177,7 @@ export function segments(stops: readonly ConsumptionStop[]): Segment[] {
 			const distance = sub(stop.odometerKm, start.odometer);
 			const isVoid = broken || !isPositive(distance);
 			result.push({
-				startId: start.stop.id,
+				startId: start.id,
 				endId: stop.id,
 				endLocalDate: stop.localDate,
 				distanceKm: distance,
@@ -152,7 +188,7 @@ export function segments(stops: readonly ConsumptionStop[]): Segment[] {
 				costPer100Km: isVoid ? null : per100Km(cost, distance)
 			});
 		}
-		start = { stop, odometer: stop.odometerKm };
+		start = { id: stop.id, odometer: stop.odometerKm };
 		volume = ZERO;
 		cost = ZERO;
 		broken = false;
@@ -162,8 +198,11 @@ export function segments(stops: readonly ConsumptionStop[]): Segment[] {
 
 /** Every stop in stopOrder with what it shows: an anchor the consumption of the segment it
  * ends, every other stop nothing. */
-export function stopConsumptions(stops: readonly ConsumptionStop[]): StopResult[] {
-	const byEnd = new Map(segments(stops).map((s) => [s.endId, s]));
+export function stopConsumptions(
+	stops: readonly ConsumptionStop[],
+	purchase: FullAtPurchase | null = null
+): StopResult[] {
+	const byEnd = new Map(segments(stops, purchase).map((s) => [s.endId, s]));
 	return sortStops(stops).map((stop) => {
 		const segment = byEnd.get(stop.id);
 		const consumption: StopConsumption = segment ? (segment.lPer100Km ?? 'void') : null;
@@ -178,7 +217,8 @@ const inRange = (date: string, from: string | null, to: string | null): boolean 
 export function periodSummary(
 	stops: readonly ConsumptionStop[],
 	from: string | null,
-	to: string | null
+	to: string | null,
+	purchase: FullAtPurchase | null = null
 ): PeriodSummary {
 	let stopCount = 0;
 	let volumeL = ZERO;
@@ -193,7 +233,7 @@ export function periodSummary(
 	let distanceKm = ZERO;
 	let segmentVolumeL = ZERO;
 	let segmentCostVehicle = ZERO;
-	for (const segment of segments(stops)) {
+	for (const segment of segments(stops, purchase)) {
 		if (segment.void || !inRange(segment.endLocalDate, from, to)) continue;
 		segmentCount += 1;
 		distanceKm = add(distanceKm, segment.distanceKm);

@@ -22,8 +22,8 @@ use axum::{
     http::StatusCode,
 };
 use gefuel_calc::{
-    EurRate, Fx, FxSource, OdometerStop, PaidEntry, PriceEntry, Pricing, PricingInput,
-    StopConsumption, check_odometer_order, compute_pricing, convert_to_vehicle,
+    EurRate, FullAtPurchase, Fx, FxSource, OdometerStop, PaidEntry, PriceEntry, Pricing,
+    PricingInput, StopConsumption, check_odometer_order, compute_pricing, convert_to_vehicle,
     flags_after_restore, price_per_l, resolve_fx, round_half_away, stop_consumptions, stop_order,
     stops_after_gaps, validate_fx_rate, validate_pricing,
 };
@@ -49,7 +49,7 @@ use crate::{
     db::{
         self,
         audit::Action,
-        fuel_stops::{DeletedStop, Existing, FuelStop, StopFields, TimelineStop},
+        fuel_stops::{DeletedStop, Existing, FuelStop, Origin, StopFields, TimelineStop},
     },
     error::{ApiError, FieldError, NextStop, OdometerNeighbour, OdometerNeighbours, ProblemDoc},
     text,
@@ -502,7 +502,7 @@ pub struct UpdateFuelStop {
 
 /// The fields of a create or an edit as typed, before they are checked.
 #[allow(clippy::option_option)]
-struct Typed {
+pub(super) struct Typed {
     occurred_at: String,
     odometer_km: Option<Option<String>>,
     trip_a_km: Option<String>,
@@ -613,7 +613,7 @@ impl From<UpdateFuelStop> for Typed {
 
 /// A checked stop without its exchange rate, which may need stored rates.
 #[derive(Debug)]
-struct Draft {
+pub(super) struct Draft {
     occurred_at: OffsetDateTime,
     odometer_km: Option<Decimal>,
     trip_a_km: Option<Decimal>,
@@ -724,7 +724,10 @@ pub(super) fn parse_coordinate_micro(typed: &str, limit: i32) -> Result<i32, &'s
 
 /// The instant in the offset it was typed with, to the microsecond (what the
 /// database keeps).
-fn parse_occurred_at(typed: &str, now: OffsetDateTime) -> Result<OffsetDateTime, &'static str> {
+pub(super) fn parse_occurred_at(
+    typed: &str,
+    now: OffsetDateTime,
+) -> Result<OffsetDateTime, &'static str> {
     let at = OffsetDateTime::parse(typed, &Rfc3339).map_err(|_| "invalid")?;
     let at = at
         .replace_nanosecond(at.nanosecond() / 1000 * 1000)
@@ -818,7 +821,11 @@ fn parse_tags(typed: &[String]) -> Result<Vec<String>, &'static str> {
 impl Typed {
     /// Checks everything that does not depend on other rows; every rejected
     /// field is reported at once.
-    fn check(self, vehicle_currency: &str, now: OffsetDateTime) -> Result<Draft, ApiError> {
+    pub(super) fn check(
+        self,
+        vehicle_currency: &str,
+        now: OffsetDateTime,
+    ) -> Result<Draft, ApiError> {
         let mut errors = Errors::default();
         let occurred_at = errors.take("occurred_at", parse_occurred_at(&self.occurred_at, now));
         let odometer_km = match &self.odometer_km {
@@ -1000,8 +1007,12 @@ fn parse_pin(
 }
 
 impl Draft {
-    fn local_date(&self) -> Date {
+    pub(super) fn local_date(&self) -> Date {
         self.occurred_at.date()
+    }
+
+    pub(super) fn currency(&self) -> &str {
+        &self.currency
     }
 
     /// SHA-256 of what the user typed, in one form (`45.50` is `45.5`), for
@@ -1066,7 +1077,7 @@ impl Draft {
 
     /// Adds the exchange rate: `kept` (an edit that leaves the rate alone),
     /// else by the order of `resolve_fx` from the stored ECB `rates`.
-    fn finish(
+    pub(super) fn finish(
         self,
         vehicle_currency: &str,
         kept: Option<Fx>,
@@ -1149,6 +1160,11 @@ async fn ensure_rates<R: Requirement>(
     Ok(())
 }
 
+/// A `UUIDv7`, the only kind of ID a client may choose.
+pub(super) fn is_client_id(id: Uuid) -> bool {
+    id.get_version_num() == 7 && id.get_variant() == Variant::RFC4122
+}
+
 /// The names of the fields that differ (for the audit log; never values).
 fn changed_fields(before: &FuelStop, after: &StopFields) -> Vec<&'static str> {
     [
@@ -1221,8 +1237,11 @@ fn check_repeat(existing: &Existing, hash: &[u8]) -> Result<(), ApiError> {
 }
 
 /// The consumption of every stop.
-pub(super) fn consumptions(timeline: &[TimelineStop]) -> HashMap<Uuid, StopConsumption> {
-    stop_consumptions(timeline)
+pub(super) fn consumptions(
+    timeline: &[TimelineStop],
+    purchase: Option<FullAtPurchase>,
+) -> HashMap<Uuid, StopConsumption> {
+    stop_consumptions(timeline, purchase)
         .into_iter()
         .map(|result| (result.id, result.consumption))
         .collect()
@@ -1231,7 +1250,7 @@ pub(super) fn consumptions(timeline: &[TimelineStop]) -> HashMap<Uuid, StopConsu
 /// Locks the vehicle for a write and returns its currency. The role is checked
 /// again under that lock: removed since the request began gives 404, read-only
 /// by now 403.
-async fn lock_for_write(
+pub(super) async fn lock_for_write(
     conn: &mut PgConnection,
     access: &VehicleAccess<Write>,
 ) -> Result<String, ApiError> {
@@ -1252,7 +1271,8 @@ async fn load<R: Requirement>(
         .await?
         .ok_or(ApiError::NotFound)?;
     let timeline = db::fuel_stops::timeline(&mut *connection, access).await?;
-    let consumption = consumptions(&timeline)
+    let purchase = db::vehicles::full_at_purchase(&mut *connection, access).await?;
+    let consumption = consumptions(&timeline, purchase)
         .remove(&stop_id)
         .unwrap_or(StopConsumption::None);
     Ok(FuelStopResponse::new(stop, consumption))
@@ -1310,7 +1330,8 @@ async fn next_after_gaps(
     timeline: &[TimelineStop],
     deleted: &[Uuid],
 ) -> Result<Vec<NextStop>, ApiError> {
-    let ids = stops_after_gaps(timeline, deleted);
+    let purchase = db::vehicles::full_at_purchase(&mut *connection, access).await?;
+    let ids = stops_after_gaps(timeline, deleted, purchase);
     let rows = db::fuel_stops::by_ids(&mut *connection, access, &ids).await?;
     Ok(ids
         .iter()
@@ -1378,6 +1399,7 @@ async fn settle_marks(
     timeline: &mut [TimelineStop],
     restored: &[DeletedStop],
 ) -> Result<(), ApiError> {
+    let purchase = db::vehicles::full_at_purchase(&mut *connection, access).await?;
     let times: BTreeSet<OffsetDateTime> = restored.iter().map(|stop| stop.deleted_at).collect();
     for deleted_at in times {
         let marked =
@@ -1396,7 +1418,7 @@ async fn settle_marks(
             .filter(|stop| stop.deleted_at == deleted_at)
             .map(|stop| stop.stop.id)
             .collect();
-        let changes = flags_after_restore(timeline, &missing, &marked, &back);
+        let changes = flags_after_restore(timeline, &missing, &marked, &back, purchase);
         for (ids, missed) in [(changes.take_back, false), (changes.set, true)] {
             for id in ids {
                 set_mark(connection, access, id, missed).await?;
@@ -1628,8 +1650,9 @@ pub async fn list(
         .into_iter()
         .map(|row| (row.id, row))
         .collect();
+    let purchase = db::vehicles::full_at_purchase(&mut *tx, &access).await?;
     tx.commit().await?;
-    let consumptions = consumptions(&timeline);
+    let consumptions = consumptions(&timeline, purchase);
     let stops = ids
         .iter()
         .filter_map(|id| rows.remove(id))
@@ -1682,7 +1705,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<FuelStopResponse>), ApiError> {
     let stop_id = match body.id {
         None => Uuid::now_v7(),
-        Some(id) if id.get_version_num() == 7 && id.get_variant() == Variant::RFC4122 => id,
+        Some(id) if is_client_id(id) => id,
         Some(_) => return Err(ApiError::field("id", "invalid")),
     };
     if let (None, Some(currency)) = (&body.fx_rate, &body.currency) {
@@ -1718,7 +1741,7 @@ pub async fn create(
         fields.odometer_km,
     )
     .await?;
-    if !db::fuel_stops::create(&mut *tx, &access, stop_id, &hash, &fields).await? {
+    if !db::fuel_stops::create(&mut *tx, &access, stop_id, Origin::Typed(&hash), &fields).await? {
         // Taken in the meantime. Creates on this vehicle wait for its lock, so it
         // is a stop of another vehicle.
         return Err(ApiError::Conflict("id_taken"));
@@ -2344,7 +2367,8 @@ impl Batch<'_> {
         let mut current = HashMap::new();
         if !changed.is_empty() {
             let timeline = db::fuel_stops::timeline(&mut *self.tx, self.access).await?;
-            let mut consumptions = consumptions(&timeline);
+            let purchase = db::vehicles::full_at_purchase(&mut *self.tx, self.access).await?;
+            let mut consumptions = consumptions(&timeline, purchase);
             for (id, row) in self.present(&changed).await? {
                 let consumption = consumptions.remove(&id).unwrap_or(StopConsumption::None);
                 current.insert(id, FuelStopResponse::new(row, consumption));

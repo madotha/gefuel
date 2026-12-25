@@ -20,6 +20,8 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "auth_identities",
             "exchange_rates",
             "fuel_stops",
+            "import_vehicles",
+            "imports",
             "instance_settings",
             "invitations",
             "login_failures",
@@ -545,7 +547,8 @@ async fn release_0_2_0_works_with_vehicle_kinds(pool: PgPool) {
 
     gefuel::db::migrate(&pool).await.unwrap();
     let after: Vec<String> = sqlx::query_scalar(
-        "SELECT (to_jsonb(v) - 'vehicle_kind')::text FROM vehicles v ORDER BY id",
+        "SELECT (to_jsonb(v) - '{vehicle_kind,import_id,purchase_full_tank}'::text[])::text
+         FROM vehicles v ORDER BY id",
     )
     .fetch_all(&pool)
     .await
@@ -625,6 +628,136 @@ async fn release_0_2_0_works_with_vehicle_kinds(pool: PgPool) {
             (coarse.to_owned(), Some(finer.to_owned()))
         );
     }
+}
+
+/// The newest migration of release 0.8.0, the last one without imports.
+const RELEASE_0_8_0: i64 = 20_270_105_000_000;
+
+/// The previous release must stay startable: vehicles and stops of 0.8.0 stay as they are, and its
+/// own statements (copied from its code) log, change and purge on the new schema, also what an
+/// import has stored meanwhile.
+#[sqlx::test(migrations = false)]
+async fn release_0_8_0_works_with_imports(pool: PgPool) {
+    let released: Vec<_> = gefuel::db::MIGRATOR
+        .iter()
+        .filter(|migration| migration.version <= RELEASE_0_8_0)
+        .cloned()
+        .collect();
+    sqlx::migrate::Migrator::with_migrations(released)
+        .run(&pool)
+        .await
+        .unwrap();
+    let user = |name: &'static str| {
+        sqlx::query_scalar::<_, uuid::Uuid>(
+            "INSERT INTO users (username, display_name) VALUES ($1, $1) RETURNING id",
+        )
+        .bind(name)
+        .fetch_one(&pool)
+    };
+    let (owner, member) = (user("owner").await.unwrap(), user("member").await.unwrap());
+    let vehicle = || {
+        sqlx::query_scalar::<_, uuid::Uuid>(
+            "INSERT INTO vehicles (owner_id, name, vehicle_type, vehicle_kind, fuel_type,
+                                   fuel_type_other, tank_capacity_l, currency, purchase_date,
+                                   purchase_odometer_km)
+             VALUES ($1, 'Vehicle', 'car', NULL, 'petrol', NULL, NULL, 'CHF', NULL, 9000)
+             RETURNING id",
+        )
+        .bind(owner)
+        .fetch_one(&pool)
+    };
+    let stop = |vehicle: uuid::Uuid| {
+        sqlx::query_scalar::<_, uuid::Uuid>(
+            "INSERT INTO fuel_stops (vehicle_id, created_by, updated_by, occurred_at, local_date,
+                 utc_offset_minutes, volume_l, price_entry, pump_total, pump_price_per_l, paid_total,
+                 currency, fx_rate, fx_source, paid_total_vehicle)
+             VALUES ($1, $2, $2, '2026-03-08T08:00Z', '2026-03-08', 0, 40, 'total', 80, 2, 80, 'CHF',
+                 1, 'same', 80) RETURNING id",
+        )
+        .bind(vehicle)
+        .bind(member)
+        .fetch_one(&pool)
+    };
+    let kept = vehicle().await.unwrap();
+    stop(kept).await.unwrap();
+    let everything = "SELECT (to_jsonb(v) - '{import_id,purchase_full_tank}'::text[])::text
+                          || (to_jsonb(s) - 'import_id')::text
+                      FROM vehicles v JOIN fuel_stops s ON s.vehicle_id = v.id ORDER BY s.id";
+    let rows = || sqlx::query_scalar::<_, String>(everything).fetch_all(&pool);
+    let before = rows().await.unwrap();
+    gefuel::db::migrate(&pool).await.unwrap();
+    assert_eq!(rows().await.unwrap(), before, "everything is as it was");
+    let full: bool = sqlx::query_scalar("SELECT purchase_full_tank FROM vehicles")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!full);
+
+    // The new release imports: the member into the kept vehicle and one that is purged later.
+    let gone = vehicle().await.unwrap();
+    let import = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO imports (id, user_id, file_kind) VALUES ($1, $2, 'csv')")
+        .bind(import)
+        .bind(member)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (position, vehicle) in [(0_i16, kept), (1, gone)] {
+        let id = stop(vehicle).await.unwrap();
+        sqlx::query("UPDATE fuel_stops SET import_id = $1 WHERE id = $2")
+            .bind(import)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO import_vehicles (import_id, vehicle_id, position, fuel_stops)
+             VALUES ($1, $2, $3, 1)",
+        )
+        .bind(import)
+        .bind(vehicle)
+        .bind(position)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE vehicles SET import_id = $1, purchase_full_tank = true WHERE id = $2")
+        .bind(import)
+        .bind(gone)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Back on 0.8.0: it logs a stop, purges the vehicle and a stop, and removes the account.
+    stop(kept).await.unwrap();
+    for (sql, count) in [
+        (
+            "UPDATE vehicles SET deleted_at = now() - interval '31 days' WHERE id = $1",
+            1,
+        ),
+        (
+            "DELETE FROM vehicles WHERE id = $1 AND deleted_at < now() - interval '30 days'",
+            1,
+        ),
+    ] {
+        let done = sqlx::query(sql).bind(gone).execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), count, "{sql}");
+    }
+    let done = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(member)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(done.rows_affected(), 1);
+    let left: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM fuel_stops), (SELECT count(*) FROM import_vehicles),
+                (SELECT count(*) FROM imports WHERE user_id IS NULL),
+                (SELECT count(*) FROM fuel_stops WHERE import_id IS NOT NULL)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (3, 1, 1, 1));
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

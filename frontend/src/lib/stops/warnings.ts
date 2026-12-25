@@ -40,7 +40,7 @@ const ABOVE_AVERAGE = dec('1.5');
 const ENOUGH_SEGMENTS = 3;
 
 /** L/100 km below this is unusual; motorbikes and mopeds use less. */
-function lowest(vehicle: Vehicle): Decimal {
+function lowest(vehicle: Pick<Vehicle, 'vehicle_kind'>): Decimal {
 	return dec(['motorbike', 'moped'].includes(vehicle.vehicle_kind) ? '1' : '2');
 }
 
@@ -54,7 +54,7 @@ export interface OdometerHint {
 /** The last reading, only while the form's time is after that stop. */
 export function odometerHint(
 	values: StopValues,
-	summary: VehicleSummary | null
+	summary: Pick<VehicleSummary, 'last_odometer'> | null
 ): OdometerHint | null {
 	const last = summary?.last_odometer;
 	const at = withOffset(values.occurred_at);
@@ -70,8 +70,8 @@ export function odometerHint(
  */
 export function stopWarnings(
 	values: StopValues,
-	vehicle: Vehicle,
-	summary: VehicleSummary | null,
+	vehicle: Pick<Vehicle, 'currency' | 'vehicle_kind'> & Partial<Pick<Vehicle, 'tank_capacity_l'>>,
+	summary: Pick<VehicleSummary, 'averages' | 'last_stop' | 'last_odometer'> | null,
 	start: StopValues | null = null
 ): StopWarning[] {
 	const warnings: StopWarning[] = [];

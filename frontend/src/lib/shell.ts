@@ -8,6 +8,7 @@ export type TabPath = (typeof tabPaths)[number];
 const parents: Record<string, TabPath> = {
 	'/vehicles': '/more',
 	'/settings': '/more',
+	'/settings/import': '/more',
 	'/settings/export': '/more',
 	'/settings/fields': '/more',
 	'/prices': '/more',
@@ -56,6 +57,7 @@ export const isSection = (path: string): boolean =>
 		'/prices',
 		'/settings',
 		'/settings/fields',
+		'/settings/import',
 		'/settings/export',
 		'/install',
 		'/about',

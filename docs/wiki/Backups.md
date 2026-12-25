@@ -82,4 +82,4 @@ the restored database.*
 ## The export in the app is not a backup of the instance
 
 "Export" in the app gives one user a copy of what they can see. It holds no accounts, no settings and nothing of other people,
-and it cannot be imported yet. See the [user guide](User-Guide.md#export).
+and its JSON file cannot be imported yet. See the [user guide](User-Guide.md#export).

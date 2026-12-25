@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS \"vehicle_kind!\",\n                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS \"currency!\",\n                  c.purchase_date, c.purchase_odometer_km, c.version, a.role AS \"role!\",\n                  o.display_name AS owner_display_name, c.created_at, c.updated_at\n           FROM vehicle_access a\n           JOIN vehicles c ON c.id = a.vehicle_id\n           JOIN users o ON o.id = c.owner_id\n           WHERE a.vehicle_id = $1 AND a.user_id = $2",
+  "query": "WITH c AS (\n               INSERT INTO vehicles (owner_id, name, vehicle_type, vehicle_kind, fuel_type,\n                                     fuel_type_other, tank_capacity_l, currency, purchase_date,\n                                     purchase_odometer_km, purchase_full_tank, id, import_id)\n               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, uuidv7()), $13)\n               ON CONFLICT (id) DO NOTHING\n               RETURNING *)\n           SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS \"vehicle_kind!\",\n                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS \"currency!\",\n                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS \"role!\",\n                  o.display_name AS owner_display_name, c.created_at, c.updated_at\n           FROM c JOIN users o ON o.id = c.owner_id",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,17 @@
       },
       {
         "ordinal": 9,
+        "name": "purchase_full_tank",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "purchase_full_tank"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "version",
         "type_info": "Int4",
         "origin": {
@@ -109,18 +120,13 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "role!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "vehicle_access",
-            "name": "role"
-          }
-        }
+        "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "owner_display_name",
         "type_info": "Text",
         "origin": {
@@ -131,7 +137,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -142,7 +148,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -155,6 +161,17 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Numeric",
+        "Bpchar",
+        "Date",
+        "Numeric",
+        "Bool",
         "Uuid",
         "Uuid"
       ]
@@ -170,11 +187,12 @@
       true,
       true,
       false,
-      true,
+      false,
+      null,
       false,
       false,
       false
     ]
   },
-  "hash": "e2bd8386803d5a5a201c939447f010a28c418240b5c5dfc14caa099faefc0a77"
+  "hash": "f408e465985b0f79bfeb2e4cb6e0573671eea25543144430e3e8666cdfec64cd"
 }

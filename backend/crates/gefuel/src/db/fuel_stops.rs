@@ -301,24 +301,38 @@ pub async fn existing(
     .await
 }
 
+/// How a stop comes to the server.
+#[derive(Debug, Clone, Copy)]
+pub enum Origin<'a> {
+    /// Sent alone, with the hash that recognises a repeat.
+    Typed(&'a [u8]),
+    /// One of an import, whose ID recognises the repeat.
+    Import(Uuid),
+}
+
 /// Inserts a stop. False when the ID is taken; a concurrent create with the
 /// same ID (on another vehicle) is waited for.
 pub async fn create(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<Write>,
     stop_id: Uuid,
-    create_hash: &[u8],
+    origin: Origin<'_>,
     fields: &StopFields,
 ) -> Result<bool, sqlx::Error> {
+    let (create_hash, import_id) = match origin {
+        Origin::Typed(hash) => (Some(hash), None),
+        Origin::Import(id) => (None, Some(id)),
+    };
     let done = sqlx::query!(
         "INSERT INTO fuel_stops (
              id, vehicle_id, create_hash, created_by, updated_by, occurred_at, local_date,
              utc_offset_minutes, odometer_km, is_full, missed_previous, volume_l, price_entry,
              pump_total, pump_price_per_l, coupon_per_l, paid_entry, paid_total, currency, fx_rate,
              fx_source, fx_rate_date, paid_total_vehicle, fuel_type, fuel_type_other, station_name,
-             station_lat, station_lon, tags, note, trip_a_km, trip_b_km, station_osm_id)
+             station_lat, station_lon, tags, note, trip_a_km, trip_b_km, station_osm_id,
+             import_id)
          VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
+                 $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33)
          ON CONFLICT (id) DO NOTHING",
         stop_id,
         access.vehicle_id(),
@@ -352,6 +366,7 @@ pub async fn create(
         fields.trip_a_km,
         fields.trip_b_km,
         fields.station_osm_id,
+        import_id,
     )
     .execute(executor)
     .await?;

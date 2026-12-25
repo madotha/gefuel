@@ -54,6 +54,7 @@
 
 - The active vehicle is shown in the top bar; tap it to switch or open the vehicle overview.
 - From there: add, edit, delete a vehicle and set the default vehicle.
+- "The tank was full at purchase" (0.9.0, with the odometer at purchase): then the first full tank already has a consumption.
 - Required: name, fuel type; the currency is prefilled. Everything else optional (see [data-model.md](data-model.md)).
 
 ## Share a vehicle
@@ -71,6 +72,12 @@
 - Sharing and handing over ask for the password (or the provider) again if the last sign-in was a while ago. What was
   chosen is still there afterwards.
 - Someone who loses access while the app is open gets a message that names the vehicle.
+
+## Import from a spreadsheet
+
+- "Import", choose the file, say which sheet belongs to which vehicle, look at the columns, settle doubtful rows, compare the sums, import. A file without doubts
+  needs no more than that; see [ux.md](ux.md) ("Import").
+- The whole import can be undone later, from the result or from "Earlier imports".
 
 ## Statistics
 

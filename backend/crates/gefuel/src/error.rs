@@ -11,6 +11,8 @@ use axum::{
 };
 use serde::Serialize;
 
+use crate::api::imports::ImportFindings;
+
 tokio::task_local! {
     /// The ID of the request being handled, set by the web layer.
     pub static REQUEST_ID: String;
@@ -99,6 +101,10 @@ pub enum ApiError {
     /// first.
     #[error("the deletions leave gaps")]
     ConsumptionGaps(Vec<NextStop>),
+    /// Rows or vehicles of an import cannot be stored as they are, so nothing was. The
+    /// answer says which and why, as the check does.
+    #[error("import refused")]
+    ImportRefused(Vec<ImportFindings>),
     /// Break-glass would leave this many users (enabled, no admin, no linked
     /// identity) without a way to sign in; the request must confirm it.
     #[error("users without single sign-on")]
@@ -169,7 +175,7 @@ impl ApiError {
     #[must_use]
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Validation(_) | Self::ImportRefused(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::MalformedBody => StatusCode::BAD_REQUEST,
             Self::Unauthorized | Self::InvalidCredentials | Self::SignInAgain(_) => {
                 StatusCode::UNAUTHORIZED
@@ -213,6 +219,7 @@ impl ApiError {
             Self::VersionConflict(_) => "version_conflict",
             Self::OdometerOutOfOrder(_) => "odometer_out_of_order",
             Self::ConsumptionGap(_) | Self::ConsumptionGaps(_) => "consumption_gap",
+            Self::ImportRefused(_) => "import_refused",
             Self::UsersWithoutSingleSignOn { .. } => "users_without_single_sign_on",
             Self::PasswordChangeRequired => "password_change_required",
             Self::CrossSite => "cross_site",
@@ -266,6 +273,8 @@ pub struct ProblemDoc {
     /// Only for `consumption_gap` when several stops are deleted: the stops that
     /// can be marked, oldest first.
     next_stops: Option<Vec<NextStop>>,
+    /// Only for `import_refused`: what is wrong, as in the answer to `check`.
+    vehicles: Option<Vec<ImportFindings>>,
     /// Only for `internal`: quote it when reporting the problem.
     request_id: Option<String>,
 }
@@ -289,6 +298,8 @@ struct Problem<'a> {
     next_stop: Option<&'a NextStop>,
     #[serde(skip_serializing_if = "Option::is_none")]
     next_stops: Option<&'a [NextStop]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vehicles: Option<&'a [ImportFindings]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<String>,
 }
@@ -329,6 +340,10 @@ impl IntoResponse for ApiError {
                 Self::ConsumptionGaps(next) => Some(next),
                 _ => None,
             },
+            vehicles: match &self {
+                Self::ImportRefused(vehicles) => Some(vehicles),
+                _ => None,
+            },
             request_id: matches!(self, Self::Internal(_))
                 .then_some(request_id)
                 .flatten(),
@@ -367,6 +382,7 @@ mod tests {
             ApiError::OdometerOutOfOrder(Box::default()),
             ApiError::ConsumptionGap(Box::default()),
             ApiError::ConsumptionGaps(Vec::new()),
+            ApiError::ImportRefused(Vec::new()),
             ApiError::UsersWithoutSingleSignOn { count: 1 },
             ApiError::PasswordChangeRequired,
             ApiError::CrossSite,
@@ -403,6 +419,7 @@ mod tests {
                 "odometer_out_of_order",
                 "consumption_gap",
                 "consumption_gap",
+                "import_refused",
                 "users_without_single_sign_on",
                 "password_change_required",
                 "cross_site",

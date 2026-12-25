@@ -6,7 +6,8 @@ import {
 	isPositive,
 	parseDecimal,
 	stopConsumptions,
-	type ConsumptionStop
+	type ConsumptionStop,
+	type FullAtPurchase
 } from '#lib/calc/index.ts';
 import { amountText } from '#lib/number.ts';
 import { odometerOf, withOffset, type StopValues } from './form.ts';
@@ -19,6 +20,8 @@ export interface Known {
 	until: string | null;
 	/** Stops that somebody made, but whose values are wrong (refused by the server). */
 	unsure: readonly string[];
+	/** The vehicle has no older stops than these. */
+	complete?: boolean;
 }
 
 /** What is typed so far, as a stop of the vehicle; null as long as litres, odometer or time cannot be read. */
@@ -48,13 +51,15 @@ export function typedStop(
 
 /**
  * The consumption since the last full tank with what is typed so far (L/100 km), or null while it cannot be calculated.
- * Never a guess: also null when a stop in between may be missing.
+ * Never a guess: also null when a stop in between may be missing. `purchase`: the full tank it was bought with, which
+ * counts when the vehicle's first stop is among the known ones.
  */
 export function typedConsumption(
 	values: StopValues,
 	known: Known | null,
 	id: string,
-	exactAt: string | null = null
+	exactAt: string | null = null,
+	purchase: FullAtPurchase | null = null
 ): string | null {
 	if (known === null || !values.is_full || values.missed_previous) return null;
 	const typed = typedStop(values, id, exactAt);
@@ -69,10 +74,11 @@ export function typedConsumption(
 	const between = (instant: string) =>
 		compareInstants(instant, at) < 0 &&
 		before.every((stop) => compareInstants(stop.occurredAt, instant) < 0);
-	if (before.length === 0 || known.unsure.some(between)) return null;
+	const start = known.complete ? purchase : null;
+	if ((before.length === 0 && start === null) || known.unsure.some(between)) return null;
 
 	if (checkOdometerOrder(others, typed) !== null) return null;
-	const found = stopConsumptions([...others, typed]).find((stop) => stop.id === typed.id);
+	const found = stopConsumptions([...others, typed], start).find((stop) => stop.id === typed.id);
 	const consumption = found?.consumption ?? null;
 	return consumption === null || consumption === 'void' ? null : formatDecimal(consumption);
 }

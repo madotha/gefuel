@@ -80,6 +80,7 @@
         "currency": { "$ref": "#/$defs/currency" },
         "purchase_date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
         "purchase_odometer_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "purchase_full_tank": { "type": "boolean", "description": "The tank was full at purchase: with purchase_odometer_km a measuring point before the first stop; since 0.9.0" },
         "plates": {
           "description": "In the order of the vehicle.",
           "type": "array",

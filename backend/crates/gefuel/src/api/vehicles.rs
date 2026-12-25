@@ -16,6 +16,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::PgConnection;
 use time::{Date, Month, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -30,7 +31,7 @@ use crate::{
     db::{
         self,
         audit::Action,
-        vehicles::{Plate, Vehicle, VehicleFields},
+        vehicles::{Imported, Plate, Vehicle, VehicleFields},
     },
     error::{ApiError, FieldError, ProblemDoc},
     text,
@@ -281,6 +282,9 @@ pub struct VehicleResponse {
     pub purchase_date: Option<String>,
     /// Kilometres, decimal string (up to 1 decimal).
     pub purchase_odometer_km: Option<String>,
+    /// The tank was full at purchase. With `purchase_odometer_km` the way from there to the first
+    /// full stop counts for the consumption and the kilometres.
+    pub purchase_full_tank: bool,
     /// Send it back with an edit.
     pub version: i32,
     /// The signed-in user's role for this vehicle.
@@ -311,6 +315,7 @@ impl VehicleResponse {
             currency: vehicle.currency,
             purchase_date: vehicle.purchase_date.map(date_text),
             purchase_odometer_km: vehicle.purchase_odometer_km.map(decimal_text),
+            purchase_full_tank: vehicle.purchase_full_tank,
             version: vehicle.version,
             role,
             owner_display_name: vehicle.owner_display_name,
@@ -356,6 +361,9 @@ pub struct CreateVehicle {
     /// decimal.
     #[serde(default)]
     pub purchase_odometer_km: Option<String>,
+    /// The tank was full at purchase; it counts only with `purchase_odometer_km`. Left out: `false`.
+    #[serde(default)]
+    pub purchase_full_tank: bool,
 }
 
 /// All editable fields of a vehicle, and the version they replace.
@@ -388,6 +396,9 @@ pub struct UpdateVehicle {
     pub purchase_date: Option<String>,
     #[serde(default)]
     pub purchase_odometer_km: Option<String>,
+    /// Left out: stays as it is (an app that does not know the field).
+    #[serde(default)]
+    pub purchase_full_tank: Option<bool>,
 }
 
 /// The fields as typed, before they are checked.
@@ -403,7 +414,7 @@ struct Typed<'a> {
 
 impl Typed<'_> {
     /// The checked fields, or every rejected field at once. The caller fills in
-    /// the kind ([`VehicleKind::store`]) and the currency (`None`: left out).
+    /// the kind ([`VehicleKind::store`]), the switch and the currency (`None`: left out).
     fn check(&self, today: Date) -> Result<(VehicleFields, Option<String>), ApiError> {
         let mut errors = Vec::new();
         let name = self.name.trim();
@@ -472,10 +483,76 @@ impl Typed<'_> {
                 currency: String::new(),
                 purchase_date,
                 purchase_odometer_km: odometer,
+                purchase_full_tank: false,
             },
             currency,
         ))
     }
+}
+
+impl CreateVehicle {
+    /// The checked fields, or every rejected one, and the currency (`None`: left out, the caller
+    /// fills in the user's default).
+    pub(super) fn check(&self) -> Result<(VehicleFields, Option<String>), ApiError> {
+        let (mut fields, currency) = Typed {
+            name: &self.name,
+            fuel_type: self.fuel_type,
+            fuel_type_other: self.fuel_type_other.as_deref(),
+            tank_capacity_l: self.tank_capacity_l.as_deref(),
+            currency: self.currency.as_deref(),
+            purchase_date: self.purchase_date.as_deref(),
+            purchase_odometer_km: self.purchase_odometer_km.as_deref(),
+        }
+        .check(today())?;
+        VehicleKind::requested(self.vehicle_kind, self.vehicle_type, None)
+            .unwrap_or_default()
+            .store(&mut fields);
+        fields.purchase_full_tank = self.purchase_full_tank;
+        Ok((fields, currency))
+    }
+}
+
+/// Stores a new vehicle of the user, with its audit entry. `None`: the ID of `imported` is taken.
+pub(super) async fn store_new(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    fields: &VehicleFields,
+    imported: Option<Imported>,
+) -> Result<Option<Vehicle>, ApiError> {
+    let vehicle = db::vehicles::create(&mut *conn, user_id, fields, imported).await?;
+    if let Some(vehicle) = &vehicle {
+        db::audit::record(
+            conn,
+            Some(user_id),
+            Action::VehicleCreated,
+            Some(("vehicle", vehicle.id)),
+            json!({}),
+        )
+        .await?;
+    }
+    Ok(vehicle)
+}
+
+/// Deletes the vehicle, whose row is locked, ends the open invitations to it and writes the audit
+/// entry. False: it was gone already.
+pub(super) async fn delete_locked(
+    conn: &mut PgConnection,
+    access: &VehicleAccess<Own>,
+) -> Result<bool, ApiError> {
+    db::members::lock_people(&mut *conn, access).await?;
+    if !db::vehicles::soft_delete(&mut *conn, access).await? {
+        return Ok(false);
+    }
+    let revoked = db::vehicles::revoke_open_invitations(&mut *conn, access).await?;
+    db::audit::record(
+        conn,
+        Some(access.user_id()),
+        Action::VehicleDeleted,
+        Some(("vehicle", access.vehicle_id())),
+        json!({ "invitations_revoked": revoked }),
+    )
+    .await?;
+    Ok(true)
 }
 
 /// The first vehicle (1886): nothing older is a purchase date.
@@ -591,6 +668,9 @@ fn changed_fields(before: &Vehicle, after: &VehicleFields) -> Vec<&'static str> 
     if before.purchase_odometer_km != after.purchase_odometer_km {
         changed.push("purchase_odometer_km");
     }
+    if before.purchase_full_tank != after.purchase_full_tank {
+        changed.push("purchase_full_tank");
+    }
     changed
 }
 
@@ -654,33 +734,15 @@ pub async fn create(
     user: CurrentUser,
     ApiJson(body): ApiJson<CreateVehicle>,
 ) -> Result<(StatusCode, Json<VehicleResponse>), ApiError> {
-    let (mut fields, currency) = Typed {
-        name: &body.name,
-        fuel_type: body.fuel_type,
-        fuel_type_other: body.fuel_type_other.as_deref(),
-        tank_capacity_l: body.tank_capacity_l.as_deref(),
-        currency: body.currency.as_deref(),
-        purchase_date: body.purchase_date.as_deref(),
-        purchase_odometer_km: body.purchase_odometer_km.as_deref(),
-    }
-    .check(today())?;
-    VehicleKind::requested(body.vehicle_kind, body.vehicle_type, None)
-        .unwrap_or_default()
-        .store(&mut fields);
+    let (mut fields, currency) = body.check()?;
     let mut tx = state.pool.begin().await?;
     fields.currency = match currency {
         Some(code) => code,
         None => db::vehicles::default_currency(&mut *tx, user.id()).await?,
     };
-    let vehicle = db::vehicles::create(&mut *tx, user.id(), &fields).await?;
-    db::audit::record(
-        &mut *tx,
-        Some(user.id()),
-        Action::VehicleCreated,
-        Some(("vehicle", vehicle.id)),
-        json!({}),
-    )
-    .await?;
+    let vehicle = store_new(&mut tx, user.id(), &fields, None)
+        .await?
+        .ok_or_else(|| ApiError::Internal("a new vehicle got an ID that is taken".into()))?;
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,
@@ -768,6 +830,7 @@ pub async fn update(
     VehicleKind::requested(body.vehicle_kind, body.vehicle_type, Some(current))
         .unwrap_or(current)
         .store(&mut fields);
+    fields.purchase_full_tank = body.purchase_full_tank.unwrap_or(before.purchase_full_tank);
     let changed = changed_fields(&before, &fields);
     if !changed.is_empty() {
         db::vehicles::update(&mut *tx, &access, &fields).await?;
@@ -813,19 +876,9 @@ pub async fn remove(
     if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
         return Err(ApiError::NotFound);
     }
-    db::members::lock_people(&mut *tx, &access).await?;
-    if !db::vehicles::soft_delete(&mut *tx, &access).await? {
+    if !delete_locked(&mut tx, &access).await? {
         return Err(ApiError::NotFound);
     }
-    let revoked = db::vehicles::revoke_open_invitations(&mut *tx, &access).await?;
-    db::audit::record(
-        &mut *tx,
-        Some(access.user_id()),
-        Action::VehicleDeleted,
-        Some(("vehicle", access.vehicle_id())),
-        json!({ "invitations_revoked": revoked }),
-    )
-    .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -9,15 +9,22 @@ import type { KnownTrips } from './trips.ts';
  * device, where stops of other people may be missing. Without an answer there is none.
  */
 export class KnownStops {
-	#answer = $state.raw<{ vehicle: string; stops: FuelStop[]; until: string | null } | null>(null);
+	#answer = $state.raw<{
+		vehicle: string;
+		stops: FuelStop[];
+		until: string | null;
+		complete: boolean;
+	} | null>(null);
 
 	/** `edited`: a stored stop, whose neighbours may be older than the newest page. Returns what gives the answer up. */
 	load(vehicle: string, edited: { id: string; until: string } | null): () => void {
 		let current = true;
 		this.#answer = null;
 		api.fuelStops(vehicle, edited?.id ?? null).then(
-			({ stops }) => {
-				if (current) this.#answer = { vehicle, stops, until: edited?.until ?? null };
+			({ stops, next_cursor }) => {
+				if (!current) return;
+				const complete = next_cursor == null;
+				this.#answer = { vehicle, stops, until: edited?.until ?? null, complete };
 			},
 			// The consumption is an extra: the form works without it.
 			() => undefined
@@ -41,6 +48,7 @@ export class KnownStops {
 			logged,
 			stops: logged.map(timelineOf),
 			until: answer.until,
+			complete: answer.complete,
 			unsure: waiting
 				.filter(({ entry }) => entry.state === 'refused')
 				.map(({ stop }) => stop.occurred_at)

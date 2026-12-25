@@ -8,6 +8,18 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.9.0] - 2026-12-25
+
+### Added
+
+- Import of fuel stops from a spreadsheet (CSV, XLSX, ODS), also from Gefuel's own CSV: the app recognises the columns, several sheets become several vehicles, doubtful
+  rows are shown and never changed by themselves, and sums per year can be compared with the sheet before anything is stored. The file is read on the device
+  and never reaches the server.
+- "Earlier imports": a whole import can be undone at any time, with the vehicles it created.
+- API for it: check without storing, store everything or nothing for up to 20 vehicles and 5000 fuel stops, list the imports, undo.
+- A vehicle can say that its tank was full at purchase: with the odometer at purchase, the way to the first full tank then counts for consumption and
+  kilometres.
+
 ## [0.8.1] - 2026-12-25
 
 ### Changed

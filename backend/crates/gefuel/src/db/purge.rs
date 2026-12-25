@@ -64,6 +64,18 @@ pub async fn vehicles(
     ))
 }
 
+/// Deletes the imports of which no part is left, because their vehicles are gone for good.
+pub async fn imports(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
+    // An import and its parts are stored in one transaction: one at work is not seen here.
+    let done = sqlx::query!(
+        "DELETE FROM imports i
+         WHERE NOT EXISTS (SELECT 1 FROM import_vehicles p WHERE p.import_id = i.id)"
+    )
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Deletes the stops deleted before `cutoff`, whatever their vehicle.
 pub async fn stops(conn: &mut PgConnection, cutoff: OffsetDateTime) -> Result<u64, sqlx::Error> {
     let done = sqlx::query!("DELETE FROM fuel_stops WHERE deleted_at < $1", cutoff)

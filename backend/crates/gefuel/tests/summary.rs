@@ -181,6 +181,21 @@ async fn a_vehicle_with_one_stop(pool: PgPool) {
     );
 }
 
+/// The tank was full at purchase, as a vector says; `null`: nothing is known.
+async fn set_purchase(pool: &PgPool, vehicle: Uuid, purchase: &Value) {
+    sqlx::query(
+        "UPDATE vehicles SET purchase_full_tank = $2, purchase_odometer_km = $3::numeric,
+                             purchase_date = $4::date WHERE id = $1",
+    )
+    .bind(vehicle)
+    .bind(!purchase.is_null())
+    .bind(purchase["odometer_km"].as_str())
+    .bind(purchase["date"].as_str())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 /// C12 to C14 and every other vector with a period.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn consumption_vectors_through_the_summary(pool: PgPool) {
@@ -195,6 +210,7 @@ async fn consumption_vectors_through_the_summary(pool: PgPool) {
             continue;
         };
         let vehicle = seed_vehicle(&s.pool, s.owner, "CHF").await;
+        set_purchase(&s.pool, vehicle, &case["purchase"]).await;
         for input in case["stops"].as_array().unwrap() {
             let mut body = json!({
                 "price_entry": "total", "pump_total": input["paid_total_vehicle"],
@@ -226,7 +242,7 @@ async fn consumption_vectors_through_the_summary(pool: PgPool) {
         }
         checked.push(name.to_owned());
     }
-    for name in ["C12", "C13", "C14", "C16"] {
+    for name in ["C12", "C13", "C14", "C16", "B1"] {
         assert!(checked.iter().any(|c| c == name), "{name} was not checked");
     }
 }
@@ -561,4 +577,49 @@ async fn numbers_per_year(pool: PgPool) {
             }
         ]})
     );
+}
+
+/// Bought with a full tank at 9000 km: the way to the first full stop counts in the years, the
+/// averages and the list, and deleting that stop asks about the next one. Without the switch
+/// nothing of it is there.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_full_tank_at_purchase_counts_everywhere(pool: PgPool) {
+    let s = setup(pool).await;
+    let first = s.stop("2025-12-20", Some("9500"), json!({})).await;
+    s.stop("2026-01-10", Some("10000"), json!({ "volume_l": "30" }))
+        .await;
+    let numbers = async || {
+        let years = s.get(s.vehicle, "years").await.json["years"].clone();
+        let list = s.get(s.vehicle, "fuel-stops").await.json;
+        let averages = s.summary("2026-01-31").await["averages"].clone();
+        json!([
+            years[1]["driven_km"],
+            years[1]["l_per_100km"],
+            years[0]["driven_km"],
+            list["stops"][1]["consumption"]["l_per_100km"],
+            averages["distance_km"],
+            averages["l_per_100km"]
+        ])
+    };
+    let ask = async || {
+        let id = first["id"].as_str().unwrap();
+        let path = format!("/api/v1/vehicles/{}/fuel-stops/gaps", s.vehicle);
+        let body = json!({ "stops": [{ "id": id, "version": 1 }] });
+        let reply = call(Method::POST, &path).token(&s.token).json(&body);
+        let reply = reply.send(&s.app).await;
+        reply.assert(StatusCode::OK);
+        reply.json["next_stops"].as_array().unwrap().len()
+    };
+    let purchase = json!({ "odometer_km": "9000", "date": "2025-12-01" });
+    let without = json!([null, null, "500", null, "500", "6.00"]);
+    assert_eq!((numbers().await, ask().await), (without.clone(), 0));
+    set_purchase(&s.pool, s.vehicle, &purchase).await;
+    let with = json!(["500", "8.00", "500", "8.00", "1000", "7.00"]);
+    assert_eq!((numbers().await, ask().await), (with, 1));
+    // The reading alone, as before 0.9.0, changes nothing.
+    sqlx::query("UPDATE vehicles SET purchase_full_tank = false")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    assert_eq!((numbers().await, ask().await), (without, 0));
 }

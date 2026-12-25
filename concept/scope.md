@@ -25,7 +25,8 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | Official prices for DE, FR and IT fetched by the server | Optional, later |
 | API with scoped tokens, dashboard widget | Later (M3) |
 | Attachments: receipt photos | Later |
-| CSV import from other apps | Later (M4) |
+| Import of fuel stops from spreadsheets (CSV, XLSX, ODS), several vehicles at once, with undo | 0.9.0 |
+| Ready-made import from other apps | Later (M4) |
 | Electric vehicles (kWh) | Later |
 | Reminders by email or Telegram channel | Later |
 | Wiki, step 1: installing and running Gefuel, a short user guide without pictures, in English; help links in the app | 0.5.0 |

@@ -32,6 +32,13 @@ declare global {
 			sharing?: { view: 'add' | 'link' | 'leave' } | { view: 'member'; user: string };
 			/** The place of a field of the form is being chosen, by the key of the field (shallow routing, as above). */
 			field?: string;
+			/**
+			 * The step of the import, how many of its steps lie below it in the history, and the open row (shallow routing: the back
+			 * gesture goes one step back).
+			 */
+			import?: { step: string; depth: number; row?: string };
+			/** The question whether to undo this import is open (as above). */
+			importUndo?: string;
 			/** The question about a sharing switch in the administration is open (shallow routing, as above). */
 			sharingSwitch?: boolean;
 		}

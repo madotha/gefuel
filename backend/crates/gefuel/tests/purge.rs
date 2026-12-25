@@ -60,6 +60,30 @@ async fn seed_stop(pool: &PgPool, vehicle: Uuid, note: &str) -> Uuid {
     .unwrap()
 }
 
+/// An import into these vehicles.
+async fn seed_import(pool: &PgPool, user: Uuid, vehicles: &[Uuid]) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO imports (id, user_id, file_kind) VALUES ($1, $2, 'csv')")
+        .bind(id)
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+    for (position, vehicle) in (0_i16..).zip(vehicles) {
+        sqlx::query(
+            "INSERT INTO import_vehicles (import_id, vehicle_id, position, fuel_stops)
+             VALUES ($1, $2, $3, 1)",
+        )
+        .bind(id)
+        .bind(vehicle)
+        .bind(position)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    id
+}
+
 async fn share(pool: &PgPool, vehicle: Uuid, owner: Uuid, member: Uuid) {
     sqlx::query(
         "INSERT INTO vehicle_members (vehicle_id, user_id, role) VALUES ($1, $2, 'member')",
@@ -192,6 +216,10 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
     .await
     .unwrap();
 
+    // Goes with its only vehicle; the other one has a part left.
+    let import_over = seed_import(&pool, owner, &[over]).await;
+    seed_import(&pool, owner, &[over, live]).await;
+
     deleted_since(&pool, "vehicles", over, JUST_OVER).await;
     deleted_since(&pool, "vehicles", under, JUST_UNDER).await;
     for (stop, age) in [
@@ -217,7 +245,10 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
     // The vehicle's ID takes its stops, plate, membership and invitation out too.
     assert_eq!(
         after,
-        without(before.clone(), &[over, stop_over, old_in_under])
+        without(
+            before.clone(),
+            &[over, stop_over, old_in_under, import_over]
+        )
     );
     for (table, gone) in [
         ("vehicles", 1),
@@ -225,6 +256,8 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
         ("vehicle_plates", 1),
         ("vehicle_members", 1),
         ("invitations", 1),
+        ("imports", 1),
+        ("import_vehicles", 2),
         ("users", 0),
     ] {
         assert_eq!(before[table].len() - after[table].len(), gone, "{table}");

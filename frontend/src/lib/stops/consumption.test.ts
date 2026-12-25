@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { dec } from '#lib/calc/index.ts';
 import { timelineOf } from '#lib/offline/provisional.ts';
 import { typedConsumption, type Known } from './consumption.ts';
 import { stop, typed } from './samples.ts';
@@ -53,6 +54,15 @@ describe('the consumption while typing', () => {
 		// A stop on this device with wrong values lies in between; one before the full tank does not matter.
 		expect(of({}, known({ unsure: ['2026-12-12T10:00:00+01:00'] }))).toBeNull();
 		expect(of({}, known({ unsure: ['2026-12-02T10:00:00+01:00'] }))).toBe('6.00');
+	});
+
+	it('counts from a purchase with a full tank, when nothing older is missing', () => {
+		const from = (what: Known) =>
+			typedConsumption(values(), what, 'new', null, { date: null, odometerKm: dec('48000') });
+		expect(from(known({ complete: true }, partial))).toBe('8.00');
+		expect(from({ stops: [], until: null, unsure: [], complete: true })).toBe('6.00');
+		expect(from(known({}, partial))).toBeNull();
+		expect(of({}, known({ complete: true }, partial))).toBeNull();
 	});
 
 	it('leaves the stop itself out, and fits it in between others', () => {

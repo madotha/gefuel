@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use gefuel_calc::{ConsumptionStop, StopConsumption, period_summary, segments, stop_consumptions};
+use gefuel_calc::{
+    ConsumptionStop, FullAtPurchase, StopConsumption, period_summary, segments, stop_consumptions,
+};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,10 +24,27 @@ struct Vectors {
 struct Case {
     id: String,
     name: String,
+    purchase: Option<PurchaseInput>,
     stops: Vec<StopInput>,
     expected: Value,
     #[serde(default)]
     periods: Vec<Period>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PurchaseInput {
+    date: Option<String>,
+    odometer_km: String,
+}
+
+impl Case {
+    fn purchase(&self) -> Option<FullAtPurchase> {
+        self.purchase.as_ref().map(|purchase| FullAtPurchase {
+            date: purchase.date.as_deref().map(date),
+            odometer_km: dec(&purchase.odometer_km),
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -82,8 +101,8 @@ fn opt(value: Option<Decimal>) -> Value {
 }
 
 /// Segments and per-stop values in the shape of `expected`.
-fn run(stops: &[Stop]) -> Value {
-    let segments: Vec<Value> = segments(stops)
+fn run(stops: &[Stop], purchase: Option<FullAtPurchase>) -> Value {
+    let segments: Vec<Value> = segments(stops, purchase)
         .iter()
         .map(|s| {
             json!({
@@ -99,7 +118,7 @@ fn run(stops: &[Stop]) -> Value {
             })
         })
         .collect();
-    let per_stop: Vec<Value> = stop_consumptions(stops)
+    let per_stop: Vec<Value> = stop_consumptions(stops, purchase)
         .iter()
         .map(|r| {
             let consumption = match r.consumption {
@@ -113,8 +132,13 @@ fn run(stops: &[Stop]) -> Value {
     json!({ "segments": segments, "stops": per_stop })
 }
 
-fn summary(stops: &[Stop], from: Option<Date>, to: Option<Date>) -> Value {
-    let s = period_summary(stops, from, to);
+fn summary(
+    stops: &[Stop],
+    from: Option<Date>,
+    to: Option<Date>,
+    purchase: Option<FullAtPurchase>,
+) -> Value {
+    let s = period_summary(stops, from, to, purchase);
     json!({
         "stop_count": s.stop_count,
         "volume_l": s.volume_l.to_string(),
@@ -129,13 +153,13 @@ fn summary(stops: &[Stop], from: Option<Date>, to: Option<Date>) -> Value {
 }
 
 /// Everything the functions return, for comparing orders.
-fn everything(stops: &[Stop]) -> Value {
-    let mut all = run(stops);
-    all["summary"] = summary(stops, None, None);
+fn everything(stops: &[Stop], purchase: Option<FullAtPurchase>) -> Value {
+    let mut all = run(stops, purchase);
+    all["summary"] = summary(stops, None, None, purchase);
     if let Some(first) = stops.iter().map(|s| s.local_date).min() {
         let middle = first + Duration::days(5);
-        all["early"] = summary(stops, None, Some(middle));
-        all["late"] = summary(stops, Some(middle + Duration::days(1)), None);
+        all["early"] = summary(stops, None, Some(middle), purchase);
+        all["late"] = summary(stops, Some(middle + Duration::days(1)), None, purchase);
     }
     all
 }
@@ -153,7 +177,8 @@ fn consumption_vectors() {
     let cases = load();
     for id in [
         "C1", "C2", "C3a", "C3b", "C4", "C5", "C6", "C7a", "C7b", "C7c", "C8", "C9a", "C9b", "C9c",
-        "C10", "C11", "C12", "C13", "C14", "C15a", "C16", "C17",
+        "C10", "C11", "C12", "C13", "C14", "C15a", "C16", "C17", "B1", "B2", "B3", "B4", "B5",
+        "B6",
     ] {
         assert!(
             cases.iter().any(|c| c.id == id),
@@ -163,7 +188,7 @@ fn consumption_vectors() {
     let mut failures = Vec::new();
     for case in &cases {
         let stops: Vec<Stop> = case.stops.iter().map(to_stop).collect();
-        let got = run(&stops);
+        let got = run(&stops, case.purchase());
         if got != case.expected {
             failures.push(format!("{} ({}): got {got}", case.id, case.name));
         }
@@ -172,6 +197,7 @@ fn consumption_vectors() {
                 &stops,
                 period.from.as_deref().map(date),
                 period.to.as_deref().map(date),
+                case.purchase(),
             );
             if got != period.expected {
                 failures.push(format!(
@@ -230,8 +256,8 @@ fn permutations<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
     out
 }
 
-fn assert_order_free(stops: &[Stop], label: &str, rng: &mut Rng) {
-    let want = everything(stops);
+fn assert_order_free(stops: &[Stop], purchase: Option<FullAtPurchase>, label: &str, rng: &mut Rng) {
+    let want = everything(stops, purchase);
     let orders = if stops.len() <= 6 {
         permutations(stops)
     } else {
@@ -244,7 +270,7 @@ fn assert_order_free(stops: &[Stop], label: &str, rng: &mut Rng) {
             .collect()
     };
     for order in orders {
-        let got = everything(&order);
+        let got = everything(&order, purchase);
         let ids: Vec<&str> = order.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(got, want, "{label}: order {ids:?} changed the result");
     }
@@ -255,7 +281,7 @@ fn insertion_order_never_changes_the_vectors() {
     let mut rng = Rng(1);
     for case in load() {
         let stops: Vec<Stop> = case.stops.iter().map(to_stop).collect();
-        assert_order_free(&stops, &case.id, &mut rng);
+        assert_order_free(&stops, case.purchase(), &case.id, &mut rng);
     }
 }
 
@@ -289,6 +315,6 @@ fn insertion_order_never_changes_random_stops() {
                 }
             })
             .collect();
-        assert_order_free(&stops, &format!("random round {round}"), &mut rng);
+        assert_order_free(&stops, None, &format!("random round {round}"), &mut rng);
     }
 }

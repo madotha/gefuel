@@ -336,11 +336,13 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `vehicles` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `vehicle_type` (`car` (default), `motorbike`, `moped`, `van`, `other`), `vehicle_kind` (the finer type below it, null for none; see Migrations), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `fuel_type_other` (1 to 50, only with `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
+| `vehicles` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `vehicle_type` (`car` (default), `motorbike`, `moped`, `van`, `other`), `vehicle_kind` (the finer type below it, null for none; see Migrations), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `fuel_type_other` (1 to 50, only with `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `purchase_full_tank` (default false, 0.9.0), `import_id` (the import that created it, null for none, 0.9.0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
 | `vehicle_plates` | `id`, `vehicle_id` FK cascade, `plate` (1 to 20; trimmed, runs of spaces as one, capitals), `note` (1 to 100), `position` (0 to 99), unique (`vehicle_id`, `plate`) | Several plates per vehicle, at most 10 (checked by the app); positions are kept gap-free |
 | `vehicle_members` | `vehicle_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`vehicle_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
 | `vehicle_access` (view) | `vehicle_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `vehicles` plus `vehicle_members`, deleted vehicles left out. The one definition of who sees which vehicle; `VehicleAccess`, the vehicle list and the default vehicle read it |
 | `fuel_stops` | see below | |
+| `imports` (since 0.9.0) | `id` (UUIDv7 from the client, `CHECK`), `user_id` FK users (set null), `file_kind` (`csv`, `xlsx`, `ods`), `created_at` | One import. No file name and no text of the file |
+| `import_vehicles` (since 0.9.0) | `import_id` FK cascade, `vehicle_id` FK cascade, `position`, `fuel_stops` (how many were stored), `undone_at`; PK (`import_id`, `vehicle_id`) | Its part on each vehicle: undone one by one, because the owner of a vehicle may undo that part alone |
 | `exchange_rates` (since 0.4.0) | `rate_date` (from 1999-01-04), `currency` (never EUR), `eur_rate` NUMERIC(18,8) (> 0), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published. Public data, no reference to or from other tables |
 
 `fuel_stops`:
@@ -350,6 +352,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `id` | uuid | Client- or server-generated UUIDv7 (`CHECK`) |
 | `vehicle_id` | uuid FK cascade | |
 | `create_hash` | bytea, nullable | SHA-256 of the checked create request, to recognise a repeat (below); null for imported stops |
+| `import_id` | uuid FK, set null | The import it came with; null for a typed stop (0.9.0) |
 | `occurred_at`, `local_date`, `utc_offset_minutes` | timestamptz, date, smallint | Kept to the microsecond; from 1886, not more than one day in the future (checked by the app); offset -12:00 to +14:00; `local_date` must be the date of `occurred_at` at that offset (`CHECK`) |
 | `odometer_km` | NUMERIC(8,1), nullable | >= 0. Null only when the user marks it unknown (a stop added later); the form asks for it otherwise |
 | `trip_a_km`, `trip_b_km` | NUMERIC(7,1), nullable | >= 0 (0.7.0). The trip meters as read; nothing that follows from them is stored |
@@ -429,6 +432,36 @@ is fetched later can change a saved stop.*
   working when that stop is deleted. Consumption is calculated from all stops of the vehicle for every answer.
 - Audit entries (`fuel_stop_created`, `_updated`, `_deleted`, `_restored`) hold the stop's and the vehicle's ID and
   the names of changed fields.
+
+**Imports** (`/imports`, 0.9.0): many stops at once from a spreadsheet, which the browser reads. The server never gets the file.
+
+| Route | Does |
+|---|---|
+| `POST /imports` | `mode` `check`: says what has to be settled and stores nothing. `store`: everything or nothing, in one transaction |
+| `GET /imports`, `GET /imports/{id}` | The user's imports and those of others into vehicles the user owns (only these vehicles), newest first, at most 100: per vehicle how many stops were stored, are left and were changed since, and whether the user can undo it |
+| `POST /imports/{id}/undo` | Takes back what the user may take back |
+
+- **Request**: the import's `id`, `file_kind` and `vehicles`, each with `vehicle_id`, `fuel_stops` (`{row, stop}`, where `stop` is what a
+  typed stop sends, with its own ID) and, for a vehicle the import creates, `new` with the fields of a new vehicle; it then gets the ID `vehicle_id`.
+- **Checks** are those of a typed stop, by the same code, for all rows at once: the answer names only the rows with something to settle
+  (`errors`, `duplicate_of`, `neighbours`). The order of the readings is checked in one pass over the vehicle's stops and the rows together
+  (`odometer_conflicts`). A row the vehicle has already (same day and litres, and the same reading or amount) is refused as `duplicate_of`
+  unless it says `allow_duplicate`. *Why refused and not left out silently: the browser has counted the rows; between check and store somebody
+  may have logged the same stop.* `store` with anything to settle answers `422 import_refused` with the same list, and nothing is stored.
+- **Rights**: those of a typed stop on every vehicle named (404, 403 for the whole request), and again under each vehicle's lock. Vehicles are locked
+  in the order of their IDs. Everybody may create vehicles, so also with an import.
+- **A repeat**: the same import ID again gives the import as it is now, whatever the request says, also when it was undone since. Two at the same
+  time: the second waits in the database for the first. An ID of somebody else's import is `409 id_taken`. After an undo the file is imported under
+  new IDs, for the import and for its stops.
+- **Exchange rates** are fetched before the transaction, at most 20 seconds in all; a row whose rate is missing gets `fx_rate_required`.
+- **Limits**: 5000 stops, 20 vehicles, 4 MiB of body on this route, one import at a time per user and instance of the app (another one gets `429`).
+- **Undo**: the stops that are left are deleted like any others, also those changed since, and purged after 30 days. In the same transaction the stops that need it
+  get the mark "a stop before this one is missing" (section 5, "Deleting several stops"). Whoever imported needs the right to change stops at that moment; the
+  owner of a vehicle undoes the part on it. A vehicle that the import created goes too if the user owns it and nothing else is on it: no other stop (also none
+  that is deleted but not purged yet), no plate, nobody it is shared with. No time limit; a repeat changes nothing.
+- The audit log gets one entry per import (`import_stored`, `import_undone`) with the vehicles' IDs and counts, none per stop; `vehicle_created` and
+  `vehicle_deleted` as always. Neither it nor the log holds a text of the file.
+- When a vehicle is purged, its part of the import goes too; an import without parts is deleted by the purge. When an account is deleted, its imports stay for the owners of the vehicles.
 
 **The purge** (`jobs::purge`, decided 2026-12-22): the only code that removes vehicles and stops for good.
 
@@ -611,6 +644,11 @@ Further rules:
   time, odometer), so the form can say what is wrong. Equal readings are allowed (two fills without driving in
   between; that segment is void, C10). Stops at the same instant never conflict, because they are ordered by their
   odometer.
+- **Full tank at purchase** (0.9.0): with `purchase_full_tank` and a `purchase_odometer_km` the purchase is an anchor before all stops, without litres of its
+  own (`FullAtPurchase`). The segment from there to the first anchor follows the same rules, and the kilometres per year start at that reading. Without
+  the switch, or without the reading, everything is as if there were none. It does not count while a stop contradicts it: one dated before the purchase
+  date, or with a lower reading. *Why: then nobody knows what was in the tank, and no number is better than an invented one.* Deleting a stop in this segment asks and marks like
+  in any other.
 - Results are kept unrounded for sums and rounded to 2 decimals in the API (shown with 1).
 - Details fixed with the functions (2026-12-21): the functions sort the stops themselves (`occurred_at`, then the
   odometer with unknown ones last, then `id`), so callers pass them in any order. A segment's money is the
@@ -690,12 +728,13 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `resolve_fx` | stop and vehicle currency, `local_date`, typed rate (optional), ECB rows (`EurRate`: `rate_date`, `currency`, `eur_rate`; any dates, any order) | `Fx {rate, source, rate_date}` or `{field: fx_rate, code}` (`fx_rate_required`, or a check of the typed rate) |
 | `ecb_rate`, `cross_rate` | as above; two rates per EUR | the ECB `Fx` or none; the rate rounded to 8 decimals |
 | `convert_to_vehicle` | `paid_total`, `fx_rate`, vehicle currency decimals | `paid_total_vehicle` |
-| `segments` | the vehicle's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_vehicle`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
+| `segments` | `FullAtPurchase` or none (like every function that measures segments, also below); the vehicle's stops (`ConsumptionStop`: `id`, `occurred_at`, `local_date`, `odometer_km`, `is_full`, `missed_previous`, `volume_l`, `paid_total_vehicle`) | segments oldest first: start and end stop, end `local_date`, distance, litres, money, `void`; L/100 km and cost per 100 km (none when void) |
 | `stop_consumptions` | the vehicle's stops | every stop in order with none, `void` or its L/100 km |
 | `stop_after_gap` (server only) | the vehicle's stops, the ID of the one to delete | the stop to mark as "a stop before this one is missing", or none when the deletion distorts nothing |
 | `stops_after_gaps` (server only) | the vehicle's stops, the IDs of those to delete together | the stops to mark, oldest first |
 | `flags_after_restore` (server only) | the stops as they are after a restore, those of the same deletion still missing, the stops with its marks, the restored ones | marks to take back, restored stops to mark |
 | `check_odometer_order` | the vehicle's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
+| `odometer_conflicts` | many stops in any order | every stop out of order with `previous` and `next`, as `check_odometer_order` says of each against the others; one pass over the sorted list |
 | `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above, with the number of measured segments |
 | `year_summaries` (server only) | the vehicle's stops | per calendar year, newest first: its period summary and the kilometres between the readings |
 
@@ -912,6 +951,16 @@ Consumption (F = full, P = partial, odometer / litres):
 | C15 | Two stops at the same time | stable order |
 | C16 | Cost per 100 km with a foreign-currency stop | uses `paid_total_vehicle` |
 
+Full tank at purchase (reading 9500 unless said):
+
+| # | Case | Expected |
+|---|---|---|
+| B1 | F 10000 / 30; F 10600 / 42 | 6.00, 7.00 |
+| B2 | P 9700 / 10; without odometer / 10; F 10000 / 15 | 7.00 (35 L / 500 km) |
+| B3 | F 10000 / 30 flagged; F 10600 / 42 | void, 7.00 |
+| B4, B5 | A stop dated before the purchase; a reading below it | the purchase does not count: none, 7.00 |
+| B6 | First full stop with the reading of the purchase | void, no division by zero |
+
 Odometer order (earlier stop a at 10000 km, later stop b at 11000 km, unless said):
 
 | # | Case | Expected |
@@ -927,6 +976,7 @@ Odometer order (earlier stop a at 10000 km, later stop b at 11000 km, unless sai
 | O9 | Same instant as another stop | in order |
 | O10 | Several stops at a neighbour's instant | the nearest reading counts |
 | O11 | Different UTC offsets | instants are compared, not clock times |
+| L1 to L4 | Whole lists in one pass: empty; in order; one reading too high; several stops at one instant | the same as each stop against all others; the O cases run through it too |
 
 The vectors split some rows into cases (`C3a`, `C9a` to `C9c`, `C15a` to `C15c`, `F7a` to `F7d`, ...) and add a few
 edge cases; `testdata/calc/*.json` is the full list.
@@ -1177,6 +1227,8 @@ edge cases; `testdata/calc/*.json` is the full list.
 |---|---|---|---|---|
 | See the vehicle, its stops, its stations and statistics; export | yes | yes | yes | no |
 | Add, edit, delete, restore stops (any stop of the vehicle, not only one's own) | no | yes | yes | no |
+| Import fuel stops (0.9.0); undo one's own import | no | yes | yes | no |
+| Undo somebody else's import into the vehicle | no | no | yes | no |
 | Edit the vehicle, plates | no | no | yes | no |
 | Share, change roles, remove members, transfer ownership, delete the vehicle | no | no | yes | no |
 | Leave the vehicle | yes | yes | after transferring | no |
@@ -2239,6 +2291,7 @@ phone came with 0.7.0.
 - CSV and XLSX, ODS if it comes cheaply; several sheets into several vehicles at once; columns matched by name and by their values, to correct
   before anything is stored; the whole import can be undone. Read in the browser, checked on the server like typed stops.
 - The imports from other apps (M4) become ready-made mappings of the same importer.
+- The server's part is built (section 4, "Imports"), and the switch "the tank was full at purchase" (section 5, "Consumption"). The pages are in [ux.md](ux.md) ("Import").
 
 Notes:
 

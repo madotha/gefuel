@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
 	type ConsumptionStop,
+	type FullAtPurchase,
 	periodSummary,
 	segments,
 	sortStops,
@@ -28,6 +29,7 @@ interface StopInput {
 interface Case {
 	id: string;
 	name: string;
+	purchase?: { date: string | null; odometer_km: string };
 	stops: StopInput[];
 	expected: unknown;
 	periods?: { from: string | null; to: string | null; expected: unknown }[];
@@ -48,13 +50,16 @@ const toStop = (s: StopInput): ConsumptionStop => ({
 	paidTotalVehicle: dec(s.paid_total_vehicle)
 });
 
+const purchaseOf = ({ purchase }: Case): FullAtPurchase | null =>
+	purchase ? { date: purchase.date, odometerKm: dec(purchase.odometer_km) } : null;
+
 const opt = (value: Decimal | null): string | null =>
 	value === null ? null : formatDecimal(value);
 
 /** Segments and per-stop values in the shape of `expected`. */
-function run(stops: ConsumptionStop[]) {
+function run(stops: ConsumptionStop[], purchase: FullAtPurchase | null) {
 	return {
-		segments: segments(stops).map((s) => ({
+		segments: segments(stops, purchase).map((s) => ({
 			start: s.startId,
 			end: s.endId,
 			end_local_date: s.endLocalDate,
@@ -65,7 +70,7 @@ function run(stops: ConsumptionStop[]) {
 			l_per_100km: opt(s.lPer100Km),
 			cost_per_100km: opt(s.costPer100Km)
 		})),
-		stops: stopConsumptions(stops).map((r) => ({
+		stops: stopConsumptions(stops, purchase).map((r) => ({
 			id: r.id,
 			consumption:
 				r.consumption === null || r.consumption === 'void'
@@ -75,8 +80,13 @@ function run(stops: ConsumptionStop[]) {
 	};
 }
 
-function summary(stops: ConsumptionStop[], from: string | null, to: string | null) {
-	const s = periodSummary(stops, from, to);
+function summary(
+	stops: ConsumptionStop[],
+	from: string | null,
+	to: string | null,
+	purchase: FullAtPurchase | null
+) {
+	const s = periodSummary(stops, from, to, purchase);
 	return {
 		stop_count: s.stopCount,
 		volume_l: formatDecimal(s.volumeL),
@@ -94,13 +104,16 @@ const addDays = (date: string, days: number): string =>
 	new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /** Everything the functions return, for comparing orders. */
-function everything(stops: ConsumptionStop[]) {
+function everything(stops: ConsumptionStop[], purchase: FullAtPurchase | null) {
 	const dates = stops.map((s) => s.localDate).sort();
-	const all: Record<string, unknown> = { ...run(stops), summary: summary(stops, null, null) };
+	const all: Record<string, unknown> = {
+		...run(stops, purchase),
+		summary: summary(stops, null, null, purchase)
+	};
 	if (dates.length > 0) {
 		const middle = addDays(dates[0], 5);
-		all.early = summary(stops, null, middle);
-		all.late = summary(stops, addDays(middle, 1), null);
+		all.early = summary(stops, null, middle, purchase);
+		all.late = summary(stops, addDays(middle, 1), null, purchase);
 	}
 	return all;
 }
@@ -135,14 +148,18 @@ function permutations<T>(items: T[]): T[][] {
 	);
 }
 
-function expectOrderFree(stops: ConsumptionStop[], random: ReturnType<typeof rng>): void {
-	const want = everything(stops);
+function expectOrderFree(
+	stops: ConsumptionStop[],
+	random: ReturnType<typeof rng>,
+	purchase: FullAtPurchase | null = null
+): void {
+	const want = everything(stops, purchase);
 	const orders =
 		stops.length <= 6
 			? permutations(stops)
 			: Array.from({ length: 200 }, () => random.shuffle(stops));
 	for (const order of orders) {
-		expect(everything(order), order.map((s) => s.id).join(',')).toEqual(want);
+		expect(everything(order, purchase), order.map((s) => s.id).join(',')).toEqual(want);
 	}
 }
 
@@ -171,7 +188,13 @@ describe('consumption vectors (testdata/calc/consumption.json)', () => {
 			'C14',
 			'C15a',
 			'C16',
-			'C17'
+			'C17',
+			'B1',
+			'B2',
+			'B3',
+			'B4',
+			'B5',
+			'B6'
 		]) {
 			expect(ids).toContain(id);
 		}
@@ -180,11 +203,11 @@ describe('consumption vectors (testdata/calc/consumption.json)', () => {
 	for (const vector of vectors.cases) {
 		it(`${vector.id}: ${vector.name}`, () => {
 			const stops = vector.stops.map(toStop);
-			expect(run(stops)).toEqual(vector.expected);
+			const purchase = purchaseOf(vector);
+			expect(run(stops, purchase)).toEqual(vector.expected);
 			for (const period of vector.periods ?? []) {
-				expect(summary(stops, period.from, period.to), `${period.from}..${period.to}`).toEqual(
-					period.expected
-				);
+				const got = summary(stops, period.from, period.to, purchase);
+				expect(got, `${period.from}..${period.to}`).toEqual(period.expected);
 			}
 		});
 	}
@@ -193,7 +216,9 @@ describe('consumption vectors (testdata/calc/consumption.json)', () => {
 describe('insertion order never changes a result', () => {
 	it('for every vector, in every order (200 shuffles above 6 stops)', () => {
 		const random = rng(1);
-		for (const vector of vectors.cases) expectOrderFree(vector.stops.map(toStop), random);
+		for (const vector of vectors.cases) {
+			expectOrderFree(vector.stops.map(toStop), random, purchaseOf(vector));
+		}
 	});
 
 	it('for random stops with frequent ties', () => {

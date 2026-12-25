@@ -1,0 +1,144 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH mine AS (\n               SELECT i.id, i.created_at, i.file_kind, (i.user_id IS NOT DISTINCT FROM $1) AS own\n               FROM imports i\n               WHERE ($2::uuid IS NULL OR i.id = $2)\n                 AND EXISTS (SELECT 1 FROM import_vehicles p JOIN vehicles v ON v.id = p.vehicle_id\n                             WHERE p.import_id = i.id\n                               AND (i.user_id = $1 OR (v.owner_id = $1 AND v.deleted_at IS NULL)))\n               ORDER BY i.created_at DESC, i.id DESC\n               LIMIT $3)\n           SELECT i.id AS \"import_id!\", i.created_at AS \"created_at!\",\n                  i.file_kind AS \"file_kind!\", i.own AS \"own!\",\n                  p.vehicle_id AS \"vehicle_id!\",\n                  (v.import_id IS NOT DISTINCT FROM i.id) AS \"is_new!\",\n                  p.fuel_stops AS \"fuel_stops!\", p.undone_at AS \"undone_at?\", a.role AS \"role?\",\n                  CASE WHEN a.role IS NOT NULL THEN v.name END AS \"vehicle_name?\",\n                  CASE WHEN a.role IS NOT NULL THEN s.remaining END AS \"remaining?\",\n                  CASE WHEN a.role IS NOT NULL THEN s.changed END AS \"changed?\",\n                  (EXISTS (SELECT 1 FROM fuel_stops o\n                           WHERE o.vehicle_id = v.id AND o.import_id IS DISTINCT FROM i.id)\n                   OR EXISTS (SELECT 1 FROM vehicle_plates l WHERE l.vehicle_id = v.id)\n                   OR EXISTS (SELECT 1 FROM vehicle_members m WHERE m.vehicle_id = v.id))\n                      AS \"has_more!\"\n           FROM mine i\n           JOIN import_vehicles p ON p.import_id = i.id\n           JOIN vehicles v ON v.id = p.vehicle_id\n           LEFT JOIN vehicle_access a ON a.vehicle_id = v.id AND a.user_id = $1\n           CROSS JOIN LATERAL (\n               SELECT count(*) AS remaining, count(*) FILTER (WHERE f.version > 1) AS changed\n               FROM fuel_stops f\n               WHERE f.import_id = i.id AND f.vehicle_id = v.id AND f.deleted_at IS NULL) s\n           WHERE i.own OR a.role = 'owner'\n           ORDER BY i.created_at DESC, i.id DESC, p.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "import_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "imports",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "file_kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports",
+            "name": "file_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "own!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "vehicle_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "import_vehicles",
+            "name": "vehicle_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "is_new!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "fuel_stops!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "import_vehicles",
+            "name": "fuel_stops"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "undone_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "import_vehicles",
+            "name": "undone_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "role?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicle_access",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "vehicle_name?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "remaining?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "changed?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "has_more!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      false,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "54c92af59e20de1182feb4c3610fb56a65e755a3c6c40dc752e182f98baad318"
+}

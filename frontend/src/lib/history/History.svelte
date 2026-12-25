@@ -509,6 +509,9 @@
 						<Icon name="plus" size={20} weight={2.6} />
 						{m.nav_add()}
 					</Button>
+					<Button variant="ghost" size="large" href={resolve('/settings/import')}>
+						{m.import_from_table()}
+					</Button>
 				{/snippet}
 			</EmptyState>
 		{:else if stops.length === 0}

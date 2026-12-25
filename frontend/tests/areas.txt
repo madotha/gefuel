@@ -20,6 +20,7 @@ test history        browser-3  -
 test history-table  browser-2  *desktop
 test history-select browser-3  *desktop
 test history-select-phone browser-3 -
+test import         browser-2  -
 test invitations    browser-3  phone-small
 test login          browser-1  phone-small
 test offline        browser-3  -
@@ -97,6 +98,10 @@ when frontend/tests/oidc-provider.ts : oidc oidc-invite oidc-sharing
 
 # Export: the app's part, and the server's
 when frontend/src/lib/export/* backend/crates/gefuel/src/api/export.rs backend/crates/gefuel/src/db/export.rs backend/crates/gefuel/src/export.rs : export
+
+# Import from a spreadsheet: the pages, the worker that reads the file, and the server's part
+when frontend/src/lib/import/* frontend/src/routes/settings/import/* backend/crates/gefuel/src/api/imports.rs backend/crates/gefuel/src/db/imports.rs : import
+when frontend/tests/workbook.ts : import
 
 # How things move: sheets, markers, messages
 when frontend/src/lib/motion/* : motion shell vehicles add-stop history-select history-select-phone

@@ -17,16 +17,17 @@ pub mod odometer;
 pub mod pricing;
 
 pub use consumption::{
-    ConsumptionStop, FlagChanges, PER_100_KM_DECIMALS, PeriodSummary, Segment, StopConsumption,
-    StopResult, YearSummary, flags_after_restore, per_100_km, period_summary, segments, sort_stops,
-    stop_after_gap, stop_consumptions, stop_order, stops_after_gaps, year_summaries,
+    ConsumptionStop, FlagChanges, FullAtPurchase, PER_100_KM_DECIMALS, PeriodSummary, Segment,
+    StopConsumption, StopResult, YearSummary, flags_after_restore, per_100_km, period_summary,
+    segments, sort_stops, stop_after_gap, stop_consumptions, stop_order, stops_after_gaps,
+    year_summaries,
 };
 pub use fx::{
     EurRate, FX_RATE_DECIMALS, Fx, FxSource, MAX_RATE_AGE_DAYS, convert_to_vehicle, cross_rate,
     ecb_rate, resolve_fx, validate_fx_rate,
 };
 
-pub use odometer::{OdometerOutOfOrder, OdometerStop, check_odometer_order};
+pub use odometer::{OdometerOutOfOrder, OdometerStop, check_odometer_order, odometer_conflicts};
 pub use pricing::{
     ErrorCode, Field, PaidEntry, PriceEntry, Pricing, PricingError, PricingInput, Savings,
     compute_pricing, paid_total_with_coupon, price_per_l, pump_total_before_coupon,

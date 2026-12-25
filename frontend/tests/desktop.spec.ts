@@ -207,6 +207,7 @@ test('"More": the sections beside the open one, their addresses, "Back", and a w
 		['Konto und Anmeldung', 'Konto und Anmeldung', '/settings'],
 		['Als App installieren', 'Als App installieren', '/install'],
 		['Felder beim Tankstopp', 'Felder beim Tankstopp', '/settings/fields'],
+		['Importieren', 'Importieren', '/settings/import'],
 		['Exportieren', 'Exportieren', '/settings/export'],
 		['Über Gefuel', 'Über Gefuel', '/about']
 	]) {
@@ -235,8 +236,7 @@ test('"More": the sections beside the open one, their addresses, "Back", and a w
 	await page.goBack();
 	await expect(pageTitle(page, 'Exportieren')).toBeVisible();
 	await list.getByRole('link', { name: 'Exportieren', exact: true }).focus();
-	await page.keyboard.press('ArrowUp');
-	await page.keyboard.press('ArrowUp');
+	for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowUp');
 	await expect(list.getByRole('link', { name: 'Konto und Anmeldung' })).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(pageTitle(page, 'Konto und Anmeldung')).toBeVisible();
@@ -267,6 +267,7 @@ test('"More": the sections beside the open one, their addresses, "Back", and a w
 		'/prices',
 		'/settings',
 		'/settings/fields',
+		'/settings/import',
 		'/settings/export',
 		'/install',
 		'/about'

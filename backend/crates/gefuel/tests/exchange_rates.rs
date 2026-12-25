@@ -505,3 +505,44 @@ async fn the_job_keeps_the_rates_up_to_date(pool: PgPool) {
     assert_eq!(source.asked(), [File::NinetyDays]);
     assert_eq!(stored(&pool).await[0], (old, "0.95000000".to_owned()));
 }
+
+/// The rates of an import are there before anything is stored: one file for all its days.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_import_fetches_its_rates_once(pool: PgPool) {
+    let source = Saved::with(&[(File::History, HISTORY)]);
+    let s = setup(pool, Some(Arc::clone(&source))).await;
+    let vehicle = s.vehicle("CHF").await;
+    let rows: Vec<Value> = [
+        ("2020-06-12", "EUR"),
+        ("2020-06-15", "USD"),
+        ("2020-06-12", "CHF"),
+    ]
+    .iter()
+    .map(|(date, currency)| {
+        let mut stop = stop(date, currency, "80.00");
+        stop["id"] = json!(Uuid::now_v7());
+        json!({ "row": 1, "stop": stop })
+    })
+    .collect();
+    let body = json!({
+        "id": Uuid::now_v7(), "mode": "store", "file_kind": "csv",
+        "vehicles": [{ "vehicle_id": vehicle, "fuel_stops": rows }]
+    });
+    let reply = call(Method::POST, "/api/v1/imports")
+        .token(&s.token)
+        .json(&body)
+        .send(&s.app)
+        .await;
+    reply.assert(StatusCode::CREATED);
+    assert_eq!(source.asked(), [File::History]);
+    let rates: Vec<(String, String)> = sqlx::query_as(
+        "SELECT currency::text, trim_scale(fx_rate)::text FROM fuel_stops ORDER BY currency",
+    )
+    .fetch_all(&s.pool)
+    .await
+    .unwrap();
+    // 1.0697 and 1.0720 / 1.1253.
+    let expected = [("CHF", "1"), ("EUR", "1.0697"), ("USD", "0.95263485")];
+    let expected = expected.map(|(currency, rate)| (currency.to_owned(), rate.to_owned()));
+    assert_eq!(rates, expected);
+}

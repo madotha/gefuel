@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import type { Vehicle } from '#lib/api/client.ts';
 	import AddVehicle from '#lib/vehicles/AddVehicle.svelte';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo } from '#lib/nav.ts';
-	import { TopBar } from '#lib/ui/index.ts';
+	import { Cell, ListGroup, TopBar } from '#lib/ui/index.ts';
 
 	let { data } = $props();
 
@@ -26,5 +27,13 @@
 			askDefault={(data.vehicles?.length ?? 0) > 0}
 			onadded={added}
 		/>
+		<ListGroup>
+			<Cell
+				icon="upload"
+				label={m.import_from_table()}
+				hint={m.import_new_vehicle_hint()}
+				href={resolve('/settings/import')}
+			/>
+		</ListGroup>
 	</main>
 {/if}

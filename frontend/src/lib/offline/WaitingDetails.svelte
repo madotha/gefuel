@@ -9,7 +9,7 @@
 	import { savedStops, type SavedStops } from './cache.ts';
 	import DiscardSheet from './DiscardSheet.svelte';
 	import { outbox } from './outbox.svelte.ts';
-	import { waitingStops } from './provisional.ts';
+	import { purchaseOf, waitingStops } from './provisional.ts';
 	import type { OutboxEntry } from './store.ts';
 	import { reasonText } from './texts.ts';
 
@@ -33,7 +33,8 @@
 	const waiting = $derived(
 		waitingStops(
 			outbox.entries.filter((other) => other.vehicle === entry.vehicle),
-			known
+			known,
+			purchaseOf(vehicles?.find(({ id }) => id === entry.vehicle))
 		).find((other) => other.entry.id === entry.id) ?? waitingStops([entry], known)[0]
 	);
 	const vehicle = $derived(

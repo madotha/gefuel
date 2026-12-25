@@ -183,6 +183,7 @@ pub async fn summary(
         Some(stop) => db::fuel_stops::get(&mut *tx, &access, stop.id).await?,
         None => None,
     };
+    let purchase = db::vehicles::full_at_purchase(&mut *tx, &access).await?;
     tx.commit().await?;
 
     let last_odometer = newest_first.iter().find_map(|stop| {
@@ -220,15 +221,16 @@ pub async fn summary(
         .map(|stop| stop.local_date)
         .min()
         .filter(|first| *first <= today);
-    let averages = period_summary(&timeline, Some(year_ago), Some(today));
+    let averages = period_summary(&timeline, Some(year_ago), Some(today), purchase);
     let recent = period_summary(
         &timeline,
         Some(today.saturating_sub(Duration::days(RECENT_DAYS - 1))),
         Some(today),
+        purchase,
     );
     let consumption = last_stop
         .as_ref()
-        .and_then(|stop| consumptions(&timeline).remove(&stop.id))
+        .and_then(|stop| consumptions(&timeline, purchase).remove(&stop.id))
         .unwrap_or(StopConsumption::None);
 
     Ok(Json(SummaryResponse {
@@ -333,7 +335,8 @@ pub struct YearResponse {
     /// Amount paid for them, in the vehicle's currency.
     pub paid_total: String,
     /// Kilometres by the odometer, a stop with "a stop before this one is missing" included. The
-    /// way between two readings belongs to the year of the later one. `null`: no two readings.
+    /// way between two readings belongs to the year of the later one. The reading at purchase counts when the tank was full then. `null`: no two
+    /// readings.
     pub driven_km: Option<String>,
     /// Over the measured stretches between two full tanks that end in the year: litres by
     /// kilometres, 2 decimals; `null` without one.
@@ -374,8 +377,9 @@ pub async fn years(
         .await?
         .ok_or(ApiError::NotFound)?;
     let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
+    let purchase = db::vehicles::full_at_purchase(&mut *tx, &access).await?;
     tx.commit().await?;
-    let years = year_summaries(&timeline)
+    let years = year_summaries(&timeline, purchase)
         .into_iter()
         .map(|found| YearResponse {
             year: found.year,

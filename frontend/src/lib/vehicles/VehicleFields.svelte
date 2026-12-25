@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { fieldMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Cell, ListGroup, SelectField, TextField } from '#lib/ui/index.ts';
+	import { Cell, ListGroup, SelectField, SwitchRow, TextField } from '#lib/ui/index.ts';
 	import { fuelName, fuelTypes } from './vehicles.ts';
 	import CurrencyField from './CurrencyField.svelte';
 	import KindCell from './KindCell.svelte';
@@ -120,6 +120,13 @@
 				inputmode="decimal"
 				autocomplete="off"
 				error={error('purchase_odometer_km')}
+			/>
+		</Cell>
+		<Cell>
+			<SwitchRow
+				label={m.vehicle_purchase_full()}
+				hint={m.vehicle_purchase_full_hint()}
+				bind:checked={values.purchase_full_tank}
 			/>
 		</Cell>
 	</ListGroup>

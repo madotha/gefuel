@@ -19,6 +19,7 @@ const vehicle = (overrides: Partial<Vehicle> = {}): Vehicle => ({
 	vehicle_type: 'car',
 	fuel_type: 'petrol',
 	currency: 'CHF',
+	purchase_full_tank: false,
 	role: 'owner',
 	owner_display_name: 'Alex',
 	plates: [],

@@ -328,8 +328,8 @@ impl World {
     async fn golden_vehicle(&self) {
         sqlx::query(
             "INSERT INTO vehicles (id, owner_id, name, fuel_type, tank_capacity_l, currency,
-                 purchase_date, purchase_odometer_km, created_at, updated_at)
-             VALUES ($1::uuid, $2, 'Golf, \"Daily\"', 'diesel', 55, 'CHF', '2020-05-17', 12000.5,
+                 purchase_date, purchase_odometer_km, purchase_full_tank, created_at, updated_at)
+             VALUES ($1::uuid, $2, 'Golf, \"Daily\"', 'diesel', 55, 'CHF', '2020-05-17', 12000.5, true,
                  timestamptz '2026-01-01T09:00:00Z', timestamptz '2026-01-02T09:00:00Z')",
         )
         .bind(V1)

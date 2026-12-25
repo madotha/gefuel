@@ -28,6 +28,11 @@ number of stops. Cards on the phone, a table on the desktop. The current year is
   a guess would be an invented number.*
 - **Kilometres** go by the odometer, from reading to reading, also where a stop is missing: they were driven. So litres and kilometres
   of a year do not give exactly the consumption beside them, and a line below says so. No two readings: a dash.
+- **Bought with a full tank** (0.9.0): a vehicle can say that its tank was full at purchase. Together with the odometer at purchase this is a measuring
+  point before the first stop: the way from there to the first full tank has a consumption, and its kilometres count, here, on the dashboard, in
+  the list and for the averages. Its litres are those filled up on the way, as between any two full tanks. Without the switch, or without the odometer,
+  nothing changes: the first full stop has no consumption. It does not count either while a stop is dated before the purchase or has a lower
+  odometer, because then nobody knows what was in the tank.
 - Without a stop the page says what will be here, with the button to log the first one. It needs a connection.
 - *Later (M3):* tiles that each user can choose; the years become one of them (`src/lib/stats/Years.svelte` stands alone for that).
 

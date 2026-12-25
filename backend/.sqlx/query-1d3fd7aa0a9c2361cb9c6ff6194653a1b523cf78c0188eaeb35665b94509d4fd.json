@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO imports (id, user_id, file_kind) VALUES ($1, $2, $3)\n         ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d3fd7aa0a9c2361cb9c6ff6194653a1b523cf78c0188eaeb35665b94509d4fd"
+}

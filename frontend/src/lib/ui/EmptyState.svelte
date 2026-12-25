@@ -5,7 +5,7 @@
 	interface Props {
 		title: string;
 		text: string;
-		/** The way out of the empty state: one `light`, `large` button. */
+		/** The way out of the empty state: one `light`, `large` button, below it a `ghost` one for another way. */
 		action?: Snippet;
 	}
 
@@ -39,6 +39,9 @@
 		overflow-wrap: anywhere;
 	}
 	.action {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
 		margin-top: var(--space-2);
 	}
 	@media (min-width: 1100px) {

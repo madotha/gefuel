@@ -1,5 +1,5 @@
 {
-	"description": "Odometer order vectors (concept/architecture.md, section 5, table O). 'stops': the vehicle's stops in any order (id, occurred_at as RFC 3339, odometer_km as a string or null: unknown). 'stop': the stop being saved; an entry of 'stops' with its id is skipped (an edit). Output: 'ok' true, or 'conflict' with the ids of the nearest earlier (previous) and later (next) stop with a known odometer, null when there is none. Both implementations also run every case with the stops reversed.",
+	"description": "Odometer order vectors (concept/architecture.md, section 5, table O). 'stops': the vehicle's stops in any order (id, occurred_at as RFC 3339, odometer_km as a string or null: unknown). 'stop': the stop being saved; an entry of 'stops' with its id is skipped (an edit). Output: 'ok' true, or 'conflict' with the ids of the nearest earlier (previous) and later (next) stop with a known odometer, null when there is none. Both implementations also run every case with the stops reversed. 'lists': whole lists for the check in one pass ('stops' in any order): 'conflicts' are all stops that do not fit, by time (ties: reading, then id), each as above.",
 	"cases": [
 		{ "id": "O1", "name": "the first stop of a vehicle", "stops": [], "stop": { "id": "x", "occurred_at": "2026-01-05T08:00:00Z", "odometer_km": "10000.0" }, "ok": true },
 		{
@@ -125,6 +125,49 @@
 			"stops": [{ "id": "a", "occurred_at": "2026-01-05T09:30:00+02:00", "odometer_km": "10000.0" }],
 			"stop": { "id": "x", "occurred_at": "2026-01-05T09:00:00+01:00", "odometer_km": "9000" },
 			"conflict": { "previous": "a", "next": null }
+		}
+	],
+	"lists": [
+		{ "id": "L1", "name": "nothing to check", "stops": [], "conflicts": [] },
+		{
+			"id": "L2",
+			"name": "rising, equal and unknown readings, not sorted",
+			"stops": [
+				{ "id": "d", "occurred_at": "2026-01-09T08:00:00Z", "odometer_km": "10500" },
+				{ "id": "b", "occurred_at": "2026-01-03T08:00:00Z", "odometer_km": null },
+				{ "id": "a", "occurred_at": "2026-01-01T08:00:00Z", "odometer_km": "10000.0" },
+				{ "id": "c", "occurred_at": "2026-01-05T08:00:00Z", "odometer_km": "10500.0" }
+			],
+			"conflicts": []
+		},
+		{
+			"id": "L3",
+			"name": "one reading too high: it and the one after it contradict each other",
+			"stops": [
+				{ "id": "a", "occurred_at": "2026-01-01T08:00:00Z", "odometer_km": "10000" },
+				{ "id": "b", "occurred_at": "2026-01-03T08:00:00Z", "odometer_km": "19000" },
+				{ "id": "u", "occurred_at": "2026-01-04T08:00:00Z", "odometer_km": null },
+				{ "id": "c", "occurred_at": "2026-01-05T08:00:00Z", "odometer_km": "10500" },
+				{ "id": "d", "occurred_at": "2026-01-09T08:00:00Z", "odometer_km": "11000" }
+			],
+			"conflicts": [
+				{ "id": "b", "previous": "a", "next": "c" },
+				{ "id": "c", "previous": "b", "next": "d" }
+			]
+		},
+		{
+			"id": "L4",
+			"name": "stops at one instant: the highest before and the lowest after count, whatever the offset",
+			"stops": [
+				{ "id": "a1", "occurred_at": "2026-01-01T08:00:00Z", "odometer_km": "10000" },
+				{ "id": "a2", "occurred_at": "2026-01-01T10:00:00+02:00", "odometer_km": "10200" },
+				{ "id": "b1", "occurred_at": "2026-01-02T08:00:00Z", "odometer_km": "10100" },
+				{ "id": "b2", "occurred_at": "2026-01-02T09:00:00+01:00", "odometer_km": "10300" }
+			],
+			"conflicts": [
+				{ "id": "a2", "previous": null, "next": "b1" },
+				{ "id": "b1", "previous": "a2", "next": null }
+			]
 		}
 	]
 }

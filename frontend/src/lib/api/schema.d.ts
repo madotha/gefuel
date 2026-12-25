@@ -443,6 +443,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The user's imports and those of others into vehicles the user owns, newest first, at most 100. */
+        get: operations["list_imports"];
+        put?: never;
+        /**
+         * Checks or stores the fuel stops of a spreadsheet, for vehicles that are there and new ones.
+         * @description `check` answers 200 with what has to be settled and stores nothing. `store` stores everything or
+         *     nothing; if anything is wrong it answers `422 import_refused` with the same list in `vehicles`. The
+         *     same `id` again answers 200 with the import as it is now, whatever else the request says, also
+         *     when it was undone since: another import needs another ID, and its stops too.
+         */
+        post: operations["import_fuel_stops"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_import"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{import_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Takes an import back: its stops are deleted like any others (also those changed since) and
+         *     purged after 30 days. Where the consumption would otherwise look too low, the following stop gets
+         *     the mark "a stop before this one is missing". A vehicle the import created goes too if nothing
+         *     else is on it.
+         * @description Whoever imported undoes the parts on vehicles they may still change; the owner of a vehicle that
+         *     part alone. A repeat changes nothing.
+         */
+        post: operations["undo_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/instance": {
         parameters: {
             query?: never;
@@ -1842,6 +1906,8 @@ export interface components {
              * @description `YYYY-MM-DD`, from 1886-01-01 to tomorrow.
              */
             purchase_date?: string | null;
+            /** @description The tank was full at purchase; it counts only with `purchase_odometer_km`. Left out: `false`. */
+            purchase_full_tank?: boolean;
             /**
              * @description Kilometres as a decimal string, 0 or more, below 10 000 000, up to 1
              *     decimal.
@@ -1910,6 +1976,11 @@ export interface components {
          * @enum {string}
          */
         FieldPlace: "form" | "more" | "hidden";
+        /**
+         * @description The kind of file the stops come from.
+         * @enum {string}
+         */
+        FileKind: "csv" | "xlsx" | "ods";
         /** @description The user's choice for every form. */
         FormFields: {
             /**
@@ -2033,6 +2104,145 @@ export interface components {
         Health: {
             /** @description Always `ok`. */
             status: string;
+        };
+        ImportAnswer: {
+            import?: components["schemas"]["ImportResponse"] | null;
+            /** @description Only for `check`: the vehicles with something to settle. Empty: everything can be stored. */
+            vehicles: components["schemas"]["ImportFindings"][];
+        };
+        /** @description What is wrong with the import on one vehicle. */
+        ImportFindings: {
+            /**
+             * @description Of a new vehicle: as when it is created alone; `vehicle_id`: `invalid`, `id_taken`. Its rows are
+             *     not checked before these are right.
+             */
+            errors: components["schemas"]["FieldError"][];
+            /** @description Only the rows with something to settle; the others are fine. */
+            rows: components["schemas"]["ImportRowFindings"][];
+            /** Format: uuid */
+            vehicle_id: string;
+        };
+        /** @enum {string} */
+        ImportMode: "check" | "store";
+        /** @description A stop beside a row whose reading does not fit. */
+        ImportNeighbour: {
+            /**
+             * Format: date-time
+             * @description With the offset it was entered in.
+             */
+            occurred_at: string;
+            /** @description Kilometres, decimal string. */
+            odometer_km: string;
+            /**
+             * Format: int32
+             * @description Another row of the import; `null`: a stop that is on the vehicle already.
+             */
+            row?: number | null;
+            /**
+             * Format: uuid
+             * @description The ID of a stop that is on the vehicle already.
+             */
+            stop_id?: string | null;
+        };
+        /** @description The nearest earlier and later reading; `null` when there is none on that side. */
+        ImportNeighbours: {
+            next?: components["schemas"]["ImportNeighbour"] | null;
+            previous?: components["schemas"]["ImportNeighbour"] | null;
+        };
+        /** @description Fuel stops from a spreadsheet for one or more vehicles. */
+        ImportRequest: {
+            file_kind: components["schemas"]["FileKind"];
+            /**
+             * Format: uuid
+             * @description A `UUIDv7` made by the client. `store` with the ID of a stored import stores nothing again.
+             */
+            id: string;
+            mode: components["schemas"]["ImportMode"];
+            /** @description 1 to 20, each vehicle once; at most 5000 stops in all. */
+            vehicles: components["schemas"]["ImportVehicle"][];
+        };
+        /** @description A stored import. Whoever only owns one of its vehicles sees that part alone. */
+        ImportResponse: {
+            /** Format: date-time */
+            created_at: string;
+            file_kind: components["schemas"]["FileKind"];
+            /** Format: uuid */
+            id: string;
+            /** @description `false`: someone else imported into a vehicle the user owns. */
+            own: boolean;
+            /** @description In the order of the request. */
+            vehicles: components["schemas"]["ImportedVehicle"][];
+        };
+        ImportRow: {
+            /** @description Store it although the vehicle has the same stop already (`duplicate_of`). */
+            allow_duplicate?: boolean;
+            /**
+             * Format: int32
+             * @description The row in the sheet, as the client counts: the answer names it.
+             */
+            row: number;
+            /** @description As for one typed stop, but the `id` is needed. */
+            stop: components["schemas"]["CreateFuelStop"];
+        };
+        /** @description Why a row cannot be stored as it is. */
+        ImportRowFindings: {
+            /**
+             * Format: uuid
+             * @description The vehicle has this stop already: the same day and litres, and the same reading or amount.
+             *     `allow_duplicate` stores it all the same.
+             */
+            duplicate_of?: string | null;
+            /**
+             * @description As for one typed stop. Also `id`: `required`, `duplicate` (twice in the request), `id_taken`;
+             *     `odometer_km`: `odometer_out_of_order` (then with `neighbours`).
+             */
+            errors: components["schemas"]["FieldError"][];
+            neighbours?: components["schemas"]["ImportNeighbours"] | null;
+            /** Format: int32 */
+            row: number;
+        };
+        ImportVehicle: {
+            /** @description At least one. */
+            fuel_stops: components["schemas"]["ImportRow"][];
+            new?: components["schemas"]["CreateVehicle"] | null;
+            /**
+             * Format: uuid
+             * @description A vehicle the user may log stops for; with `new` the ID (`UUIDv7`) the new vehicle gets.
+             */
+            vehicle_id: string;
+        };
+        /** @description An import's part on one vehicle. */
+        ImportedVehicle: {
+            /** @description The user may undo this part, and it is not undone yet. */
+            can_undo: boolean;
+            /**
+             * Format: int64
+             * @description How many of the remaining ones were changed since; `null` like the name.
+             */
+            changed?: number | null;
+            /**
+             * Format: int32
+             * @description How many stops were stored.
+             */
+            fuel_stops: number;
+            /** @description The import created the vehicle. */
+            is_new: boolean;
+            /**
+             * Format: int64
+             * @description How many of them are still there; `null` like the name.
+             */
+            remaining?: number | null;
+            /**
+             * @description The undo deletes the vehicle too: the import created it, the user owns it, and nothing else
+             *     is on it.
+             */
+            removes_vehicle: boolean;
+            /** Format: date-time */
+            undone_at?: string | null;
+            /** Format: uuid */
+            vehicle_id: string;
+            /** @description `null`: the user cannot see the vehicle any more, or it is deleted. */
+            vehicle_name?: string | null;
         };
         /**
          * @description Public, so only this: no version (it would help attackers pick exploits),
@@ -2543,6 +2753,8 @@ export interface components {
             title: string;
             /** @description Always `about:blank`. */
             type: string;
+            /** @description Only for `import_refused`: what is wrong, as in the answer to `check`. */
+            vehicles?: components["schemas"]["ImportFindings"][] | null;
         };
         /** @description The automatic rate for a stop, or why there is none. */
         RateResponse: {
@@ -2877,6 +3089,8 @@ export interface components {
             name: string;
             /** Format: date */
             purchase_date?: string | null;
+            /** @description Left out: stays as it is (an app that does not know the field). */
+            purchase_full_tank?: boolean | null;
             purchase_odometer_km?: string | null;
             tank_capacity_l?: string | null;
             vehicle_kind?: components["schemas"]["VehicleKind"] | null;
@@ -2933,6 +3147,11 @@ export interface components {
              * @description `YYYY-MM-DD`.
              */
             purchase_date?: string | null;
+            /**
+             * @description The tank was full at purchase. With `purchase_odometer_km` the way from there to the first
+             *     full stop counts for the consumption and the kilometres.
+             */
+            purchase_full_tank: boolean;
             /** @description Kilometres, decimal string (up to 1 decimal). */
             purchase_odometer_km?: string | null;
             /** @description The signed-in user's role for this vehicle. */
@@ -2971,7 +3190,8 @@ export interface components {
             cost_per_100km?: string | null;
             /**
              * @description Kilometres by the odometer, a stop with "a stop before this one is missing" included. The
-             *     way between two readings belongs to the year of the later one. `null`: no two readings.
+             *     way between two readings belongs to the year of the later one. The reading at purchase counts when the tank was full then. `null`: no two
+             *     readings.
              */
             driven_km?: string | null;
             /**
@@ -4091,6 +4311,222 @@ export interface operations {
             };
             /** @description The database is not reachable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_imports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The imports */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResponse"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    import_fuel_stops: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRequest"];
+            };
+        };
+        responses: {
+            /** @description `check`: what has to be settled; `store`: a repeat, the import is stored already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportAnswer"];
+                };
+            };
+            /** @description Stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportAnswer"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only for one of the vehicles */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: one of the vehicles does not exist, is deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `id_taken`: the ID belongs to another import */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `payload_too_large`: more than 4 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `import_refused`: nothing is stored, `vehicles` says why. `validation`: `id`: `invalid`; `vehicles`: `required`, `too_many`, `duplicate`; `fuel_stops`: `required` (a vehicle without any), `too_many`; `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: another import of the user is running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The import */
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such import, or neither made by the user nor into a vehicle they own */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undo_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The import */
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: the user may not change any of the vehicles (any more) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: as for reading it */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

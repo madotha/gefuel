@@ -78,6 +78,12 @@ export type StopVersion = Schemas['StopVersion'];
 export type BatchResult = Schemas['BatchResult'];
 export type MonthTotal = Schemas['MonthResponse'];
 export type VehicleYears = Schemas['YearsResponse'];
+export type ImportRequest = Schemas['ImportRequest'];
+export type ImportAnswer = Schemas['ImportAnswer'];
+/** What is wrong with an import on one vehicle. */
+export type ImportFindings = Schemas['ImportFindings'];
+export type StoredImport = Schemas['ImportResponse'];
+export type FileKind = Schemas['FileKind'];
 
 /** Which stops of a vehicle: of one year, with a text in the station, the note or a tag. */
 export interface StopFilter {
@@ -133,6 +139,8 @@ export type Failure =
 			nextStop?: NextStop;
 			/** Only for consumption_gap when several stops are deleted: the stops to mark, oldest first. */
 			nextStops?: NextStop[];
+			/** Only for import_refused: what is wrong, by vehicle and row. */
+			findings?: ImportFindings[];
 	  }
 	/** No answer at all (offline, server down, blocked). */
 	| { kind: 'network' };
@@ -170,6 +178,7 @@ interface ProblemBody {
 	neighbours?: unknown;
 	next_stop?: unknown;
 	next_stops?: unknown;
+	vehicles?: unknown;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -215,6 +224,9 @@ export function toFailure(status: number, headers: Headers, body: unknown): Fail
 		...(isObject(problem.next_stop) ? { nextStop: problem.next_stop as NextStop } : {}),
 		...(Array.isArray(problem.next_stops)
 			? { nextStops: problem.next_stops.filter(isObject) as NextStop[] }
+			: {}),
+		...(code === 'import_refused' && Array.isArray(problem.vehicles)
+			? { findings: problem.vehicles.filter(isObject) as ImportFindings[] }
 			: {})
 	};
 }
@@ -321,6 +333,9 @@ const START_TIMEOUT_MS = 10_000;
 
 /** Changing up to 200 stops takes the server longer than one. */
 const BATCH_TIMEOUT_MS = 60_000;
+
+/** Up to 5000 stops, and exchange rates that have to be fetched before. */
+const IMPORT_TIMEOUT_MS = 120_000;
 
 /** The results of a batch, in the order of `body.stops`. */
 const batch = async (vehicle: string, body: Schemas['BatchFuelStops']): Promise<BatchResult[]> => {
@@ -564,6 +579,25 @@ export const api = {
 		request<MonthTotal[]>(
 			'GET',
 			withQuery(`${vehiclePath(vehicle)}/fuel-stops/months`, filterQuery(filter))
+		),
+	/**
+	 * Checks or stores fuel stops from a spreadsheet. Storing is all or nothing: refused with import_refused and what is wrong. With the ID
+	 * of a stored import it answers with that one and stores nothing again.
+	 */
+	importStops: (body: ImportRequest) =>
+		request<ImportAnswer>('POST', '/api/v1/imports', body, undefined, IMPORT_TIMEOUT_MS),
+	/** The own imports, and those of others into the own vehicles, newest first. */
+	imports: () => request<StoredImport[]>('GET', '/api/v1/imports'),
+	storedImport: (id: string) =>
+		request<StoredImport>('GET', `/api/v1/imports/${encodeURIComponent(id)}`),
+	/** Deletes what is left of an import, and a vehicle it created when nothing else is on it. */
+	undoImport: (id: string) =>
+		request<StoredImport>(
+			'POST',
+			`/api/v1/imports/${encodeURIComponent(id)}/undo`,
+			undefined,
+			undefined,
+			IMPORT_TIMEOUT_MS
 		),
 	changePassword: (body: ChangePassword) => request<void>('POST', '/api/v1/me/password', body),
 	reauthenticate: (password: string) =>

@@ -1,4 +1,4 @@
-import type { FuelStop, VehicleSummary } from '#lib/api/client.ts';
+import type { FuelStop, Vehicle, VehicleSummary } from '#lib/api/client.ts';
 import {
 	compareInstants,
 	computePricing,
@@ -8,7 +8,8 @@ import {
 	isAnchor,
 	stopConsumptions,
 	type ConsumptionStop,
-	type Decimal
+	type Decimal,
+	type FullAtPurchase
 } from '#lib/calc/index.ts';
 import { currencyDecimals } from '#lib/currency.ts';
 import type { SavedStops } from './cache.ts';
@@ -48,10 +49,21 @@ export const timelineOf = (
 	paidTotalVehicle: dec('0')
 });
 
+/** The measuring point before the first stop: bought with a full tank and a known reading. null: there is none. */
+export const purchaseOf = (
+	vehicle:
+		| Partial<Pick<Vehicle, 'purchase_full_tank' | 'purchase_date' | 'purchase_odometer_km'>>
+		| undefined
+): FullAtPurchase | null =>
+	vehicle?.purchase_full_tank && vehicle.purchase_odometer_km != null
+		? { date: vehicle.purchase_date ?? null, odometerKm: dec(vehicle.purchase_odometer_km) }
+		: null;
+
 /** The waiting stops of one vehicle, newest first, with what can be calculated from them and the stops known here. */
 export function waitingStops(
 	entries: readonly OutboxEntry[],
-	known: Pick<SavedStops, 'stops' | 'more'> | null
+	known: Pick<SavedStops, 'stops' | 'more'> | null,
+	purchase: FullAtPurchase | null = null
 ): WaitingStop[] {
 	const stored = known?.stops ?? [];
 	// A stop whose answer was lost can be in both lists.
@@ -61,7 +73,10 @@ export function waitingStops(
 		...typed.map(({ body }) => timelineOf({ ...body, is_full: body.is_full ?? true }))
 	];
 	const consumptions = new Map(
-		stopConsumptions(timeline).map(({ id, consumption }) => [id, consumption])
+		// With older stops elsewhere the first one here is not the first of the vehicle.
+		stopConsumptions(timeline, known?.more === false ? purchase : null).map(
+			({ id, consumption }) => [id, consumption]
+		)
 	);
 	return [...entries]
 		.sort((a, b) => compareInstants(b.body.occurred_at, a.body.occurred_at))
@@ -73,12 +88,13 @@ export function waitingStops(
 			);
 			const measured = known !== null && (anchored || !known.more);
 			const consumption = measured ? (consumptions.get(entry.id) ?? null) : null;
-			return { entry, measured, ...shape(entry, consumption) };
+			return { entry, measured, ...asStored(entry, consumption) };
 		});
 }
 
-function shape(
-	{ body, vehicle_currency, saved_at }: OutboxEntry,
+/** A stop that is only a request so far, in the shape of a stored one. */
+export function asStored(
+	{ body, vehicle_currency, saved_at }: Pick<OutboxEntry, 'body' | 'vehicle_currency' | 'saved_at'>,
 	consumption: Decimal | 'void' | null
 ): { stop: FuelStop; rated: boolean } {
 	const currency = body.currency ?? vehicle_currency;

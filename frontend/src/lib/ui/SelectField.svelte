@@ -5,7 +5,7 @@
 	interface Props {
 		/** Visible label. */
 		label: string;
-		options: { value: string; label: string }[];
+		options: { value: string; label: string; disabled?: boolean }[];
 		value?: string;
 		error?: string;
 		hint?: string;
@@ -53,7 +53,7 @@
 		>
 			{#if placeholder !== undefined}<option value="" disabled hidden>{placeholder}</option>{/if}
 			{#each options as option (option.value)}
-				<option value={option.value}>{option.label}</option>
+				<option value={option.value} disabled={option.disabled}>{option.label}</option>
 			{/each}
 		</select>
 		<span class="chevron"><Icon name="down" size={18} weight={2.4} /></span>

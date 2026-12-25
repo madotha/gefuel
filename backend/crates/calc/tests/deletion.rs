@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 
 use gefuel_calc::{
-    ConsumptionStop, Segment, flags_after_restore, segments, stop_after_gap, stops_after_gaps,
+    ConsumptionStop, FullAtPurchase, Segment, flags_after_restore, segments, stop_after_gap,
+    stops_after_gaps,
 };
 use rust_decimal::Decimal;
 use time::{Duration, OffsetDateTime};
@@ -65,10 +66,10 @@ fn table_d() {
         ("no such stop", "F P F", 9, None),
     ] {
         let mut stops = stops(line);
-        assert_eq!(stop_after_gap(&stops, &deleted), expected, "{case}");
+        assert_eq!(stop_after_gap(&stops, &deleted, None), expected, "{case}");
         stops.reverse();
         assert_eq!(
-            stop_after_gap(&stops, &deleted),
+            stop_after_gap(&stops, &deleted, None),
             expected,
             "{case}, reversed"
         );
@@ -77,7 +78,7 @@ fn table_d() {
 
 /// Segments that count, once a full stop has closed the last one.
 fn counting(stops: &[Stop]) -> Vec<Segment<usize>> {
-    let mut all = segments(stops);
+    let mut all = segments(stops, None);
     all.retain(|segment| !segment.void);
     all
 }
@@ -105,7 +106,7 @@ fn the_mark_removes_exactly_the_distorted_segment() {
                 after.remove(deleted);
                 let left = counting(&closed(&after));
                 let wrong: Vec<_> = left.iter().filter(|s| !true_ones.contains(s)).collect();
-                let Some(next) = stop_after_gap(&before, &deleted) else {
+                let Some(next) = stop_after_gap(&before, &deleted, None) else {
                     quiet += 1;
                     // Deleting the newest stop is the known exception: nothing to mark yet.
                     assert!(wrong.is_empty() || deleted + 1 == before.len(), "{label}");
@@ -158,10 +159,10 @@ fn table_m() {
         ("unknown and repeated IDs", "F P F", &[1, 9, 1], &[2]),
     ] {
         let mut stops = stops(line);
-        assert_eq!(stops_after_gaps(&stops, deleted), expected, "{case}");
+        assert_eq!(stops_after_gaps(&stops, deleted, None), expected, "{case}");
         stops.reverse();
         assert_eq!(
-            stops_after_gaps(&stops, deleted),
+            stops_after_gaps(&stops, deleted, None),
             expected,
             "{case}, reversed"
         );
@@ -214,7 +215,7 @@ fn several_deletions_against_brute_force() {
         for set in 1..1_u32 << before.len() {
             let label = format!("{line}, without {set:b}");
             let (gone, mut left) = split(&before, set);
-            let flags = stops_after_gaps(&before, &ids(&gone));
+            let flags = stops_after_gaps(&before, &ids(&gone), None);
             several += usize::from(flags.len() > 1);
 
             let counted = count(&left);
@@ -248,7 +249,7 @@ fn several_deletions_against_brute_force() {
             );
 
             let everything = [left.clone(), gone.clone()].concat();
-            let undone = flags_after_restore(&everything, &[], &flags, &ids(&gone));
+            let undone = flags_after_restore(&everything, &[], &flags, &ids(&gone), None);
             assert_eq!(undone.set, [], "{label}");
             assert_eq!(
                 undone.take_back.iter().collect::<BTreeSet<_>>(),
@@ -272,13 +273,13 @@ fn a_part_restored_leaves_nothing_wrong() {
         let inner = (1..1_u32 << (before.len() - 1)).filter(|set| set & 1 == 0);
         for set in inner {
             let (gone, mut left) = split(&before, set);
-            let flags = stops_after_gaps(&before, &ids(&gone));
+            let flags = stops_after_gaps(&before, &ids(&gone), None);
             flag(&mut left, &flags, true);
             for back in (1..=set).filter(|back| back & !set == 0) {
                 let label = format!("{line}, without {set:b}, back {back:b}");
                 let (restored, missing) = split(&gone, back);
                 let mut now = [left.clone(), restored.clone()].concat();
-                let changes = flags_after_restore(&now, &missing, &flags, &ids(&restored));
+                let changes = flags_after_restore(&now, &missing, &flags, &ids(&restored), None);
                 moved += changes.set.len();
                 kept += flags.len() - changes.take_back.len();
                 flag(&mut now, &changes.take_back, false);
@@ -287,9 +288,10 @@ fn a_part_restored_leaves_nothing_wrong() {
                 assert!(counted.iter().all(|s| right.contains(s)), "{label}");
                 // What is complete again counts again.
                 let whole = right.iter().filter(|s| {
-                    let inside = |m: &Stop| m.id > s.start_id && m.id <= s.end_id;
+                    let start = s.start_id.unwrap();
+                    let inside = |m: &Stop| m.id > start && m.id <= s.end_id;
                     let there = |id| now.iter().any(|stop| stop.id == id);
-                    there(s.start_id) && there(s.end_id) && !missing.iter().any(inside)
+                    there(start) && there(s.end_id) && !missing.iter().any(inside)
                 });
                 for segment in whole {
                     assert!(counted.contains(segment), "{label}");
@@ -305,6 +307,49 @@ fn a_part_restored_leaves_nothing_wrong() {
 fn without_flags_of_the_deletion_a_restore_flags_nothing() {
     let all = stops("F P F F");
     let (missing, now) = split(&all, 0b10);
-    let changes = flags_after_restore(&now, &missing, &[], &[2]);
+    let changes = flags_after_restore(&now, &missing, &[], &[2], None);
     assert!(changes.set.is_empty() && changes.take_back.is_empty());
+}
+
+/// The tank was full at purchase: the stretch before the first full stop counts too, so the stops
+/// in it are asked about, unless a stop that stays contradicts the purchase.
+#[test]
+fn a_purchase_with_a_full_tank_is_a_measuring_point() {
+    let purchase = |km| {
+        Some(FullAtPurchase {
+            date: None,
+            odometer_km: Decimal::from(km),
+        })
+    };
+    // The stops of a line have 10 500 km and more.
+    for (case, line, deleted, km, expected) in [
+        ("the first full stop", "F F", &[0][..], 10_000, &[1][..]),
+        ("a partial fill before it", "P F F", &[0], 10_000, &[1]),
+        (
+            "everything before the last one",
+            "F P F F",
+            &[0, 1, 2],
+            10_000,
+            &[3],
+        ),
+        ("nothing is left", "F F", &[0, 1], 10_000, &[]),
+        ("one is missing anyway", "P F! F", &[0], 10_000, &[]),
+        ("a lower reading stays", "P F F", &[1], 10_600, &[]),
+        ("the lower reading goes", "P P F", &[0], 10_600, &[1]),
+    ] {
+        let mut all = stops(line);
+        assert_eq!(
+            stops_after_gaps(&all, deleted, purchase(km)),
+            expected,
+            "{case}"
+        );
+        let (gone, _) = split(&all, deleted.iter().map(|id| 1 << id).sum());
+        flag(&mut all, expected, true);
+        let undone = flags_after_restore(&all, &[], expected, &ids(&gone), purchase(km));
+        assert_eq!(undone.set, [], "{case}");
+        assert!(
+            undone.take_back == expected || km == 10_600,
+            "{case}: the marks go again"
+        );
+    }
 }

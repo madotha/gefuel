@@ -115,6 +115,7 @@ pub mod audit;
 pub mod exchange_rates;
 pub mod export;
 pub mod fuel_stops;
+pub mod imports;
 pub mod instance;
 pub mod invitations;
 pub mod login_failures;

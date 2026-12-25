@@ -11,6 +11,7 @@
 | Tank size (litres) | No | Plausibility check for typos |
 | Photo | No | After M1. Added on the vehicle's own page only, next to the icon; lists and the vehicle switcher always show the icon |
 | Purchase date and odometer | No | |
+| Tank was full at purchase | No | Off by default (0.9.0). With the odometer at purchase the stretch up to the first full tank counts for consumption and kilometres |
 | Units and currency | Inherited | Currency from the user's default at creation, else the instance's; editable only while the vehicle has no stops (a deleted stop counts until it is purged after 30 days). Units are km and litres until other units come |
 
 ## Fuel stop
@@ -46,6 +47,7 @@
 ## Calculations
 
 - Consumption only between two full tanks: distance divided by all litres bought in between, partial fills included.
+- A vehicle bought with a full tank: the odometer at purchase is the first measuring point, if the vehicle says so (0.9.0). Its litres are not counted, nobody bought them for this vehicle.
 - A missed-stop marker starts a new calculation, so a gap does not distort averages.
 - A stop with unknown odometer adds its litres to the calculation it lies in, but is not a measuring point.
 - Coupon: amount paid = pump total − litres × coupon per litre, rounded once. Stats use the amount paid; price-per-litre charts can show pump and paid price.
@@ -56,6 +58,7 @@
 
 ## Import and export
 
+- Import from spreadsheets (0.9.0): CSV, XLSX and ODS, read in the browser; the server checks and stores the stops and can undo a whole import. Kept of it: who, when, the kind of file, and how many stops on which vehicle; never the file's name or a text of it. See [architecture.md](architecture.md) (section 4, "Imports").
 - Full JSON backup and CSV export (MVP).
 - Import formats (M4), in order: Fuelio CSV, Spritmonitor CSV, Gefuel's own backup, LubeLogger CSV, Fuelly CSV; see [research/import-formats.md](research/import-formats.md).
 - Export (step 15 of M1, decided 2026-12-22): UTF-8 CSV with `,`, decimal point, ISO 8601 dates, units in column names and an ISO 4217 currency per row; JSON backup with format version and explicit units; an export → wipe → import round-trip test (with the import, M4). Details below; the endpoints are in [architecture.md](architecture.md) (section 5, "Export").

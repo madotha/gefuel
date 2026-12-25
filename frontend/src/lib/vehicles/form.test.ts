@@ -31,7 +31,8 @@ describe('checkVehicle', () => {
 			currency: 'CHF',
 			tank_capacity_l: null,
 			purchase_date: null,
-			purchase_odometer_km: null
+			purchase_odometer_km: null,
+			purchase_full_tank: false
 		});
 	});
 
@@ -50,12 +51,14 @@ describe('checkVehicle', () => {
 		const typed = values({
 			currency: ' eur ',
 			tank_capacity_l: '55,5',
-			purchase_odometer_km: '12’345'
+			purchase_odometer_km: '12’345',
+			purchase_full_tank: true
 		});
 		expect(checkVehicle(typed).body).toMatchObject({
 			currency: 'EUR',
 			tank_capacity_l: '55.5',
-			purchase_odometer_km: '12345'
+			purchase_odometer_km: '12345',
+			purchase_full_tank: true
 		});
 		expect(checkVehicle(values({ tank_capacity_l: 'voll' })).errors).toEqual({
 			tank_capacity_l: 'invalid_number'
@@ -130,6 +133,7 @@ describe('a stored vehicle', () => {
 		currency: 'CHF',
 		tank_capacity_l: '0.5',
 		purchase_odometer_km: '0',
+		purchase_full_tank: false,
 		role: 'owner',
 		owner_display_name: 'Alex',
 		plates: [],

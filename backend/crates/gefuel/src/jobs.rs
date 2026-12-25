@@ -212,6 +212,8 @@ pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
         vehicles,
         fuel_stops: with_vehicles + db::purge::stops(&mut tx, cutoff).await?,
     };
+    // Not counted: they hold nothing but who, when and the kind of file.
+    db::purge::imports(&mut tx).await?;
     if purged != Purged::default() {
         db::audit::record(
             &mut *tx,

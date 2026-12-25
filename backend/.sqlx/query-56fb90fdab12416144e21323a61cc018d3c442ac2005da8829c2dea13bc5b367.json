@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vehicles SET name = $3, vehicle_type = $4, vehicle_kind = $5, fuel_type = $6,\n                             fuel_type_other = $7, tank_capacity_l = $8, currency = $9,\n                             purchase_date = $10, purchase_odometer_km = $11,\n                             purchase_full_tank = $12, version = version + 1\n         WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Numeric",
+        "Bpchar",
+        "Date",
+        "Numeric",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56fb90fdab12416144e21323a61cc018d3c442ac2005da8829c2dea13bc5b367"
+}

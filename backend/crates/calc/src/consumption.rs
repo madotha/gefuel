@@ -17,6 +17,9 @@
 //! Every function takes the vehicle's stops (not deleted) in any order and sorts them itself, so
 //! the order they come in never changes a result. Sums (litres, km, money) are exact; only
 //! the values per 100 km are rounded, once, to 2 decimals (half away from zero).
+//!
+//! What measures stretches also takes [`FullAtPurchase`]: `None` for a vehicle of which nobody
+//! says that it was bought with a full tank.
 
 use std::{
     cmp::Ordering,
@@ -56,11 +59,37 @@ impl<Id> ConsumptionStop<Id> {
     }
 }
 
+/// The vehicle was bought with a full tank and this reading: a measuring point before the first
+/// stop, like a full stop whose litres nobody asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FullAtPurchase {
+    /// `None`: not known.
+    pub date: Option<Date>,
+    pub odometer_km: Decimal,
+}
+
+/// The reading the first stretch starts with. None when a stop contradicts the purchase (it is
+/// dated before it, or its reading is lower): then nobody knows what was in the tank.
+fn start_reading<Id>(
+    purchase: Option<FullAtPurchase>,
+    stops: &[ConsumptionStop<Id>],
+) -> Option<Decimal> {
+    let purchase = purchase?;
+    stops
+        .iter()
+        .all(|stop| {
+            purchase.date.is_none_or(|date| stop.local_date >= date)
+                && stop.odometer_km.is_none_or(|km| km >= purchase.odometer_km)
+        })
+        .then_some(purchase.odometer_km)
+}
+
 /// From one anchor to the next. Litres and cost are those of the stops after `start_id` up
 /// to and including `end_id`; `distance_km` is the difference of the two odometers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Segment<Id> {
-    pub start_id: Id,
+    /// `None`: the purchase with a full tank.
+    pub start_id: Option<Id>,
     pub end_id: Id,
     /// The end anchor's local date: the segment belongs to the period that holds it.
     pub end_local_date: Date,
@@ -167,11 +196,16 @@ pub fn sort_stops<Id: Ord>(stops: &[ConsumptionStop<Id>]) -> Vec<&ConsumptionSto
 }
 
 /// All segments, oldest first. Stops before the first anchor and after the last one belong
-/// to no segment (the open one closes at the next anchor).
+/// to no segment (the open one closes at the next anchor). A purchase with a full tank is an
+/// anchor before all stops.
 #[must_use]
-pub fn segments<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<Segment<Id>> {
+pub fn segments<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    purchase: Option<FullAtPurchase>,
+) -> Vec<Segment<Id>> {
     let mut result = Vec::new();
-    let mut start: Option<(&ConsumptionStop<Id>, Decimal)> = None;
+    let mut start: Option<(Option<&ConsumptionStop<Id>>, Decimal)> =
+        start_reading(purchase, stops).map(|odometer| (None, odometer));
     let mut volume = Decimal::ZERO;
     let mut cost = Decimal::ZERO;
     let mut broken = false;
@@ -187,7 +221,7 @@ pub fn segments<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<Segment<I
         if let Some((first, first_odometer)) = start {
             let distance = odometer - first_odometer;
             result.push(Segment {
-                start_id: first.id.clone(),
+                start_id: first.map(|stop| stop.id.clone()),
                 end_id: stop.id.clone(),
                 end_local_date: stop.local_date,
                 distance_km: distance,
@@ -196,7 +230,7 @@ pub fn segments<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<Segment<I
                 void: broken || distance <= Decimal::ZERO,
             });
         }
-        start = Some((stop, odometer));
+        start = Some((Some(stop), odometer));
         volume = Decimal::ZERO;
         cost = Decimal::ZERO;
         broken = false;
@@ -207,8 +241,11 @@ pub fn segments<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<Segment<I
 /// Every stop in [`stop_order`] with what it shows: an anchor the consumption of the segment
 /// it ends, every other stop nothing.
 #[must_use]
-pub fn stop_consumptions<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<StopResult<Id>> {
-    let segments = segments(stops);
+pub fn stop_consumptions<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    purchase: Option<FullAtPurchase>,
+) -> Vec<StopResult<Id>> {
+    let segments = segments(stops, purchase);
     let mut ends = segments.iter().peekable();
     sort_stops(stops)
         .into_iter()
@@ -240,11 +277,13 @@ struct Stretch<'a, Id> {
     runs: bool,
 }
 
-/// Every stretch of `stops`, oldest first: the one before the first anchor (it has no start), the
-/// segments, and the one that is still open. `missing` are not among `stops`.
+/// Every stretch of `stops`, oldest first: the one before the first anchor (it has no start unless the
+/// tank was full at purchase), the segments, and the one that is still open. `missing` are not
+/// among `stops`.
 fn stretches<'a, Id: Ord>(
     stops: &'a [ConsumptionStop<Id>],
     missing: &'a [ConsumptionStop<Id>],
+    purchase: Option<FullAtPurchase>,
 ) -> Vec<Stretch<'a, Id>> {
     let mut all: Vec<(&ConsumptionStop<Id>, bool)> = stops
         .iter()
@@ -259,8 +298,8 @@ fn stretches<'a, Id: Ord>(
         runs: has_start,
     };
     let mut result = Vec::new();
-    let mut start: Option<Decimal> = None;
-    let mut stretch = begin(false);
+    let mut start = start_reading(purchase, stops);
+    let mut stretch = begin(start.is_some());
     let mut gap = false;
     for (stop, is_missing) in all {
         if is_missing {
@@ -292,13 +331,17 @@ fn stretches<'a, Id: Ord>(
 /// anyway. A segment still open at the end counts: it closes with the next anchor. IDs that are
 /// not among the stops are ignored.
 #[must_use]
-pub fn stops_after_gaps<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>], deleted: &[Id]) -> Vec<Id> {
+pub fn stops_after_gaps<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    deleted: &[Id],
+    purchase: Option<FullAtPurchase>,
+) -> Vec<Id> {
     let deleted: BTreeSet<&Id> = deleted.iter().collect();
     let (missing, left): (Vec<_>, Vec<_>) = stops
         .iter()
         .cloned()
         .partition(|stop| deleted.contains(&stop.id));
-    stretches(&left, &missing)
+    stretches(&left, &missing, purchase)
         .iter()
         .filter(|stretch| stretch.runs && !stretch.stops.iter().any(|stop| stop.missed_previous))
         .flat_map(|stretch| stretch.after_gap.iter().map(|stop| stop.id.clone()))
@@ -307,8 +350,12 @@ pub fn stops_after_gaps<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>], deleted:
 
 /// [`stops_after_gaps`] for one stop: the stop to flag, if any.
 #[must_use]
-pub fn stop_after_gap<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>], deleted: &Id) -> Option<Id> {
-    stops_after_gaps(stops, std::slice::from_ref(deleted)).pop()
+pub fn stop_after_gap<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    deleted: &Id,
+    purchase: Option<FullAtPurchase>,
+) -> Option<Id> {
+    stops_after_gaps(stops, std::slice::from_ref(deleted), purchase).pop()
 }
 
 /// What happens to the flags of a deletion when some of its stops are restored.
@@ -335,6 +382,7 @@ pub fn flags_after_restore<Id: Ord + Clone>(
     missing: &[ConsumptionStop<Id>],
     flagged: &[Id],
     restored: &[Id],
+    purchase: Option<FullAtPurchase>,
 ) -> FlagChanges<Id> {
     let mut changes = FlagChanges {
         take_back: Vec::new(),
@@ -343,7 +391,7 @@ pub fn flags_after_restore<Id: Ord + Clone>(
     if flagged.is_empty() {
         return changes;
     }
-    for stretch in stretches(stops, missing) {
+    for stretch in stretches(stops, missing, purchase) {
         if !stretch.has_gap {
             let ours = stretch.stops.iter().filter(|s| flagged.contains(&s.id));
             changes.take_back.extend(ours.map(|s| s.id.clone()));
@@ -368,6 +416,7 @@ pub fn period_summary<Id: Ord + Clone>(
     stops: &[ConsumptionStop<Id>],
     from: Option<Date>,
     to: Option<Date>,
+    purchase: Option<FullAtPurchase>,
 ) -> PeriodSummary {
     let mut summary = PeriodSummary {
         stop_count: 0,
@@ -385,7 +434,7 @@ pub fn period_summary<Id: Ord + Clone>(
         summary.volume_l += stop.volume_l;
         summary.cost_vehicle += stop.paid_total_vehicle;
     }
-    for segment in segments(stops)
+    for segment in segments(stops, purchase)
         .iter()
         .filter(|s| !s.void && in_range(s.end_local_date, from, to))
     {
@@ -405,7 +454,8 @@ pub struct YearSummary {
     pub year: i32,
     /// Kilometres between known odometers, void segments included: they were driven, only their
     /// litres are not known. A distance over New Year belongs to the year of the later reading,
-    /// like a segment to the year of its end. `None` without two readings.
+    /// like a segment to the year of its end. `None` without two readings. A purchase with a full tank
+    /// is a reading too.
     pub driven_km: Option<Decimal>,
     /// [`period_summary`] from 1 January to 31 December.
     pub summary: PeriodSummary,
@@ -413,9 +463,12 @@ pub struct YearSummary {
 
 /// Every year that has a stop, newest first.
 #[must_use]
-pub fn year_summaries<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<YearSummary> {
+pub fn year_summaries<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    purchase: Option<FullAtPurchase>,
+) -> Vec<YearSummary> {
     let mut driven: BTreeMap<i32, Option<Decimal>> = BTreeMap::new();
-    let mut last: Option<Decimal> = None;
+    let mut last = start_reading(purchase, stops);
     for stop in sort_stops(stops) {
         let year = driven.entry(stop.local_date.year()).or_default();
         if let Some(odometer) = stop.odometer_km {
@@ -433,7 +486,12 @@ pub fn year_summaries<Id: Ord + Clone>(stops: &[ConsumptionStop<Id>]) -> Vec<Yea
             YearSummary {
                 year,
                 driven_km,
-                summary: period_summary(stops, day(Month::January, 1), day(Month::December, 31)),
+                summary: period_summary(
+                    stops,
+                    day(Month::January, 1),
+                    day(Month::December, 31),
+                    purchase,
+                ),
             }
         })
         .collect()

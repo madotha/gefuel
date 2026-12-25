@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import type { FuelStop, Vehicle, VehicleSummary } from '#lib/api/client.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
+	import { purchaseOf } from '#lib/offline/provisional.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, desktop, Notice } from '#lib/ui/index.ts';
 	import { fieldTexts, type StopAnswer } from './answers.ts';
@@ -94,7 +95,13 @@
 		);
 	});
 	const consumption = $derived(
-		typedConsumption(values, known.of(vehicle.id), stored?.id ?? stopId, exactAt)
+		typedConsumption(
+			values,
+			known.of(vehicle.id),
+			stored?.id ?? stopId,
+			exactAt,
+			purchaseOf(vehicle)
+		)
 	);
 
 	let busy = $state(false);

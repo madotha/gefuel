@@ -698,13 +698,15 @@ async fn a_new_vehicle_takes_the_currency_of_the_user_else_the_instance(pool: Pg
         .assert(StatusCode::OK);
     let reply = create_vehicle(&app, &token, json!({ "name": "Third", "fuel_type": "lpg" })).await;
     assert_eq!(reply.json["currency"], "JPY");
+    assert_eq!(reply.json["purchase_full_tank"], false);
 
     let reply = create_vehicle(
         &app,
         &token,
         json!({
             "name": "Full", "fuel_type": "cng", "currency": "GBP", "tank_capacity_l": "45.50",
-            "purchase_date": "2019-05-01", "purchase_odometer_km": "12000.5"
+            "purchase_date": "2019-05-01", "purchase_odometer_km": "12000.5",
+            "purchase_full_tank": true
         }),
     )
     .await;
@@ -714,6 +716,7 @@ async fn a_new_vehicle_takes_the_currency_of_the_user_else_the_instance(pool: Pg
     assert_eq!(reply.json["tank_capacity_l"], "45.5");
     assert_eq!(reply.json["purchase_date"], "2019-05-01");
     assert_eq!(reply.json["purchase_odometer_km"], "12000.5");
+    assert_eq!(reply.json["purchase_full_tank"], true);
     let id = id_of(&reply);
     let read = get_as(&format!("/api/v1/vehicles/{id}"), &token)
         .send(&app)
@@ -832,18 +835,27 @@ async fn an_edit_needs_the_current_version(pool: PgPool) {
     assert_eq!(reply.json["tank_capacity_l"], "50");
     assert_eq!(reply.json["plates"][0]["plate"], "ZH 1");
 
+    // An app that does not know the switch leaves it as it is.
+    let mut with_switch = edit(2, "Golf GTD");
+    with_switch["purchase_full_tank"] = json!(true);
+    let reply = send(&app, "PUT", &path, &token, Some(with_switch)).await;
+    assert_eq!(reply.json["purchase_full_tank"], true);
+    let reply = send(&app, "PUT", &path, &token, Some(edit(3, "Golf"))).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.json["purchase_full_tank"], true);
+
     // Someone who read version 1 gets the vehicle as it is now.
     let reply = send(&app, "PUT", &path, &token, Some(edit(1, "Stale"))).await;
     reply.assert(StatusCode::CONFLICT);
     assert_eq!(reply.code(), "version_conflict");
-    assert_eq!(reply.json["current"]["version"], 2);
-    assert_eq!(reply.json["current"]["name"], "Golf GTD");
+    assert_eq!(reply.json["current"]["version"], 4);
+    assert_eq!(reply.json["current"]["name"], "Golf");
     assert_eq!(reply.json["current"]["plates"][0]["plate"], "ZH 1");
 
     // Nothing changed: no new version, no audit entry.
-    let reply = send(&app, "PUT", &path, &token, Some(edit(2, "Golf GTD"))).await;
+    let reply = send(&app, "PUT", &path, &token, Some(edit(4, "Golf"))).await;
     reply.assert(StatusCode::OK);
-    assert_eq!(reply.json["version"], 2);
+    assert_eq!(reply.json["version"], 4);
 
     let details: Vec<Value> = sqlx::query_scalar(
         "SELECT detail FROM audit_log WHERE action = 'vehicle_updated' ORDER BY id",
@@ -853,7 +865,11 @@ async fn an_edit_needs_the_current_version(pool: PgPool) {
     .unwrap();
     assert_eq!(
         details,
-        [json!({ "fields": ["name", "vehicle_kind", "fuel_type", "tank_capacity_l"] })]
+        [
+            json!({ "fields": ["name", "vehicle_kind", "fuel_type", "tank_capacity_l"] }),
+            json!({ "fields": ["purchase_full_tank"] }),
+            json!({ "fields": ["name"] })
+        ]
     );
 }
 

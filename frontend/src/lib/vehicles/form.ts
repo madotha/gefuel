@@ -20,6 +20,8 @@ export interface VehicleValues {
 	tank_capacity_l: string;
 	purchase_date: string;
 	purchase_odometer_km: string;
+	/** The tank was full then. It counts only with the reading. */
+	purchase_full_tank: boolean;
 }
 /** What the page shows and compares. The name of another fuel is part of the fuel. */
 export type VehicleField = Exclude<keyof VehicleValues, 'fuel_type_other'>;
@@ -31,7 +33,8 @@ export const vehicleFields: readonly VehicleField[] = [
 	'currency',
 	'tank_capacity_l',
 	'purchase_date',
-	'purchase_odometer_km'
+	'purchase_odometer_km',
+	'purchase_full_tank'
 ];
 
 const numbers: readonly VehicleField[] = ['tank_capacity_l', 'purchase_odometer_km'];
@@ -44,7 +47,8 @@ export const emptyVehicle = (currency: string): VehicleValues => ({
 	currency,
 	tank_capacity_l: '',
 	purchase_date: '',
-	purchase_odometer_km: ''
+	purchase_odometer_km: '',
+	purchase_full_tank: false
 });
 
 export const valuesOf = (vehicle: Vehicle): VehicleValues => ({
@@ -57,11 +61,14 @@ export const valuesOf = (vehicle: Vehicle): VehicleValues => ({
 	purchase_date: vehicle.purchase_date ?? '',
 	purchase_odometer_km: vehicle.purchase_odometer_km
 		? editableNumber(vehicle.purchase_odometer_km)
-		: ''
+		: '',
+	// An older server does not know it.
+	purchase_full_tank: vehicle.purchase_full_tank ?? false
 });
 
 /** A field as the server would store it, so "50" and "50,0" are the same. */
 function canonical(field: VehicleField, values: VehicleValues): string {
+	if (field === 'purchase_full_tank') return String(values.purchase_full_tank);
 	const text = values[field].trim();
 	if (field === 'fuel_type') return `${text} ${otherFuel(values) ?? ''}`;
 	if (field === 'currency') return text.toUpperCase();
@@ -106,7 +113,8 @@ export function checkVehicle(values: VehicleValues): Checked {
 			currency: canonical('currency', values),
 			tank_capacity_l: tank,
 			purchase_date: values.purchase_date || null,
-			purchase_odometer_km: odometer
+			purchase_odometer_km: odometer,
+			purchase_full_tank: values.purchase_full_tank
 		},
 		errors: null
 	};
@@ -134,7 +142,7 @@ export function mergeVehicle(
 	for (const field of vehicleFields) {
 		if (same(field, typed, current)) continue;
 		if (same(field, typed, base)) {
-			merged.values[field] = current[field];
+			Object.assign(merged.values, { [field]: current[field] });
 			if (field === 'fuel_type') merged.values.fuel_type_other = current.fuel_type_other;
 			merged.taken.push(field);
 		} else if (!same(field, base, current)) {
@@ -151,7 +159,8 @@ export const fieldLabel: Record<VehicleField, () => string> = {
 	currency: m.vehicle_currency,
 	tank_capacity_l: m.vehicle_tank_size,
 	purchase_date: m.vehicle_purchase_date,
-	purchase_odometer_km: m.vehicle_purchase_odometer
+	purchase_odometer_km: m.vehicle_purchase_odometer,
+	purchase_full_tank: m.vehicle_purchase_full
 };
 
 /** A field of a stored vehicle for the screen; null when it is empty. */
@@ -169,6 +178,8 @@ export function shownValue(vehicle: Vehicle, field: VehicleField): string | null
 			return vehicle.purchase_odometer_km
 				? `${formatNumber(vehicle.purchase_odometer_km)} km`
 				: null;
+		case 'purchase_full_tank':
+			return vehicle.purchase_full_tank ? m.value_yes() : null;
 		default:
 			return vehicle[field];
 	}

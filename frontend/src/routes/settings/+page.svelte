@@ -488,6 +488,16 @@
 	{/if}
 
 	{#if data.me && !desktop.current}
+		<Group id="import" title={m.import_title()}>
+			<ListGroup>
+				<Cell
+					icon="upload"
+					label={m.import_entry()}
+					hint={m.import_entry_hint()}
+					href={resolve('/settings/import')}
+				/>
+			</ListGroup>
+		</Group>
 		<Group id="export" title={m.export_section()}>
 			<ExportSection vehicles={data.vehicles} />
 		</Group>
