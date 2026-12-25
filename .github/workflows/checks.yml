@@ -2,15 +2,16 @@
 # public repositories). Together the jobs run what `./dev ci --full` runs on one machine;
 # `./dev ci --job <name>` runs one of them anywhere. Locally `./dev ci` is a short check, so
 # this is where the other sizes and untouched areas are tested. There are no pull requests:
-# it runs on pushes to main, weekly (new advisories, base image drift; drawn as on a real phone,
-# which is slow) and on demand. Needs no secrets.
+# it runs on pushes to main, twice a week (new advisories, base image drift; once drawn as on a real
+# phone, once in slow mode, which finds tests that depend on the moment) and on demand. Needs no secrets.
 name: checks
 
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 4 * * 1"
+    - cron: "17 4 * * 1" # drawn as on a real phone
+    - cron: "17 4 * * 4" # in slow mode
   workflow_dispatch:
 
 permissions: {}
@@ -19,7 +20,9 @@ permissions: {}
 # because a release needs the finished run of exactly the commit it tags.
 
 env:
-  E2E_REAL_LOOK: ${{ github.event_name == 'schedule' && 'on' || '' }}
+  E2E_REAL_LOOK: ${{ github.event.schedule == '17 4 * * 1' && 'on' || '' }}
+  # Other pauses every time (frontend/tests/fixtures.ts); the log names the number to repeat them.
+  E2E_SLOW: ${{ github.event.schedule == '17 4 * * 4' && github.run_number || '' }}
   # Containers run as the runner's user, like ./dev does on a developer machine.
   COMPOSE_DEV: docker compose --progress quiet --env-file .env -f deploy/compose.dev.yaml
 

@@ -5,7 +5,7 @@
 	import { languages } from './languages.ts';
 	import SegmentedControl from './SegmentedControl.svelte';
 
-	/** `segmented`: with its name above it, like the choice of the theme. */
+	/** `segmented`: a few letters each, beside the choice of the theme on the desktop. */
 	let { segmented = false }: { segmented?: boolean } = $props();
 </script>
 
@@ -14,7 +14,8 @@
 		<SegmentedControl
 			label={m.language_label()}
 			name="language"
-			options={languages}
+			options={languages.map((language) => ({ ...language, short: language.value.toUpperCase() }))}
+			quiet
 			bind:value={
 				getLocale,
 				(value) => {

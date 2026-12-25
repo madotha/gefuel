@@ -1,11 +1,17 @@
 <script lang="ts">
 	import { follow } from '#lib/motion/index.ts';
+	import Icon from './Icon.svelte';
+	import type { IconName } from './icons.ts';
 
 	interface Option {
 		value: string;
 		label: string;
 		/** Language of the label, e.g. for language names. */
 		lang?: string;
+		/** Shown in place of the label, which screen readers still hear and the mouse shows. */
+		icon?: IconName;
+		/** The same with a few letters of the label. */
+		short?: string;
 	}
 
 	interface Props {
@@ -39,9 +45,15 @@
 	<div class="segments">
 		<span class="marker" bind:this={marker}></span>
 		{#each options as option (option.value)}
-			<label lang={option.lang}>
+			<label
+				lang={option.lang}
+				title={option.icon || option.short ? option.label : undefined}
+				class={{ small: option.icon || option.short }}
+			>
 				<input type="radio" name={name ?? id} value={option.value} bind:group={value} />
-				<span>{option.label}</span>
+				{#if option.icon}<Icon name={option.icon} size={20} />{/if}
+				{#if option.short}<span aria-hidden="true">{option.short}</span>{/if}
+				<span class={{ 'visually-hidden': option.icon || option.short }}>{option.label}</span>
 			</label>
 		{/each}
 	</div>
@@ -85,6 +97,10 @@
 		font-weight: 500;
 		text-align: center;
 		cursor: pointer;
+	}
+	.small {
+		flex: 1 0 var(--tap);
+		padding-inline: 0;
 	}
 	input {
 		position: absolute;

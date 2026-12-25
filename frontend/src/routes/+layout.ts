@@ -9,6 +9,7 @@ import {
 	type InstanceInfo,
 	type Me
 } from '#lib/api/client.ts';
+import { adminPlace, adminTarget } from '#lib/admin/sections.ts';
 import { gate } from '#lib/gate.ts';
 import {
 	cacheTicket,
@@ -87,7 +88,9 @@ export async function load({ url, fetch }: { url: URL; fetch: typeof globalThis.
 		// Signed in to accept a link to a vehicle: back to it, however the sign-in went (code, new password, provider).
 		if (url.pathname === '/' && pendingInvitation.peek() !== null)
 			redirect(307, resolve('/invite'));
-		// Back from a step-up at the provider that started on a vehicle's page.
+		// Back from a step-up at the provider that started on a page of the administration, or on a vehicle's page.
+		const section = adminTarget(url, adminPlace.peek());
+		if (section !== null) redirect(307, `${resolve(section)}${url.search}`);
 		const vehicle = resumeTarget(url, me.id, resume.peek());
 		if (vehicle !== null) {
 			redirect(307, `${resolve('/vehicles/[id]', { id: vehicle })}${url.search}`);

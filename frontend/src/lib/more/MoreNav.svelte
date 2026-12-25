@@ -2,6 +2,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { adminSections } from '#lib/admin/sections.ts';
 	import { GUIDE } from '#lib/about/links.ts';
 	import type { Me, Vehicle } from '#lib/api/client.ts';
 	import ThemeSwitch from '#lib/appearance/ThemeSwitch.svelte';
@@ -61,14 +62,11 @@
 			class="entry"
 			{href}
 			aria-current={current || path === href ? 'page' : undefined}
-			data-sveltekit-reset={href === resolve('/admin') ? undefined : 'false'}
+			data-sveltekit-reset="false"
 		>
 			<span class="slot"><Icon name={icon} size={18} /></span>
 			<span class="name">{label}</span>
 			{#if value}<span class="value">{value}</span>{/if}
-			{#if href === resolve('/admin')}
-				<span class="go"><Icon name="right" size={16} weight={2.4} /></span>
-			{/if}
 		</a>
 	</li>
 	<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -94,7 +92,6 @@
 					guess ? countryName(guess.country) : undefined
 				)}
 			{/if}
-			{#if me.is_admin}{@render entry('shield', m.home_admin(), resolve('/admin'))}{/if}
 		</ul>
 		<p class="title" id="more-settings">{m.settings_title()}</p>
 		<ul class="card" aria-labelledby="more-settings">
@@ -102,6 +99,20 @@
 			{@render entry('list', m.fields_title(), resolve('/settings/fields'))}
 			{@render entry('download', m.export_section(), resolve('/settings/export'))}
 		</ul>
+		{#if me.is_admin}
+			<p class="title" id="more-admin">{m.admin_title()}</p>
+			<ul class="card" aria-labelledby="more-admin">
+				{#each adminSections as { path: to, icon, title } (to)}
+					{@render entry(
+						icon,
+						title(),
+						resolve(to),
+						undefined,
+						to === '/admin/users' && path === resolve('/admin')
+					)}
+				{/each}
+			</ul>
+		{/if}
 		<p class="title" id="more-help">{m.help_title()}</p>
 		<ul class="card" aria-labelledby="more-help">
 			<li>
@@ -126,17 +137,17 @@
 
 	<!-- Always in view: on the phone they are one tap away, too. -->
 	<div class="foot">
-		<ThemeSwitch userId={me.id} />
-		<LanguageSwitch segmented />
+		<div class="choices">
+			<ThemeSwitch userId={me.id} small />
+			<LanguageSwitch segmented />
+		</div>
 		<div class="card who">
-			<div class="person">
-				<Avatar text={initials(me.display_name)} />
-				<div class="signed-in">
-					<span class="hint">{m.home_signed_in_as()}</span>
-					<strong><PersonName displayName={me.display_name} username={me.username} /></strong>
-				</div>
+			<Avatar text={initials(me.display_name)} />
+			<div class="signed-in">
+				<span class="visually-hidden">{m.home_signed_in_as()}</span>
+				<strong><PersonName displayName={me.display_name} username={me.username} /></strong>
 			</div>
-			<SignOut userId={me.id} size="large" />
+			<SignOut userId={me.id} small />
 		</div>
 	</div>
 </div>
@@ -246,28 +257,33 @@
 		gap: var(--space-2);
 		padding: 0 1rem var(--space-4);
 	}
-	.column .foot > :global(*) {
+	/* Side by side, with the same width for every choice. Very large text puts them below each other. */
+	.choices {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-2);
+	}
+	.choices > :global(*) {
+		flex: 3 0 auto;
 		margin-block: 0;
 	}
-	/* Three choices in one line. */
-	.foot :global(label) {
-		flex-basis: 3.5rem;
+	.choices > :global(:last-child) {
+		flex-grow: 2;
 	}
 	.who {
 		display: flex;
-		flex-direction: column;
-		gap: 0.625rem;
-		padding: 0.625rem var(--space-3) var(--space-3);
-	}
-	.person {
-		display: flex;
 		align-items: center;
 		gap: 0.625rem;
+		padding: var(--space-2) var(--space-3);
 	}
 	.signed-in {
+		flex: 1;
 		min-width: 0;
 	}
-	.who :global(button) {
+	.who > :global(button) {
+		flex: none;
+		width: var(--tap);
 		min-height: var(--tap);
+		padding: 0;
 	}
 </style>

@@ -479,7 +479,7 @@ e2e_browser_tests() {
     return 1
   fi
   listed="$(sed -nE 's/^ *\[([a-z-]+)\] .* (tests\/)?([a-z0-9-]+)\.spec\.ts:[0-9]+:[0-9]+ .*/\3:\1/p' <<<"$listed" | sort -u)"
-  local pair name p password attempt sso ran=0 stop=()
+  local pair name p password attempt sso slow ran=0 stop=()
   [[ -z "${E2E_STOP:-}" ]] || stop=(--max-failures=1)
   for pair in ${E2E_TESTS:-$(scripts/browser-tests.sh full)}; do
     name="${pair%%:*}" p="${pair##*:}"
@@ -488,7 +488,9 @@ e2e_browser_tests() {
     # Not every file has tests for every size.
     grep -qxF "$pair" <<<"$listed" || continue
     ran=$((ran + 1))
-    echo "==> e2e: $name on $p (fresh database)"
+    slow="${E2E_SLOW:-}"
+    [[ -n "$slow" || " ${E2E_SLOW_FILES:-} " != *" $name "* ]] || slow=$((RANDOM % 1000 + 1))
+    echo "==> e2e: $name on $p (fresh database${slow:+, slow mode: E2E_SLOW=$slow})"
     "${E2E_COMPOSE[@]}" rm -sf app db >/dev/null
     install_wipe "$E2E_DIR" postgres
     # Test files named oidc*: the install uses the test identity provider.
@@ -506,7 +508,7 @@ e2e_browser_tests() {
       sleep 1
     done
     [[ -n "$password" ]] || { echo "e2e: no generated admin password in the app log" >&2; return 1; }
-    docker exec -e "E2E_ADMIN_PASSWORD=$password" "$E2E_PLAYWRIGHT" \
+    docker exec -e "E2E_ADMIN_PASSWORD=$password" -e "E2E_SLOW=$slow" "$E2E_PLAYWRIGHT" \
       npx playwright test --project="$p" ${stop[@]+"${stop[@]}"} --output "test-results/$name-$p" "tests/$name.spec.ts" 2>&1 \
       | tee -a "$E2E_LOG" || failed=1
     [[ $failed -eq 0 || -z "${E2E_STOP:-}" ]] || return 1
@@ -897,7 +899,11 @@ ci_all() {
   case "$CI_KIND:$CI_JOB" in
     short:)
       echo "==> ci: browser tests for the changes since origin/main, and the core"
-      tests="$(scripts/browser-tests.sh short origin/main)" ;;
+      tests="$(scripts/browser-tests.sh short origin/main)"
+      # New and changed tests must also pass on a slow day (frontend/tests/fixtures.ts), each time another one.
+      E2E_SLOW_FILES="$(scripts/browser-tests.sh changed origin/main | tr '\n' ' ')"
+      export E2E_SLOW_FILES
+      [[ -z "$E2E_SLOW_FILES" ]] || echo "  in slow mode: $E2E_SLOW_FILES" ;;
     full:) tests="$(scripts/browser-tests.sh full)" ;;
     job:checks) tests=none ;;
     job:arm64) tests="$(scripts/browser-tests.sh full | grep ':phone-small$')" ;;

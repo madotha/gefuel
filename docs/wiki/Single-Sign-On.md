@@ -45,7 +45,7 @@ A sign-in through the provider does not ask for Gefuel's own code: the provider 
 
 ## Password form for admins only
 
-An admin can limit the password form under "More", "Administration", "Sign-in with password": "Admins only". Everyone else then
+An admin can limit the password form under "More", "Administration", "Access", "Sign-in with password": "Admins only". Everyone else then
 signs in through the provider, and admins keep their password for the day the provider is down. Gefuel says how many users have not
 connected the provider yet before it does that, and at least one admin always needs a password.
 

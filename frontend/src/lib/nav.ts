@@ -30,7 +30,7 @@ export interface BackOptions {
  * identity provider) it goes to `parent`. Call it while the component initialises.
  */
 export function backTo(
-	parent: TabPath | '/vehicles' | '/settings',
+	parent: TabPath | '/vehicles' | '/settings' | '/admin',
 	{ from: others = [], replace = false }: BackOptions = {}
 ): () => void {
 	afterNavigate(({ from, to, type, shallow }) => {

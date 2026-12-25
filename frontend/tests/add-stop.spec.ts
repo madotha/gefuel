@@ -9,7 +9,8 @@ import {
 	newPassword,
 	signIn,
 	signOut,
-	useVehicle
+	useVehicle,
+	useSession
 } from './totp-flow.ts';
 import { newUsername } from './flow.ts';
 
@@ -83,7 +84,7 @@ async function start(page: Page, path = '/'): Promise<void> {
 		}
 	}
 	countGeneral(page.context());
-	await page.context().addCookies(session);
+	await useSession(page, session);
 	await page.goto(path);
 	// Leaving while the page still loads its files would be reported as an error.
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

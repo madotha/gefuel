@@ -38,11 +38,15 @@ export class Guard {
 	private readonly unreadable: string[] = [];
 	private cancelledLoads = 0;
 	private readonly allowedLoads: RegExp[] = [];
+	/** Signed out in the app: what the page had asked for just before is answered with a 401. */
+	private leaving = false;
 	private readonly allowedOrigins: string[] = [];
 
 	constructor(page: Page, origin: string, browserName: string) {
 		page.on('request', (request) => {
 			const url = new URL(request.url());
+			if (url.pathname === '/api/v1/auth/logout') this.leaving = true;
+			else if (request.method() === 'POST' || request.isNavigationRequest()) this.leaving = false;
 			// data: and blob: stay inside the page; everything else must be the app itself.
 			if (url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'about:') return;
 			if (url.origin !== origin && !this.allowedOrigins.includes(url.origin))
@@ -78,6 +82,7 @@ export class Guard {
 			if (/^Failed to load resource/.test(text)) {
 				const path = new URL(message.location().url || 'about:blank').pathname;
 				if (this.allowedLoads.some((pattern) => pattern.test(path))) return;
+				if (this.leaving && / 401 /.test(text) && path.startsWith('/api/v1/')) return;
 			}
 			this.problems.push(`console error: ${text} (${message.location().url})`);
 		});

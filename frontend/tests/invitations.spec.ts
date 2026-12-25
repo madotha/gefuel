@@ -7,10 +7,9 @@ import {
 	newPassword,
 	newUsername,
 	signOut,
-	openFromMore,
+	openAdmin,
 	openMore,
-	backToMore,
-	expectMore
+	backToMore
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
 
@@ -48,8 +47,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await freshInstance(page);
 
 	// The admin creates an invitation; its link is shown once.
-	await openFromMore(page, 'Verwaltung');
-	await expect(page.getByRole('heading', { level: 1, name: 'Verwaltung' })).toBeVisible();
+	await openAdmin(page, 'Zugang');
 	await expect(page.getByText('Keine offenen Einladungen', { exact: true })).toBeVisible();
 	await checkPage(page);
 	await page.getByLabel('Für wen? (optional)', { exact: true }).fill('Mia');
@@ -116,7 +114,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	// The admin signs in (1 request) and finds Mia in the list.
 	await signIn(page, newUsername, newPassword);
 	await expectHome(page);
-	await openFromMore(page, 'Verwaltung');
+	await openAdmin(page, 'Benutzer');
 	// Every row of the user list starts at the same left edge, and so do the dividers.
 	const rows = isDesktop(page)
 		? page.getByRole('row').getByRole('button')
@@ -187,10 +185,7 @@ test('an admin invites someone, who signs up with a password; the admin resets t
 	await page.goBack();
 	await expect(enable).toBeHidden();
 	await expect(mia).toBeVisible();
-	await page
-		.getByRole('button', { name: isDesktop(page) ? 'Mehr' : 'Zurück', exact: true })
-		.click();
-	await expectMore(page);
+	await backToMore(page);
 	await signOut(page);
 
 	// 1 request: refused like a wrong password.

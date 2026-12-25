@@ -3,7 +3,6 @@ import { checkPage, expect, expectNoOverflow, test } from './fixtures.ts';
 import {
 	acceptElsewhere,
 	expectHome,
-	expectMore,
 	expectVehicle,
 	firstRunToTotpStep,
 	moreList,
@@ -221,11 +220,13 @@ test('"More": the sections beside the open one, their addresses, "Back", and a w
 		await expect(entry).toBeFocused();
 		await expect(place(page, 'Mehr')).toHaveAttribute('aria-current', 'true');
 		// Appearance, language and signing out are always in view.
-		for (const name of ['Dunkel', 'English', 'Abmelden'])
-			await expect(
-				page.locator('.foot').getByText(name, { exact: true }),
-				`${name} at ${path}`
-			).toBeInViewport();
+		const foot = page.locator('.foot');
+		for (const sign of [
+			foot.getByRole('radio', { name: 'Dunkel', exact: true }),
+			foot.getByRole('radio', { name: 'English', exact: true }),
+			foot.getByRole('button', { name: 'Abmelden', exact: true })
+		])
+			await expect(sign, `at ${path}`).toBeInViewport({ ratio: 1 });
 		await page.reload();
 		await expect(pageTitle(page, title)).toBeVisible();
 		await expect(current).toContainText(name);
@@ -305,16 +306,13 @@ test('the administration: a user in the sheet beside the table, which stays usab
 	await addUser(page, 'jonas', 'Jonas Keller');
 	await addUser(page, 'lea', 'Lea Muster');
 	await openMore(page);
-	await moreList(page).getByRole('link', { name: 'Verwaltung', exact: true }).click();
-	await expect(pageTitle(page, 'Verwaltung')).toBeVisible();
+	await moreList(page).getByRole('link', { name: 'Benutzer', exact: true }).click();
+	await expect(pageTitle(page, 'Benutzer')).toBeVisible();
 	await expect(page.getByText('3 geladen', { exact: true })).toBeVisible();
 	await expect(person(page, 'Admin')).toHaveAccessibleName(`Admin (du) @${newUsername}`);
-	// Without single sign-on there is nothing to limit.
-	await expect(page.getByRole('group', { name: 'Anmeldung mit Passwort' })).toHaveCount(0);
-	// The rest stands beside the table.
-	const beside = await box(page, '.rest');
-	const table = await box(page, 'table');
-	expect(beside.x).toBeGreaterThan(table.x + table.width);
+	// The list of the sections stands beside the table.
+	const list = (await moreList(page).boundingBox())!;
+	expect((await box(page, 'table')).x).toBeGreaterThan(list.x + list.width - 16);
 	expect((await box(page, 'tbody tr:first-child')).height).toBeLessThan(80);
 	await checkPage(page);
 
@@ -328,12 +326,12 @@ test('the administration: a user in the sheet beside the table, which stays usab
 	await expect
 		.poll(async () => (await box(page, 'dialog[open]')).x + (await box(page, 'dialog[open]')).width)
 		.toBe(1440);
-	// Nothing lies under it: the rest is below the table now.
-	expect((await box(page, '.rest')).y).toBeGreaterThan((await box(page, 'table')).y);
+	// Nothing lies under it: the list makes room for the table.
+	await expect(moreList(page)).toBeHidden();
 	expect((await box(page, 'table')).x + (await box(page, 'table')).width).toBeLessThan(1440 - 420);
 	await checkPage(page);
 
-	// The page beside it stays usable: another row, the arrows, a field.
+	// The page beside it stays usable: another row, the arrows.
 	await person(page, 'Lea').click();
 	await expect(title('Lea Muster')).toBeFocused();
 	await button(page, 'Vorheriger Benutzer').click();
@@ -341,21 +339,18 @@ test('the administration: a user in the sheet beside the table, which stays usab
 	// The first one: the arrow is dimmed and keeps the focus.
 	await expect(button(page, 'Vorheriger Benutzer')).toHaveAttribute('aria-disabled', 'true');
 	await expect(button(page, 'Vorheriger Benutzer')).toBeFocused();
-	const note = page.getByLabel('Für wen? (optional)', { exact: true });
-	await note.fill('Tante Ruth');
-	// Escape works from there too and leaves the focus where the user went on.
+	// Closed, the list is there again.
 	await page.keyboard.press('Escape');
 	await expect(sheet(page)).toHaveCount(0);
-	await expect(note).toBeFocused();
-	await expect(note).toHaveValue('Tante Ruth');
-	await expect(page).toHaveURL(/\/admin$/);
+	await expect(moreList(page)).toBeVisible();
+	await expect(page).toHaveURL(/\/admin\/users$/);
 
 	// However many users it showed, it was one step in the history.
 	await person(page, 'Lea').click();
 	await person(page, 'Jonas').click();
 	await page.goBack();
 	await expect(sheet(page)).toHaveCount(0);
-	await expect(pageTitle(page, 'Verwaltung')).toBeVisible();
+	await expect(pageTitle(page, 'Benutzer')).toBeVisible();
 
 	// What ends something is asked in the sheet; Escape gives the focus back to the row.
 	await person(page, 'Lea').click();
@@ -390,11 +385,17 @@ test('the administration: a user in the sheet beside the table, which stays usab
 	await page.setViewportSize(WIDE);
 	await expect(title('Lea Muster')).toBeVisible();
 
-	// Up to "More", past the open sheet.
-	await page.getByRole('main').getByRole('button', { name: 'Mehr', exact: true }).click();
-	await expectMore(page);
+	// The address of the administration shows its first part here.
 	await page.goto('/admin');
+	await expect(pageTitle(page, 'Benutzer')).toBeVisible();
+	await expect(moreList(page).getByRole('link', { name: 'Benutzer' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
 	await page.setViewportSize(NARROW);
-	await expectNoOverflow(page, 'administration at 1100');
-	await checkPage(page);
+	for (const part of ['users', 'access', 'features', 'map', 'instance']) {
+		await page.goto(`/admin/${part}`);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await expectNoOverflow(page, `administration, ${part}, at 1100`);
+	}
 });

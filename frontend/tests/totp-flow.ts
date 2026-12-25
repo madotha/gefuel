@@ -132,12 +132,32 @@ export async function signIn(page: Page, username: string, password: string): Pr
 }
 
 /**
+ * To a page of the same address that is not the app: nothing loads in the background there. Not about:blank: it stops the service
+ * worker, and WebKit sometimes never answers the next page load then.
+ */
+export async function leaveApp(page: Page): Promise<void> {
+	await page.goto('/api/v1/health');
+}
+
+/**
  * This browser has no session any more. The page is left first: it may still be loading something (also the page behind
  * a link the pointer happens to rest on), and that would get a 401.
  */
 export async function dropSession(page: Page): Promise<void> {
-	await page.goto('about:blank');
+	await leaveApp(page);
 	await page.context().clearCookies();
+}
+
+/** The cookies of a signed-in browser, to come back to later. */
+export type Session = Awaited<ReturnType<BrowserContext['cookies']>>;
+
+/**
+ * This browser goes on with another session, in one step. The page is left first, as in dropSession: it loads things in the
+ * background, and would ask for its vehicles as someone else.
+ */
+export async function useSession(page: Page, session: Session): Promise<void> {
+	await leaveApp(page);
+	await page.context().addCookies(session);
 }
 
 /** Someone else takes an invitation, made through the API: the page keeps its session. */
@@ -192,21 +212,35 @@ export async function expectMore(page: Page): Promise<void> {
 /** The list of the sections of "More" on the desktop. */
 export const moreList = (page: Page) => page.getByRole('navigation', { name: 'Mehr', exact: true });
 
-/** Opens a page below the tab "Mehr": the settings (on the desktop the account's part of them) or the administration. */
-export async function openFromMore(
-	page: Page,
-	name: 'Einstellungen' | 'Verwaltung'
-): Promise<void> {
+/** Opens the settings below the tab "Mehr", on the desktop the account's part of them. */
+export async function openSettings(page: Page): Promise<void> {
 	await openMore(page);
-	const title = isDesktop(page) && name === 'Einstellungen' ? 'Konto und Anmeldung' : name;
+	const title = isDesktop(page) ? 'Konto und Anmeldung' : 'Einstellungen';
 	await page.getByRole('link', { name: title, exact: true }).click();
 	await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+}
+
+/** Opens a page of the administration: on the desktop from the list of "Mehr", on the phone from the administration's own. */
+export async function openAdmin(
+	page: Page,
+	name: 'Benutzer' | 'Zugang' | 'Funktionen' | 'Karte' | 'Instanz'
+): Promise<void> {
+	await openMore(page);
+	if (!isDesktop(page)) await page.getByRole('link', { name: 'Verwaltung', exact: true }).click();
+	await page.getByRole('link', { name, exact: true }).click();
+	await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
 }
 
 /** Up to "More": with the page's button, or on the desktop with the sidebar. */
 export async function backToMore(page: Page): Promise<void> {
 	if (isDesktop(page)) return openMore(page);
-	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+	const back = page.getByRole('button', { name: 'Zurück', exact: true });
+	const deep = /\/admin\/./.test(page.url());
+	await back.click();
+	if (deep) {
+		await expect(page).toHaveURL(/\/admin$/);
+		await back.click();
+	}
 	await expectMore(page);
 }
 

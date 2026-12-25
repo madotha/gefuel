@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { pushState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import type { Vehicle } from '#lib/api/client.ts';
 	import StopDetails from '#lib/history/StopDetails.svelte';
 	import { m } from '#lib/paraglide/messages.js';

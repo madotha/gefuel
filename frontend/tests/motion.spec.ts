@@ -495,6 +495,8 @@ test('the desktop: a stop slides in and out at the right edge, messages leave, n
 	// A message leaves the same way. The sheet has to stand for the tap on its button.
 	await pace(page, { 'in-time': '50ms', 'out-time': '50ms' });
 	await page.keyboard.press('Escape');
+	// Opened again before, it would be the same sheet, still on its slow way.
+	await expect(sheet).toHaveCount(0);
 	await row.click();
 	await stands(sheet);
 	await pace(page, { 'out-time': SLOW });

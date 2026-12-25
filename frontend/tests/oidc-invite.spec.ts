@@ -6,7 +6,8 @@ import {
 	expectHome,
 	freshInstance,
 	newPassword,
-	openFromMore,
+	openAdmin,
+	openSettings,
 	signOut
 } from './totp-flow.ts';
 import type { Page } from '@playwright/test';
@@ -63,7 +64,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	});
 
 	// Limiting the password form would lock that person out: asked first, and "Cancel" changes nothing.
-	await openFromMore(page, 'Verwaltung');
+	await openAdmin(page, 'Zugang');
 	const limit = page
 		.locator('form')
 		.filter({ has: page.getByRole('group', { name: 'Anmeldung mit Passwort', exact: true }) });
@@ -130,7 +131,7 @@ test('invitation with single sign-on: two ways, the provider name as display nam
 	await expectHome(page);
 
 	// The settings: profile with the username, and the display name can be changed.
-	await openFromMore(page, 'Einstellungen');
+	await openSettings(page);
 	await expect(page.getByText('Profil', { exact: true })).toBeVisible();
 	await expect(page.getByText('alex', { exact: true })).toBeVisible();
 	const displayName = page.getByLabel('Anzeigename', { exact: true });

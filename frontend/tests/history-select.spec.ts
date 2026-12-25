@@ -558,7 +558,8 @@ test('more than 200: select all, one question, two parts, an interruption, and t
 	await expect(message(page)).toContainText('200 Tankstopps wiederhergestellt.');
 	expect(await left()).toBe(MANY);
 
-	// All in one go, and back in two parts.
+	// All in one go, and back in two parts. The first page is there again before all of it is ticked.
+	await expect(rows(page).nth(49)).toBeAttached();
 	await head(page).click();
 	await button(page, `Alle ${MANY} Tankstopps auswählen`).click();
 	await expect(bar(page)).toContainText(`${MANY} ausgewählt`);

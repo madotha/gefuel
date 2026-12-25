@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
-	import { pushState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, Sheet } from '#lib/ui/index.ts';
 	import { batch, type GapAnswer } from './batch.svelte.ts';

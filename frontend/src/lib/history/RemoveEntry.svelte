@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
-	import { goto, pushState, refreshAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import { failureOf, redirectFor, type FuelStop, type NextStop } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import DiscardSheet from '#lib/offline/DiscardSheet.svelte';

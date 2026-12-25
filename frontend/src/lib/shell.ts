@@ -20,6 +20,7 @@ const parents: Record<string, TabPath> = {
 function parentOf(path: string): TabPath | undefined {
 	if (/^\/history\/[^/]+$/.test(path)) return '/history';
 	if (/^\/vehicles\/(?!new$)[^/]+$/.test(path)) return '/more';
+	if (/^\/admin\/(users|access|features|map|instance)$/.test(path)) return '/more';
 	return parents[path];
 }
 
@@ -48,6 +49,7 @@ export function hasNavigation(path: string, signedIn: boolean, desktop = false):
 
 /** The pages that are sections of "More" on the desktop: its list stands beside them, and "More" opens on the vehicles. */
 export const isSection = (path: string): boolean =>
+	(path.startsWith('/admin/') && parentOf(path) !== undefined) ||
 	[
 		'/more',
 		'/vehicles',
@@ -56,7 +58,8 @@ export const isSection = (path: string): boolean =>
 		'/settings/fields',
 		'/settings/export',
 		'/install',
-		'/about'
+		'/about',
+		'/admin'
 	].includes(path);
 
 /** `aria-current` of a tab: `page` on the tab itself, `true` on a page below it. */
@@ -73,6 +76,7 @@ function above(path: string, wide: boolean): string[] | null {
 	if (/^\/vehicles\/[^/]+$/.test(path)) return ['/more', '/vehicles'];
 	const tab = parentOf(path);
 	if (tab === undefined) return null;
+	if (path.startsWith('/admin/')) return [tab, '/admin'];
 	return path.startsWith('/settings/') ? [tab, '/settings'] : [tab];
 }
 

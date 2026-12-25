@@ -1,7 +1,13 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
 import { countGeneral, sessionFresh, sessionTight } from './limits.ts';
-import { expectHome, firstRunToTotpStep, newPassword, newUsername } from './totp-flow.ts';
+import {
+	expectHome,
+	firstRunToTotpStep,
+	newPassword,
+	newUsername,
+	useSession
+} from './totp-flow.ts';
 
 /**
  * The stations used before, picked instead of typed. The tests run in this order on one fresh database (./dev e2e
@@ -94,7 +100,7 @@ async function start(page: Page, path = '/add'): Promise<void> {
 		kombi = (await call(page, 'GET', '/vehicles')).json[0].id;
 	}
 	countGeneral(page.context());
-	await page.context().addCookies(session);
+	await useSession(page, session);
 	await page.goto(path);
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	if (path === '/add') await expect(page.locator('.footer')).toBeVisible();

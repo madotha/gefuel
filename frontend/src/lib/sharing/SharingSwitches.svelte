@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { afterNavigate, pushState, refreshAll } from '$app/navigation';
+	import { afterNavigate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import { api, type Me } from '#lib/api/client.ts';
 	import { oidcErrorMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';

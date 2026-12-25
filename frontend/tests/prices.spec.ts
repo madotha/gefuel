@@ -214,7 +214,7 @@ test('the entries, the country, France without a link, back navigation, both lan
 
 	// The administration switches the page off for the instance: neither entry, and the page leads back to "More".
 	const switchPage = async (on: boolean) => {
-		await page.goto('/admin');
+		await page.goto('/admin/features');
 		const toggle = page.getByRole('switch', { name: 'Page with links to fuel prices' });
 		// Counts at once, like the switches for sharing.
 		await expect(toggle).toBeEnabled();

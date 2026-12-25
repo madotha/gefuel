@@ -67,6 +67,8 @@ describe('gate', () => {
 	it('keeps users who are no admin off the administration page', () => {
 		expect(gate('/admin', me(), null)).toBeNull();
 		expect(gate('/admin', me({ is_admin: false }), null)).toBe('/');
+		expect(gate('/admin/users', me({ is_admin: false }), null)).toBe('/');
+		expect(gate('/admin/users', me(), null)).toBeNull();
 		expect(gate('/admin', null, { kind: 'unauthorized', code: 'unauthorized' })).toBe('/login');
 	});
 

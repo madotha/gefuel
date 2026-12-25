@@ -6,7 +6,8 @@ import {
 	newPassword,
 	newUsername,
 	signOut,
-	openFromMore,
+	openAdmin,
+	openSettings,
 	openMore,
 	skipVehicle
 } from './totp-flow.ts';
@@ -74,11 +75,11 @@ test('single sign-on: linked in the wizard, signs in without the password, break
 	await expect(page.getByText(`@${newUsername}`, { exact: true })).toBeVisible();
 
 	// The settings show the link; the admin limits the password form to admins, in the administration.
-	await openFromMore(page, 'Einstellungen');
+	await openSettings(page);
 	await expect(page.getByText(new RegExp(`^${subject}, verbunden seit `))).toBeVisible();
 	await expect(page.getByRole('group', { name: 'Anmeldung mit Passwort' })).toHaveCount(0);
 	await checkPage(page);
-	await openFromMore(page, 'Verwaltung');
+	await openAdmin(page, 'Zugang');
 	const form = page
 		.locator('form')
 		.filter({ has: page.getByRole('group', { name: 'Anmeldung mit Passwort', exact: true }) });
@@ -116,7 +117,7 @@ test('single sign-on: linked in the wizard, signs in without the password, break
 	await expectHome(page);
 
 	// Disconnect and connect again in the settings.
-	await openFromMore(page, 'Einstellungen');
+	await openSettings(page);
 	await withStepUp(
 		page,
 		page.getByRole('button', { name: `${provider} trennen`, exact: true }),

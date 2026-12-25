@@ -235,10 +235,11 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
   calculated from what the server said since the form was opened. Without a connection it is left out: somebody else may have logged a
   stop in between. While the phone's keyboard is open there is no room for a third value next to the button. The same on the phone (the owner's decision).
 - **"More" has two columns:** the sections at the left, the open one at the right; no separate page for the settings. The
-  account with its sign-in and the export are sections of their own, and "More" opens on the vehicles. Appearance,
-  language and signing out are always in view below the sections. Defaults for new vehicles are under "Vehicles".
-- **Administration:** the users as a table, one opens in the sheet; the other groups (see "Settings and invitations") beside it, below it when
-  there is no room. The switch for signing in with a password moves here from the admin's own settings, on the phone too, and the
+  account with its sign-in and the export are sections of their own, and so are the parts of the administration; "More" opens on the vehicles. Appearance,
+  language and signing out are always in view below the sections, in two low rows: signs with their names for the mouse and for screen readers. *Why: the
+  sections of an admin need the height.* Defaults for new vehicles are under "Vehicles".
+- **Administration:** a section for each part (see "Settings and invitations"). The users are a table, one opens in the sheet; the list of the sections
+  steps aside for it in windows below 1700 px, and a narrow table leaves out what the sheet shows anyway. The switch for signing in with a password moves here from the admin's own settings, on the phone too, and the
   instance's name, language and currency can be changed here.
 - **Several stops at once:** a checkbox in each row, one in the head for all loaded rows (a dash while only some are
   ticked). A teal bar at the bottom says how many are selected, their litres and what was paid, and holds the actions with
@@ -352,7 +353,7 @@ Since 0.8.0. For a station one is not at.
 - **Live picture of OpenStreetMap:** before the first map, once per device and sign-in, the dialog says that OpenStreetMap learns the IP address and
   the area, with "Show the map" and "List only"; a short line stays below the map.
 - OpenStreetMap is credited in a line below the map and the list.
-- **Administration, "Features":** the three choices with what each one means, and "Save map". With "Own map" the countries: those that are there or
+- **Administration, "Map":** the three choices with what each one means, and "Save map". With "Own map" the countries: those that are there or
   on their way first, the others folded away, each with size, date, progress and its buttons; what went wrong is said in words at the country. Fixed by the
   installation, the choice is only shown. The setup has the same three choices as a step of its own, "None" being chosen; it is left out when
   the choice is fixed.
@@ -438,9 +439,10 @@ Chosen on 2026-12-22 from mock-ups.
   - Settings: "Profile"; "Vehicles and fuel stops" (default vehicle, currency for new vehicles, the fields of the form); "Sign-in and
     security" (password, two-factor sign-in, single sign-on); "Invitations" for those who may invite; "Export". On the desktop the second and the
     last are sections of "More" of their own, and password and two-factor sign-in stand side by side.
-  - Administration: "Users"; "Access" (invitations, who may invite, signing in with a password); "Features" (sharing vehicles, fuel prices, the map:
-    what the app offers everybody and an admin can switch off, also the place for later ones); "Instance" (name, language, currency). The same order on
-    the phone and on the desktop.
+  - Administration, a page for each part since 0.8.1 (`/admin/users` and so on; one long page before): "Users"; "Access" (invitations, who may invite, signing
+    in with a password); "Features" (sharing vehicles, fuel prices: what the app offers everybody and an admin can switch off, also the place for later
+    ones); "Map" (its picture, the countries); "Instance" (name, language, currency). On the phone "Administration" is the list of them, on the desktop they
+    stand in the list of "More". A step-up at the identity provider comes back to the page it started on.
   - Every group and option has a short, stable `id`, so that an address, or later a search, can point to it.
 - People appear with their display name first. Where the account matters (tab "More", user list of the administration,
   accepting an invitation), the username stands small below or behind it as `@username`, unless both are the same.

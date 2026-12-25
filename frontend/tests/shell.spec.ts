@@ -7,7 +7,7 @@ import {
 	firstRunToTotpStep,
 	newPassword,
 	newUsername,
-	openFromMore,
+	openSettings,
 	skipVehicle
 } from './totp-flow.ts';
 
@@ -98,7 +98,7 @@ test('tabs, "Back", the states without a vehicle and without stops, and the vehi
 	expect(Math.min(...names)).toBeGreaterThan(10);
 
 	// A page below a tab keeps the navigation; "Back" and the back gesture lead to the tab.
-	await openFromMore(page, 'Einstellungen');
+	await openSettings(page);
 	await expect(tab(page, 'Mehr')).toHaveAttribute('aria-current', 'true');
 	// At the top the bar is clear; over scrolled content it is glass and names the page.
 	const bar = page.getByRole('main').locator('header');
@@ -109,6 +109,11 @@ test('tabs, "Back", the states without a vehicle and without stops, and the vehi
 	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
 	await expectMore(page);
 	await page.getByRole('link', { name: 'Verwaltung', exact: true }).click();
+	await expect(pageTitle(page, 'Verwaltung')).toBeVisible();
+	// Its parts are one level deeper, and "Back" leads up one by one.
+	await page.getByRole('link', { name: 'Karte', exact: true }).click();
+	await expect(pageTitle(page, 'Karte')).toBeVisible();
+	await page.getByRole('button', { name: 'Zurück', exact: true }).click();
 	await expect(pageTitle(page, 'Verwaltung')).toBeVisible();
 	await page.goBack();
 	await expectMore(page);
@@ -258,6 +263,9 @@ test('small windows, very large text and less transparency', async ({ page, brow
 			'/vehicles/new',
 			'/settings',
 			'/admin',
+			'/admin/users',
+			'/admin/access',
+			'/admin/map',
 			'/add'
 		]) {
 			const what = `${path} at ${width}x${height}, text ${text}`;
@@ -289,10 +297,8 @@ test('small windows, very large text and less transparency', async ({ page, brow
 		await session.send('Emulation.setEmulatedMedia', {
 			features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }]
 		});
-		const style = await page.evaluate(() => {
-			const { backdropFilter, backgroundColor } = getComputedStyle(
-				document.querySelector('nav.glass') as Element
-			);
+		const style = await page.locator('nav.glass').evaluate((nav) => {
+			const { backdropFilter, backgroundColor } = getComputedStyle(nav);
 			return { backdropFilter, backgroundColor };
 		});
 		expect(style).toEqual({ backdropFilter: 'none', backgroundColor: 'rgb(249, 249, 249)' });

@@ -90,7 +90,8 @@ async function makeStops(page: Page): Promise<void> {
 }
 
 test('the table with the keyboard: rows, the sheet beside it, its neighbours, and the focus', async ({
-	page
+	page,
+	guard
 }) => {
 	test.setTimeout(150_000);
 	await firstRunToTotpStep(page);
@@ -179,6 +180,8 @@ test('the table with the keyboard: rows, the sheet beside it, its neighbours, an
 	// Deleted: the focus goes to the row that took its place, and the month counts anew.
 	await page.keyboard.press('Home');
 	const newest = await link(0).getAttribute('data-stop');
+	// Opened and deleted right away: the page may still be asking for it.
+	guard.allowFailedLoad(new RegExp(`/fuel-stops/${newest}$`));
 	await page.keyboard.press('Enter');
 	await button(page, 'Löschen').click();
 	await expect(stop).toHaveCount(0);

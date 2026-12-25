@@ -1911,7 +1911,15 @@ the same reason the phone sizes are drawn with one pixel per point instead of tw
 files `shell` (checks the glass) and `stations` keep the blur; the weekly run draws everything as a real phone does (`E2E_REAL_LOOK=on`). A second device in
 a test is made with `newDevice()`, so the same holds for it.
 
-A test that fails only sometimes is a bug: no automatic retries in CI.
+A test that fails only sometimes is a bug: no automatic retries in CI. To find such tests before they fail by chance there is a slow
+mode (`E2E_SLOW=<number>`): every request of the app and every answer waits up to 0.4 s, each another time, and Chromium has a quarter
+of the processor. Up to four changed or new test files run that way in the short check, all of them weekly. What it found so far:
+
+- Something is read once before the page is there: wait for it (`expect(locator)`, `expect.poll`), and for something only the new page has. The same
+  words may stand on both.
+- The page loads in the background, e.g. what it keeps for offline use. Leave it before the session or its vehicles are taken away (`useSession`,
+  `dropSession`; delete through `ask` without a page).
+- The app itself lost quick taps: what a tap means is decided by where the app is going (`navigating`), not by the page it is still showing.
 
 ### Which run does what
 
@@ -1921,7 +1929,7 @@ A test that fails only sometimes is a bug: no automatic retries in CI.
 | `./dev ci`, before every push | All linters, **all** backend and unit tests, audit, image, smoke and hardening checks, the update from the last release and back; the browser core (`flow`, `login`, `totp`, `oidc`, `invitations`, `sharing`, `add-stop`, `pwa`) and the files of changed areas on `phone-small`; first run and PWA on `desktop` |
 | GitHub, every push | The full check: every browser test on every size (amd64); on arm64 the image, smoke and hardening checks and `phone-small` |
 | Release | Nothing new: it needs the green full check of exactly the tagged commit |
-| GitHub, weekly | The full check drawn as on a real phone (glass blur, all pixels) |
+| GitHub, weekly | The full check twice: drawn as on a real phone (glass blur, all pixels), and in slow mode with other pauses each time |
 
 - `frontend/tests/areas.txt` holds the core, the map from folders to test files, and the GitHub job of each file.
   Changes are compared with `origin/main`, uncommitted ones included. Changed texts count as changes of the files that

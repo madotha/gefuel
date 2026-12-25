@@ -23,5 +23,19 @@ export default ts.config(
 	{
 		files: ['**/*.svelte', '**/*.svelte.ts'],
 		languageOptions: { parserOptions: { parser: ts.parser } }
+	},
+	{
+		files: ['src/**'],
+		ignores: ['src/lib/step.ts', 'src/lib/step.test.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					name: '$app/navigation',
+					importNames: ['pushState'],
+					message: 'Use #lib/step.ts: it waits for a page change that is not finished yet.'
+				}
+			]
+		}
 	}
 );

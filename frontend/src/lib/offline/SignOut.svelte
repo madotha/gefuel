@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { goto, pushState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import { api } from '#lib/api/client.ts';
 	import { pendingInvitation } from '#lib/invitations/pending.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -20,9 +21,11 @@
 	interface Props {
 		userId: string | undefined;
 		size?: 'normal' | 'large';
+		/** Only the sign, where there is little room. */
+		small?: boolean;
 	}
 
-	let { userId, size = 'normal' }: Props = $props();
+	let { userId, size = 'normal', small = false }: Props = $props();
 
 	let count = $state(0);
 	let busy = $state(false);
@@ -53,9 +56,9 @@
 	}
 </script>
 
-<Button variant="tinted" {size} onclick={ask}>
-	{#if size === 'large'}<Icon name="sign-out" size={20} />{/if}
-	{m.action_logout()}
+<Button variant="tinted" {size} title={small ? m.action_logout() : undefined} onclick={ask}>
+	{#if small || size === 'large'}<Icon name="sign-out" size={20} />{/if}
+	<span class={{ 'visually-hidden': small }}>{m.action_logout()}</span>
 </Button>
 
 <Sheet

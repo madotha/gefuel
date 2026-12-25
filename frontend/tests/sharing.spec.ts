@@ -5,12 +5,13 @@ import { codeAt, nowStep, secretOf } from './otp.ts';
 import {
 	ask,
 	dropSession,
+	useSession,
 	expectHome,
 	freshInstance,
 	newPassword,
 	newUsername,
 	nextStep,
-	openFromMore
+	openAdmin
 } from './totp-flow.ts';
 
 /**
@@ -95,12 +96,8 @@ async function call(page: Page, method: string, path: string, body?: unknown) {
 
 /** From now on this browser is signed in as `who`. */
 async function become(page: Page, who: Account, path = '/'): Promise<void> {
-	// The new session replaces the old one in one step. Clearing first left a moment without any: a request of the page
-	// that was still loading then got a 401.
-	// The page is left before that: it loads things in the background, and would ask for its vehicles as someone else.
 	if (who.session.length > 0) {
-		await page.goto('about:blank');
-		await page.context().addCookies(who.session);
+		await useSession(page, who.session);
 	} else {
 		await dropSession(page);
 		// A failed test starts a new worker, which knows nothing of the first one.
@@ -215,7 +212,7 @@ test('the two switches in the administration, in every combination', async ({
 		if (list === link) await checkPage(owner);
 	};
 
-	await openFromMore(page, 'Verwaltung');
+	await openAdmin(page, 'Funktionen');
 	await expect(listSwitch(page)).toBeEnabled();
 	await expect(listSwitch(page)).not.toBeChecked();
 	await expect(linkSwitch(page)).toBeChecked();
@@ -412,8 +409,7 @@ test('a read-only member is offered nothing that writes', async ({ page }) => {
 	await checkPage(page);
 
 	// Without a page: it would still be loading what it keeps of this vehicle for offline use.
-	await page.goto('about:blank');
-	await page.context().addCookies(mia.session);
+	await useSession(page, mia.session);
 	await ask(page.context(), `/vehicles/${empty.json.id}`, undefined, 'DELETE');
 });
 

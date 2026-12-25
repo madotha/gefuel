@@ -1,6 +1,6 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { page } from '$app/state';
+import { navigating, page } from '$app/state';
 import { leaveThen } from '#lib/leave.ts';
 import { origin } from '#lib/nav.ts';
 import { searchOf, type Filter } from './filter.ts';
@@ -14,14 +14,24 @@ const STOP = '/history/[id]';
 export const stopHref = (id: string): string =>
 	resolve(STOP, { id }) + searchOf(stopHistory.filter);
 
+/**
+ * Where the app is, or is on its way to: a page only changes once the server has answered, and what is tapped until then
+ * is meant for the next one.
+ */
+const place = () => navigating.to ?? page;
+/** The stop that is open, or about to be. */
+export const openId = (): string | undefined =>
+	place().route.id === STOP ? place().params?.id : undefined;
+
 /** The filter was changed while a stop was open: the entry of the list still has the old one. */
 let moved = false;
 
 /** A stop in the sheet. However many are shown one after the other, it is one step in the browser's history. */
 export function openStop(id: string): void {
 	leaveThen(() => {
-		const walking = page.route.id === STOP;
-		if (walking && page.params.id === id) return;
+		const open = openId();
+		if (open === id) return;
+		const walking = open !== undefined;
 		if (!walking) moved = false;
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above
 		void goto(stopHref(id), { replace: walking, reset: false });
@@ -30,6 +40,8 @@ export function openStop(id: string): void {
 
 /** Closes the sheet: back to the table, wherever the stop was opened from. */
 export function closeStop(): void {
+	// On its way already: another step back would leave the history.
+	if (navigating.to?.route.id === LIST) return;
 	if (origin() === LIST && !moved) history.back();
 	else {
 		moved = false;

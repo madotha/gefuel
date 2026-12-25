@@ -48,6 +48,8 @@
 	]);
 	let picture = $state<MapPicture>('none');
 	let index = $state(0);
+	/** Not before: the answers would replace what is typed, or lead to another step. */
+	let ready = $state(false);
 	const step = $derived(steps[index]);
 
 	let name = $state('');
@@ -100,6 +102,8 @@
 			}
 		} catch (caught) {
 			await fail(failureOf(caught));
+		} finally {
+			ready = true;
 		}
 	});
 
@@ -172,11 +176,15 @@
 
 <main class="page">
 	<div class="brand"><Logo size={64} /></div>
-	<p class="step">
-		{m.setup_step({ current: String(index + 2), total: String(steps.length + 1) })}
-	</p>
+	{#if ready}
+		<p class="step">
+			{m.setup_step({ current: String(index + 2), total: String(steps.length + 1) })}
+		</p>
+	{/if}
 
-	{#if step === 'instance'}
+	{#if !ready}
+		<p class="page-intro" role="status">{m.setup_loading()}</p>
+	{:else if step === 'instance'}
 		<h1 class="page-title">{m.setup_instance_title()}</h1>
 		<p class="page-intro">{m.setup_instance_intro()}</p>
 		<form onsubmit={saveInstance}>

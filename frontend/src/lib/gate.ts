@@ -16,7 +16,7 @@ export function gate(path: string, me: Me | null, failure: Failure | null): Gate
 		if (me.must_change_password) target = '/password';
 		else if (me.setup_pending) target = path === '/setup' ? null : '/setup';
 		else if (path === '/login' || path === '/password' || path === '/setup') target = '/';
-		else if (path === '/admin' && !me.is_admin) target = '/';
+		else if ((path === '/admin' || path.startsWith('/admin/')) && !me.is_admin) target = '/';
 	} else if (PUBLIC.has(path)) {
 		// The invitation page works without a session.
 	} else if (failure?.kind === 'unauthorized') {

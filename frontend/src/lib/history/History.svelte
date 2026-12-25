@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
-	import { afterNavigate, goto, invalidateAll, pushState, refreshAll } from '$app/navigation';
+	import { afterNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import { redirectFor, type FuelStop, type Me, type Vehicle } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';

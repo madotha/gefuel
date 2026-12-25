@@ -112,6 +112,8 @@ test('history by month: states, paging with the totals of the server, scroll pos
 	await freshInstance(page);
 
 	await tab(page, 'Verlauf').click();
+	// The overview says the same about the vehicle.
+	await expect(pageTitle(page, 'Verlauf')).toBeVisible();
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Fahrzeug' })).toBeVisible();
 	await checkPage(page);
 
@@ -203,6 +205,7 @@ test('history by month: states, paging with the totals of the server, scroll pos
 	}
 	// Opened anew it starts at the top with one page.
 	await tab(page, 'Übersicht').click();
+	await expect(page).toHaveURL(/\/$/);
 	await tab(page, 'Verlauf').click();
 	await expect(rows(page)).toHaveCount(50);
 });
@@ -465,6 +468,7 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 
 	// Leaving without changes just leaves; with changes it asks, with the button and the back gesture.
 	await button(page, 'Bearbeiten').click();
+	await expect(field(page, 'Liter')).toBeVisible();
 	await page.goBack();
 	await expect(pageTitle(page, 'Tankstopp')).toBeVisible();
 	await button(page, 'Bearbeiten').click();

@@ -7,7 +7,7 @@ import {
 	newPassword,
 	passwordStep,
 	signOut,
-	openFromMore,
+	openSettings,
 	backToMore,
 	skipVehicle
 } from './totp-flow.ts';
@@ -21,7 +21,7 @@ test('TOTP: skipped in the wizard, set up later in the settings; new recovery co
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
 	await skipVehicle(page);
 	await expectHome(page);
-	await openFromMore(page, 'Einstellungen');
+	await openSettings(page);
 	await expect(page.getByText('Aus', { exact: true })).toBeVisible();
 	await checkPage(page);
 	await page.getByRole('button', { name: 'Zwei-Faktor-Anmeldung einrichten', exact: true }).click();

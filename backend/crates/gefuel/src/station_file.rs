@@ -11,7 +11,7 @@ use std::{
 };
 
 use flate2::read::GzDecoder;
-use sqlx::PgPool;
+use sqlx::{ConnectOptions, Connection, PgPool};
 use time::Date;
 use tokio::sync::mpsc;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -227,7 +227,12 @@ pub async fn load(pool: &PgPool, path: &Path) -> Result<bool, LoadError> {
         return Ok(false);
     }
     let started = std::time::Instant::now();
-    let mut tx = pool.begin().await?;
+    // A connection of its own: a statement that takes long is expected here and no reason for a warning.
+    let options = (*pool.connect_options())
+        .clone()
+        .disable_statement_logging();
+    let mut connection = options.connect().await?;
+    let mut tx = connection.begin().await?;
     if !db::try_job_lock(&mut tx, JobLock::Stations).await? {
         return Ok(false);
     }
@@ -238,6 +243,7 @@ pub async fn load(pool: &PgPool, path: &Path) -> Result<bool, LoadError> {
     reading.await.map_err(blocking)??;
     db::map_stations::take_over(&mut tx, head).await?;
     tx.commit().await?;
+    connection.close().await?;
     tracing::info!(
         version = %head.version,
         stations = head.stations,

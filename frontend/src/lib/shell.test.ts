@@ -19,14 +19,24 @@ describe('navigation of the app shell', () => {
 			'/prices',
 			'/about',
 			'/install',
-			'/admin'
+			'/admin',
+			'/admin/users',
+			'/admin/map'
 		]) {
 			expect(hasNavigation(path, true), path).toBe(true);
 		}
 	});
 
 	it('hides on the form and on the pages before the app starts', () => {
-		for (const path of ['/vehicles/new', '/login', '/setup', '/password', '/invite', '/unknown']) {
+		for (const path of [
+			'/vehicles/new',
+			'/login',
+			'/setup',
+			'/password',
+			'/invite',
+			'/unknown',
+			'/admin/unknown'
+		]) {
 			expect(hasNavigation(path, true), path).toBe(false);
 		}
 	});
@@ -48,10 +58,12 @@ describe('navigation of the app shell', () => {
 			'/settings/export',
 			'/settings/fields',
 			'/install',
-			'/about'
+			'/about',
+			'/admin',
+			'/admin/users'
 		])
 			expect(isSection(path), path).toBe(true);
-		for (const path of ['/', '/admin', '/vehicles/new', '/vehicles/0190f5d4', '/add'])
+		for (const path of ['/', '/admin/unknown', '/vehicles/new', '/vehicles/0190f5d4', '/add'])
 			expect(isSection(path), path).toBe(false);
 	});
 
@@ -84,8 +96,11 @@ describe('which page is deeper', () => {
 		['/settings', '/settings/fields', 'in', 'across'],
 		['/settings/fields', '/settings', 'out', 'across'],
 		['/settings/fields', '/more', 'out', 'across'],
-		['/more', '/admin', 'in', 'in'],
-		['/admin', '/more', 'out', 'out'],
+		['/more', '/admin', 'in', 'across'],
+		['/admin', '/more', 'out', 'across'],
+		['/admin', '/admin/map', 'in', 'across'],
+		['/admin/map', '/admin', 'out', 'across'],
+		['/admin/map', '/more', 'out', 'across'],
 		['/vehicles', '/vehicles/1', 'in', 'in'],
 		['/vehicles/new', '/vehicles/1', 'across', 'across'],
 		['/vehicles/1', '/vehicles', 'out', 'out'],

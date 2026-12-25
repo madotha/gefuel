@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { pushState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import type { MapInfo, Station } from '#lib/api/client.ts';
 	import StationMap from '#lib/map/StationMap.svelte';
 	import { m } from '#lib/paraglide/messages.js';

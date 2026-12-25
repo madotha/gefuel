@@ -11,7 +11,7 @@ import {
 	signOut,
 	startSetUp,
 	wrongCode,
-	openFromMore
+	openSettings
 } from './totp-flow.ts';
 import { codeAt, nowStep } from './otp.ts';
 
@@ -60,7 +60,7 @@ test('TOTP: set up in the wizard, then sign in with a code; wrong and replayed c
 	await checkPage(page);
 
 	// The settings say so.
-	await openFromMore(page, 'Einstellungen');
+	await openSettings(page);
 	await expect(page.getByText('Ein', { exact: true })).toBeVisible();
 	await expect(page.getByText('10', { exact: true })).toBeVisible();
 	await checkPage(page);

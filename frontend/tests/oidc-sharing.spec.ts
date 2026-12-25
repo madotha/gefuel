@@ -100,13 +100,13 @@ test('the choice survives the step-up at the provider, and a link the sign-in th
 	await expectHome(alex);
 
 	// The switch: back from the provider it is asked again, one tap finishes it.
-	await page.goto('/admin');
+	await page.goto('/admin/features');
 	const list = page.getByRole('switch', { name: 'Aus der Liste', exact: true });
 	await expect(list).toBeEnabled();
 	await askForStepUp(page, 'PUT', /\/admin\/instance$/);
 	await list.click();
 	await confirm();
-	await expect(page).toHaveURL(/\/admin\?oidc=reauthenticated$/);
+	await expect(page).toHaveURL(/\/admin\/features\?oidc=reauthenticated$/);
 	await expect(
 		sheet(page).getByRole('heading', { name: '„Aus der Liste“ einschalten?' })
 	).toBeVisible();

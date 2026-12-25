@@ -11,6 +11,7 @@
 		type SingleSignOn
 	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
+	import { keepAdminPlace } from '#lib/admin/sections.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, Cell, ListGroup, Notice, TextField } from '#lib/ui/index.ts';
 	import { goToProvider } from './provider.ts';
@@ -83,6 +84,7 @@
 			const { authorization_url } = await api.oidcReauthenticate(returnTo);
 			// What an earlier attempt kept belongs to that one.
 			resume.drop();
+			if (returnTo === 'admin') keepAdminPlace(location.pathname);
 			onprovider?.();
 			if (!goToProvider(authorization_url)) message = m.error_provider_address();
 		} catch (caught) {

@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { goto, pushState, refreshAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import { api, failureOf, redirectFor } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { backTo } from '#lib/nav.ts';

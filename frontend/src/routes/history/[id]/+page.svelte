@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { beforeNavigate, goto, invalidateAll, pushState, refreshAll } from '$app/navigation';
+	import { beforeNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import {
 		api,
 		failureOf,
@@ -32,7 +33,7 @@
 	import { canLog } from '#lib/vehicles/vehicles.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo, origin } from '#lib/nav.ts';
-	import { closeStop, openStop } from '#lib/history/open.ts';
+	import { closeStop, openId, openStop } from '#lib/history/open.ts';
 	import { rows } from '#lib/history/rows.svelte.ts';
 	import { formatDay, formatMoment } from '#lib/history/stops.ts';
 	import { hold } from '#lib/leave.ts';
@@ -171,6 +172,8 @@
 		} else void closeForm().then(next);
 	}
 
+	const edit = () => pushState('', { stop: 'edit' });
+
 	function stay() {
 		then = null;
 		history.back();
@@ -278,7 +281,7 @@
 		const body = markBody(stop, vehicle?.currency ?? stop.currency, missed);
 		// The form says what is wrong with it.
 		if (body === null) {
-			pushState('', { stop: 'edit' });
+			await edit();
 			return;
 		}
 		marking = true;
@@ -428,12 +431,16 @@
 	});
 
 	async function step(by: -1 | 1) {
-		let next = list[at + by];
-		if (!next && at !== -1 && by === 1 && stopHistory.next !== null) {
+		// Two quick taps are two steps, also while the first one still loads.
+		const place = () => list.findIndex((stop) => stop.id === openId());
+		const from = place();
+		if (from === -1) return;
+		let next = list[from + by];
+		if (!next && by === 1 && stopHistory.next !== null) {
 			await stopHistory.more();
-			next = list[at + 1];
+			next = list[place() + 1];
 		}
-		if (!next || at === -1) return;
+		if (!next) return;
 		stepped = true;
 		openStop(next.id);
 	}
@@ -490,7 +497,7 @@
 			<WaitingDetails
 				entry={waiting}
 				{vehicles}
-				oncorrect={() => pushState('', { stop: 'edit' })}
+				oncorrect={edit}
 				ondiscard={() => discardWaiting(waiting)}
 			/>
 		{:else if vehicles === null}
@@ -535,7 +542,7 @@
 				{#if writable}
 					{#if message}<Notice>{message}</Notice>{/if}
 					<div class="end">
-						<Button variant="tinted" size="large" onclick={() => pushState('', { stop: 'edit' })}>
+						<Button variant="tinted" size="large" onclick={edit}>
 							{m.detail_edit()}
 						</Button>
 						<Button

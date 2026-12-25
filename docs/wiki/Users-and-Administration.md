@@ -16,7 +16,7 @@ instance, two-factor sign-in (recommended), single sign-on if configured, and yo
 
 ## Invite people
 
-There is no open registration. Under "More", "Administration" an admin creates an invitation: a link that works once within 7 days. Gefuel
+There is no open registration. Under "More", "Administration", "Access" an admin creates an invitation: a link that works once within 7 days. Gefuel
 sends no email; pass the link on yourself. "May invite new people" can be set to "Everyone"; the others then find "Invitations" in their
 settings. With single sign-on there is also a way [without invitations](Single-Sign-On.md#who-gets-an-account).
 

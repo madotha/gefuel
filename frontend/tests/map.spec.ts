@@ -2,7 +2,7 @@ import type { BrowserContext, Page, Route } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, phoneLayout, test } from './fixtures.ts';
 import { countGeneral, sessionFresh, sessionTight } from './limits.ts';
 import { newPassword, newUsername } from './flow.ts';
-import { expectHome, firstRunToTotpStep, signOut } from './totp-flow.ts';
+import { expectHome, firstRunToTotpStep, signOut, useSession } from './totp-flow.ts';
 
 /**
  * Finding a station on the map and in its list, and the map's settings. The install of these tests has no station data and
@@ -141,7 +141,7 @@ async function start(page: Page, path = '/add'): Promise<void> {
 		kombi = (await call(page, 'GET', '/vehicles')).json[0].id;
 	}
 	countGeneral(page.context());
-	await page.context().addCookies(session);
+	await useSession(page, session);
 	await page.goto(path);
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
@@ -498,13 +498,14 @@ test('the administration: the own map and the download of a country', async ({ p
 		swiss = { ...COUNTRY, download: method === 'POST' ? running : null };
 		return answer(route, state());
 	});
-	await start(page, '/admin');
+	await start(page, '/admin/map');
 	await expect(page.getByRole('radio', { name: 'Keine', exact: true })).toBeChecked();
 	await page.getByRole('radio', { name: 'Eigene Karte', exact: true }).check();
 	await button(page, 'Karte speichern').click();
 	await expect(page.getByText('Karte gespeichert.', { exact: true })).toBeVisible();
 
-	const row = (name: string) => page.getByRole('listitem').filter({ hasText: name });
+	const row = (name: string) =>
+		page.getByRole('main').getByRole('listitem').filter({ hasText: name });
 	await expect(row('Liechtenstein')).toContainText('198 MB, Stand');
 	await page.getByText('Weitere Länder', { exact: true }).click();
 	await expect(row('Deutschland')).toContainText(
@@ -554,7 +555,7 @@ test('the live map: said before, asked for only then, and only from OpenStreetMa
 		});
 	});
 	await location(page, 'refusal');
-	await start(page, '/admin');
+	await start(page, '/admin/map');
 	await page.getByRole('radio', { name: 'Live von OpenStreetMap', exact: true }).check();
 	const reloaded = page.waitForEvent('load');
 	await button(page, 'Karte speichern').click();
@@ -587,7 +588,7 @@ test.describe('with the service worker', () => {
 	test('its copy of the page gets the rules of the new picture, and holds nothing of the map', async ({
 		page
 	}) => {
-		await start(page, '/admin');
+		await start(page, '/admin/map');
 		await page.evaluate(() => navigator.serviceWorker.ready);
 		await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 		const rules = () =>

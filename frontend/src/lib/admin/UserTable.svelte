@@ -18,6 +18,10 @@
 
 	let { users, me, openId, methods, lastActive, onopen }: Props = $props();
 
+	/** Too narrow for every column: how someone signs in and when they came last stands in the sheet. */
+	let width = $state(0);
+	const narrow = $derived(width > 0 && width < 560);
+
 	/** The button in the row takes the focus, wherever the row was clicked. */
 	function open(event: MouseEvent & { currentTarget: HTMLElement }, id: string) {
 		const button = event.currentTarget.querySelector('button');
@@ -25,14 +29,16 @@
 	}
 </script>
 
-<div class="card">
+<div class="card" bind:clientWidth={width}>
 	<table>
 		<thead>
 			<tr>
 				<th scope="col">{m.admin_name()}</th>
-				<th scope="col">{m.admin_role()}</th>
-				<th scope="col">{m.admin_methods()}</th>
-				<th scope="col" class="end">{m.admin_last_active()}</th>
+				<th scope="col" class={{ end: narrow }}>{m.admin_role()}</th>
+				{#if !narrow}
+					<th scope="col">{m.admin_methods()}</th>
+					<th scope="col" class="end">{m.admin_last_active()}</th>
+				{/if}
 			</tr>
 		</thead>
 		<tbody>
@@ -57,7 +63,7 @@
 							</span>
 						</button>
 					</th>
-					<td>
+					<td class={{ end: narrow }}>
 						<span class="role">
 							<StatusPill kind={user.is_admin ? 'strong' : 'value'}>
 								{user.is_admin ? m.admin_role_admin() : m.admin_role_member()}
@@ -67,8 +73,10 @@
 							{/if}
 						</span>
 					</td>
-					<td>{methods(user)}</td>
-					<td class="end">{lastActive(user)}</td>
+					{#if !narrow}
+						<td>{methods(user)}</td>
+						<td class="end">{lastActive(user)}</td>
+					{/if}
 				</tr>
 			{/each}
 		</tbody>

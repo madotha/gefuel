@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { goto, invalidateAll, pushState, refreshAll } from '$app/navigation';
+	import { goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { pushState } from '#lib/step.ts';
 	import { api, failureOf, redirectFor, type Plate } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import ExportRow from '#lib/export/ExportRow.svelte';

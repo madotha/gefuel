@@ -8,6 +8,22 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.8.1] - 2026-12-25
+
+### Changed
+
+- The administration has a page for each part: users, access, features, map and instance. On the desktop they stand in the list of "More", on the phone
+  in a list of their own.
+- On the desktop display, language and signing out take less room below the list of "More".
+
+### Fixed
+
+- Quick taps count while a page is still loading: twice on "Older" goes two fuel stops further, a fuel stop closed a moment ago opens again, and
+  a question opened right after a page change stays open.
+- The setup waits for the stored settings before it can be filled in; on a slow connection they replaced what was typed.
+- The browser's tab has a title from the first moment.
+- Loading the stations at the first start no longer leaves a warning about a slow statement in the log.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added

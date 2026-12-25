@@ -2,8 +2,11 @@ import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, phoneLayout, test } from './fixtures.ts';
 import {
+	ask,
 	backToMore,
 	dropSession,
+	leaveApp,
+	useSession,
 	expectHome,
 	expectMore,
 	expectVehicle,
@@ -11,7 +14,7 @@ import {
 	moreList,
 	newPassword,
 	newUsername,
-	openFromMore,
+	openSettings,
 	openMore,
 	signedIn
 } from './totp-flow.ts';
@@ -66,7 +69,7 @@ async function asDriver(page: Page): Promise<void> {
 		session = await page.context().cookies();
 		return;
 	}
-	await page.context().addCookies(session);
+	await useSession(page, session);
 	await page.goto('/');
 	await expectHome(page);
 }
@@ -98,8 +101,7 @@ async function openVehicles(page: Page): Promise<void> {
 }
 
 /** The settings for new vehicles: in the settings, on the desktop below the vehicles. */
-const openDefaults = (page: Page) =>
-	isDesktop(page) ? openVehicles(page) : openFromMore(page, 'Einstellungen');
+const openDefaults = (page: Page) => (isDesktop(page) ? openVehicles(page) : openSettings(page));
 
 async function openVehicle(page: Page, name: string): Promise<void> {
 	await openVehicles(page);
@@ -264,9 +266,10 @@ test('a new user adds vehicles: from the dashboard, from the form for a stop and
 
 	// The address of the form for a stop, without any vehicle: the dashboard, which says so.
 	const vehicles = await call(page, 'GET', '/vehicles');
-	for (const vehicle of vehicles.json) {
-		expect((await call(page, 'DELETE', `/vehicles/${vehicle.id}`)).status).toBe(204);
-	}
+	// Without a page: it would still be loading what it keeps of them for offline use.
+	await leaveApp(page);
+	for (const { id } of vehicles.json)
+		await ask(page.context(), `/vehicles/${id}`, undefined, 'DELETE');
 	await page.goto('/add');
 	await addOwn.click();
 	await field(page, 'Name').fill('Kombi');
@@ -769,9 +772,11 @@ test('members and read-only members see a shared vehicle without the owner’s c
 }) => {
 	// The driver shares a vehicle with the admin, who has none of the rights that come with it by being an admin.
 	await asDriver(page);
-	for (const vehicle of (await call(page, 'GET', '/vehicles')).json) {
-		expect((await call(page, 'DELETE', `/vehicles/${vehicle.id}`)).status).toBe(204);
-	}
+	const { json: earlier } = await call(page, 'GET', '/vehicles');
+	await leaveApp(page);
+	for (const { id } of earlier) await ask(page.context(), `/vehicles/${id}`, undefined, 'DELETE');
+	await page.goto('/');
+	await expectHome(page);
 	const { json: owner } = await call(page, 'GET', '/me');
 	const made = await call(page, 'POST', '/vehicles', { name: 'Leihwagen', fuel_type: 'cng' });
 	expect(made.status).toBe(201);
@@ -793,10 +798,11 @@ test('members and read-only members see a shared vehicle without the owner’s c
 		['member', 'Mitglied'],
 		['read_only', 'Nur lesen']
 	]) {
-		await page.context().addCookies(sessions.driver);
+		await useSession(page, sessions.driver);
+		await page.goto('/login');
 		const changed = await call(page, 'PUT', `${path}/members/${reader.id}`, { role });
 		expect(changed.status).toBe(200);
-		await page.context().addCookies(session);
+		await useSession(page, session);
 		await page.goto('/');
 		await openVehicles(page);
 		await expect(row(page, 'Leihwagen')).toContainText(

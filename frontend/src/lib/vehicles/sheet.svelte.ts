@@ -1,5 +1,5 @@
-import { pushState } from '$app/navigation';
 import { page } from '$app/state';
+import { pushState } from '#lib/step.ts';
 
 /**
  * A sheet that is a history entry of its own (a flag in page.state), so the phone's back gesture closes it like the

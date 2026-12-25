@@ -6,6 +6,8 @@
 #                        the table is one of .github/workflows/checks.yml, and the other way round
 #   short [<git ref>]    the short check: the core, and what the changes since the ref (default
 #                        origin/main, uncommitted ones included) touch. Says why on stderr
+#   changed [<git ref>]  the changed and new test files, which the short check runs in slow mode; nothing
+#                        when there are many: the weekly slow run on GitHub has them all
 #   full                 everything
 #   job <name>           what one job of the full check on GitHub runs
 #   left-out <list>      what is not in this list (the output of `short`), and where it runs
@@ -15,6 +17,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 TABLE=frontend/tests/areas.txt
 MANY=12 # so many selected files: the change is a wide one, and the short check runs the set of "else"
+SLOW_MOST=4 # so many changed test files run in slow mode in the short check: it takes about twice as long
 SIZES="phone-small phone-large desktop phone-landscape" # the projects of playwright.config.ts
 WORKFLOW=.github/workflows/checks.yml
 
@@ -168,6 +171,19 @@ cmd_short() {
   { for n in $picked; do at_size "$n"; done; core; } | awk '!seen[$0]++'
 }
 
+cmd_changed() {
+  local ref="${1:-origin/main}" found
+  git rev-parse -q --verify "$ref^{commit}" >/dev/null || return 0
+  found="$({ git diff --name-only --no-renames --diff-filter=d "$ref" -- 'frontend/tests/*.spec.ts'
+    git ls-files --others --exclude-standard -- 'frontend/tests/*.spec.ts'; } | sort -u)"
+  [[ -n "$found" ]] || return 0
+  if (($(wc -l <<<"$found") > SLOW_MOST)); then
+    echo "  many changed test files: none of them in slow mode (E2E_SLOW=<number> ./dev e2e does it)" >&2
+    return 0
+  fi
+  sed -e 's|^frontend/tests/||' -e 's|\.spec\.ts$||' <<<"$found"
+}
+
 cmd_left_out() { # <list>
   local some sizes
   some="$(comm -23 <(names | sort) <(sed 's/:.*$//' <<<"$1" | sort -u) | tr '\n' ' ')"
@@ -197,6 +213,7 @@ cmd="${1:-}"
 case "$cmd" in
   check) cmd_check ;;
   short) cmd_short "$@" ;;
+  changed) cmd_changed "$@" ;;
   full) names | on_all_sizes ;;
   job)
     [[ -n "${1:-}" ]] && grep -qx "$1" <<<"$(jobs_used)" || die "no such job: ${1:-} (known: $(echo $(jobs_used)))"

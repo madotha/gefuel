@@ -4,7 +4,7 @@ Gefuel knows the fuel stations and place names of Europe from [OpenStreetMap](ht
 (© OpenStreetMap contributors, Open Database License). They come with the image and are loaded into the database at the first
 start of a new version, which takes about a minute in the background. Searching them asks nobody outside your server.
 
-The picture behind the stations is optional. An admin chooses it in the setup, or in the administration under "Features":
+The picture behind the stations is optional. An admin chooses it in the setup, or in the administration under "Map":
 
 | Choice | What it shows | Who learns what |
 |---|---|---|
