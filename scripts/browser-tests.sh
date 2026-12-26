@@ -133,7 +133,7 @@ only_version() { # <path> <ref>
 }
 
 cmd_short() {
-  local ref="${1:-origin/main}" files="" file tests n picked=" " unknown="" changed=" "
+  local ref="${1:-origin/main}" files="" file tests n picked=" " unknown="" changed=" " dropped
   WHEN="$(sed -n 's/^when //p' "$TABLE")"
   set -f # the patterns are not for the files here
   if ! git rev-parse -q --verify "$ref^{commit}" >/dev/null; then
@@ -162,6 +162,9 @@ cmd_short() {
   tests="$(sed -n 's/^else //p' "$TABLE")"
   if (($(wc -w <<<"$picked") > MANY)); then
     echo "  that is a wide change: instead only the changed test files, and $tests" >&2
+    dropped=""
+    for n in $picked; do [[ " $changed$tests $(core | sed 's/:.*$//' | tr '\n' ' ') " == *" $n "* ]] || dropped+="$n|"; done
+    [[ -z "$dropped" ]] || echo "  touched, but only run on GitHub; before a release: E2E_ONLY='^(${dropped%|}):phone-small\$' ./dev e2e" >&2
     picked="$changed$tests "
   elif [[ -n "$unknown" ]]; then
     echo "  $tests: $unknown" >&2

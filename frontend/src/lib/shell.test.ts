@@ -9,7 +9,8 @@ describe('navigation of the app shell', () => {
 			'/add',
 			'/history',
 			'/history/0190f5d4',
-			'/stats',
+			'/history/cost-0190f5d4',
+			'/costs',
 			'/more',
 			'/vehicles',
 			'/vehicles/0190f5d4',
@@ -36,6 +37,9 @@ describe('navigation of the app shell', () => {
 			'/password',
 			'/invite',
 			'/unknown',
+			// It only leads to the page "Costs"; what may lie below it later is not there yet.
+			'/stats',
+			'/stats/price',
 			'/admin/unknown'
 		]) {
 			expect(hasNavigation(path, true), path).toBe(false);
@@ -92,7 +96,7 @@ describe('which page is deeper', () => {
 		['/history/1', '/history/2', 'across', null],
 		['/history/1', '/history', 'out', null],
 		// The tab of another area is not the way back.
-		['/history/1', '/stats', 'across', 'across'],
+		['/history/1', '/costs', 'across', 'across'],
 		['/add', '/', 'across', 'across'],
 		['/more', '/settings', 'in', 'across'],
 		['/settings', '/settings/fields', 'in', 'across'],
@@ -109,15 +113,15 @@ describe('which page is deeper', () => {
 		['/vehicles/1', '/settings', 'across', 'across'],
 		['/login', '/', 'across', 'across'],
 		['/settings', '/login', 'across', 'across'],
-		['/stats', '/stats', null, null]
+		['/costs', '/costs', null, null]
 	])('%s to %s', (from, to, phone, wide) => {
 		expect([wayTo(from, to, false), wayTo(from, to, true)]).toEqual([phone, wide]);
 	});
 	it('a step back turns the way around that led there', () => {
 		expect(wayBy(-1, '/history/1', '/', false)).toBe('out');
 		expect(wayBy(1, '/', '/history/1', false)).toBe('in');
-		expect(wayBy(-1, '/settings', '/stats', false)).toBe('out');
-		expect(wayBy(-1, '/stats', '/history/1', false)).toBe('across');
+		expect(wayBy(-1, '/settings', '/costs', false)).toBe('out');
+		expect(wayBy(-1, '/costs', '/history/1', false)).toBe('across');
 		expect(wayBy(-1, '/history/1', '/history', true)).toBeNull();
 	});
 });

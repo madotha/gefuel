@@ -111,6 +111,53 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         "/api/v1/vehicles/{vehicle_id}/fuel-stops/months",
         Need::Read,
     ),
+    ("POST", "/api/v1/vehicles/{vehicle_id}/costs", Need::Write),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}",
+        Need::Read,
+    ),
+    (
+        "PUT",
+        "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}",
+        Need::Write,
+    ),
+    (
+        "DELETE",
+        "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}",
+        Need::Write,
+    ),
+    (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}/restore",
+        Need::Write,
+    ),
+    (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/costs/batch",
+        Need::Write,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/costs/years",
+        Need::Read,
+    ),
+    ("GET", "/api/v1/vehicles/{vehicle_id}/history", Need::Read),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/history/months",
+        Need::Read,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/export-costs.csv",
+        Need::Read,
+    ),
+    (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/export-costs.csv",
+        Need::Read,
+    ),
     ("GET", "/api/v1/vehicles/{vehicle_id}/summary", Need::Read),
     ("GET", "/api/v1/vehicles/{vehicle_id}/years", Need::Read),
     (
@@ -175,6 +222,7 @@ struct Ids {
     vehicle: Uuid,
     plate: Uuid,
     stop: Uuid,
+    cost: Uuid,
     /// A member of the vehicle.
     member: Uuid,
     /// An account without access to it.
@@ -214,6 +262,19 @@ fn body_for(method: &str, path: &str, ids: &Ids) -> Option<Value> {
             "stops": [{ "id": ids.stop, "version": 1 }]
         })),
         ("POST", "/api/v1/vehicles/{vehicle_id}/export.csv") => Some(json!({ "ids": [ids.stop] })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/costs") => Some(json!({
+            "occurred_at": "2026-03-09T08:00:00+01:00", "category": "service", "amount": "80"
+        })),
+        ("PUT", "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}") => Some(json!({
+            "version": 1, "occurred_at": "2026-03-09T08:00:00+01:00", "category": "repair",
+            "amount": "81"
+        })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/costs/batch") => Some(json!({
+            "action": "delete", "costs": [{ "id": ids.cost, "version": 1 }]
+        })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/export-costs.csv") => {
+            Some(json!({ "ids": [ids.cost] }))
+        }
         ("PUT", "/api/v1/vehicles/{vehicle_id}/fuel-stops/{stop_id}") => Some(json!({
             "version": 1, "occurred_at": "2026-03-08T08:00:00+01:00", "odometer_km": "10100",
             "is_full": true, "missed_previous": false, "volume_l": "40", "price_entry": "total",
@@ -245,6 +306,7 @@ fn fill(template: &str, ids: &Ids) -> String {
         .replace("{vehicle_id}", &ids.vehicle.to_string())
         .replace("{plate_id}", &ids.plate.to_string())
         .replace("{stop_id}", &ids.stop.to_string())
+        .replace("{cost_id}", &ids.cost.to_string())
         .replace("{user_id}", &ids.member.to_string())
         .replace("{invitation_id}", &ids.invitation.to_string());
     assert!(!path.contains('{'), "an ID is missing: {path}");
@@ -323,6 +385,20 @@ async fn seed_stop(pool: &PgPool, vehicle: Uuid) -> Uuid {
              fx_source, paid_total_vehicle)
          VALUES ($1, '2026-03-08T07:00Z', '2026-03-08', 60, 10000, 40, 'total', 80, 2, 80, 'CHF',
                  1, 'same', 80)
+         RETURNING id",
+    )
+    .bind(vehicle)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A service for CHF 100 on 8 March 2026.
+async fn seed_cost(pool: &PgPool, vehicle: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO costs (vehicle_id, occurred_at, local_date, utc_offset_minutes, category, amount,
+             currency, fx_rate, fx_source, amount_vehicle)
+         VALUES ($1, '2026-03-08T07:00Z', '2026-03-08', 60, 'service', 100, 'CHF', 1, 'same', 100)
          RETURNING id",
     )
     .bind(vehicle)
@@ -457,6 +533,7 @@ async fn the_access_matrix(pool: PgPool) {
                 vehicle,
                 plate,
                 stop,
+                cost: seed_cost(&pool, vehicle).await,
                 member,
                 candidate,
                 invitation: seed_invitation(&pool, vehicle, owner).await,
@@ -503,6 +580,7 @@ async fn the_access_matrix(pool: PgPool) {
                 vehicle: gone,
                 plate: seed_plate(&pool, gone, "ZH 2", 0).await,
                 stop: seed_stop(&pool, gone).await,
+                cost: seed_cost(&pool, gone).await,
                 member,
                 candidate,
                 invitation: seed_invitation(&pool, gone, owner).await,

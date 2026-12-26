@@ -1,8 +1,9 @@
-import type { FuelStop, MonthTotal } from '#lib/api/client.ts';
+import type { FuelStop, HistoryMonth } from '#lib/api/client.ts';
 import { dec, formatDecimal, isPositive, paidTotalWithCoupon, savings } from '#lib/calc/index.ts';
 import { currencyDecimals } from '#lib/currency.ts';
 import { regionLocale } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
+import type { Entry } from './entry.ts';
 import { roundingOf } from '#lib/stops/prices.ts';
 
 /** How a fuel stop is shown in the history and on its page: texts and grouping, no calculation. */
@@ -60,30 +61,60 @@ export const formatMonth = (month: string, locale?: string): string =>
 export interface MonthGroup {
 	/** `YYYY-MM`. */
 	month: string;
-	stops: FuelStop[];
+	entries: Entry[];
 	/** From the server: the list is paged, so a month may not be loaded completely. */
-	total: MonthTotal | null;
+	total: HistoryMonth | null;
+	/** Its words for the head of the month. */
+	head: MonthHead | null;
 }
 
 /**
- * The loaded stops by month of their local date, newest first. The stops come in the order of their instants, which
+ * The loaded entries by month of their local date, newest first. They come in the order of their instants, which
  * can differ from the order of the dates around midnight in another time zone: a month never appears twice.
  */
-export function byMonth(stops: FuelStop[], totals: MonthTotal[]): MonthGroup[] {
-	const groups: Record<string, FuelStop[]> = {};
-	for (const stop of stops) (groups[stop.local_date.slice(0, 7)] ??= []).push(stop);
+export function byMonth(entries: readonly Entry[], totals: readonly HistoryMonth[]): MonthGroup[] {
+	const groups: Record<string, Entry[]> = {};
+	for (const entry of entries) (groups[entry.local_date.slice(0, 7)] ??= []).push(entry);
 	return Object.keys(groups)
 		.sort()
 		.reverse()
-		.map((month) => ({
-			month,
-			stops: groups[month],
-			total: totals.find((total) => total.month === month) ?? null
-		}));
+		.map((month) => {
+			const total = totals.find((other) => other.month === month) ?? null;
+			return { month, entries: groups[month], total, head: total && monthHead(total) };
+		});
 }
 
 export const stopCount = (count: number): string =>
 	count === 1 ? m.history_month_one() : m.history_month_count({ count: String(count) });
+
+/** What stands in the head of a month: how many, the total, and with both kinds what each of them is. */
+export interface MonthHead {
+	count: string;
+	total: string;
+	split?: string;
+}
+
+export function monthHead(total: HistoryMonth): MonthHead {
+	const { stop_count: stops, cost_count: costs } = total;
+	const count = String(stops + costs);
+	return {
+		// Only fuel stops: as in a history without costs.
+		count:
+			costs === 0
+				? stopCount(stops)
+				: count === '1'
+					? m.history_month_entry()
+					: m.history_month_entries({ count }),
+		total: formatExact(total.total),
+		split:
+			stops > 0 && costs > 0
+				? m.history_month_split({
+						fuel: formatExact(total.fuel_total),
+						costs: formatExact(total.other_total)
+					})
+				: undefined
+	};
+}
 
 /** Why a stop shows no consumption: a short text for the list and a sentence for its page. */
 export function noConsumption(stop: FuelStop): { short: string; text: string } | null {

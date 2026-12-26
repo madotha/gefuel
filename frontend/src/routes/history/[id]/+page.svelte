@@ -8,18 +8,23 @@
 		api,
 		failureOf,
 		redirectFor,
+		type Cost,
 		type Failure,
 		type FuelStop,
 		type NextStop
 	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
+	import { costSavedText, costTitle } from '#lib/costs/answers.ts';
+	import CostDetails from '#lib/costs/CostDetails.svelte';
+	import CostEditor from '#lib/costs/CostEditor.svelte';
 	import { batch } from '#lib/history/batch.svelte.ts';
 	import { selection } from '#lib/history/selection.svelte.ts';
 	import { markBody } from '#lib/history/edit.ts';
-	import { findStop, type FoundStop } from '#lib/history/find.ts';
+	import { fromRef, isCost, isStop, nouns, type Entry } from '#lib/history/entry.ts';
+	import { findEntry, type FoundEntry } from '#lib/history/find.ts';
 	import GapSheet from '#lib/history/GapSheet.svelte';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
-	import { offerUndo, reloadStops, removeStop } from '#lib/history/remove.ts';
+	import { offerUndo, reloadEntries, removeEntry } from '#lib/history/remove.ts';
 	import StopDetails from '#lib/history/StopDetails.svelte';
 	import StopEditor from '#lib/history/StopEditor.svelte';
 	import { savedStop, unreachable } from '#lib/offline/cache.ts';
@@ -30,10 +35,11 @@
 	import WaitingDetails from '#lib/offline/WaitingDetails.svelte';
 	import { savedText } from '#lib/stops/answers.ts';
 	import { toast } from '#lib/toast.svelte.ts';
+	import { formatDate } from '#lib/number.ts';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo, origin } from '#lib/nav.ts';
-	import { closeStop, openId, openStop } from '#lib/history/open.ts';
+	import { closeEntry, openEntry, openId } from '#lib/history/open.ts';
 	import { rows } from '#lib/history/rows.svelte.ts';
 	import { formatDay, formatMoment } from '#lib/history/stops.ts';
 	import { hold } from '#lib/leave.ts';
@@ -52,12 +58,15 @@
 
 	const leave = backTo('/history');
 
-	const id = $derived(page.params.id ?? '');
+	/** A fuel stop, or a cost: both have the same page, and the address says which one it is. */
+	const ref = $derived(page.params.id ?? '');
+	const id = $derived(fromRef(ref).id);
+	const cost = $derived(fromRef(ref).cost);
 	const account = $derived(data.me?.id);
 	const vehicles = $derived(data.vehicles);
 
 	/** null: gone (deleted, or on a vehicle the user does not see); undefined: not known yet. */
-	let found = $state.raw<FoundStop | null | undefined>(undefined);
+	let found = $state.raw<FoundEntry | null | undefined>(undefined);
 	let failure = $state.raw<Failure | null>(null);
 	let run = 0;
 
@@ -65,7 +74,7 @@
 	const gone = $derived(found === null || (found !== undefined && vehicle === null));
 
 	/** The stop is only on this device yet. */
-	const waiting = $derived(outbox.find(id));
+	const waiting = $derived(cost ? null : outbox.find(id));
 	/** The refused stop in the form, as it was when the form was opened. */
 	let correcting = $state.raw<OutboxEntry | null>(null);
 	/** It was discarded or saved, and the page is about to be left. */
@@ -82,15 +91,15 @@
 		) as string[];
 		const ids = [...new Set([...likely, ...seen])];
 		try {
-			const answer = await findStop(id, ids);
+			const answer = await findEntry(ref, ids);
 			if (mine === run) found = answer;
 		} catch (caught) {
 			if (mine !== run) return;
 			failure = failureOf(caught);
-			if (found === undefined && account !== undefined && unreachable(failure)) {
+			if (!cost && found === undefined && account !== undefined && unreachable(failure)) {
 				const saved = await savedStop(account, ids, id);
 				if (mine !== run) return;
-				found = saved ?? undefined;
+				found = saved ? { vehicle: saved.vehicle, entry: saved.stop } : undefined;
 			}
 			const target = redirectFor(failure);
 			if (target) await goto(resolve(target), { invalidateAll: true });
@@ -104,7 +113,7 @@
 		const here = !outbox.ready || waiting !== null;
 		untrack(() => {
 			if (here || leaving || batch.hasDeleted(known[0])) return;
-			if (found?.stop.id !== known[0]) found = stopHistory.find(known[1], known[0]) ?? undefined;
+			if (found?.entry.id !== known[0]) found = stopHistory.find(known[1], known[0]) ?? undefined;
 			void load();
 		});
 	});
@@ -198,7 +207,7 @@
 
 	function back() {
 		if (!editing) {
-			if (desktop.current) closeStop();
+			if (desktop.current) closeEntry();
 			else leave();
 		} else if (editor?.edited()) pushState('', { stop: 'discard' });
 		else void closeForm();
@@ -228,17 +237,17 @@
 		heading.focus({ preventScroll: true });
 	}
 
-	const keep = (stop: FuelStop) => {
-		if (found) found = { ...found, stop };
+	const keep = (entry: Entry) => {
+		if (found) found = { ...found, entry };
 	};
 
-	async function saved(stop: FuelStop) {
-		keep(stop);
+	async function saved(entry: Entry) {
+		keep(entry);
 		// Their own change is none that somebody else made meanwhile.
-		selection.see(stop);
+		selection.see(entry);
 		await closeForm();
-		toast.show({ text: savedText(stop) });
-		void reloadStops();
+		toast.show({ text: isCost(entry) ? costSavedText(entry) : savedText(entry) });
+		void reloadEntries();
 	}
 
 	/** A corrected stop: like a new one, the dashboard shows what became of it; on the desktop the table. */
@@ -247,8 +256,8 @@
 		await closeForm();
 		toast.show({ text, ms: 10_000 });
 		if (desktop.current) {
-			closeStop();
-			await reloadStops();
+			closeEntry();
+			await reloadEntries();
 			return;
 		}
 		await goto(resolve('/'), { replaceState: true, invalidateAll: true });
@@ -258,7 +267,7 @@
 		leaving = true;
 		try {
 			await outbox.discard(entry);
-			if (desktop.current) closeStop();
+			if (desktop.current) closeEntry();
 			else await goto(resolve('/history'), { replaceState: true });
 		} catch {
 			toast.show({ text: m.waiting_store_failed(), ms: 12_000 });
@@ -269,7 +278,7 @@
 	async function lost() {
 		await closeForm();
 		found = null;
-		void reloadStops();
+		void reloadEntries();
 	}
 
 	// ---- "A stop before this one is missing": one tap on the quiet line of the page, with a way back ----
@@ -286,7 +295,7 @@
 		}
 		marking = true;
 		message = '';
-		const here = () => found?.stop.id === stop.id;
+		const here = () => found?.entry.id === stop.id;
 		try {
 			const answer = await api.updateFuelStop(on, stop.id, body);
 			if (here()) {
@@ -301,7 +310,7 @@
 				action: missed ? { label: m.action_undo(), run: () => mark(on, answer, false) } : undefined,
 				ms: 10_000
 			});
-			void reloadStops();
+			void reloadEntries();
 		} catch (caught) {
 			const problem = failureOf(caught);
 			const target = redirectFor(problem);
@@ -344,25 +353,25 @@
 	/** An answer closes the sheet first, so the deletion ends like one without a question. */
 	function answer(onGap: 'just_delete' | NextStop) {
 		if (!asking || answering || !found) return;
-		const { vehicle: on, stop } = found;
-		addEventListener('popstate', () => setTimeout(() => void remove(on, stop, onGap)), {
+		const { vehicle: on, entry } = found;
+		addEventListener('popstate', () => setTimeout(() => void remove(on, entry, onGap)), {
 			once: true
 		});
 		closeGap();
 	}
 
-	async function remove(on: string, stop: FuelStop, onGap: 'ask' | 'just_delete' | NextStop) {
+	async function remove(on: string, entry: Entry, onGap: 'ask' | 'just_delete' | NextStop) {
 		if (deleting) return;
 		deleting = true;
 		message = '';
 		try {
-			await removeStop(on, stop, onGap);
+			await removeEntry(on, entry, onGap);
 		} catch (caught) {
 			const problem = failureOf(caught);
 			if (problem.kind === 'problem' && problem.nextStop) {
 				// Left meanwhile: the stop is still there, and there is no page to ask on.
-				if (page.params.id !== stop.id) return;
-				gap = { stop: stop.id, next: problem.nextStop, again: onGap !== 'ask' };
+				if (id !== entry.id) return;
+				gap = { stop: entry.id, next: problem.nextStop, again: onGap !== 'ask' };
 				pushState('', { ...page.state, deleteStop: true });
 				return;
 			}
@@ -373,7 +382,7 @@
 			}
 			if (problem.kind === 'problem' && problem.code === 'forbidden') {
 				// May only read now: the page is drawn anew without the buttons.
-				message = m.detail_no_access();
+				message = isCost(entry) ? m.cost_edit_no_access() : m.detail_no_access();
 				await refreshAll();
 				return;
 			}
@@ -386,13 +395,13 @@
 				await lost();
 				return;
 			}
-			offerUndo(on, stop);
+			offerUndo(on, entry);
 		} finally {
 			deleting = false;
 		}
 		// In place of the page, which has nothing to show any more.
 		if (desktop.current) {
-			closeStop();
+			closeEntry();
 			// The table was there all the time, with the totals and the consumption from before.
 			void stopHistory.refresh();
 		} else if (origin() === '/history') history.back();
@@ -405,18 +414,24 @@
 	/** Where the content stands: in the page, or in the sheet. */
 	let place = $state<HTMLElement>();
 
-	const list = $derived(rows.stops ?? []);
-	const at = $derived(list.findIndex((stop) => stop.id === id));
-	const title = $derived(editing ? m.detail_edit_title() : m.detail_title());
+	const list = $derived(rows.entries ?? []);
+	const at = $derived(list.findIndex((entry) => entry.id === id));
 	const shown = $derived(
-		waiting ? (list[at] ?? null) : found && vehicle && found.stop.id === id ? found.stop : null
+		waiting ? (list[at] ?? null) : found && vehicle && found.entry.id === id ? found.entry : null
 	);
+	const title = $derived.by(() => {
+		if (!cost) return editing ? m.detail_edit_title() : m.detail_title();
+		if (editing) return m.cost_edit_title();
+		return shown && isCost(shown) ? costTitle(shown) : m.nav_costs();
+	});
 	const note = $derived.by(() => {
 		if (!shown) return undefined;
 		const name = vehicle?.name ?? waiting?.vehicle_name;
 		if (editing) return [formatDay(shown.local_date), name].filter(Boolean).join(' · ');
 		const other = vehicle !== null && vehicle.id !== stopHistory.vehicle;
-		return other ? `${formatMoment(shown.occurred_at)} · ${name}` : formatMoment(shown.occurred_at);
+		// Only the day of a cost was typed.
+		const moment = isCost(shown) ? formatDate(shown.local_date) : formatMoment(shown.occurred_at);
+		return other ? `${moment} · ${name}` : moment;
 	});
 
 	/** The arrows keep the focus; a row that was clicked leads into the sheet. */
@@ -432,7 +447,7 @@
 
 	async function step(by: -1 | 1) {
 		// Two quick taps are two steps, also while the first one still loads.
-		const place = () => list.findIndex((stop) => stop.id === openId());
+		const place = () => list.findIndex((entry) => entry.id === openId());
 		const from = place();
 		if (from === -1) return;
 		let next = list[from + by];
@@ -442,7 +457,7 @@
 		}
 		if (!next) return;
 		stepped = true;
-		openStop(next.id);
+		openEntry(next);
 	}
 </script>
 
@@ -453,7 +468,7 @@
 		closeLabel={m.action_close()}
 		onclose={stay}
 	>
-		<p>{m.detail_discard_text()}</p>
+		<p>{cost ? m.cost_discard_edit() : m.detail_discard_text()}</p>
 		<Button variant="danger" onclick={discard}>{m.action_discard()}</Button>
 		<Button variant="tinted" onclick={stay}>{m.stop_discard_stay()}</Button>
 	</Sheet>
@@ -464,7 +479,7 @@
 		<span class="arrows">
 			<button
 				type="button"
-				aria-label={m.detail_newer()}
+				aria-label={m.detail_newer(nouns(stopHistory.mixed))}
 				aria-disabled={at <= 0}
 				onclick={() => step(-1)}
 			>
@@ -472,7 +487,7 @@
 			</button>
 			<button
 				type="button"
-				aria-label={m.detail_older()}
+				aria-label={m.detail_older(nouns(stopHistory.mixed))}
 				aria-disabled={at === -1 || (at === list.length - 1 && stopHistory.next === null)}
 				onclick={() => step(1)}
 			>
@@ -514,13 +529,28 @@
 			{/if}
 			{#if gone}
 				<div class="stack">
-					<InfoCard icon="fuel" title={m.detail_gone_card()} text={m.detail_gone_text()} />
+					<InfoCard
+						icon={cost ? 'coin' : 'fuel'}
+						title={cost ? m.cost_gone_card() : m.detail_gone_card()}
+						text={cost ? m.cost_gone_text() : m.detail_gone_text()}
+					/>
 					<Button size="large" href={resolve('/history')}>{m.detail_gone_action()}</Button>
 				</div>
-			{:else if found && vehicle && editing}
+			{:else if found && isCost(found.entry) && vehicle && editing}
+				<CostEditor
+					bind:this={editor}
+					cost={found.entry}
+					{vehicle}
+					onsaved={(entry: Cost) => saved(entry)}
+					onstale={keep}
+					ongone={lost}
+					onleave={() => (closing = true)}
+					oncancel={desktop.current ? back : undefined}
+				/>
+			{:else if found && isStop(found.entry) && vehicle && editing}
 				<StopEditor
 					bind:this={editor}
-					stop={found.stop}
+					stop={found.entry}
 					{vehicle}
 					onsaved={saved}
 					onstale={keep}
@@ -529,16 +559,20 @@
 					oncancel={desktop.current ? back : undefined}
 				/>
 			{:else if found && vehicle}
-				<StopDetails
-					stop={found.stop}
-					{vehicle}
-					busy={marking}
-					onmark={writable
-						? () => {
-								if (found) void mark(found.vehicle, found.stop, true);
-							}
-						: undefined}
-				/>
+				{#if isCost(found.entry)}
+					<CostDetails cost={found.entry} {vehicle} />
+				{:else}
+					<StopDetails
+						stop={found.entry}
+						{vehicle}
+						busy={marking}
+						onmark={writable
+							? () => {
+									if (found && isStop(found.entry)) void mark(found.vehicle, found.entry, true);
+								}
+							: undefined}
+					/>
+				{/if}
 				{#if writable}
 					{#if message}<Notice>{message}</Notice>{/if}
 					<div class="end">
@@ -551,7 +585,7 @@
 							disabled={deleting}
 							onclick={(event) => {
 								deleteButton = event.currentTarget;
-								if (found) void remove(found.vehicle, found.stop, 'ask');
+								if (found) void remove(found.vehicle, found.entry, 'ask');
 							}}
 						>
 							{m.detail_delete()}
@@ -561,7 +595,7 @@
 					<p class="quiet">{m.detail_read_only()}</p>
 				{/if}
 			{:else if !failure}
-				<p class="quiet" role="status">{m.detail_loading()}</p>
+				<p class="quiet" role="status">{cost ? m.cost_loading() : m.detail_loading()}</p>
 			{/if}
 		{/if}
 	</Movable>

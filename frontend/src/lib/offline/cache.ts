@@ -4,6 +4,7 @@ import {
 	type ExchangeRate,
 	type Failure,
 	type FuelStop,
+	type HistoryMonth,
 	type InstanceInfo,
 	type MapInfo,
 	type Me,
@@ -13,6 +14,7 @@ import {
 	type VehicleSummary
 } from '#lib/api/client.ts';
 import { localDate } from '#lib/stops/form.ts';
+import { entriesOf, stopsOf } from '#lib/history/entry.ts';
 import { forgetAnswers } from '#lib/map/asking.ts';
 import { COMPARED } from '#lib/stops/nearby.ts';
 import { nameKey } from '#lib/stops/stations.ts';
@@ -85,12 +87,30 @@ export interface SavedStops {
 	stops: FuelStop[];
 	/** There are older ones on the server. */
 	more: boolean;
-	months: MonthTotal[];
+	/** With the numbers of the fuel stops at least. */
+	months: HistoryMonth[];
+	/** The vehicle has other costs, which are not kept here. Left out: not known. */
+	has_costs?: boolean;
 }
 export const saveStops = (user: string, vehicle: string, stops: SavedStops) =>
 	write(user, stopsKey(vehicle), stops);
-export const savedStops = (user: string, vehicle: string) =>
-	read<SavedStops>(user, stopsKey(vehicle));
+export async function savedStops(user: string, vehicle: string): Promise<SavedStops | null> {
+	const saved = await read<SavedStops>(user, stopsKey(vehicle));
+	return saved && { ...saved, months: saved.months.map(fuelMonth) };
+}
+
+/** Only the fuel of a month: its costs are not on this device. Releases before 0.10.0 have written it with one amount. */
+function fuelMonth(month: HistoryMonth | (MonthTotal & { fuel_total?: undefined })): HistoryMonth {
+	const fuel = month.fuel_total ?? (month as MonthTotal).paid_total;
+	return {
+		month: month.month,
+		stop_count: month.stop_count,
+		cost_count: 0,
+		fuel_total: fuel,
+		other_total: '0',
+		total: fuel
+	};
+}
 
 /** A stored stop by its ID, on whichever of the vehicles it is. */
 export async function savedStop(
@@ -163,16 +183,17 @@ export async function stockUp(user: string, vehicles: string[]): Promise<void> {
 		try {
 			const [summary, page, months, stations] = await Promise.all([
 				api.vehicleSummary(vehicle, localDate(new Date())),
-				api.fuelStops(vehicle),
-				api.fuelStopMonths(vehicle),
+				api.history(vehicle, 'fuel'),
+				api.historyMonths(vehicle, 'fuel'),
 				api.stations(vehicle, '', COMPARED)
 			]);
 			if (ticket !== signOuts) return;
 			await saveSummary(user, vehicle, summary);
 			await saveStops(user, vehicle, {
-				stops: page.stops,
+				stops: stopsOf(entriesOf(page)),
 				more: (page.next_cursor ?? null) !== null,
-				months
+				months,
+				has_costs: page.has_costs
 			});
 			await write(user, stationsKey(vehicle), stations);
 		} catch (caught) {

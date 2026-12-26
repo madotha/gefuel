@@ -12,7 +12,7 @@
 | Photo | No | After M1. Added on the vehicle's own page only, next to the icon; lists and the vehicle switcher always show the icon |
 | Purchase date and odometer | No | |
 | Tank was full at purchase | No | Off by default (0.9.0). With the odometer at purchase the stretch up to the first full tank counts for consumption and kilometres |
-| Units and currency | Inherited | Currency from the user's default at creation, else the instance's; editable only while the vehicle has no stops (a deleted stop counts until it is purged after 30 days). Units are km and litres until other units come |
+| Units and currency | Inherited | Currency from the user's default at creation, else the instance's; editable only while the vehicle has no stops and no costs (deleted ones count until they are purged after 30 days). Units are km and litres until other units come |
 
 ## Fuel stop
 
@@ -33,6 +33,30 @@
 | Fuel type, station / location, tags | No | Fuel type only when it differs from the vehicle's, another fuel with an optional name as above. Station as text (up to 100 characters) with optional coordinates: taken over from a station used before, from the map (then with its OpenStreetMap ID), or from the device location; up to 10 tags of up to 30 characters |
 | Note | No | Up to 1000 characters |
 
+## Cost (0.10.0)
+
+Something that was done or paid for the vehicle besides fuel. Built like a fuel stop where it can be: who may change it, repeat with
+the same ID, version, exchange rate, undo and purge.
+
+| Field | Required | Note |
+|---|---|---|
+| Date | Yes | The form asks for the date only; the time stored is the time of entry |
+| Category | Yes | Service, repair, tyres, part, inspection, wash, insurance, tax, finance, membership, toll, parking, fine, other. Fixed; tags cover the rest |
+| Amount | Must be said | 0 or more, or "no amount recorded": the cost then counts nowhere and stands in the history as done |
+| Currency, exchange rate | With an amount | As for a fuel stop; but a rate of the ECB follows the date when that is changed, because an old invoice is often entered under today's date first |
+| Title, vendor | No | Up to 100 characters each; without a title the category's name is shown |
+| Odometer (km) | No | Compared with the fuel stops of other days only (below) |
+| Period the payment covers (from, until) | No | Kept, not used: statistics count a payment on the day it was made |
+| Warranty: until a day, up to an odometer reading | No | The day not before the cost's; the reading above the cost's own. It is where the warranty ends, not a distance |
+| Tags, note | No | As for a fuel stop |
+
+- **Groups** of the statistics: upkeep (service, repair, tyres, part, inspection, wash), fixed (insurance, tax, finance, membership), on
+  the road (toll, parking, fine), other.
+- **Odometer.** When it is typed it must lie between the readings of the nearest fuel stops of earlier and later days. Stops of the
+  same day are not asked, because nobody typed which came first. Fuel stops never look at costs: one that is saved later and contradicts a
+  cost is right, and the cost says that its reading does not fit. No calculation uses the reading of a cost.
+- At most 20 000 costs per vehicle, deleted ones included until they are purged.
+
 ## Stations of a vehicle
 
 - No table of their own: the stations of a vehicle are read from its stops that are not deleted. Stops taken over from the same
@@ -52,6 +76,7 @@
 - A stop with unknown odometer adds its litres to the calculation it lies in, but is not a measuring point.
 - Coupon: amount paid = pump total − litres × coupon per litre, rounded once. Stats use the amount paid; price-per-litre charts can show pump and paid price.
 - Currency: stats are shown in the vehicle's currency, converted with the rate stored on each stop. Daily rates come from a free source such as the ECB, or are typed in.
+- Costs (0.10.0) never change a number about fuel. See [statistics.md](statistics.md), "Costs per year".
 - Odometer order: a reading must lie between those of the nearest earlier and later stops (equal is allowed); otherwise the stop is refused with both neighbours shown.
 - Units: km, litres, currency; default per user, inherited by vehicles at creation, configurable per vehicle.
 - Numbers are stored as numbers and dates as ISO dates; formatted for the user's language only on screen.
@@ -108,6 +133,27 @@
 - The file name is `gefuel-<vehicle name as ASCII>-<YYYY-MM-DD>.csv`: letters and digits only, umlauts as `ae`, `oe`,
   `ue`, `ss`, anything else one hyphen, at most 40 characters, `vehicle` when nothing is left.
 
+### CSV of the costs (0.10.0)
+
+A file of its own, `gefuel-<vehicle name>-costs-<YYYY-MM-DD>.csv`, by the rules of the CSV above; that one does not change. One line per
+cost that is not deleted, oldest first. Columns, in this order:
+
+| Column | Content |
+|---|---|
+| `cost_id` | UUID of the cost |
+| `occurred_at` | The day of the cost with the time of entry |
+| `category` | `service`, `repair`, `tyres`, `part`, `inspection`, `wash`, `insurance`, `tax`, `finance`, `membership`, `toll`, `parking`, `fine`, `other` |
+| `title`, `vendor` | |
+| `currency`, `amount` | Empty when no amount was recorded, and so are the next four but `vehicle_currency` |
+| `fx_rate_to_vehicle_currency`, `fx_source`, `fx_rate_date` | As above |
+| `vehicle_currency`, `amount_in_vehicle_currency` | What statistics use |
+| `odometer_km` | |
+| `period_from`, `period_until` | What the payment covers |
+| `warranty_until`, `warranty_km` | The last day, and the odometer reading up to which the warranty lasts |
+| `tags`, `note` | As above |
+
+The formula protection covers `title`, `vendor`, `tags` and `note`.
+
 ### JSON backup
 
 - Of the signed-in user: `format` (`gefuel-backup`), `format_version` (1), `exported_at`, `app_version`, `units`
@@ -116,9 +162,9 @@
   import which vehicles are the user's own), for a vehicle of someone else `owner.display_name` (what the app shows), the
   plates in order with their notes, and all stops that are not deleted, oldest first, with every stored field including
   the derived ones (amount paid, rate with source and date, amount in the vehicle's currency), so an import can check its
-  own arithmetic.
+  own arithmetic. Since 0.10.0 also `costs`, in the same way (an optional field, so `format_version` stays 1).
 - Left out: password hashes, second factors and recovery codes, sessions, tokens, linked sign-in providers, invitations,
-  the email address, IDs of users, members of vehicles, who wrote a stop, deleted vehicles and stops, settings of the
+  the email address, IDs of users, members of vehicles, who wrote a stop or a cost, deleted vehicles, stops and costs, settings of the
   account and the instance. Of other users nothing but the owner's display name of a shared vehicle.
 - Described by `backend/schema/gefuel-backup.v1.schema.json` (JSON Schema 2020-12). A change that breaks a reader gets a
   new `format_version` and a new schema file; an optional field may be added without. Kinds and fuel types are plain

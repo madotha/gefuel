@@ -29,10 +29,11 @@ use crate::{
 
 /// JSON bodies are small; anything bigger is refused.
 const BODY_LIMIT: usize = 64 * 1024;
-/// The routes with a bigger body, up to 5000 fuel stops, and their limits: IDs, IDs with versions,
+/// The routes with a bigger body, up to 5000 fuel stops or costs, and their limits: IDs, IDs with versions,
 /// and whole stops.
-const BIGGER_BODIES: [(&str, usize); 3] = [
+const BIGGER_BODIES: [(&str, usize); 4] = [
     ("/api/v1/vehicles/{vehicle_id}/export.csv", 256 * 1024),
+    ("/api/v1/vehicles/{vehicle_id}/export-costs.csv", 256 * 1024),
     ("/api/v1/vehicles/{vehicle_id}/fuel-stops/gaps", 384 * 1024),
     ("/api/v1/imports", 4 * 1024 * 1024),
 ];

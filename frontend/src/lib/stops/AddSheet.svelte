@@ -1,32 +1,37 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { reloadStops } from '#lib/history/remove.ts';
-	import type { FuelStop, Me, Vehicle } from '#lib/api/client.ts';
+	import { reloadEntries } from '#lib/history/remove.ts';
+	import type { Cost, FuelStop, Me, Vehicle } from '#lib/api/client.ts';
+	import AddCost from '#lib/costs/AddCost.svelte';
+	import { costSavedText } from '#lib/costs/answers.ts';
+	import { costsOffered } from '#lib/costs/offered.ts';
 	import { hold } from '#lib/leave.ts';
 	import type { OutboxEntry } from '#lib/offline/store.ts';
 	import { keptText } from '#lib/offline/texts.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { toast, type ToastMessage } from '#lib/toast.svelte.ts';
-	import { Button, desktop, Notice, Sheet } from '#lib/ui/index.ts';
+	import { Button, desktop, Notice, SegmentedControl, Sheet } from '#lib/ui/index.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
-	import { activeVehicle, fuelName } from '#lib/vehicles/vehicles.ts';
-	import { addOpener, closeAdd, isAdding } from './adding.svelte.ts';
+	import { activeVehicle, canLog, fuelName } from '#lib/vehicles/vehicles.ts';
+	import { adding, addOpener, closeAdd, isAdding, type AddKind } from './adding.svelte.ts';
 	import AddStop from './AddStop.svelte';
 	import { savedText } from './answers.ts';
 
 	/**
-	 * The new stop, in a sheet over the page it was opened from: at the right edge on the desktop, from the bottom on the phone,
+	 * The new stop, or with the switch above the form another cost, in a sheet over the page it was opened from: at the right edge on the desktop, from the bottom on the phone,
 	 * almost to the top edge.
 	 */
 	interface Props {
 		me: Me;
 		vehicles: Vehicle[] | null;
+		offline: boolean;
 	}
 
-	let { me, vehicles }: Props = $props();
+	let { me, vehicles, offline }: Props = $props();
 
 	const open = $derived(isAdding());
 	const vehicle = $derived(activeVehicle(vehicles, me.default_vehicle_id));
@@ -38,7 +43,33 @@
 	});
 	const shown = $derived(vehicle ?? last);
 
-	let form = $state<AddStop>();
+	/** The switch is there; without it the sheet is the form for a stop. */
+	const choice = $derived(costsOffered(me) && shown !== null && canLog(shown));
+	const kind = $derived(choice ? adding.kind : 'fuel');
+
+	let form = $state<AddStop | AddCost>();
+
+	/** What is typed stays as the draft of its form, and is there again with a tap back. */
+	let switching = false;
+	function choose(next: AddKind) {
+		if (!choice || next === adding.kind) return;
+		// This device stores no draft: then the question comes first.
+		if (form && !form.safe()) {
+			form.cancel();
+			return;
+		}
+		switching = true;
+		adding.kind = next;
+		void tick().then(() => (switching = false));
+	}
+	$effect(() => {
+		adding.choose = choose;
+		return () => (adding.choose = null);
+	});
+	function left() {
+		if (!switching)
+			toast.show({ text: kind === 'cost' ? m.cost_left_draft() : m.stop_left_draft() });
+	}
 	let content = $state<HTMLElement>();
 
 	$effect(() => {
@@ -55,10 +86,10 @@
 	});
 
 	/** On the desktop whoever saves stays on the page behind; on the phone the dashboard shows the new stop, at its top. */
-	async function done(message: ToastMessage) {
+	async function done(message: ToastMessage, stays = desktop.current) {
 		await closeAdd();
 		toast.show(message);
-		if (desktop.current) await reloadStops();
+		if (stays) await reloadEntries();
 		else {
 			const there = location.pathname === resolve('/');
 			await goto(resolve('/'), { replaceState: there, invalidateAll: true });
@@ -67,6 +98,8 @@
 
 	const saved = (stop: FuelStop | null) =>
 		done({ text: stop ? savedText(stop) : m.sync_done_one() });
+	// The dashboard says nothing about a cost: the phone stays where it was, too.
+	const costSaved = (cost: Cost) => done({ text: costSavedText(cost) }, true);
 	const kept = (entry: OutboxEntry) => done({ text: keptText(entry), ms: 10_000 });
 </script>
 
@@ -80,7 +113,7 @@
 	beside
 	over
 	tall
-	title={m.add_sheet_title()}
+	title={kind === 'cost' ? m.cost_add_title() : m.add_sheet_title()}
 	note={shown && desktop.current
 		? `${shown.name} · ${fuelName(shown.fuel_type, shown.fuel_type_other)}`
 		: undefined}
@@ -91,7 +124,31 @@
 	returnFocus={addOpener()}
 >
 	<div class="content" bind:this={content}>
-		{#if shown}
+		{#if choice}
+			<div class="kind">
+				<SegmentedControl
+					label={m.add_kind()}
+					quiet
+					options={[
+						{ value: 'fuel', label: m.add_kind_fuel() },
+						{ value: 'cost', label: m.nav_costs() }
+					]}
+					bind:value={() => kind, (next) => choose(next as AddKind)}
+				/>
+			</div>
+		{/if}
+		{#if shown && kind === 'cost'}
+			<AddCost
+				bind:this={form}
+				userId={me.id}
+				vehicle={shown}
+				gone={vehicle === null}
+				{offline}
+				onsaved={costSaved}
+				oncancel={() => void closeAdd()}
+				onleft={left}
+			/>
+		{:else if shown}
 			<AddStop
 				bind:this={form}
 				userId={me.id}
@@ -100,7 +157,7 @@
 				onsaved={saved}
 				onkept={kept}
 				oncancel={() => void closeAdd()}
-				onleft={() => toast.show({ text: m.stop_left_draft() })}
+				onleft={left}
 			/>
 		{:else if vehicles === null}
 			<Notice>{m.vehicles_load_failed()}</Notice>
@@ -119,5 +176,10 @@
 	/* No box of its own: the form fills the sheet. */
 	.content {
 		display: contents;
+	}
+	/* Close to the form it belongs to. */
+	.kind {
+		flex: none;
+		margin-bottom: calc(-1 * var(--space-3));
 	}
 </style>

@@ -66,6 +66,12 @@ pub struct MeResponse {
     /// Whether the page with links to fuel price services is on (an admin's
     /// setting): the app shows neither entry when it is off.
     pub fuel_price_links: bool,
+    /// Whether costs other than fuel can be logged (an admin's setting). Off: the app does not offer
+    /// them; costs that are there stay.
+    pub costs_enabled: bool,
+    /// The user logs fuel only: the app does not offer costs to them. The API answers the same
+    /// either way.
+    pub costs_hidden: bool,
     /// The vehicle the app opens with: any vehicle the user can see (owned or
     /// shared). `None`: no vehicle, or several and none chosen. Kept by the
     /// server: when the default vehicle is deleted, left or no longer shared with
@@ -119,6 +125,8 @@ impl MeResponse {
             share_from_list: profile.share_from_list,
             share_by_link: profile.share_by_link,
             fuel_price_links: profile.fuel_price_links,
+            costs_enabled: profile.costs_enabled,
+            costs_hidden: profile.costs_hidden,
             default_vehicle_id: profile.default_vehicle_id,
             default_currency: profile.default_currency,
             instance_currency: profile.instance_currency,
@@ -196,6 +204,9 @@ pub struct UpdateProfile {
     /// Where fields of the forms stand from now on; what is not named stays.
     #[serde(default)]
     pub form_fields: Option<ChangeFormFields>,
+    /// `true`: the app does not offer costs to this user; `false`: it does.
+    #[serde(default)]
+    pub costs_hidden: Option<bool>,
 }
 
 /// The release in `news_seen`: not newer than this server, or a list the user has never
@@ -213,7 +224,8 @@ const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
 
 /// Changes the signed-in user's display name (the username stays), default
 /// vehicle, default currency, theme, the list of changes they have seen, the closed hint to
-/// install the app and where the fields of the forms stand; fields left out stay. Needs no step-up:
+/// install the app, where the fields of the forms stand and whether costs are offered; fields left out
+/// stay. Needs no step-up:
 /// it only changes how the name is shown and how the app looks and what it opens
 /// with. Not audited: it is a display preference.
 #[utoipa::path(
@@ -301,6 +313,9 @@ pub async fn update(
     }
     if body.install_hint_closed == Some(true) {
         db::users::close_install_hint(&mut *tx, user.id()).await?;
+    }
+    if let Some(hidden) = body.costs_hidden {
+        db::users::set_costs_hidden(&mut *tx, user.id(), hidden).await?;
     }
     if let Some(change) = body.form_fields {
         let stored = db::users::lock_form_fields(&mut *tx, user.id())

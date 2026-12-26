@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { fitsDecimals } from '#lib/number.ts';
+
 	interface Props {
 		/** Visible label; every input has one. */
 		label: string;
@@ -17,6 +19,8 @@
 		enterkeyhint?: 'next' | 'done' | 'go' | 'send';
 		/** Decimals that can be typed; more are refused at the key. */
 		decimals?: number;
+		/** Thousands are likely ("1.200,50"): three digits after a separator can be typed, and saving checks what they mean. */
+		grouped?: boolean;
 	}
 
 	let {
@@ -29,7 +33,8 @@
 		error,
 		name,
 		enterkeyhint = 'next',
-		decimals
+		decimals,
+		grouped = false
 	}: Props = $props();
 
 	const id = $props.id();
@@ -44,8 +49,10 @@
 		const start = input.selectionStart ?? input.value.length;
 		const end = input.selectionEnd ?? start;
 		const next = input.value.slice(0, start) + data + input.value.slice(end);
-		const fraction = /[.,](\d*)$/.exec(next)?.[1] ?? '';
-		if (/[^\d.,'’\s]/.test(data) || (decimals !== undefined && fraction.length > decimals)) {
+		if (
+			/[^\d.,'’\s]/.test(data) ||
+			(decimals !== undefined && !fitsDecimals(next, decimals, grouped))
+		) {
 			event.preventDefault();
 		}
 	}

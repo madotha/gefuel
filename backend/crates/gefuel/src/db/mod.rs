@@ -112,6 +112,7 @@ pub fn error_for_log(error: &sqlx::Error) -> String {
 }
 
 pub mod audit;
+pub mod costs;
 pub mod exchange_rates;
 pub mod export;
 pub mod fuel_stops;

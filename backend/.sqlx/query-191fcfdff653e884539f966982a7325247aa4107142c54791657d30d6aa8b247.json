@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE costs SET deleted_at = now(), updated_by = $3, version = version + 1\n         WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "191fcfdff653e884539f966982a7325247aa4107142c54791657d30d6aa8b247"
+}

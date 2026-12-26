@@ -24,11 +24,13 @@ use crate::{
 
 mod admin;
 mod auth_routes;
+mod costs;
 mod exchange_rates;
 mod export;
 pub mod extract;
 mod fuel_stops;
 mod health;
+mod history;
 pub mod imports;
 mod instance;
 mod invitations;
@@ -62,9 +64,10 @@ mod vehicles;
         (name = "invitations", description = "Invitation links: to the instance (a new person creates an account) or to a vehicle"),
         (name = "vehicles", description = "The user's vehicles (owned or shared) and their plates; access per vehicle role"),
         (name = "fuel-stops", description = "The fuel stops of a vehicle, with the consumption each full stop closes"),
+        (name = "costs", description = "What a vehicle cost besides fuel, the history of fuel stops and costs together, and all costs per year"),
         (name = "imports", description = "Many fuel stops at once from a spreadsheet the browser has read: check, store all or nothing, undo"),
         (name = "map", description = "The map's picture, and the fuel stations and places of OpenStreetMap ((c) OpenStreetMap contributors, ODbL)"),
-        (name = "export", description = "Downloads: the CSV of one vehicle and the JSON backup of the signed-in user (no-store, as attachments)"),
+        (name = "export", description = "Downloads: the CSV files of one vehicle and the JSON backup of the signed-in user (no-store, as attachments)"),
         (name = "admin", description = "Instance administration (instance admins only)"),
     )
 )]
@@ -137,6 +140,13 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(fuel_stops::restore))
         .routes(routes!(fuel_stops::batch))
         .routes(routes!(fuel_stops::gaps))
+        .routes(routes!(costs::create))
+        .routes(routes!(costs::show, costs::update, costs::remove))
+        .routes(routes!(costs::restore))
+        .routes(routes!(costs::batch))
+        .routes(routes!(costs::years))
+        .routes(routes!(history::list))
+        .routes(routes!(history::months))
         // The body names the vehicles: the handlers ask for the role for each of them.
         .routes(routes!(imports::create, imports::list))
         .routes(routes!(imports::show))
@@ -151,6 +161,7 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(summary::summary))
         .routes(routes!(summary::years))
         .routes(routes!(export::vehicle_csv, export::selection_csv))
+        .routes(routes!(export::costs_csv, export::selected_costs_csv))
         .routes(routes!(export::backup))
 }
 

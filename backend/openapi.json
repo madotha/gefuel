@@ -2216,7 +2216,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app and where the fields of the forms stand; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
+        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app, where the fields of the forms stand and whether costs are offered; fields left out\nstay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -2277,7 +2277,7 @@
         "tags": [
           "export"
         ],
-        "summary": "The backup of everything the signed-in user has in Gefuel, as JSON: the\nvehicles they own and those shared with them (with their role), plates and all\nstops that are not deleted. No password, second factor, session, token, sign-in\nprovider or invitation; of other people only the owner's display name on a\nshared vehicle. Described by `backup.schema.json` (`format_version` 1).",
+        "summary": "The backup of everything the signed-in user has in Gefuel, as JSON: the\nvehicles they own and those shared with them (with their role), plates and all\nstops and costs that are not deleted. No password, second factor, session, token, sign-in\nprovider or invitation; of other people only the owner's display name on a\nshared vehicle. Described by `backup.schema.json` (`format_version` 1).",
         "operationId": "backup",
         "responses": {
           "200": {
@@ -3326,7 +3326,7 @@
             }
           },
           "409": {
-            "description": "`version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `currency_locked`: the vehicle has fuel stops",
+            "description": "`version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `currency_locked`: the vehicle has fuel stops or costs",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3391,6 +3391,710 @@
           },
           "404": {
             "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/costs": {
+      "post": {
+        "tags": [
+          "costs"
+        ],
+        "summary": "Logs a cost (members and the owner).",
+        "description": "With a client-made `id` the request can be repeated safely: the same request again answers 200\nwith the cost as it is now and changes nothing. The same ID otherwise answers 409:\n`cost_exists` (the user's own cost of this vehicle, sent with other values: read it and edit it),\n`cost_deleted` (the user's own cost of this vehicle, deleted since), `id_taken` (any other cost;\nnothing about it is told: use a new ID).",
+        "operationId": "create_cost",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCost"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A repeat: the cost exists already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members add no costs; `costs_off`: an admin has switched costs off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `body`: `invalid` (also an unknown category)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/costs/batch": {
+      "post": {
+        "tags": [
+          "costs"
+        ],
+        "summary": "Deletes or restores up to 200 costs (members and the owner).",
+        "description": "The same shape as the batch of fuel stops: every cost has its own result, one that is skipped\ndoes not hold up the others, all in one transaction, and a repeat is harmless.",
+        "operationId": "change_costs",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCosts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One result per cost, in the order of the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostBatchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members change no costs",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`costs`: `required`, `too_many`, `duplicate`; `body`: `invalid` (also an unknown action)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/costs/years": {
+      "get": {
+        "tags": [
+          "costs"
+        ],
+        "summary": "Everything paid for the vehicle per year: fuel apart from the rest, by group and category, per\nmonth and per km. The numbers about fuel are those of `/years`.",
+        "operationId": "list_cost_years",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The years",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostYearsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}": {
+      "get": {
+        "tags": [
+          "costs"
+        ],
+        "operationId": "show_cost",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cost_id",
+            "in": "path",
+            "description": "The cost",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cost",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such cost on this vehicle, or deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "costs"
+        ],
+        "summary": "Replaces the cost's fields (members and the owner, also costs others logged). The `version` must\nbe the current one, else `409 version_conflict` with the current cost in `current`. The exchange\nrate stays as it is, unless another one is typed, `refresh_fx_rate` is set or the currency\nchanges. A rate of the ECB belongs to its date: when that changes, the cost gets the rate of the\nnew one (a fuel stop keeps its rate). The odometer is compared with the fuel stops only when it or\nthe time changes.",
+        "operationId": "update_cost",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cost_id",
+            "in": "path",
+            "description": "The cost",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCost"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The cost as it is now (new `version` if anything changed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members edit no costs",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such cost on this vehicle, or deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict`: changed in the meantime (`current` holds the cost as it is now); `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As at creation; `refresh_fx_rate`: `not_allowed` (together with `fx_rate`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "costs"
+        ],
+        "summary": "Deletes the cost (members and the owner, also costs others logged). It can be restored until it\nis purged after 30 days.",
+        "operationId": "remove_cost",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cost_id",
+            "in": "path",
+            "description": "The cost",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members delete no costs",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such cost on this vehicle, or deleted already",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}/restore": {
+      "post": {
+        "tags": [
+          "costs"
+        ],
+        "summary": "Brings a deleted cost back (undo; members and the owner). A cost that is not deleted is answered\nas it is, so a repeat is safe. Never refused because of fuel stops saved since: `odometer_fits`\ntells.",
+        "operationId": "restore_cost",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cost_id",
+            "in": "path",
+            "description": "The cost",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cost, not deleted any more",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members restore no costs",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such cost on this vehicle, or purged",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/export-costs.csv": {
+      "get": {
+        "tags": [
+          "export"
+        ],
+        "summary": "The costs of one vehicle as CSV, with the rules of the CSV of its stops: one line per cost that is\nnot deleted, oldest first.",
+        "operationId": "export_costs",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The CSV file (attachment, `no-store`); the columns are listed in the data model",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: other exports are running",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "export"
+        ],
+        "summary": "The CSV of some costs of one vehicle: the same file as `GET`, with only these. A cost that is\ndeleted by now (or was never on this vehicle) is left out; the header `X-Exported-Costs` tells\nhow many the file holds.",
+        "operationId": "export_selected_costs",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostExportSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The CSV file (attachment, `no-store`)",
+            "headers": {
+              "X-Exported-Costs": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "How many costs the file holds"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: more than 256 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`ids`: `required`, `too_many`; `body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: other exports are running",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4402,6 +5106,228 @@
           },
           "409": {
             "description": "`odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; the stop stays deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/history": {
+      "get": {
+        "tags": [
+          "costs"
+        ],
+        "summary": "The vehicle's fuel stops and costs in one list, newest first (by `occurred_at`; at the same\ninstant the cost comes first). `kind`, `year` and `q` choose the entries; the consumption of a\nstop is always calculated from all stops of the vehicle.",
+        "operationId": "list_history",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Default `all`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Which entries the history shows.",
+              "enum": [
+                "all",
+                "fuel",
+                "costs"
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Cursor: the `next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Entries per page, 1 to 200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "Only the entries of this year (dates as entered).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1886
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only fuel stops with this text in the station name, the note or a tag, and costs with it in\nthe title, the vendor, the note or a tag. Compared as in the list of fuel stops. Up to 100\ncharacters; empty: every entry.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`before`: `invalid` (also for an unknown parameter); `kind`: `invalid`; `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/history/months": {
+      "get": {
+        "tags": [
+          "costs"
+        ],
+        "summary": "Counts and sums of every month with an entry, newest first, fuel apart from the costs. With\n`kind`, `year` and `q` only the entries that the history then shows count, so a month never says\nmore than the rows below it.",
+        "operationId": "list_history_months",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "As for the history.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Which entries the history shows.",
+              "enum": [
+                "all",
+                "fuel",
+                "costs"
+              ]
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "As for the history.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1886
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "As for the history.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The months",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryMonth"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`kind`: `invalid`; `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6183,6 +7109,28 @@
           "set_station"
         ]
       },
+      "BatchCosts": {
+        "type": "object",
+        "required": [
+          "action",
+          "costs"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/CostBatchAction"
+          },
+          "costs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StopVersion"
+            },
+            "description": "1 to 200 costs, each once. For `restore` the versions that the deletion answered.",
+            "maxItems": 200,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "BatchFuelStops": {
         "type": "object",
         "required": [
@@ -6331,6 +7279,28 @@
           }
         }
       },
+      "CategoryResponse": {
+        "type": "object",
+        "description": "Costs of one category in a year.",
+        "required": [
+          "category",
+          "cost_count",
+          "total"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/CostCategory"
+          },
+          "cost_count": {
+            "type": "integer",
+            "description": "Those without an amount included.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
       "ChangeFormFields": {
         "type": "object",
         "description": "A change of the choice: only what is sent changes.",
@@ -6403,6 +7373,397 @@
           "known"
         ]
       },
+      "CostBatchAction": {
+        "type": "string",
+        "description": "What a batch does with its costs.",
+        "enum": [
+          "delete",
+          "restore"
+        ]
+      },
+      "CostBatchResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostBatchResult"
+            },
+            "description": "One per cost, in the order of the request."
+          }
+        }
+      },
+      "CostBatchResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "outcome"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for `skipped`: `changed` or `gone` (deleted or purged; for `restore`: purged, or deleted\nagain since)."
+          },
+          "current": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CostResponse",
+                "description": "Only for `changed`: the cost as it is now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/BatchOutcome",
+            "description": "`done` or `skipped`; no rule refuses a single cost."
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only for `done`: the version now (for a deleted cost the one to restore it with)."
+          }
+        }
+      },
+      "CostCategory": {
+        "type": "string",
+        "description": "What a cost was for.",
+        "enum": [
+          "service",
+          "repair",
+          "tyres",
+          "part",
+          "inspection",
+          "wash",
+          "insurance",
+          "tax",
+          "finance",
+          "membership",
+          "toll",
+          "parking",
+          "fine",
+          "other"
+        ]
+      },
+      "CostExportSelection": {
+        "type": "object",
+        "description": "The costs to export.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 5000 costs of the vehicle; an ID sent twice counts once.",
+            "maxItems": 5000,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "CostGroup": {
+        "type": "string",
+        "description": "The parts of a year besides fuel.",
+        "enum": [
+          "upkeep",
+          "fixed",
+          "on_the_road",
+          "other"
+        ]
+      },
+      "CostPeriodResponse": {
+        "type": "object",
+        "description": "Counts and sums of a month or a year, both by the same rule. Money in the vehicle's currency.",
+        "required": [
+          "total",
+          "fuel_total",
+          "other_total",
+          "stop_count",
+          "volume_l",
+          "cost_count",
+          "groups"
+        ],
+        "properties": {
+          "cost_count": {
+            "type": "integer",
+            "description": "Costs besides fuel, those without an amount included.",
+            "minimum": 0
+          },
+          "fuel_total": {
+            "type": "string",
+            "description": "Paid for fuel."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupResponse"
+            },
+            "description": "Only groups with a cost: upkeep, fixed, on the road, other."
+          },
+          "other_total": {
+            "type": "string",
+            "description": "The costs besides fuel."
+          },
+          "stop_count": {
+            "type": "integer",
+            "description": "Fuel stops.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "string",
+            "description": "`fuel_total` and `other_total` together."
+          },
+          "volume_l": {
+            "type": "string",
+            "description": "Litres of all stops."
+          }
+        }
+      },
+      "CostResponse": {
+        "type": "object",
+        "description": "A cost. Decimals are strings: money with its currency's decimals, everything else without\ntrailing zeros.",
+        "required": [
+          "id",
+          "occurred_at",
+          "local_date",
+          "category",
+          "tags",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In `currency`. `null`: done, no amount recorded; then the next five are `null` too."
+          },
+          "amount_vehicle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The amount in the vehicle's currency; the sums use it."
+          },
+          "category": {
+            "$ref": "#/components/schemas/CostCategory"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 4217 code of the cost."
+          },
+          "fx_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Units of the vehicle's currency for 1 unit of `currency`, fixed when the cost was saved."
+          },
+          "fx_rate_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Publication date of the rate; only for `ecb`."
+          },
+          "fx_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FxSourceKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "local_date": {
+            "type": "string",
+            "format": "date",
+            "description": "The date as entered, `YYYY-MM-DD`; years and months use it."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With the offset it was entered in."
+          },
+          "odometer_fits": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`false`: a fuel stop saved since contradicts the odometer. `null` without one."
+          },
+          "odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "period_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "What the payment covers; the sums count it on `local_date`."
+          },
+          "period_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "vendor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Workshop, shop, insurer ..."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send it back with an edit."
+          },
+          "warranty_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reading of the odometer up to which the warranty lasts."
+          },
+          "warranty_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The last day of the warranty."
+          }
+        }
+      },
+      "CostYearResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CostPeriodResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "year",
+              "months"
+            ],
+            "properties": {
+              "cost_per_km": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`total` by the kilometres of the year (`fuel.driven_km`), 2 decimals; `null` without them or below\n1000 km."
+              },
+              "fuel": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/YearResponse",
+                    "description": "The year as `/years` has it; `null` without a fuel stop."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "months": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/YearMonthResponse"
+                },
+                "description": "January to December, also those without anything."
+              },
+              "year": {
+                "type": "integer",
+                "format": "int32",
+                "example": 2026
+              }
+            }
+          }
+        ],
+        "description": "Everything paid in one calendar year, by the dates as entered."
+      },
+      "CostYearsResponse": {
+        "type": "object",
+        "required": [
+          "currency",
+          "years"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of the vehicle."
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostYearResponse"
+            },
+            "description": "Every year with a fuel stop or a cost, newest first."
+          }
+        }
+      },
       "CountryMap": {
         "type": "object",
         "description": "The map of a country that is there.",
@@ -6439,6 +7800,121 @@
             "minimum": 0
           }
         }
+      },
+      "CreateCost": {
+        "type": "object",
+        "description": "A new cost, as typed. Numbers are decimal strings with a point.",
+        "required": [
+          "occurred_at",
+          "category",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "0 or more, below 1 000 000 000, up to the currency's decimals. `null`: done, no amount\nrecorded (must be said; leaving it out is `required`); then `currency` and `fx_rate`\nare not kept."
+          },
+          "category": {
+            "$ref": "#/components/schemas/CostCategory"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 4217 code in capitals. Left out: the vehicle's currency."
+          },
+          "fx_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Units of the vehicle's currency for 1 unit of `currency`, up to 8 decimals. Ignored when\nboth are the same. Left out: the ECB rate of the date (see `/exchange-rates`), if there is\none."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A `UUIDv7` made by the client, so a repeated request creates the cost once. Left out: made\nby the server."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 1000 characters, line breaks allowed; empty means none."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 with the offset of the place, e.g. `2026-03-08T14:30:00+01:00`: the day of the cost\nwith the time of entry. From 1886 to one day from now."
+          },
+          "odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kilometres, 0 or more, below 10 000 000, up to 1 decimal. Between the readings of the\nnearest fuel stops of earlier and later days."
+          },
+          "period_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the first day the payment covers."
+          },
+          "period_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the last day the payment covers, not before `period_from`."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 10, each up to 30 characters; empty ones and repeated ones (ignoring case) are\ndropped."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 100 characters; empty means none (the app then shows the category)."
+          },
+          "vendor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Workshop, shop, insurer ...: up to 100 characters; empty means none."
+          },
+          "warranty_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reading of the odometer up to which the warranty lasts, not a distance: above `odometer_km`."
+          },
+          "warranty_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the last day of the warranty, not before the cost's."
+          }
+        },
+        "additionalProperties": false
       },
       "CreateFuelStop": {
         "type": "object",
@@ -7177,6 +8653,35 @@
         },
         "additionalProperties": false
       },
+      "GroupResponse": {
+        "type": "object",
+        "description": "Costs of one group in a year.",
+        "required": [
+          "group",
+          "cost_count",
+          "total",
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryResponse"
+            },
+            "description": "Only those with a cost, in the order of the list of categories."
+          },
+          "cost_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "group": {
+            "$ref": "#/components/schemas/CostGroup"
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "required": [
@@ -7186,6 +8691,170 @@
           "status": {
             "type": "string",
             "description": "Always `ok`."
+          }
+        }
+      },
+      "HistoryEntry": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "fuel_stop",
+              "kind"
+            ],
+            "properties": {
+              "fuel_stop": {
+                "$ref": "#/components/schemas/FuelStopResponse"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fuel_stop"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cost",
+              "kind"
+            ],
+            "properties": {
+              "cost": {
+                "$ref": "#/components/schemas/CostResponse"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cost"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One entry of the history: `kind` says which, and the field of that name holds it."
+      },
+      "HistoryMatching": {
+        "type": "object",
+        "description": "Everything that matches `kind`, `year` and `q`, on all pages together. Money in the vehicle's\ncurrency.",
+        "required": [
+          "stop_count",
+          "cost_count",
+          "volume_l",
+          "fuel_total",
+          "other_total",
+          "total",
+          "currency"
+        ],
+        "properties": {
+          "cost_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of the vehicle."
+          },
+          "fuel_total": {
+            "type": "string",
+            "description": "Paid for fuel."
+          },
+          "other_total": {
+            "type": "string",
+            "description": "The costs besides fuel."
+          },
+          "stop_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "string",
+            "description": "Both together."
+          },
+          "volume_l": {
+            "type": "string",
+            "description": "Litres."
+          }
+        }
+      },
+      "HistoryMonth": {
+        "type": "object",
+        "description": "The entries of one calendar month (dates as entered). Money in the vehicle's currency.",
+        "required": [
+          "month",
+          "stop_count",
+          "cost_count",
+          "fuel_total",
+          "other_total",
+          "total"
+        ],
+        "properties": {
+          "cost_count": {
+            "type": "integer",
+            "description": "Costs, those without an amount included.",
+            "minimum": 0
+          },
+          "fuel_total": {
+            "type": "string",
+            "description": "Paid for fuel."
+          },
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`.",
+            "example": "2026-12"
+          },
+          "other_total": {
+            "type": "string",
+            "description": "The costs besides fuel."
+          },
+          "stop_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "string",
+            "description": "Both together."
+          }
+        }
+      },
+      "HistoryPage": {
+        "type": "object",
+        "required": [
+          "entries",
+          "matching",
+          "years",
+          "has_costs"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "description": "Newest first."
+          },
+          "has_costs": {
+            "type": "boolean",
+            "description": "The vehicle has a cost, whatever the request asks for: without one there is nothing to\nchoose between."
+          },
+          "matching": {
+            "$ref": "#/components/schemas/HistoryMatching"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `before` for the next page (with the same `kind`, `year` and `q`); `null` on the last\npage."
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Every year in which the vehicle has entries of this `kind`, newest first, whatever `year` and\n`q` say (dates as entered)."
           }
         }
       },
@@ -7604,10 +9273,15 @@
           "share_from_list",
           "share_by_link",
           "fuel_price_links",
+          "costs_enabled",
           "map_picture",
           "map_picture_fixed"
         ],
         "properties": {
+          "costs_enabled": {
+            "type": "boolean",
+            "description": "Costs other than fuel can be logged. Off: the app does not offer them and the API takes no\nnew ones; those that are there stay, count and can be changed."
+          },
           "default_currency": {
             "type": "string",
             "description": "ISO 4217 code, proposed for new vehicles."
@@ -8202,6 +9876,8 @@
           "share_from_list",
           "share_by_link",
           "fuel_price_links",
+          "costs_enabled",
+          "costs_hidden",
           "instance_currency",
           "news_releases",
           "created_at",
@@ -8221,6 +9897,14 @@
           "color_mode": {
             "type": "string",
             "description": "The theme: `system`, `light` or `dark`."
+          },
+          "costs_enabled": {
+            "type": "boolean",
+            "description": "Whether costs other than fuel can be logged (an admin's setting). Off: the app does not offer\nthem; costs that are there stay."
+          },
+          "costs_hidden": {
+            "type": "boolean",
+            "description": "The user logs fuel only: the app does not offer costs to them. The API answers the same\neither way."
           },
           "created_at": {
             "type": "string",
@@ -9237,6 +10921,111 @@
         },
         "additionalProperties": false
       },
+      "UpdateCost": {
+        "type": "object",
+        "description": "All fields of a cost, and the version they replace. Same rules as at creation; an optional field\nleft out is emptied, except `fx_rate`.",
+        "required": [
+          "version",
+          "occurred_at",
+          "category",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "$ref": "#/components/schemas/CostCategory"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fx_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out while `currency` stays the same: the cost keeps its rate and where it came from, one of\nthe ECB only while the date stays too."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "period_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "period_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "refresh_fx_rate": {
+            "type": "boolean",
+            "description": "Gives up the stored rate, also a typed one, for the ECB rate of the date. Not together with\n`fx_rate`. Left out: `false`."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` of the cost as read."
+          },
+          "warranty_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "warranty_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateFuelStop": {
         "type": "object",
         "description": "All editable fields of a fuel stop, and the version they replace. Same\nrules as at creation; an optional field left out is emptied, except\n`fx_rate`, `trip_a_km` and `trip_b_km`.",
@@ -9399,6 +11188,13 @@
           "default_currency"
         ],
         "properties": {
+          "costs_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Costs other than fuel can be logged. Left out: stays. No step-up: nothing is deleted or\nhidden."
+          },
           "default_currency": {
             "type": "string",
             "description": "ISO 4217 code in capitals, e.g. `CHF`."
@@ -9513,6 +11309,13 @@
             ],
             "description": "The theme: `system` (follow the device), `light` or `dark`."
           },
+          "costs_hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true`: the app does not offer costs to this user; `false`: it does."
+          },
           "default_currency": {
             "type": [
               "string",
@@ -9575,7 +11378,7 @@
         "properties": {
           "currency": {
             "type": "string",
-            "description": "A different currency only while the vehicle has no fuel stops (else `409\ncurrency_locked`)."
+            "description": "A different currency only while the vehicle has no fuel stops and no costs (else `409\ncurrency_locked`)."
           },
           "fuel_type": {
             "$ref": "#/components/schemas/FuelType"
@@ -9844,6 +11647,27 @@
           "other"
         ]
       },
+      "YearMonthResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CostPeriodResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "month"
+            ],
+            "properties": {
+              "month": {
+                "type": "string",
+                "description": "`YYYY-MM`.",
+                "example": "2026-12"
+              }
+            }
+          }
+        ],
+        "description": "One month of a year."
+      },
       "YearResponse": {
         "type": "object",
         "description": "One calendar year of a vehicle, by the dates as entered.",
@@ -9942,6 +11766,10 @@
       "description": "The fuel stops of a vehicle, with the consumption each full stop closes"
     },
     {
+      "name": "costs",
+      "description": "What a vehicle cost besides fuel, the history of fuel stops and costs together, and all costs per year"
+    },
+    {
       "name": "imports",
       "description": "Many fuel stops at once from a spreadsheet the browser has read: check, store all or nothing, undo"
     },
@@ -9951,7 +11779,7 @@
     },
     {
       "name": "export",
-      "description": "Downloads: the CSV of one vehicle and the JSON backup of the signed-in user (no-store, as attachments)"
+      "description": "Downloads: the CSV files of one vehicle and the JSON backup of the signed-in user (no-store, as attachments)"
     },
     {
       "name": "admin",

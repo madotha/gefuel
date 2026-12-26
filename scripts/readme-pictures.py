@@ -202,7 +202,7 @@ def main() -> None:
                 browser.go(address + "/history")
                 browser.wait("document.querySelectorAll('main li').length > 5")
                 browser.picture(f"history-{theme}")
-                browser.go(address + "/stats")
+                browser.go(address + "/costs")
                 browser.wait("document.querySelector('main').innerText.includes('L/100')")
                 browser.picture(f"statistics-{theme}")
                 browser.look(DESKTOP, theme)

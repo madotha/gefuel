@@ -4,6 +4,7 @@ A short guide to using Gefuel. The names are those of the English app; the langu
 German version will follow.
 
 - [Log a fuel stop](#log-a-fuel-stop)
+- [Log other costs](#log-other-costs)
 - [How the consumption is calculated](#how-the-consumption-is-calculated)
 - [Coupons and other currencies](#coupons-and-other-currencies)
 - [Fuel stations and "Nearby"](#fuel-stations-and-nearby)
@@ -46,6 +47,20 @@ Switch on **Trip A** or **Trip B** there if you write down the trip meter of you
 compares them with the odometer. If kilometres are missing in trip A, it asks whether a fuel stop is missing, and one tap notes that.
 Without a connection nothing is compared.
 
+## Log other costs
+
+Service, insurance, tyres, a toll: tap the round button, then **"Costs"** above the form (on the computer also the button "Costs" in the
+sidebar). Enter the **amount**, tap **what it was**, save. Title, date and odometer are there if you want them. "More details" holds the provider,
+another currency, the period you paid for, tags and a note, and for a part or tyres the warranty.
+
+- "Warranty until odometer reading" is the reading at which the warranty ends, not the distance.
+- Without an amount the entry stands in the history and counts in no total.
+- The rate of the European Central Bank follows the date: if you correct the date later, the rate of the new day is taken. A rate you typed stays.
+- Costs need a connection. Without one, what you typed stays on the device until you save it.
+
+The history then shows both, and above it you choose "All", "Fuel" or "Costs". You only log fuel? Switch off "Log other costs" in the settings (on the
+computer under "Fields for a fuel stop"). What you logged already stays.
+
 ## When a fuel stop was forgotten
 
 Without a trip meter Gefuel compares with what is usual for the vehicle, once it has measured five stretches between two full tanks. It asks
@@ -75,10 +90,14 @@ you never logged. Both are under "More details".
 The average covers the last 12 months. It adds up litres and kilometres of all stretches, so a short stretch does not count as much as a
 long one. Costs count every stop, also those without a consumption.
 
-## Statistics: the numbers per year
+## Costs: the year, the months and all years
 
-The page "Statistics" shows for every year of the vehicle what you paid, the kilometres, litres, consumption, cost per 100 km and the number
-of fuel stops. The current year is marked "so far".
+The page "Costs" (up to 0.9.0 "Statistics") shows what a year cost and of what, and its months as bars: tap one to read it. Another year is chosen beside
+the title. Below stand all years with what you paid, the kilometres, litres, consumption, cost of fuel per 100 km and the number of fuel stops. The
+current year is marked "so far".
+
+- A cost counts on the day you paid it, whatever period it covers.
+- The cost per kilometre is everything paid, fuel included, by the kilometres of the year. It is there from 1,000 km in a year.
 
 - A distance over New Year counts in the year in which it ends. So the first stop in January brings some kilometres of December.
 - The kilometres come from the odometer, also where a fuel stop is missing. The consumption comes only from distances between two full tanks, so
@@ -206,8 +225,8 @@ table.
 
 ## Export
 
-- **One vehicle**: a CSV file for a spreadsheet, on the vehicle's page or at the end of the settings.
-- **Everything**: "All my data" in the settings, a JSON file with your vehicles, those shared with you, and all their stops.
+- **One vehicle**: a CSV file for a spreadsheet with its fuel stops, and one with its other costs, on the vehicle's page or at the end of the settings.
+- **Everything**: "All my data" in the settings, a JSON file with your vehicles, those shared with you, and all their stops and costs.
 
 In the app on the home screen, tap "Save or share" when the file is ready. In the CSV, a text that starts with `=`, `+`, `-` or `@` gets a `'` in
 front, so that a spreadsheet does not run it as a formula. Stops that are not synced yet and deleted ones are not in the files. The CSV

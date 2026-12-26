@@ -217,8 +217,8 @@ describe('several fuel stops', () => {
 			'/api/v1/vehicles/v/fuel-stops?year=2026&q=100%25+%26+mehr&before=c&limit=200'
 		);
 		const empty = { year: null, text: ' ' };
-		expect((await sent([], () => api.fuelStopMonths('v', empty))).path).toBe(
-			'/api/v1/vehicles/v/fuel-stops/months'
+		expect((await sent([], () => api.historyMonths('v', 'fuel', empty))).path).toBe(
+			'/api/v1/vehicles/v/history/months?kind=fuel'
 		);
 	});
 	it('asks, marks or just deletes', async () => {

@@ -1,3 +1,4 @@
+import type { HistoryKind } from '#lib/api/client.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /**
@@ -43,6 +44,27 @@ export const columns: readonly Column[] = [
 	{ key: 'consumption', title: m.detail_consumption, width: 118, perCharacter: 0, end: true },
 	{ key: 'paid', title: m.stop_paid, width: 106, perCharacter: 9.6, end: true }
 ];
+
+/**
+ * The columns of what is shown. With costs in the list the station's column says what an entry was, and the one of the consumption the
+ * kind of a cost; for costs alone nothing stands in litres and price per litre.
+ */
+export function columnsFor(kind: HistoryKind, hasCosts: boolean): readonly Column[] {
+	if (!hasCosts || kind === 'fuel') return columns;
+	const titles: Partial<Record<ColumnKey, () => string>> = {
+		station: m.column_what,
+		consumption: kind === 'costs' ? m.column_kind : m.column_consumption_or_kind
+	};
+	return columns
+		.filter(({ key }) => kind !== 'costs' || (key !== 'litres' && key !== 'price'))
+		.map((column) => ({
+			...column,
+			title: titles[column.key] ?? column.title,
+			// What an entry was says more than its litres: with an icon before it, it needs the room.
+			...(column.key === 'station' ? { width: 150 } : {}),
+			...(column.key === 'litres' ? { leaves: 3 } : {})
+		}));
+}
 
 const PADDING = 20;
 

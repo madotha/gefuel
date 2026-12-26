@@ -3,7 +3,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { ListGroup } from '#lib/ui/index.ts';
 	import { vehicleIcon } from '#lib/vehicles/vehicles.ts';
-	import { BACKUP_PATH, csvPath } from './download.ts';
+	import { BACKUP_PATH, costsCsvPath, csvPath } from './download.ts';
 	import ExportRow from './ExportRow.svelte';
 
 	/** The files a user can take along: in the settings on the phone, a section of "More" on the desktop. The title is theirs. */
@@ -33,6 +33,17 @@
 				hint={m.export_csv_hint()}
 				path={csvPath(vehicle.id)}
 				fallbackName="gefuel-vehicle.csv"
+			/>
+		{/each}
+	</ListGroup>
+	<ListGroup id="export-costs" header={m.export_costs_label()}>
+		{#each vehicles as vehicle (vehicle.id)}
+			<ExportRow
+				icon={page ? vehicleIcon(vehicle.vehicle_kind) : undefined}
+				label={vehicle.name}
+				hint={m.export_costs_hint()}
+				path={costsCsvPath(vehicle.id)}
+				fallbackName="gefuel-costs.csv"
 			/>
 		{/each}
 	</ListGroup>

@@ -5,13 +5,17 @@ import {
 	BATCH_MAX,
 	failureOf,
 	type Failure,
-	type FuelStop,
-	type Matching,
-	type MonthTotal
+	type HistoryKind,
+	type HistoryMatching,
+	type HistoryMonth,
+	type HistoryPage,
+	type StopFilter
 } from '#lib/api/client.ts';
+import { cursorOf, entriesOf, stopsOf, type Entry } from './entry.ts';
 import { isFiltered, NO_FILTER, searchOf, type Filter } from './filter.ts';
+import { savedKind, saveKind } from './kind.ts';
 
-/** Stops of the first page, which stay when the history is opened anew. */
+/** Entries of the first page, which stay when the history is opened anew. */
 const FIRST = 50;
 
 /**
@@ -24,27 +28,40 @@ class History {
 	/** The vehicle the rows belong to. */
 	vehicle = $state<string | null>(null);
 	/** Newest first; null: nothing loaded yet. */
-	stops = $state.raw<FuelStop[] | null>(null);
-	months = $state.raw<MonthTotal[]>([]);
+	entries = $state.raw<Entry[] | null>(null);
+	months = $state.raw<HistoryMonth[]>([]);
 	/** Where the next page starts; null: everything is loaded. */
 	next = $state<string | null>(null);
-	/** Which stops are asked for. */
+	/** Which entries are asked for. */
 	filter = $state.raw<Filter>(NO_FILTER);
-	/** The rows are those of the filter. False: there is no connection to search with, and they are the newest ones. */
+	/** The person's choice between fuel stops and costs; it counts once the vehicle has a cost. */
+	#wish = $state<HistoryKind>(savedKind());
+	hasCosts = $state(false);
+	/** The rows are what was asked for. False: there is no connection to ask, and they are the newest fuel stops. */
 	filtered = $state(true);
 	/** Number, litres and money of everything that matches; null: not known (a copy on this device). */
-	matching = $state.raw<Matching | null>(null);
-	/** Every year with stops, newest first, whatever the filter says. */
+	matching = $state.raw<HistoryMatching | null>(null);
+	/** Every year with entries, newest first, whatever the filter says. */
 	years = $state.raw<number[]>([]);
 	loading = $state(false);
 	failure = $state.raw<Failure | null>(null);
 	#account: string | null = null;
 	/** Counts the loads: an answer that a later load overtook is dropped. */
 	#run = 0;
-	/** So many stops a load brings back, as far as there are any: what was shown when it started. */
+	/** So many entries a load brings back, as far as there are any: what was shown when it started. */
 	#count = 0;
-	/** The filter the rows were loaded with, as in the address. */
+	/** The kind and the filter the rows were loaded with. */
 	#shown = '';
+
+	/** What is shown: everything for a vehicle that has no cost, where there is nothing to choose. */
+	get kind(): HistoryKind {
+		return this.hasCosts ? this.#wish : 'all';
+	}
+
+	/** There can be costs among the rows: the texts then speak of entries, not of fuel stops. */
+	get mixed(): boolean {
+		return this.hasCosts && this.#wish !== 'fuel';
+	}
 
 	/** Shows a vehicle's history: what is there already, and the current state as soon as it arrives. */
 	open(account: string, vehicle: string): Promise<void> {
@@ -63,7 +80,8 @@ class History {
 	clear(): void {
 		this.#run += 1;
 		selection.clear();
-		this.#account = this.vehicle = this.stops = this.next = this.failure = null;
+		this.#account = this.vehicle = this.entries = this.next = this.failure = null;
+		this.hasCosts = false;
 		this.months = [];
 		this.years = [];
 		this.matching = null;
@@ -77,68 +95,92 @@ class History {
 	shorten(): void {
 		// Also for a load that is on its way: it would bring the other pages back.
 		this.#count = 0;
-		if (this.stops === null || this.stops.length <= FIRST) return;
-		this.stops = this.stops.slice(0, FIRST);
-		this.next = this.stops[FIRST - 1].id;
+		if (this.entries === null || this.entries.length <= FIRST) return;
+		this.entries = this.entries.slice(0, FIRST);
+		this.next = cursorOf(this.entries[FIRST - 1]);
 	}
 
-	/** Loads the months and as many stops as are shown again. */
+	/** The months and the first page. A vehicle without costs shows everything, whatever was chosen for another one. */
+	async #start(
+		vehicle: string,
+		kind: HistoryKind,
+		filter: StopFilter,
+		limit?: number
+	): Promise<{ kind: HistoryKind; months: HistoryMonth[]; first: HistoryPage }> {
+		const [months, first] = await Promise.all([
+			api.historyMonths(vehicle, kind, filter),
+			api.history(vehicle, kind, null, filter, limit)
+		]);
+		if (kind === 'costs' && !first.has_costs) return this.#start(vehicle, 'all', filter, limit);
+		return { kind, months, first };
+	}
+
+	/** Loads the months and as many entries as are shown again. */
 	async refresh(): Promise<void> {
 		const vehicle = this.vehicle;
 		if (vehicle === null) return;
 		const run = (this.#run += 1);
 		const { filter } = this;
-		const wanted = searchOf(filter);
+		const wish = this.#wish;
+		const wanted = wish + searchOf(filter);
 		// Another filter starts with one page.
-		this.#count = wanted === this.#shown ? (this.stops?.length ?? 0) : 0;
+		this.#count = wanted === this.#shown ? (this.entries?.length ?? 0) : 0;
 		this.loading = true;
 		this.failure = null;
 		try {
 			const limit = this.#count > FIRST ? BATCH_MAX : undefined;
-			const [months, first] = await Promise.all([
-				api.fuelStopMonths(vehicle, filter),
-				api.fuelStops(vehicle, null, filter, limit)
-			]);
-			const stops = first.stops;
+			const { kind, months, first } = await this.#start(vehicle, wish, filter, limit);
+			const entries = entriesOf(first);
 			let next = first.next_cursor ?? null;
-			while (run === this.#run && next !== null && stops.length < this.#count) {
-				const page = await api.fuelStops(vehicle, next, filter, limit);
-				stops.push(...page.stops);
+			while (run === this.#run && next !== null && entries.length < this.#count) {
+				const page = await api.history(vehicle, kind, next, filter, limit);
+				entries.push(...entriesOf(page));
 				next = page.next_cursor ?? null;
 			}
 			if (run !== this.#run) return;
-			if (this.#count <= FIRST && stops.length > FIRST) {
-				stops.length = FIRST;
-				next = stops[FIRST - 1].id;
+			if (this.#count <= FIRST && entries.length > FIRST) {
+				entries.length = FIRST;
+				next = cursorOf(entries[FIRST - 1]);
 			}
 			this.months = months;
-			this.stops = stops;
+			this.entries = entries;
 			this.next = next;
 			this.matching = first.matching;
 			this.years = first.years;
+			this.hasCosts = first.has_costs;
 			this.filtered = true;
 			this.#shown = wanted;
-			if (this.#account !== null && wanted === '') {
+			const stops = stopsOf(entries).slice(0, FIRST);
+			// Only the fuel stops: what the next one at a pump without reception needs. A page of nothing but costs says nothing.
+			if (
+				this.#account !== null &&
+				kind !== 'costs' &&
+				!isFiltered(filter) &&
+				(stops.length > 0 || next === null)
+			) {
 				void saveStops(this.#account, vehicle, {
-					stops: stops.slice(0, FIRST),
-					more: next !== null || stops.length > FIRST,
-					months
+					stops,
+					more: next !== null || entries.length > FIRST,
+					months,
+					has_costs: first.has_costs
 				});
 			}
 		} catch (caught) {
 			const failure = failureOf(caught);
 			// The rows on the screen belong to another filter: they are no answer to this one.
-			const other = this.stops !== null && wanted !== this.#shown;
-			if (run === this.#run && (this.stops === null || other) && unreachable(failure)) {
+			const other = this.entries !== null && wanted !== this.#shown;
+			if (run === this.#run && (this.entries === null || other) && unreachable(failure)) {
 				// Without a connection: the newest stops of the last time, which cannot be searched here.
 				const saved = this.#account && (await savedStops(this.#account, vehicle));
 				if (run === this.#run && saved) {
-					this.months = saved.months;
-					this.stops = saved.stops;
-					this.next = saved.more ? (saved.stops.at(-1)?.id ?? null) : null;
-					this.years = [...new Set(saved.months.map(({ month }) => Number(month.slice(0, 4))))];
+					const last = saved.stops.at(-1);
+					this.months = saved.months.filter(({ stop_count }) => stop_count > 0);
+					this.entries = saved.stops;
+					this.next = saved.more && last ? cursorOf(last) : null;
+					this.years = [...new Set(this.months.map(({ month }) => Number(month.slice(0, 4))))];
 					this.matching = null;
-					this.filtered = wanted === '';
+					this.hasCosts = saved.has_costs ?? false;
+					this.filtered = !isFiltered(filter) && !this.mixed;
 					this.#shown = wanted;
 				} else if (run === this.#run && other) this.#none();
 			} else if (run === this.#run && other) this.#none();
@@ -149,12 +191,12 @@ class History {
 	}
 
 	#none(): void {
-		this.stops = this.next = this.matching = null;
+		this.entries = this.next = this.matching = null;
 		this.months = [];
 	}
 
 	/**
-	 * The filter to load with. Another one ends the selection: its stops would mostly not be on the screen any more, and
+	 * The filter to load with. Another one ends the selection: its entries would mostly not be on the screen any more, and
 	 * nobody deletes what they cannot see.
 	 */
 	ask(filter: Filter): boolean {
@@ -164,7 +206,16 @@ class History {
 		return true;
 	}
 
-	/** Shows other stops. A search that still runs is overtaken. */
+	/** Fuel stops, costs or both, from now on. */
+	show(kind: HistoryKind): Promise<void> {
+		if (kind === this.#wish) return Promise.resolve();
+		selection.clear();
+		this.#wish = kind;
+		saveKind(kind);
+		return this.refresh();
+	}
+
+	/** Shows other entries. A search that still runs is overtaken. */
 	choose(filter: Filter): Promise<void> {
 		return this.ask(filter) ? this.refresh() : Promise.resolve();
 	}
@@ -176,7 +227,7 @@ class History {
 
 	/** Loads the next page. */
 	async more(): Promise<void> {
-		const { vehicle, next, filter } = this;
+		const { vehicle, next, filter, kind } = this;
 		if (vehicle === null || next === null || this.loading) return;
 		// Below the newest stops of this device come those of the filter, not the next ones: start over.
 		if (!this.filtered) return this.refresh();
@@ -184,9 +235,9 @@ class History {
 		this.loading = true;
 		this.failure = null;
 		try {
-			const page = await api.fuelStops(vehicle, next, filter);
+			const page = await api.history(vehicle, kind, next, filter);
 			if (run !== this.#run) return;
-			this.stops = [...(this.stops ?? []), ...page.stops];
+			this.entries = [...(this.entries ?? []), ...entriesOf(page)];
 			this.next = page.next_cursor ?? null;
 		} catch (caught) {
 			if (run === this.#run) this.failure = failureOf(caught);
@@ -195,19 +246,19 @@ class History {
 		}
 	}
 
-	/** A loaded stop, to show its page at once. */
-	find(account: string | undefined, id: string): { vehicle: string; stop: FuelStop } | null {
-		const stop = this.stops?.find((other) => other.id === id);
-		return stop && this.vehicle !== null && this.#account === account
-			? { vehicle: this.vehicle, stop }
+	/** A loaded entry, to show its page at once. */
+	find(account: string | undefined, id: string): { vehicle: string; entry: Entry } | null {
+		const entry = this.entries?.find((other) => other.id === id);
+		return entry && this.vehicle !== null && this.#account === account
+			? { vehicle: this.vehicle, entry }
 			: null;
 	}
 
-	/** Takes deleted stops out before the list is loaded again. */
+	/** Takes deleted entries out before the list is loaded again. */
 	drop(...ids: string[]): void {
 		const gone = new Set(ids);
 		selection.drop(gone);
-		this.stops = this.stops?.filter((stop) => !gone.has(stop.id)) ?? null;
+		this.entries = this.entries?.filter((entry) => !gone.has(entry.id)) ?? null;
 	}
 }
 

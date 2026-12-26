@@ -136,7 +136,7 @@ test('the sidebar: places, vehicles as the switcher, the button for a stop; the 
 
 	for (const [name, path] of [
 		['Verlauf', '/history'],
-		['Statistik', '/stats'],
+		['Kosten', '/costs'],
 		['Mehr', '/more'],
 		['Übersicht', '/']
 	]) {
@@ -185,7 +185,7 @@ test('the sidebar: places, vehicles as the switcher, the button for a stop; the 
 	await page.keyboard.press('Tab');
 	await expect(place(page, 'Verlauf')).toBeFocused();
 	await expect(tip).toHaveText('Verlauf');
-	for (const path of ['/', '/history', '/stats', '/add', '/vehicles/new', `/vehicles/${made[0]}`]) {
+	for (const path of ['/', '/history', '/costs', '/add', '/vehicles/new', `/vehicles/${made[0]}`]) {
 		await page.goto(path);
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 		await expectNoOverflow(page, `${path} at 1100`);

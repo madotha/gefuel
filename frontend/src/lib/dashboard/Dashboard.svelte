@@ -27,6 +27,7 @@
 		SparklineTile,
 		StatTile
 	} from '#lib/ui/index.ts';
+	import { dashboardParts, isTile, type TilePart } from './parts.ts';
 	import { dashboardView, localDate, placeholderView, type Shown } from './view.ts';
 
 	interface Props {
@@ -100,6 +101,13 @@
 		else void load(vehicle.id);
 	}
 
+	const tiles: Record<TilePart, Snippet> = {
+		consumption,
+		fuel_per_100: fuelPer100,
+		since_last: sinceLast,
+		last_30_days: last30Days
+	};
+
 	const view = $derived(summary && dashboardView(summary));
 	$effect(() => {
 		if (view !== null) onstops?.();
@@ -160,23 +168,9 @@
 			beside={desktop.current && shown.prices ? chart : undefined}
 		/>
 		<div class="tiles">
-			{@render tile('drop', m.home_average(), shown.consumption, m.home_average_spoken())}
-			{@render tile('route', m.home_cost_per_100(), shown.cost, m.home_cost_per_100_spoken())}
-			{@render tile('calendar', m.home_since_last(), {
-				note: desktop.current ? shown.wide.since : undefined,
-				...shown.since
-			})}
-			{@render tile(
-				'chart',
-				m.home_last_30_days(),
-				{
-					note: desktop.current ? shown.wide.recent : undefined,
-					...shown.recent
-				},
-				m.home_last_30_days_spoken()
-			)}
+			{#each dashboardParts.filter(isTile) as part (part)}{@render tiles[part]()}{/each}
 		</div>
-		{#if shown.prices && !desktop.current}
+		{#if dashboardParts.includes('price') && shown.prices && !desktop.current}
 			<SparklineTile
 				icon="tag"
 				label={m.home_pump_price()}
@@ -192,6 +186,30 @@
 {#if desktop.current}
 	<Beside {vehicle} empty={view === null} {prices} />
 {/if}
+
+{#snippet consumption()}
+	{@render tile('drop', m.home_average(), shown.consumption, m.home_average_spoken())}
+{/snippet}
+{#snippet fuelPer100()}
+	{@render tile('route', m.home_fuel_per_100(), shown.cost, m.home_fuel_per_100_spoken())}
+{/snippet}
+{#snippet sinceLast()}
+	{@render tile('calendar', m.home_since_last(), {
+		note: desktop.current ? shown.wide.since : undefined,
+		...shown.since
+	})}
+{/snippet}
+{#snippet last30Days()}
+	{@render tile(
+		'chart',
+		m.home_last_30_days(),
+		{
+			note: desktop.current ? shown.wide.recent : undefined,
+			...shown.recent
+		},
+		m.home_last_30_days_spoken()
+	)}
+{/snippet}
 
 {#snippet chart()}
 	{#if shown.prices}

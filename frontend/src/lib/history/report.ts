@@ -1,13 +1,21 @@
+import { categoryName } from '#lib/costs/categories.ts';
 import { failureMessage } from '#lib/api/messages.ts';
-import type { FuelStop } from '#lib/api/client.ts';
 import { formatNumber, regionLocale } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { neighboursText } from '#lib/stops/answers.ts';
 import type { Report, ReportLine } from '#lib/toast.svelte.ts';
-import { allDone, newestFirst, totalOf, type BatchAction, type Outcome } from './selection.ts';
+import { isCost, nouns, type Entry } from './entry.ts';
+import {
+	allDone,
+	entriesIn,
+	newestFirst,
+	totalOf,
+	type BatchAction,
+	type Outcome
+} from './selection.ts';
 import { formatDay } from './stops.ts';
 
-/** What became of several stops, in words. */
+/** What became of several stops and costs, in words. */
 
 /** Days that are named one by one. */
 const NAMED = 4;
@@ -39,12 +47,14 @@ const texts = {
 	}
 };
 
+const words = (outcome: Outcome) => nouns(entriesIn(outcome).some(isCost));
+
 export const progressText = (action: BatchAction, count: number, total: number): string =>
 	texts[action].progress({ count: String(count), total: String(total) });
 
-/** The day of a stop, with its year unless it is this one. */
+/** The day of an entry, with its year unless it is this one. */
 export const dayText = (
-	{ local_date }: Pick<FuelStop, 'local_date'>,
+	{ local_date }: Pick<Entry, 'local_date'>,
 	thisYear = new Date().getFullYear()
 ): string => {
 	const year = local_date.slice(0, 4);
@@ -52,12 +62,14 @@ export const dayText = (
 };
 
 /** "Sa, 19. Dez., Fr, 4. Dez. und 12 weitere", newest first. */
-export function daysText(stops: readonly FuelStop[]): string {
+export function daysText(stops: readonly Entry[]): string {
 	// One more is named rather than counted.
 	const named = stops.length <= NAMED + 1 ? stops.length : NAMED;
 	const days = newestFirst(stops)
 		.slice(0, named)
-		.map((stop) => dayText(stop));
+		.map((entry) =>
+			isCost(entry) ? `${dayText(entry)} (${categoryName(entry.category)})` : dayText(entry)
+		);
 	const more = stops.length - named;
 	if (more > 0) days.push(m.report_more({ count: String(more) }));
 	return new Intl.ListFormat(regionLocale(), { type: 'conjunction' }).format(days);
@@ -66,7 +78,7 @@ export function daysText(stops: readonly FuelStop[]): string {
 const one = (stops: readonly unknown[]) => stops.length === 1;
 
 function refusedText({ refused, action }: Outcome): string {
-	const lines = refused.slice(0, NAMED).map(({ stop, code, neighbours }) =>
+	const lines = refused.slice(0, NAMED).map(({ entry: stop, code, neighbours }) =>
 		code === 'odometer_out_of_order'
 			? m
 					.report_refused_odometer({
@@ -114,7 +126,7 @@ export interface Ways {
 export function doneText(outcome: Outcome): string {
 	const count = outcome.done.length;
 	const { one: single, all } = texts[outcome.action];
-	return count === 1 ? single() : all({ count: String(count) });
+	return count === 1 ? single(words(outcome)) : all({ count: String(count), ...words(outcome) });
 }
 
 /** One line per outcome with its word, icon, reason and stops; null: all done, which needs no report. */
@@ -128,14 +140,17 @@ export function reportOf(outcome: Outcome, ways: Ways = {}): Report | null {
 		lines.push({
 			icon: 'check',
 			title: text.line(count(done)),
-			text: daysText(done.map(({ stop }) => stop)),
+			text: daysText(done.map(({ entry }) => entry)),
 			action: ways.undo && { icon: 'undo', label: m.action_undo(), run: ways.undo }
 		});
 	if (changed.length > 0)
 		lines.push({
 			icon: 'skip',
 			title: m.report_line_skipped(count(changed)),
-			text: (one(changed) ? m.report_changed_one : m.report_changed)({ days: daysText(changed) }),
+			text: (one(changed) ? m.report_changed_one : m.report_changed)({
+				days: daysText(changed),
+				...nouns(changed.some(isCost))
+			}),
 			action: ways.anyway && {
 				label: (action === 'station' ? m.report_set_anyway : m.report_delete_anyway)(
 					count(changed)
@@ -176,8 +191,12 @@ export function reportOf(outcome: Outcome, ways: Ways = {}): Report | null {
 				? // "None" would be a guess.
 					unknown.length > 0
 					? m.report_no_answer()
-					: text.none()
-				: text.part({ count: String(done.length), total: String(totalOf(outcome)) }),
+					: text.none(words(outcome))
+				: text.part({
+						count: String(done.length),
+						total: String(totalOf(outcome)),
+						...words(outcome)
+					}),
 		lines
 	};
 }

@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { pushState } from '#lib/step.ts';
-	import { redirectFor, type FuelStop, type Me, type Vehicle } from '#lib/api/client.ts';
+	import { redirectFor, type HistoryKind, type Me, type Vehicle } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
@@ -15,6 +15,7 @@
 		InfoCard,
 		MonthHeader,
 		Notice,
+		SegmentedControl,
 		StatusPill,
 		StopRow,
 		TopBar
@@ -23,17 +24,28 @@
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
-	import { fetchExport, csvPath, fetchSelection, SELECTION_MAX } from '#lib/export/download.ts';
+	import {
+		costsCsvPath,
+		csvPath,
+		fetchExport,
+		fetchSelection,
+		SELECTION_MAX
+	} from '#lib/export/download.ts';
 	import { saveFile } from '#lib/export/save.ts';
 	import { leaveThen } from '#lib/leave.ts';
 	import { comeIn, Gaps, goOut } from '#lib/motion/index.ts';
 	import { unreachable } from '#lib/offline/cache.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { batch } from './batch.svelte.ts';
+	import { categoryIcon } from '#lib/costs/categories.ts';
+	import { costTitle } from '#lib/costs/answers.ts';
+	import CsvSheet from './CsvSheet.svelte';
+	import { countOf, fromRef, isCost, nouns, type Entry } from './entry.ts';
 	import { filterOf, NO_FILTER } from './filter.ts';
 	import { stopHistory } from './history.svelte.ts';
 	import HistoryTools from './HistoryTools.svelte';
-	import { chooseFilter, openStop, stopHref } from './open.ts';
+	import { historyKinds } from './kind.ts';
+	import { chooseFilter, entryHref, openEntry } from './open.ts';
 	import { rows } from './rows.svelte.ts';
 	import { dayText } from './report.ts';
 	import RemoveEntry from './RemoveEntry.svelte';
@@ -42,18 +54,11 @@
 	import { loadMatching, selection } from './selection.svelte.ts';
 	import SelectionBar from './SelectionBar.svelte';
 	import SelectionSheets from './SelectionSheets.svelte';
-	import {
-		byMonth,
-		formatDay,
-		formatExact,
-		formatLitres,
-		formatMonth,
-		stopCount
-	} from './stops.ts';
+	import { byMonth, formatDay, formatExact, formatLitres, formatMonth } from './stops.ts';
 	import StopTable from './StopTable.svelte';
 
 	/**
-	 * The history: cards by month on the phone, a table on the desktop. There it stays on the screen while a stop is open
+	 * The history: cards by month on the phone, a table on the desktop. There it stays on the screen while an entry is open
 	 * beside it, so the layout of these pages draws it, not the page.
 	 */
 	interface Props {
@@ -68,9 +73,11 @@
 	const vehicleId = $derived(vehicle?.id);
 	const account = $derived(me.id);
 	// Rows of the vehicle shown before are never under the name of this one.
-	const stops = $derived(stopHistory.vehicle === vehicleId ? rows.stops : null);
-	const months = $derived(byMonth(stops ?? [], stopHistory.months));
-	const openId = $derived(page.params.id ?? null);
+	const entries = $derived(stopHistory.vehicle === vehicleId ? rows.entries : null);
+	const months = $derived(byMonth(entries ?? [], stopHistory.months));
+	const openId = $derived(page.params.id === undefined ? null : fromRef(page.params.id).id);
+	/** The words for what is listed. */
+	const words = $derived(nouns(stopHistory.mixed));
 
 	// On the phone the entries close the gap of one that goes. The table keeps its place.
 	let list = $state<HTMLElement>();
@@ -84,11 +91,17 @@
 		untrack(() => gaps.after(list, 'li'));
 	});
 
+	const kindNames: Record<HistoryKind, () => string> = {
+		all: m.history_kind_all,
+		fuel: m.history_kind_fuel,
+		costs: m.nav_costs
+	};
+
 	let table = $state<StopTable>();
-	/** Where the open stop stands in the list: when it is deleted, the focus goes to the one that takes its place. */
+	/** Where the open entry stands in the list: when it is deleted, the focus goes to the one that takes its place. */
 	let at = 0;
 	$effect(() => {
-		const now = stops?.findIndex((stop) => stop.id === openId) ?? -1;
+		const now = entries?.findIndex((entry) => entry.id === openId) ?? -1;
 		if (now !== -1) at = now;
 	});
 
@@ -108,7 +121,7 @@
 			stopHistory.shorten();
 		// The sheet is closed. Whoever has gone on elsewhere on the page keeps the focus there.
 		if (desktop.current && beside && to.route.id === '/history') {
-			if (lost()) table?.focusRow(from?.params?.id, at);
+			if (lost()) table?.focusRow(fromRef(from?.params?.id ?? '').id, at);
 		}
 	});
 
@@ -139,16 +152,19 @@
 		return () => observer.disconnect();
 	}
 
-	/** How many stops match, and what they add up to. */
+	/** How many entries match, and what they add up to. */
 	const found = $derived.by(() => {
 		const { active, filtered, matching } = stopHistory;
 		if (!active || !filtered || matching === null) return '';
-		if (matching.stop_count === 0) return m.history_none();
-		const sums = {
-			litres: formatLitres(matching.volume_l),
-			paid: `${formatExact(matching.paid_total)} ${matching.currency}`
-		};
-		return matching.stop_count === 1
+		const found = countOf(matching);
+		if (found === 0) return m.history_none(words);
+		const paid = `${formatExact(matching.total)} ${matching.currency}`;
+		if (matching.cost_count > 0)
+			return found === 1
+				? m.history_found_entry({ paid })
+				: m.history_found_entries({ count: String(found), paid });
+		const sums = { litres: formatLitres(matching.volume_l), paid };
+		return found === 1
 			? m.history_found_one(sums)
 			: m.history_found({ count: String(matching.stop_count), ...sums });
 	});
@@ -157,10 +173,10 @@
 		return [year, text && m.history_quoted({ text })].filter(Boolean).join(', ');
 	});
 	const controls = $derived(
-		vehicle !== null && (stopHistory.active || (stops !== null && stops.length > 0))
+		vehicle !== null && (stopHistory.active || (entries !== null && entries.length > 0))
 	);
 
-	// ---- Several stops at once: ticked in the table or, on the phone, in a mode of its own; with the bar at the bottom ----
+	// ---- Several entries at once: ticked in the table or, on the phone, in a mode of its own; with the bar at the bottom ----
 
 	/** Nothing answers, so a selection could not be used. */
 	const cut = $derived(
@@ -168,19 +184,19 @@
 	);
 	const tickable = $derived(!cut && batch.running === null);
 	/** What only waits on this device cannot be changed or exported on the server. */
-	const loaded = $derived((stops ?? []).filter((stop) => rows.waitingOf(stop) === null));
+	const loaded = $derived((entries ?? []).filter((entry) => rows.waitingOf(entry) === null));
 	const ticked = $derived(loaded.filter(({ id }) => selection.has(id)).length);
 	/** The phone: a tap on an entry ticks it. A step in the browser's history, so "Back" ends it. */
 	const selecting = $derived(!desktop.current && page.state.selecting === true);
 	const bar = $derived(
 		vehicle !== null &&
-			stops !== null &&
+			entries !== null &&
 			(desktop.current ? selection.size > 0 : page.state.selecting === true)
 	);
 	let sheets = $state<SelectionSheets>();
 
-	function tick(stop: FuelStop, range: boolean) {
-		if (tickable && loaded.includes(stop)) selection.toggle(loaded, stop, range);
+	function tick(entry: Entry, range: boolean) {
+		if (tickable && loaded.includes(entry)) selection.toggle(loaded, entry, range);
 	}
 
 	let startButton = $state<HTMLButtonElement>();
@@ -268,17 +284,17 @@
 		endSelection();
 	}
 
-	/** The open stop is one of them: what is typed in its form would be lost, so the form asks first. */
+	/** The open entry is one of them: what is typed in its form would be lost, so the form asks first. */
 	function before(next: () => void) {
 		if (openId !== null && selection.has(openId)) leaveThen(next);
 		else next();
 	}
 
 	/** A finger rests on an entry: the mode starts with it ticked. */
-	function hold(stop: FuelStop) {
+	function hold(entry: Entry) {
 		if (cut) toast.show({ text: m.select_offline() });
-		else if (tickable && loaded.includes(stop) && !selection.has(stop.id)) {
-			selection.toggle(loaded, stop, false);
+		else if (tickable && loaded.includes(entry) && !selection.has(entry.id)) {
+			selection.toggle(loaded, entry, false);
 			startMode();
 		}
 	}
@@ -286,51 +302,90 @@
 	// ---- The phone: an entry swiped to the left uncovers "Delete" ----
 
 	let removal = $state<RemoveEntry>();
-	/** What waits to be sent has no way to be deleted, on its page neither; what was refused has. */
-	function swipeOf(stop: FuelStop) {
-		const entry = rows.waitingOf(stop)?.entry;
-		if (vehicle === null || !canLog(vehicle) || (entry && entry.state !== 'refused')) return;
+	/** The texts of a row. The icon tells the two kinds apart, so it is there only where both can be. */
+	function rowOf(entry: Entry) {
+		if (isCost(entry))
+			return {
+				icon: categoryIcon(entry.category),
+				amount: entry.amount ? formatExact(entry.amount) : '',
+				currency: entry.amount ? (entry.currency ?? '') : m.cost_no_amount(),
+				detail: [entry.title, entry.vendor].filter(Boolean).join(' · ')
+			};
 		return {
-			label: m.select_remove(),
-			enabled: () => batch.running === null && removal?.busy() === false,
-			run: () => removal?.remove(stop)
+			icon: stopHistory.mixed ? ('fuel' as const) : undefined,
+			amount: formatExact(entry.paid_total),
+			currency: entry.currency,
+			detail: `${formatLitres(entry.volume_l)} ${m.unit_litre()} · ${formatExact(entry.paid_price_per_l)} ${entry.currency}/${m.unit_litre()}`
 		};
 	}
 
-	function exportSelected() {
-		if (vehicleId === undefined) return;
-		const [id, ids] = [vehicleId, selection.stops.map((stop) => stop.id)];
-		void saveFile(() => fetchSelection(id, ids, 'gefuel-vehicle.csv', () => {}));
+	/** What waits to be sent has no way to be deleted, on its page neither; what was refused has. */
+	function swipeOf(entry: Entry) {
+		const waiting = rows.waitingOf(entry)?.entry;
+		if (vehicle === null || !canLog(vehicle) || (waiting && waiting.state !== 'refused')) return;
+		return {
+			label: m.select_remove(),
+			enabled: () => batch.running === null && removal?.busy() === false,
+			run: () => removal?.remove(entry)
+		};
 	}
 
-	/** Everything the filter leaves; without one the whole vehicle, which has no upper limit. */
+	// ---- Files: fuel stops and costs are one each, so where both are meant the person says which ----
+
+	let csv = $state<CsvSheet>();
+
+	function exportSelected() {
+		const costs = selection.entries.filter(isCost).length;
+		if (costs > 0 && costs < selection.size) csv?.ask('selected');
+		else saveSelected(costs > 0);
+	}
+	function saveSelected(costs: boolean) {
+		if (vehicleId === undefined) return;
+		const id = vehicleId;
+		const ids = selection.entries
+			.filter((entry) => isCost(entry) === costs)
+			.map((entry) => entry.id);
+		void saveFile(
+			() => fetchSelection(id, ids, 'gefuel-vehicle.csv', () => {}, fetch, costs),
+			costs
+		);
+	}
+
 	function exportMatching() {
+		if (stopHistory.kind === 'all' && stopHistory.hasCosts) csv?.ask('matching');
+		else saveMatching(stopHistory.kind === 'costs');
+	}
+	/** Everything the filter leaves; without one the whole vehicle, which has no upper limit. */
+	function saveMatching(costs: boolean) {
 		if (vehicleId === undefined) return;
 		const [id, { filter, active }] = [vehicleId, stopHistory];
 		void saveFile(async () => {
+			const path = costs ? costsCsvPath(id) : csvPath(id);
 			if (!active)
-				return {
-					file: await fetchExport(csvPath(id), 'gefuel-vehicle.csv', () => {}),
-					missing: 0
-				};
+				return { file: await fetchExport(path, 'gefuel-vehicle.csv', () => {}), missing: 0 };
 			const ids: string[] = [];
 			let many = false;
-			await loadMatching(id, filter, null, (found, total) => {
-				ids.push(...found.map((stop) => stop.id));
+			await loadMatching(id, costs ? 'costs' : 'fuel', filter, null, (found, total) => {
+				ids.push(...found.map((entry) => entry.id));
 				many = total > SELECTION_MAX;
 				return !many;
 			});
-			if (many) toast.show({ text: m.select_too_many({ max: String(SELECTION_MAX) }), ms: 12_000 });
+			if (many)
+				toast.show({
+					text: m.select_too_many({ max: String(SELECTION_MAX), ...nouns(costs) }),
+					ms: 12_000
+				});
+			else if (ids.length === 0) toast.show({ text: m.history_none(nouns(costs)) });
 			if (many || ids.length === 0) return null;
-			return fetchSelection(id, ids, 'gefuel-vehicle.csv', () => {});
-		});
+			return fetchSelection(id, ids, 'gefuel-vehicle.csv', () => {}, fetch, costs);
+		}, costs);
 	}
 </script>
 
-{#snippet lead(stop: FuelStop | null)}
-	{#if stop === null}
+{#snippet lead(entry: Entry | null)}
+	{#if entry === null}
 		<SelectBox
-			label={m.select_loaded()}
+			label={m.select_loaded(words)}
 			checked={ticked > 0 && ticked === loaded.length}
 			some={selection.size > 0 && ticked < loaded.length}
 			disabled={!tickable || loaded.length === 0}
@@ -338,7 +393,7 @@
 			onselect={() => selection.toggleLoaded(loaded)}
 		/>
 	{:else}
-		{@render box(stop)}
+		{@render box(entry)}
 	{/if}
 {/snippet}
 
@@ -361,7 +416,9 @@
 
 {#snippet stale()}
 	{#if !stopHistory.filtered}
-		<Notice tone="info">{m.history_filter_offline()}</Notice>
+		<Notice tone="info">
+			{stopHistory.active ? m.history_filter_offline() : m.history_costs_offline()}
+		</Notice>
 	{:else if stopHistory.failure}
 		<Notice tone={offline ? 'info' : 'error'}>
 			{m.history_stale({ reason: failureMessage(stopHistory.failure) })}
@@ -375,21 +432,25 @@
 {/snippet}
 
 {#snippet noFilter()}
-	<Button variant="tinted" onclick={() => chooseFilter(NO_FILTER)}>{m.history_show_all()}</Button>
+	<Button variant="tinted" onclick={() => chooseFilter(NO_FILTER)}>
+		{m.history_show_all(words)}
+	</Button>
 {/snippet}
 
-{#snippet box(stop: FuelStop)}
-	{#if rows.waitingOf(stop) === null}
+{#snippet box(entry: Entry)}
+	{#if rows.waitingOf(entry) === null}
 		<SelectBox
 			label={m.select_stop({
-				stop: [dayText(stop), stop.station_name].filter(Boolean).join(', ')
+				stop: [dayText(entry), isCost(entry) ? costTitle(entry) : entry.station_name]
+					.filter(Boolean)
+					.join(', ')
 			})}
-			checked={selection.has(stop.id)}
+			checked={selection.has(entry.id)}
 			disabled={!tickable}
 			reason={cut ? m.select_offline() : undefined}
 			inRow={desktop.current}
 			row={!desktop.current}
-			onselect={(range) => tick(stop, range)}
+			onselect={(range) => tick(entry, range)}
 		/>
 	{/if}
 {/snippet}
@@ -472,19 +533,29 @@
 				</Button>
 			{/snippet}
 		</EmptyState>
-	{:else if stops === null}
+	{:else if entries === null}
 		{#if stopHistory.failure}
 			<Notice>{failureMessage(stopHistory.failure)}</Notice>
 			<div class="actions">
 				<Button onclick={() => stopHistory.refresh()}>{m.action_retry()}</Button>
 			</div>
 		{:else}
-			<p class="quiet" role="status">{m.history_loading()}</p>
+			<p class="quiet" role="status">{m.history_loading(words)}</p>
 		{/if}
 	{:else}
 		{@render stale()}
+		{#if stopHistory.hasCosts && !selecting}
+			<div class="kinds">
+				<SegmentedControl
+					label={m.history_kind()}
+					quiet
+					options={historyKinds.map((kind) => ({ value: kind, label: kindNames[kind]() }))}
+					bind:value={() => stopHistory.kind, (kind) => void stopHistory.show(kind as HistoryKind)}
+				/>
+			</div>
+		{/if}
 		<p
-			class={['found', { some: found !== '', 'visually-hidden': stops.length === 0 }]}
+			class={['found', { some: found !== '', 'visually-hidden': entries.length === 0 }]}
 			role="status"
 		>
 			{found}
@@ -496,10 +567,16 @@
 				{#if !selecting}{@render noFilter()}{/if}
 			</div>
 		{/if}
-		{#if stops.length === 0 && stopHistory.active}
-			<InfoCard icon="search" title={m.history_none()} text={m.history_none_text({ what })} />
+		{#if entries.length === 0 && stopHistory.active}
+			<InfoCard
+				icon="search"
+				title={m.history_none(words)}
+				text={stopHistory.mixed
+					? m.history_none_entry_text({ what })
+					: m.history_none_text({ what })}
+			/>
 			{#if desktop.current}<div class="actions">{@render noFilter()}</div>{/if}
-		{:else if stops.length === 0 && canLog(vehicle)}
+		{:else if entries.length === 0 && canLog(vehicle)}
 			<EmptyState
 				title={m.home_first_stop_title()}
 				text={m.history_empty_text({ vehicle: vehicle.name })}
@@ -514,7 +591,7 @@
 					</Button>
 				{/snippet}
 			</EmptyState>
-		{:else if stops.length === 0}
+		{:else if entries.length === 0}
 			<EmptyState
 				title={m.home_first_stop_title()}
 				text={m.home_first_stop_read_only({ vehicle: vehicle.name })}
@@ -524,11 +601,13 @@
 				bind:this={table}
 				{months}
 				currency={vehicle.currency}
-				caption={m.history_caption({ vehicle: vehicle.name })}
+				caption={m.history_caption({ vehicle: vehicle.name, ...words })}
 				{openId}
 				busy={stopHistory.loading}
-				href={stopHref}
-				onopen={openStop}
+				kind={stopHistory.filtered ? stopHistory.kind : 'fuel'}
+				hasCosts={stopHistory.hasCosts}
+				href={entryHref}
+				onopen={openEntry}
 				onend={() => void stopHistory.more()}
 				{lead}
 				selected={(id) => selection.has(id)}
@@ -539,35 +618,34 @@
 		{:else}
 			{#if selecting}<div class="everything">{@render everything()}</div>{/if}
 			<div bind:this={list}>
-				{#each months as { month, stops: inMonth, total } (month)}
+				{#each months as { month, entries: inMonth, head } (month)}
 					<MonthHeader
 						title={formatMonth(month)}
-						count={total ? stopCount(total.stop_count) : undefined}
-						total={total ? `${vehicle.currency} ${formatExact(total.paid_total)}` : undefined}
+						count={head?.count}
+						total={head ? `${vehicle.currency} ${head.total}` : undefined}
+						split={head?.split}
 					/>
 					<ul class="card">
-						{#each inMonth as stop (stop.id)}
+						{#each inMonth as entry (entry.id)}
 							<StopRow
-								href={selecting ? null : stopHref(stop.id)}
-								amount={formatExact(stop.paid_total)}
-								currency={stop.currency}
-								detail={`${formatLitres(stop.volume_l)} ${m.unit_litre()} · ${formatExact(stop.paid_price_per_l)} ${stop.currency}/${m.unit_litre()}`}
-								date={formatDay(stop.local_date)}
-								status={rows.statusOf(stop)}
-								onhold={rows.waitingOf(stop) === null ? () => hold(stop) : undefined}
-								swipe={selecting ? undefined : swipeOf(stop)}
+								href={selecting ? null : entryHref(entry)}
+								{...rowOf(entry)}
+								date={formatDay(entry.local_date)}
+								status={rows.statusOf(entry)}
+								onhold={rows.waitingOf(entry) === null ? () => hold(entry) : undefined}
+								swipe={selecting ? undefined : swipeOf(entry)}
 							>
-								{#snippet lead()}{@render box(stop)}{/snippet}
+								{#snippet lead()}{@render box(entry)}{/snippet}
 							</StopRow>
 						{/each}
 					</ul>
 				{/each}
 			</div>
 		{/if}
-		{#if stops.length > 0 && stopHistory.next !== null}
+		{#if entries.length > 0 && stopHistory.next !== null}
 			<div class="more" {@attach whenNear}>
 				<Button variant="tinted" onclick={() => stopHistory.more()}>
-					{stopHistory.loading ? m.history_loading() : m.history_more()}
+					{stopHistory.loading ? m.history_loading(words) : m.history_more()}
 				</Button>
 			</div>
 		{/if}
@@ -579,7 +657,7 @@
 			offline={cut}
 			onstation={() => before(() => sheets?.chooseStation())}
 			oncsv={exportSelected}
-			ondelete={() => before(() => void batch.delete(vehicle.id, selection.stops))}
+			ondelete={() => before(() => void batch.delete(vehicle.id, selection.entries))}
 			onend={endSelection}
 			bind:box={barBox}
 		/>
@@ -587,12 +665,16 @@
 	{#if vehicle !== null}
 		<p class="visually-hidden" role="status">
 			{#if selection.size > 0}{m.select_count({ count: String(selection.size) })}
-			{:else if selecting && !cut}{m.select_tap()}{/if}
+			{:else if selecting && !cut}{m.select_tap(words)}{/if}
 		</p>
 	{/if}
 </main>
 {#if vehicleId !== undefined}
 	<SelectionSheets bind:this={sheets} {vehicleId} />
+	<CsvSheet
+		bind:this={csv}
+		onchoose={(what, costs) => (what === 'selected' ? saveSelected(costs) : saveMatching(costs))}
+	/>
 	{#if !desktop.current}<RemoveEntry bind:this={removal} {vehicleId} />{/if}
 {/if}
 
@@ -659,6 +741,15 @@
 	}
 	.quiet {
 		color: var(--text-secondary);
+	}
+	.kinds {
+		max-width: 26rem;
+		margin-bottom: var(--space-2);
+	}
+	/* Side by side on the narrowest phone, too; only very large text puts them below each other. */
+	.kinds :global(label) {
+		flex: 1 1 auto;
+		min-width: var(--tap);
 	}
 	.found.some {
 		margin-bottom: var(--space-3);

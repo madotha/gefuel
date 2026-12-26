@@ -304,6 +304,38 @@ fn golden_stops() -> Vec<Stop> {
     stops
 }
 
+/// The costs of the golden vehicle, newest first: a foreign currency with every field, texts that
+/// look like formulas, one without an amount, a deleted one.
+async fn insert_golden_costs(pool: &PgPool) {
+    sqlx::query(
+        "INSERT INTO costs (id, vehicle_id, occurred_at, local_date, utc_offset_minutes, category,
+             title, vendor, amount, currency, fx_rate, fx_source, fx_rate_date, amount_vehicle,
+             odometer_km, period_from, period_until, warranty_until, warranty_km, tags, note,
+             deleted_at, created_at, updated_at)
+         SELECT c.*, timestamptz '2026-03-09T10:00:00Z', timestamptz '2026-03-09T10:00:00Z'
+         FROM (VALUES
+             ('018f0000-0000-7000-8000-0000000000c4'::uuid, $1::uuid, timestamptz '2026-03-07T10:00Z',
+              date '2026-03-07', 0::smallint, 'fine', NULL, 'deleted, so not in any export', 40, 'CHF', 1,
+              'same', NULL::date, 40, NULL::numeric, NULL::date, NULL::date, NULL::date,
+              NULL::numeric, '{}'::text[], NULL, timestamptz '2026-04-01Z'),
+             ('018f0000-0000-7000-8000-0000000000c3', $1::uuid, '2026-03-06T10:00Z', '2026-03-06', 0::smallint,
+              'other', '=1+1', '+41 vendor', 12.5, 'CHF', 1, 'same', NULL, 12.5, NULL, NULL, NULL,
+              NULL, NULL, '{-1}', '@home', NULL),
+             ('018f0000-0000-7000-8000-0000000000c2', $1::uuid, '2026-02-28T23:30Z', '2026-03-01', 60::smallint,
+              'service', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+              '{}', NULL, NULL),
+             ('018f0000-0000-7000-8000-0000000000c1', $1::uuid, '2026-01-10T17:00Z', '2026-01-10', 60::smallint,
+              'tyres', 'Winterräder, \"neu\"', 'Garage Müller', 520, 'EUR', 0.9341, 'ecb', '2026-01-09',
+              485.73, 10100.5, '2026-01-10', '2027-01-09', '2028-01-10', 50100, '{winter,a;b}',
+              E'two\nlines', NULL)
+         ) c",
+    )
+    .bind(V1)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 struct World {
     pool: PgPool,
     app: Router,
@@ -351,6 +383,7 @@ impl World {
         for stop in golden_stops() {
             stop.insert(&self.pool, V1.parse().unwrap()).await;
         }
+        insert_golden_costs(&self.pool).await;
     }
 
     async fn token(&self, name: &str) -> String {
@@ -361,6 +394,11 @@ impl World {
         get_as(&format!("/api/v1/vehicles/{vehicle}/export.csv"), token)
             .send(&self.app)
             .await
+    }
+
+    async fn costs_csv(&self, vehicle: &str, token: &str) -> common::Reply {
+        let path = format!("/api/v1/vehicles/{vehicle}/export-costs.csv");
+        get_as(&path, token).send(&self.app).await
     }
 
     async fn backup(&self, token: &str) -> common::Reply {
@@ -494,6 +532,66 @@ async fn text_that_looks_like_a_formula_is_neutralised_in_text_columns_only(pool
             );
         }
     }
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_csv_of_the_costs_is_the_golden_file(pool: PgPool) {
+    let w = world(pool).await;
+    w.golden_vehicle().await;
+    let token = w.token("owner").await;
+    let reply = w.costs_csv(V1, &token).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.headers["content-type"], "text/csv; charset=utf-8");
+    assert_eq!(reply.headers["cache-control"], "no-store");
+    let disposition = reply.headers["content-disposition"].to_str().unwrap();
+    assert!(
+        disposition.starts_with("attachment; filename=\"gefuel-golf-daily-costs-20"),
+        "{disposition}"
+    );
+    golden("costs.csv", &reply.body);
+    // Only texts of people get the apostrophe; no cell of any column starts a formula.
+    let records = parse_csv(std::str::from_utf8(&reply.body).unwrap());
+    assert_eq!(records.len(), 4);
+    let formulas = &records[3];
+    for text in ["'=1+1", "'+41 vendor", "'-1", "'@home"] {
+        assert!(formulas.iter().any(|cell| cell == text), "{text}");
+    }
+    for cell in records[1..].iter().flatten() {
+        let formula = cell.starts_with(['=', '+', '-', '@', '\t', '\r']);
+        assert!(!formula, "{cell:?}");
+    }
+}
+
+/// The same rows as in the whole file; what vanished, or is another vehicle's, is counted out.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_selection_of_costs_holds_only_these(pool: PgPool) {
+    let w = world(pool).await;
+    w.golden_vehicle().await;
+    seed_vehicle(&w.pool, V2, w.owner, "Second", "car", "CHF").await;
+    let token = w.token("owner").await;
+    let id = |n: u8| format!("018f0000-0000-7000-8000-0000000000c{n}");
+    let select = |vehicle: &str| {
+        let path = format!("/api/v1/vehicles/{vehicle}/export-costs.csv");
+        call(axum::http::Method::POST, &path)
+            .token(&token)
+            .json(&json!({ "ids": [id(3), id(1), id(4), Uuid::now_v7(), id(1)] }))
+    };
+    let reply = select(V1).send(&w.app).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(reply.headers["x-exported-costs"], "2");
+    let records = parse_csv(std::str::from_utf8(&reply.body).unwrap());
+    let ids: Vec<&str> = records.iter().map(|row| row[0].as_str()).collect();
+    assert_eq!(ids, ["cost_id", &id(1), &id(3)]);
+    let elsewhere = select(V2).send(&w.app).await;
+    assert_eq!(elsewhere.headers["x-exported-costs"], "0");
+    let details: Vec<Value> = sqlx::query_scalar(
+        "SELECT detail FROM audit_log WHERE action = 'vehicle_exported' ORDER BY id",
+    )
+    .fetch_all(&w.pool)
+    .await
+    .unwrap();
+    let entry = |n: u8| json!({ "format": "csv", "content": "costs", "selected_costs": n });
+    assert_eq!(details, [entry(2), entry(0)]);
 }
 
 /// A small RFC 4180 reader for the tests: quotes, doubled quotes, line breaks in cells.
@@ -1009,11 +1107,14 @@ async fn a_body_has_the_limit_of_its_route(pool: PgPool) {
     seed_vehicle(&w.pool, V1, w.owner, "Empty", "car", "CHF").await;
     let token = w.token("owner").await;
     let selection = format!("/api/v1/vehicles/{V1}/export.csv");
+    let costs = format!("/api/v1/vehicles/{V1}/export-costs.csv");
     let stops = format!("/api/v1/vehicles/{V1}/fuel-stops");
     let gaps = format!("{stops}/gaps");
     for (path, kib, refused) in [
         (&selection, 200, false),
         (&selection, 257, true),
+        (&costs, 255, false),
+        (&costs, 257, true),
         (&gaps, 383, false),
         (&gaps, 385, true),
         (&stops, 63, false),

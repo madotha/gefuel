@@ -3,10 +3,10 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { Vehicle } from '#lib/api/client.ts';
-	import { closeStop } from '#lib/history/open.ts';
+	import { closeEntry } from '#lib/history/open.ts';
 	import { leaveThen } from '#lib/leave.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { isAdding } from '#lib/stops/adding.svelte.ts';
+	import { COST_QUERY, isAdding } from '#lib/stops/adding.svelte.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { Sidebar, type Tab } from '#lib/ui/index.ts';
 	import { vehiclePick } from './pick.svelte.ts';
@@ -17,9 +17,11 @@
 		tabs: Tab[];
 		vehicles: Vehicle[] | null;
 		defaultId: string | null | undefined;
+		/** Offers a second button for costs. */
+		costs: boolean;
 	}
 
-	let { tabs, vehicles, defaultId }: Props = $props();
+	let { tabs, vehicles, defaultId, costs }: Props = $props();
 
 	const active = $derived(activeVehicle(vehicles, defaultId));
 
@@ -42,7 +44,7 @@
 		// A page about one vehicle, or about one of its stops, would still show the one before.
 		if (page.route.id === '/vehicles/[id]' && page.params.id !== id)
 			await goto(resolve('/vehicles/[id]', { id }));
-		else if (page.route.id === '/history/[id]' && another) closeStop();
+		else if (page.route.id === '/history/[id]' && another) closeEntry();
 	}
 </script>
 
@@ -57,4 +59,7 @@
 	texts={{ vehicles: m.vehicles_title(), addVehicle: m.vehicle_add() }}
 	addVehicleHref={resolve('/vehicles/new')}
 	add={{ label: m.nav_add(), href: canLog(active) ? resolve('/add') : null }}
+	addMore={costs && canLog(active)
+		? { label: m.nav_costs(), spoken: m.nav_add_cost(), href: resolve('/add') + COST_QUERY }
+		: undefined}
 />

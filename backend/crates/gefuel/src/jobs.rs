@@ -173,6 +173,8 @@ pub struct Purged {
     pub vehicles: u64,
     /// Including the stops that went with their vehicle.
     pub fuel_stops: u64,
+    /// Including the costs that went with their vehicle.
+    pub costs: u64,
 }
 
 impl Purged {
@@ -187,12 +189,13 @@ impl Purged {
         let Self {
             vehicles,
             fuel_stops,
+            costs,
         } = self;
         let message = "purge done: deleted for good what was deleted more than 30 days ago";
         if self.is_news(first) {
-            tracing::info!(vehicles, fuel_stops, "{message}");
+            tracing::info!(vehicles, fuel_stops, costs, "{message}");
         } else {
-            tracing::debug!(vehicles, fuel_stops, "{message}");
+            tracing::debug!(vehicles, fuel_stops, costs, "{message}");
         }
     }
 }
@@ -206,11 +209,12 @@ pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
     }
     db::purge::limit_waiting(&mut tx).await?;
     let cutoff = db::purge::cutoff(&mut tx).await?;
-    // Vehicles before stops, the order in which every write locks them.
-    let (vehicles, with_vehicles) = db::purge::vehicles(&mut tx, cutoff).await?;
+    // Vehicles before their stops and costs, the order in which every write locks them.
+    let [vehicles, stops, costs] = db::purge::vehicles(&mut tx, cutoff).await?;
     let purged = Purged {
         vehicles,
-        fuel_stops: with_vehicles + db::purge::stops(&mut tx, cutoff).await?,
+        fuel_stops: stops + db::purge::stops(&mut tx, cutoff).await?,
+        costs: costs + db::purge::costs(&mut tx, cutoff).await?,
     };
     // Not counted: they hold nothing but who, when and the kind of file.
     db::purge::imports(&mut tx).await?;
@@ -220,7 +224,9 @@ pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
             None,
             Action::DeletedDataPurged,
             None,
-            json!({ "vehicles": purged.vehicles, "fuel_stops": purged.fuel_stops }),
+            json!({
+                "vehicles": purged.vehicles, "fuel_stops": purged.fuel_stops, "costs": purged.costs
+            }),
         )
         .await?;
     }
@@ -240,8 +246,8 @@ mod tests {
     fn the_first_purge_and_every_deletion_are_logged() {
         let nothing = Purged::default();
         let something = Purged {
-            vehicles: 0,
-            fuel_stops: 1,
+            costs: 1,
+            ..Purged::default()
         };
         assert!(nothing.is_news(true));
         assert!(!nothing.is_news(false));

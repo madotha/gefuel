@@ -20,7 +20,11 @@ use crate::{
     },
     auth::{PasswordLogin, throttle::totp_hash},
     currency,
-    db::{self, audit::Action, instance::Sharing},
+    db::{
+        self,
+        audit::Action,
+        instance::{Sharing, Switches},
+    },
     error::{ApiError, FieldError, ProblemDoc},
     maps::MapPicture,
     web::AppState,
@@ -123,6 +127,9 @@ pub struct InstanceSettings {
     pub share_by_link: bool,
     /// The page with links to fuel price services is on for everyone.
     pub fuel_price_links: bool,
+    /// Costs other than fuel can be logged. Off: the app does not offer them and the API takes no
+    /// new ones; those that are there stay, count and can be changed.
+    pub costs_enabled: bool,
     /// The picture behind the stations on the map, as it counts now.
     pub map_picture: MapPicture,
     /// It comes from the environment (`MAP_PICTURE`) and cannot be changed here.
@@ -144,6 +151,7 @@ impl InstanceSettings {
             share_from_list: settings.share_from_list,
             share_by_link: settings.share_by_link,
             fuel_price_links: settings.fuel_price_links,
+            costs_enabled: settings.costs_enabled,
             map_picture: state.map_picture.set(&settings.map_picture),
             map_picture_fixed: state.map_picture.fixed().is_some(),
             setup_completed_at: settings.setup_completed_at,
@@ -193,6 +201,10 @@ pub struct UpdateInstanceSettings {
     /// hides links.
     #[serde(default)]
     pub fuel_price_links: Option<bool>,
+    /// Costs other than fuel can be logged. Left out: stays. No step-up: nothing is deleted or
+    /// hidden.
+    #[serde(default)]
+    pub costs_enabled: Option<bool>,
     /// The picture behind the stations on the map. Left out: stays. With `osm` every user's
     /// browser asks `OpenStreetMap`'s server for the picture: say so before.
     #[serde(default)]
@@ -262,7 +274,7 @@ pub async fn update_instance_settings(
     }
     let mut tx = state.pool.begin().await?;
     let before = db::instance::sharing_for_update(&mut *tx).await?;
-    let before_links = db::instance::fuel_price_links(&mut *tx).await?;
+    let before_switches = db::instance::switches_for_update(&mut *tx).await?;
     let sharing = Sharing {
         from_list: body.share_from_list.unwrap_or(before.from_list),
         by_link: body.share_by_link.unwrap_or(before.by_link),
@@ -270,14 +282,19 @@ pub async fn update_instance_settings(
     if sharing != before && !admin.0.0.recently_authenticated() {
         return Err(ApiError::ReauthenticationRequired);
     }
-    let fuel_price_links = body.fuel_price_links.unwrap_or(before_links);
+    let switches = Switches {
+        fuel_price_links: body
+            .fuel_price_links
+            .unwrap_or(before_switches.fuel_price_links),
+        costs_enabled: body.costs_enabled.unwrap_or(before_switches.costs_enabled),
+    };
     let settings = db::instance::update_basics(
         &mut *tx,
         &name,
         language,
         currency,
         sharing,
-        fuel_price_links,
+        switches,
         picture.map(MapPicture::as_str),
     )
     .await?;
@@ -290,8 +307,11 @@ pub async fn update_instance_settings(
         detail["share_from_list"] = json!(sharing.from_list);
         detail["share_by_link"] = json!(sharing.by_link);
     }
-    if fuel_price_links != before_links {
-        detail["fuel_price_links"] = json!(fuel_price_links);
+    if switches.fuel_price_links != before_switches.fuel_price_links {
+        detail["fuel_price_links"] = json!(switches.fuel_price_links);
+    }
+    if switches.costs_enabled != before_switches.costs_enabled {
+        detail["costs_enabled"] = json!(switches.costs_enabled);
     }
     if let Some(picture) = picture {
         detail["map_picture"] = json!(picture);

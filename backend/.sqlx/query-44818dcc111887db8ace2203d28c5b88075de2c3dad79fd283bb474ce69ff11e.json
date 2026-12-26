@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM fuel_stops WHERE vehicle_id = ANY($1)) AS \"stops!\",\n                  (SELECT count(*) FROM costs WHERE vehicle_id = ANY($1)) AS \"costs!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stops!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "costs!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "44818dcc111887db8ace2203d28c5b88075de2c3dad79fd283bb474ce69ff11e"
+}

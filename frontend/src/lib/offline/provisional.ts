@@ -175,12 +175,12 @@ export function asStored(
 	};
 }
 
-/** The stored and the waiting stops in one list, newest first; both lists already are. */
-export function mergeStops(
-	stored: readonly FuelStop[],
+/** The stored entries (stops, and in the history costs) and the waiting stops in one list, newest first; both already are. */
+export function mergeStops<T extends { id: string; occurred_at: string }>(
+	stored: readonly T[],
 	waiting: readonly WaitingStop[]
-): FuelStop[] {
-	const merged = [...stored];
+): (T | FuelStop)[] {
+	const merged: (T | FuelStop)[] = [...stored];
 	for (const { stop, entry } of waiting) {
 		const twin = merged.findIndex(({ id }) => id === stop.id);
 		if (twin !== -1) {

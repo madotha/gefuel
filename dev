@@ -815,6 +815,13 @@ upgrade_check_run() { # <version> <previous image> <new image>
       echo "  FAIL the trip meter is gone after a change by release $1" >&2
       failed=1
     fi
+    echo "==> upgrade-check: update to this checkout once more"
+    if throwaway_app "$3"; then
+      throwaway_check upgrade-api.sh again "$url" /state || failed=1
+    else
+      printf '%s\n' "  FAIL this checkout does not start after the way back:" "$APP_ERROR" >&2
+      failed=1
+    fi
     return "$failed"
   fi
   # The documented exception: exactly this refusal, about the first new migration.

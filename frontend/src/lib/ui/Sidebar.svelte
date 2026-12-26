@@ -30,6 +30,8 @@
 		addVehicleHref: string;
 		/** The button for a new stop; without `href` it is dimmed and does nothing (no vehicle). */
 		add: { label: string; href: string | null };
+		/** A second, quiet button below it, for something else than a stop. `spoken`: its whole name. */
+		addMore?: { label: string; spoken: string; href: string };
 	}
 
 	let {
@@ -42,7 +44,8 @@
 		onpick,
 		texts,
 		addVehicleHref,
-		add
+		add,
+		addMore
 	}: Props = $props();
 
 	const id = $props.id();
@@ -133,6 +136,12 @@
 		{:else}
 			<a class="add" href={add.href} aria-label={add.label} data-tip={add.label}>
 				{@render addContent()}
+			</a>
+		{/if}
+		{#if addMore}
+			<a class="more" href={addMore.href} aria-label={addMore.spoken} data-tip={addMore.spoken}>
+				<Icon name="plus" size={18} weight={2.6} />
+				<span class="more-label" aria-hidden="true">{addMore.label}</span>
 			</a>
 		{/if}
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -388,6 +397,23 @@
 	.add[aria-disabled] .add-label {
 		opacity: 0.6;
 	}
+	.more {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		gap: var(--space-2);
+		min-width: var(--tap);
+		min-height: var(--tap);
+		margin-top: var(--space-2);
+		border-radius: var(--radius-pill);
+		background: var(--tint);
+		color: var(--accent-text);
+		font-weight: 700;
+	}
+	.more:active {
+		opacity: 0.7;
+	}
 	.tip {
 		position: absolute;
 		left: calc(100% + 0.5rem);
@@ -418,7 +444,8 @@
 		.label,
 		.title,
 		.text,
-		.add-label {
+		.add-label,
+		.more-label {
 			position: absolute;
 			width: 1px;
 			height: 1px;

@@ -319,7 +319,7 @@ test('every page follows the choice, light on a dark system and dark on a light 
 		await page.goto('/more');
 		await radio(page, mode).check();
 		await expect.poll(() => accountMode(page)).toBe(mode);
-		for (const path of ['/', '/add', '/history', '/stats', '/settings', '/more']) {
+		for (const path of ['/', '/add', '/history', '/costs', '/settings', '/more']) {
 			await page.goto(path);
 			await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
 			if (path === '/add') await expect(addForm(page)).toBeVisible();

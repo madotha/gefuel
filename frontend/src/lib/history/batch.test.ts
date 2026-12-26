@@ -7,7 +7,7 @@ vi.mock('$app/navigation', () => ({
 }));
 vi.mock('$app/state', () => ({ page: { route: { id: '/history' }, params: {} } }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('./open.ts', () => ({ closeStop: vi.fn() }));
+vi.mock('./open.ts', () => ({ closeEntry: vi.fn() }));
 
 import { api, type BatchResult, type FuelStop } from '#lib/api/client.ts';
 import { toast } from '#lib/toast.svelte.ts';

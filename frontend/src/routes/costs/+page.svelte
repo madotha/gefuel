@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
-	import Years from '#lib/stats/Years.svelte';
+	import Costs from '#lib/costs/Costs.svelte';
+	import YearChoice from '#lib/costs/YearChoice.svelte';
 	import { Button, EmptyState, Notice, TopBar } from '#lib/ui/index.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
@@ -10,12 +11,17 @@
 
 	let { data } = $props();
 
+	let years = $state.raw<number[]>([]);
+	let shown = $state<number | null>(null);
+
 	const vehicle = $derived(activeVehicle(data.vehicles, data.me?.default_vehicle_id));
 </script>
 
+{#snippet choice()}{#if vehicle}<YearChoice {years} {shown} />{/if}{/snippet}
+
 {#if data.me}
 	<main class="page wide">
-		<TopBar title={m.nav_stats()}>
+		<TopBar title={m.nav_costs()} aside={choice} action={choice}>
 			{#snippet leading()}
 				<VehicleSwitcher vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 			{/snippet}
@@ -38,7 +44,16 @@
 				{/snippet}
 			</EmptyState>
 		{:else}
-			{#key vehicle.id}<Years {vehicle} />{/key}
+			{#key vehicle.id}
+				<Costs
+					me={data.me}
+					{vehicle}
+					onyears={(all, year) => {
+						years = all;
+						shown = year;
+					}}
+				/>
+			{/key}
 		{/if}
 	</main>
 {/if}

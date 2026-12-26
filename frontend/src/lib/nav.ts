@@ -25,7 +25,7 @@ export interface BackOptions {
 
 /**
  * The action of a page's "Back" button, which goes up one level. A page opened from a tab (dashboard, history,
- * statistics, more) or a page in `from` steps back in the history, so that page is not stacked a second time and the
+ * costs, more) or a page in `from` steps back in the history, so that page is not stacked a second time and the
  * phone's back gesture stays in step with the button. Opened any other way (a link, a reload, the return from the
  * identity provider) it goes to `parent`. Call it while the component initialises.
  */
@@ -39,7 +39,7 @@ export function backTo(
 		// Something opened on the page, or the page's own filter changed: it is still the same page.
 		if (path === undefined || shallow || path === before) return;
 		if (type === 'popstate' && path in openedFrom) return;
-		// From one stop to the next beside the table, each in place of the one before: they share the way back.
+		// From one entry to the next beside the table, each in place of the one before: they share the way back.
 		const next = from?.route.id === '/history/[id]' && to?.route.id === '/history/[id]';
 		openedFrom[path] = next && before !== undefined ? openedFrom[before] : before;
 	});

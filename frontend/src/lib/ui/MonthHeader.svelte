@@ -5,14 +5,17 @@
 		count?: string;
 		/** The month's total with its currency. */
 		total?: string;
+		/** What the total is made of, on a line of its own. */
+		split?: string;
 	}
 
-	let { title, count, total }: Props = $props();
+	let { title, count, total, split }: Props = $props();
 </script>
 
 <div>
 	<h2>{title}</h2>
 	{#if count && total}<p>{count} · <strong>{total}</strong></p>{/if}
+	{#if split}<p class="split">{split}</p>{/if}
 </div>
 
 <style>
@@ -34,6 +37,11 @@
 		font-size: 0.875rem;
 		color: var(--text-secondary);
 		font-variant-numeric: tabular-nums;
+	}
+	.split {
+		flex: 1 0 100%;
+		text-align: end;
+		font-size: var(--text-footnote);
 	}
 	strong {
 		color: var(--text);

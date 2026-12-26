@@ -14,6 +14,7 @@ export { default as LanguageSwitch } from './LanguageSwitch.svelte';
 export { default as ListGroup } from './ListGroup.svelte';
 export { default as Logo } from './Logo.svelte';
 export { default as Movable } from './Movable.svelte';
+export { default as MonthBars, type Bar } from './MonthBars.svelte';
 export { default as MonthHeader } from './MonthHeader.svelte';
 export { default as Notice } from './Notice.svelte';
 export { default as NumberInput } from './NumberInput.svelte';

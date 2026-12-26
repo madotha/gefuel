@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE instance_settings\n           SET instance_name = $1, default_language = $2, default_currency = $3,\n               share_from_list = $4, share_by_link = $5, fuel_price_links = $6,\n               map_picture = COALESCE($7, map_picture)\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list, share_by_link,\n                     fuel_price_links, map_picture, setup_completed_at",
+  "query": "SELECT instance_name, default_language, default_currency AS \"default_currency!\",\n                  password_login, invite_new_users, share_from_list,\n                  share_by_link, fuel_price_links, costs_enabled, map_picture, setup_completed_at\n           FROM instance_settings",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,17 @@
       },
       {
         "ordinal": 8,
+        "name": "costs_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "costs_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "map_picture",
         "type_info": "Text",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -115,17 +126,10 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text",
-        "Text",
-        "Bpchar",
-        "Bool",
-        "Bool",
-        "Bool",
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -138,5 +142,5 @@
       true
     ]
   },
-  "hash": "396631fa848eff61cf57f36835c4bd66a0a05ef64ea963806946f6a7aacd1296"
+  "hash": "2d491f766b5a0ecd90441bcf45ad7f2b6264993c7a25e1ebccae84342e25276d"
 }

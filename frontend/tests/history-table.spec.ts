@@ -202,7 +202,7 @@ test('unsaved changes: other rows, links, Escape, "Back" and closing ask first',
 	const form = sheet(page, 'Tankstopp bearbeiten');
 	const asked = question(page, 'Änderungen verwerfen?');
 	await expect(field(page, 'Liter')).toBeFocused();
-	await expect(place(page, 'Statistik')).toBeVisible();
+	await expect(place(page, 'Kosten')).toBeVisible();
 	await checkPage(page);
 	// Nothing changed: Escape goes back to reading, another row just opens.
 	await page.keyboard.press('Escape');
@@ -216,7 +216,7 @@ test('unsaved changes: other rows, links, Escape, "Back" and closing ask first',
 	await field(page, 'Liter').fill('31');
 	const ways: [string, () => Promise<unknown>][] = [
 		['another row', () => link(1).click()],
-		['a link', () => place(page, 'Statistik').click()],
+		['a link', () => place(page, 'Kosten').click()],
 		[
 			'another vehicle',
 			() =>
@@ -260,9 +260,9 @@ test('unsaved changes: other rows, links, Escape, "Back" and closing ask first',
 	await expect(sheet(page, 'Tankstopp')).toContainText('30.00');
 	await button(page, 'Bearbeiten').click();
 	await field(page, 'Liter').fill('32');
-	await place(page, 'Statistik').click();
+	await place(page, 'Kosten').click();
 	await asked.getByRole('button', { name: 'Verwerfen', exact: true }).click();
-	await expect(pageTitle(page, 'Statistik')).toBeVisible();
+	await expect(pageTitle(page, 'Kosten')).toBeVisible();
 
 	// Enter saves from any field; the consumption counts along, and the table shows the new values.
 	await place(page, 'Verlauf').click();
@@ -338,16 +338,16 @@ test('search and years: in the address, after a reload and with "Back"; empty; o
 	// A slow answer to an older search never replaces the one of the newer.
 	let release = () => {};
 	const held = new Promise<void>((done) => (release = done));
-	await page.route(/fuel-stops\?q=tankhof$/, async (route) => {
+	await page.route(/history\?q=tankhof&kind=all$/, async (route) => {
 		await held;
 		await route.continue();
 	});
-	const slow = page.waitForRequest(/fuel-stops\?q=tankhof$/);
+	const slow = page.waitForRequest(/history\?q=tankhof&kind=all$/);
 	await search(page).fill('tankhof');
 	await slow;
 	await search(page).fill('ferien');
 	await expect(rows(page)).toHaveCount(1);
-	const late = page.waitForResponse(/fuel-stops\?q=tankhof$/);
+	const late = page.waitForResponse(/history\?q=tankhof&kind=all$/);
 	release();
 	await late;
 	await expect(rows(page)).toHaveCount(1);
@@ -455,13 +455,13 @@ test('a new stop over two different pages: Tab, Enter, the station, the draft, t
 	await expect(message(page)).toContainText('Deine Eingaben bleiben auf diesem Gerät');
 	await place(page, 'Tankstopp erfassen').click();
 	await expect(field(page, 'Liter')).toHaveValue('33');
-	await place(page, 'Statistik').click();
-	await expect(pageTitle(page, 'Statistik')).toBeVisible();
+	await place(page, 'Kosten').click();
+	await expect(pageTitle(page, 'Kosten')).toBeVisible();
 	await expect(add).toHaveCount(0);
 	await place(page, 'Tankstopp erfassen').click();
 	await expect(field(page, 'Liter')).toHaveValue('33');
 	await page.reload();
-	await expect(pageTitle(page, 'Statistik')).toBeVisible();
+	await expect(pageTitle(page, 'Kosten')).toBeVisible();
 	await expect(field(page, 'Liter')).toHaveValue('33');
 	// Another vehicle: what is typed goes along.
 	await useVehicle(page, 'Roller');
@@ -473,7 +473,7 @@ test('a new stop over two different pages: Tab, Enter, the station, the draft, t
 	await expect(discard).toBeVisible();
 	await discard.getByRole('button', { name: 'Verwerfen', exact: true }).click();
 	await expect(add).toHaveCount(0);
-	await expect(pageTitle(page, 'Statistik')).toBeVisible();
+	await expect(pageTitle(page, 'Kosten')).toBeVisible();
 
 	// Its address: over the dashboard, and closing it stays there.
 	await page.goto('/add');

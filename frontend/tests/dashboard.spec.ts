@@ -65,7 +65,7 @@ const tile = (page: Page, name: string) => page.getByRole('group', { name, exact
 const seen = async (page: Page, name: string) =>
 	(await tile(page, name).innerText()).replace(/\s+/g, ' ');
 const average = 'Durchschnittlicher Verbrauch';
-const cost = 'Durchschnittliche Kosten pro 100 km';
+const cost = 'Durchschnittliche Kosten für Tanken pro 100 km';
 const month = 'Kosten der letzten 30 Tage';
 const line = (page: Page) => page.getByRole('img', { name: /^(Preis pro Liter|Price per litre)/ });
 
@@ -318,7 +318,7 @@ for (const [locale, texts] of Object.entries({
 			await expect(hero(page)).toContainText(texts.amount);
 			if (locale === 'en-GB') {
 				await expect(tile(page, 'Average consumption')).toContainText('since March 2026');
-				await expect(tile(page, 'Average cost per 100 km')).toContainText('CZK');
+				await expect(tile(page, 'Average cost of fuel per 100 km')).toContainText('CZK');
 				await expect(tile(page, 'Since last fill-up')).toContainText('6 days');
 				await expect(tile(page, 'Cost of the last 30 days')).toBeVisible();
 				await expect(page.getByText('last 6 fuel stops in CZK', { exact: true })).toBeVisible();

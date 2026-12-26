@@ -270,6 +270,71 @@ async fn an_older_date_fetches_the_history_once(pool: PgPool) {
     assert_eq!(source.asked(), []);
 }
 
+/// A cost gets its rate the same way, and an edit can ask for it again.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_cost_gets_the_rate_of_its_date(pool: PgPool) {
+    let source = Saved::with(&[(File::History, HISTORY)]);
+    let s = setup(pool, Some(Arc::clone(&source))).await;
+    let vehicle = s.vehicle("CHF").await;
+    let path = format!("/api/v1/vehicles/{vehicle}/costs");
+    let send = |method: Method, path: String, body: Value| {
+        call(method, &path).token(&s.token).json(&body).send(&s.app)
+    };
+    let mut body = json!({
+        "occurred_at": "2020-06-14T12:00:00+01:00", "category": "toll", "amount": "100.00",
+        "currency": "EUR"
+    });
+    let saved = send(Method::POST, path.clone(), body.clone()).await;
+    saved.assert(StatusCode::CREATED);
+    let rate = |cost: &Value| {
+        json!([
+            cost["fx_rate"],
+            cost["fx_source"],
+            cost["fx_rate_date"],
+            cost["amount_vehicle"]
+        ])
+    };
+    let automatic = json!(["1.0697", "ecb", "2020-06-12", "106.97"]);
+    assert_eq!(rate(&saved.json), automatic);
+    assert_eq!(source.asked(), [File::History]);
+
+    let path = format!("{path}/{}", saved.json["id"].as_str().unwrap());
+    // Another date: its rate, without a word. (A fuel stop keeps the one it has.)
+    body["version"] = json!(1);
+    body["occurred_at"] = json!("1999-01-05T12:00:00+01:00");
+    let moved = send(Method::PUT, path.clone(), body.clone()).await;
+    moved.assert(StatusCode::OK);
+    assert_eq!(
+        rate(&moved.json),
+        json!(["1.6168", "ecb", "1999-01-04", "161.68"])
+    );
+    body["version"] = json!(2);
+    body["occurred_at"] = json!("2020-06-14T12:00:00+01:00");
+    let back = send(Method::PUT, path.clone(), body.clone()).await;
+    assert_eq!(rate(&back.json), automatic);
+
+    body["version"] = json!(3);
+    body["fx_rate"] = json!("1.1");
+    let typed = send(Method::PUT, path.clone(), body.clone()).await;
+    assert_eq!(rate(&typed.json), json!(["1.1", "manual", null, "110.00"]));
+    // A typed rate stays, whatever the date.
+    body["version"] = json!(4);
+    body["occurred_at"] = json!("1999-01-05T12:00:00+01:00");
+    body.as_object_mut().unwrap().remove("fx_rate");
+    let kept = send(Method::PUT, path.clone(), body.clone()).await;
+    assert_eq!(rate(&kept.json), json!(["1.1", "manual", null, "110.00"]));
+    body["version"] = json!(5);
+    body["occurred_at"] = json!("2020-06-14T12:00:00+01:00");
+    body["fx_rate"] = json!("1.1");
+    body["refresh_fx_rate"] = json!(true);
+    let both = send(Method::PUT, path.clone(), body.clone()).await;
+    assert_eq!(rejected(&both), ("refresh_fx_rate", "not_allowed"));
+    body.as_object_mut().unwrap().remove("fx_rate");
+    let fresh = send(Method::PUT, path, body).await;
+    assert_eq!(rate(&fresh.json), automatic);
+    assert_eq!(source.asked(), [], "the rates are stored");
+}
+
 /// Answers only when it is told to.
 struct Slow {
     begun: tokio::sync::Notify,

@@ -2,6 +2,7 @@
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { SELECTION_MAX } from '#lib/export/download.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { countOf, nouns } from './entry.ts';
 	import { stopHistory } from './history.svelte.ts';
 	import { selection } from './selection.svelte.ts';
 
@@ -14,7 +15,8 @@
 	let { vehicleId, disabled }: Props = $props();
 
 	/** Everything there is; null: not known. */
-	const total = $derived(stopHistory.matching?.stop_count ?? null);
+	const total = $derived(stopHistory.matching && countOf(stopHistory.matching));
+	const words = $derived(nouns(stopHistory.mixed));
 	const more = $derived(total !== null && stopHistory.next !== null && selection.size < total);
 
 	/** The words for what the filter leaves: a year alone has a name. */
@@ -24,7 +26,8 @@
 		if (year === null) return { offer: m.select_all, done: m.select_all_done };
 		return {
 			offer: ({ count }: { count: string }) => m.select_all_year({ count, year: String(year) }),
-			done: ({ count }: { count: string }) => m.select_all_done_year({ count, year: String(year) })
+			done: ({ count }: { count: string }) =>
+				m.select_all_done_year({ count, year: String(year), ...words })
 		};
 	});
 
@@ -32,10 +35,10 @@
 		const { failure, loading, whole, size } = selection;
 		if (loading)
 			return m.select_all_loading({ count: String(loading.count), total: String(loading.total) });
-		if (failure === 'too_many') return m.select_too_many({ max: String(SELECTION_MAX) });
+		if (failure === 'too_many') return m.select_too_many({ max: String(SELECTION_MAX), ...words });
 		if (failure !== null) return m.select_all_failed({ reason: failureMessage(failure) });
-		if (whole) return wording.done({ count: String(size) });
-		return m.select_loaded_all({ count: String(size) });
+		if (whole) return wording.done({ count: String(size), ...words });
+		return m.select_loaded_all({ count: String(size), ...words });
 	});
 
 	const button = $derived.by(() => {
@@ -43,9 +46,15 @@
 		if (selection.whole || selection.failure === 'too_many')
 			return { label: m.select_all_clear(), run: () => selection.clear() };
 		return {
-			label: wording.offer({ count: String(total) }),
+			label: wording.offer({ count: String(total), ...words }),
 			run: () =>
-				void selection.selectAll(vehicleId, stopHistory.filter, stopHistory.next, total ?? 0)
+				void selection.selectAll(
+					vehicleId,
+					stopHistory.kind,
+					stopHistory.filter,
+					stopHistory.next,
+					total ?? 0
+				)
 		};
 	});
 </script>

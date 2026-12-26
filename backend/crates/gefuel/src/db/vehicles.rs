@@ -212,16 +212,17 @@ pub async fn lock_for_edit(
     Ok(found.is_some())
 }
 
-/// How many fuel stops the vehicle has, deleted ones included: until they are
+/// How many fuel stops and costs the vehicle has, deleted ones included: until they are
 /// purged they can be restored, and their stored exchange rates point to the
-/// vehicle's currency. Call it after [`lock_for_edit`]: every write of a stop
+/// vehicle's currency. Call it after [`lock_for_edit`]: every write of one
 /// locks the vehicle's row too, so the count holds until the transaction ends.
-pub async fn stop_count(
+pub async fn entry_count(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<Own>,
 ) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM fuel_stops WHERE vehicle_id = $1"#,
+        r#"SELECT (SELECT count(*) FROM fuel_stops WHERE vehicle_id = $1)
+                  + (SELECT count(*) FROM costs WHERE vehicle_id = $1) AS "count!""#,
         access.vehicle_id(),
     )
     .fetch_one(executor)

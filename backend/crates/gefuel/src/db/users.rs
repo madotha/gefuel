@@ -53,6 +53,10 @@ pub struct Profile {
     pub share_by_link: bool,
     /// The page with links to fuel price services is on.
     pub fuel_price_links: bool,
+    /// Costs other than fuel can be logged on this instance ...
+    pub costs_enabled: bool,
+    /// ... but the user does not want to see them offered.
+    pub costs_hidden: bool,
     /// The default vehicle, only while the user can see it.
     pub default_vehicle_id: Option<Uuid>,
     /// The user's own default currency; `None`: the instance's.
@@ -78,7 +82,8 @@ pub async fn profile(
                   u.color_mode, u.password_changed_at,
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
-                  s.share_from_list, s.share_by_link, s.fuel_price_links,
+                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,
+                  u.costs_hidden,
                   (SELECT a.vehicle_id FROM vehicle_access a
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency, u.news_seen,
@@ -374,6 +379,21 @@ pub async fn set_news_seen(
              OR string_to_array(news_seen, '.')::int[] < string_to_array($2, '.')::int[])",
         id,
         release,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn set_costs_hidden(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    hidden: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET costs_hidden = $2 WHERE id = $1",
+        id,
+        hidden
     )
     .execute(executor)
     .await?;

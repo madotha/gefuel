@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\"\n           FROM costs c\n           JOIN vehicle_access a ON a.vehicle_id = c.vehicle_id AND a.user_id = $1\n           WHERE c.vehicle_id = $2 AND c.deleted_at IS NULL AND c.id = ANY($3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a42452d7e2928ae53bb94efdb4acd3a7d103105ef4d4d4e51098f6e104a270dd"
+}

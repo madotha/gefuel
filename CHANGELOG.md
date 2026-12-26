@@ -8,6 +8,28 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.10.0] - 2026-12-26
+
+### Added
+
+- Costs besides fuel in the app: a switch above the form for a fuel stop, which still opens first and unchanged. Amount and a tap on the kind are enough; there is
+  a page to read, edit and delete each cost, with undo.
+- The history shows fuel stops and costs together or apart, also for searching, selecting, deleting and as CSV.
+- The page "Costs" with a year and its parts, its months as bars, cost per km (from 1000 km) and all years.
+- API for the costs of a vehicle besides fuel (service, repairs, parts, insurance, tax, tolls and more): with amount, currency and exchange rate, vendor,
+  odometer, the period a payment covers, warranty, tags and note; delete, restore, and both for several at once.
+- API for a history of fuel stops and costs in one list, with a filter by kind, and for all costs per year: fuel apart from the rest, groups, months and cost
+  per km. The numbers about fuel do not change.
+- The costs of a vehicle as a CSV file of their own; the JSON backup holds them too.
+- An admin can switch costs off for the instance, and each user can hide them for themselves.
+
+### Changed
+
+- The tab "Statistics" is called "Costs"; the old address leads there. The tile "Cost / 100 km" is called "Fuel / 100 km".
+- The currency of a vehicle stays fixed also while it has costs, and undoing an import keeps a vehicle that has some.
+- Before you go back to 0.9.0: undoing an import there also deletes a vehicle the import created when it has costs by now, because 0.9.0 does
+  not know costs.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

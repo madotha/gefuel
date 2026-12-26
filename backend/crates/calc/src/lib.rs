@@ -12,6 +12,7 @@
 )]
 
 pub mod consumption;
+pub mod costs;
 pub mod fx;
 pub mod odometer;
 pub mod pricing;
@@ -21,6 +22,10 @@ pub use consumption::{
     StopConsumption, StopResult, YearSummary, flags_after_restore, per_100_km, period_summary,
     segments, sort_stops, stop_after_gap, stop_consumptions, stop_order, stops_after_gaps,
     year_summaries,
+};
+pub use costs::{
+    CategorySum, CostPeriod, CostYear, DatedCost, PER_KM_DECIMALS, PER_KM_FROM_KM, cost_per_km,
+    cost_years,
 };
 pub use fx::{
     EurRate, FX_RATE_DECIMALS, Fx, FxSource, MAX_RATE_AGE_DAYS, convert_to_vehicle, cross_rate,

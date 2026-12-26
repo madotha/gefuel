@@ -94,8 +94,8 @@ pub struct Part {
     pub remaining: Option<i64>,
     /// ... and among them those that were changed since.
     pub changed: Option<i64>,
-    /// Something that did not come with the import is on the vehicle: another stop (also a deleted
-    /// one that is not purged yet), a plate, or someone it is shared with.
+    /// Something that did not come with the import is on the vehicle: another stop or a cost (also a
+    /// deleted one that is not purged yet), a plate, or someone it is shared with.
     pub has_more: bool,
 }
 
@@ -127,6 +127,7 @@ pub async fn parts(
                   CASE WHEN a.role IS NOT NULL THEN s.changed END AS "changed?",
                   (EXISTS (SELECT 1 FROM fuel_stops o
                            WHERE o.vehicle_id = v.id AND o.import_id IS DISTINCT FROM i.id)
+                   OR EXISTS (SELECT 1 FROM costs c WHERE c.vehicle_id = v.id)
                    OR EXISTS (SELECT 1 FROM vehicle_plates l WHERE l.vehicle_id = v.id)
                    OR EXISTS (SELECT 1 FROM vehicle_members m WHERE m.vehicle_id = v.id))
                       AS "has_more!"

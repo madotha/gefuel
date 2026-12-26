@@ -77,34 +77,30 @@ async function pull(page: Page, what: Locator, way: number): Promise<void> {
 	await page.mouse.move(x, y + way, { steps: 5 });
 }
 /**
- * A short, fast pull that lets go at once. The page plays it itself: from outside, every step waits for the machine, and on a busy one the finger
- * is too slow for a flick, or rests before it lets go.
+ * A short, fast pull that lets go at once. The page plays it itself, with times of its own: 8 ms for the whole way, however long the machine
+ * takes for it. With the real clock a pause of 41 ms between two steps already makes the finger too slow for a flick.
  */
 async function flick(what: Locator, way: number): Promise<void> {
-	await what.evaluate(async (element, down) => {
+	await what.evaluate((element, down) => {
 		const { left: x, top: y } = element.getBoundingClientRect();
-		const send = (type: string, by: number) =>
-			element.dispatchEvent(
-				new PointerEvent(type, {
-					bubbles: true,
-					cancelable: true,
-					pointerId: 7,
-					pointerType: 'touch',
-					isPrimary: true,
-					clientX: x + 5,
-					clientY: y + 5 + by
-				})
-			);
-		const passed = (ms: number) => {
-			const start = performance.now();
-			while (performance.now() - start < ms);
+		const start = performance.now();
+		const send = (type: string, by: number, after: number) => {
+			const event = new PointerEvent(type, {
+				bubbles: true,
+				cancelable: true,
+				pointerId: 7,
+				pointerType: 'touch',
+				isPrimary: true,
+				clientX: x + 5,
+				clientY: y + 5 + by
+			});
+			Object.defineProperty(event, 'timeStamp', { value: start + after });
+			element.dispatchEvent(event);
 		};
-		send('pointerdown', 0);
-		passed(4);
-		send('pointermove', down / 2);
-		passed(4);
-		send('pointermove', down);
-		send('pointerup', down);
+		send('pointerdown', 0, 0);
+		send('pointermove', down / 2, 4);
+		send('pointermove', down, 8);
+		send('pointerup', down, 8);
 	}, way);
 }
 /** Only the way counts, however fast the test's finger is; or only the speed. */
@@ -157,8 +153,8 @@ test('signs up; the marker of the navigation glides, and the page does not wait 
 
 	await pace(page, { 'glide-time': SLOW });
 	const marker = page.locator('nav [data-gliding] > .marker');
-	await tab(page, 'Statistik').click();
-	await expect(page).toHaveURL(/\/stats$/);
+	await tab(page, 'Kosten').click();
+	await expect(page).toHaveURL(/\/costs$/);
 	await expect(marker).toBeVisible();
 	// The next one takes over, and at the normal pace it comes to its end.
 	await pace(page, { 'glide-time': '50ms' });
@@ -241,8 +237,8 @@ test.describe('the phone', () => {
 		await page.goBack();
 		await expectHome(page);
 		await expect(leaving(page, 'bottom')).toBeVisible();
-		await tab(page, 'Statistik').click();
-		await expect(page).toHaveURL(/\/stats$/);
+		await tab(page, 'Kosten').click();
+		await expect(page).toHaveURL(/\/costs$/);
 	});
 
 	test('a deleted entry of the history closes its gap; brought back, the others make room', async ({
@@ -277,8 +273,8 @@ test.describe('the phone', () => {
 		expect(await turning(page)).toEqual([{ at: 0, x: null, faded: true }]);
 
 		await pages(page, '50ms');
-		await tab(page, 'Statistik').click();
-		await expect(page).toHaveURL(/\/stats$/);
+		await tab(page, 'Kosten').click();
+		await expect(page).toHaveURL(/\/costs$/);
 		await tab(page, 'Verlauf').click();
 		await expect(page).toHaveURL(/\/history$/);
 		await expect.poll(() => turning(page)).toEqual([]);
@@ -308,8 +304,8 @@ test.describe('the phone', () => {
 		await expect.poll(async () => Math.round(await top(bar))).toBe(0);
 
 		await pages(page, '50ms');
-		await tab(page, 'Statistik').click();
-		await expect(page).toHaveURL(/\/stats$/);
+		await tab(page, 'Kosten').click();
+		await expect(page).toHaveURL(/\/costs$/);
 		await expect.poll(() => turning(page)).toEqual([]);
 		await pages(page, SLOW);
 		await pill(page).click();
@@ -354,8 +350,8 @@ test.describe('the phone', () => {
 	test('the form for a new stop is pulled down anywhere: empty it closes, with something typed it asks', async ({
 		page
 	}) => {
-		await tab(page, 'Statistik').click();
-		await expect(page).toHaveURL(/\/stats$/);
+		await tab(page, 'Kosten').click();
+		await expect(page).toHaveURL(/\/costs$/);
 		const form = addForm(page);
 		const litres = form.getByLabel('Liter', { exact: true });
 		// From the tap to the first field the focus is never on anything without a keyboard: iOS would close it.
@@ -372,7 +368,7 @@ test.describe('the phone', () => {
 		).toEqual(['INPUT', 'INPUT']);
 		await stands(form);
 		// The page is still there, and in sight above it.
-		await expect(page).toHaveURL(/\/stats$/);
+		await expect(page).toHaveURL(/\/costs$/);
 		const rest = await top(form);
 		expect(rest).toBeGreaterThan(20);
 		expect(rest).toBeLessThan(60);
@@ -380,7 +376,7 @@ test.describe('the phone', () => {
 		await pace(page, byWay);
 		await swipe(litres, 0, 400);
 		await expect(form).toHaveCount(0);
-		await expect(page).toHaveURL(/\/stats$/);
+		await expect(page).toHaveURL(/\/costs$/);
 		await expect(tab(page, 'Tankstopp erfassen')).toBeFocused();
 
 		await tab(page, 'Tankstopp erfassen').click();

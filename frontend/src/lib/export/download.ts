@@ -15,6 +15,10 @@ const vehiclePath = (id: string) => `/api/v1/vehicles/${encodeURIComponent(id)}`
 /** The API path of a vehicle's CSV. */
 export const csvPath = (vehicleId: string) => `${vehiclePath(vehicleId)}/export.csv` as const;
 
+/** The same for its costs, a file of its own. */
+export const costsCsvPath = (vehicleId: string) =>
+	`${vehiclePath(vehicleId)}/export-costs.csv` as const;
+
 /** The API path of the JSON backup. */
 export const BACKUP_PATH = '/api/v1/me/export.json' as const;
 
@@ -46,11 +50,11 @@ export async function fetchExport(
 	return (await fetchFile(path, {}, fallbackName, onProgress, fetchFn)).file;
 }
 
-/** Most stops one selection may have. */
+/** Most stops and costs one selection may have. */
 export const SELECTION_MAX = 5000;
 
 /**
- * Fetches the CSV of some stops of a vehicle (up to `SELECTION_MAX`). `missing`: how many of them are not in the
+ * Fetches the CSV of some stops of a vehicle, or with `costs` of some costs (up to `SELECTION_MAX`). `missing`: how many of them are not in the
  * file, because they were deleted since they were selected.
  */
 export async function fetchSelection(
@@ -58,7 +62,8 @@ export async function fetchSelection(
 	ids: string[],
 	fallbackName: string,
 	onProgress: (bytes: number) => void,
-	fetchFn: typeof fetch = fetch
+	fetchFn: typeof fetch = fetch,
+	costs = false
 ): Promise<{ file: File; missing: number }> {
 	const init = {
 		method: 'POST',
@@ -66,13 +71,15 @@ export async function fetchSelection(
 		body: JSON.stringify({ ids })
 	};
 	const { file, headers } = await fetchFile(
-		csvPath(vehicleId),
+		(costs ? costsCsvPath : csvPath)(vehicleId),
 		init,
 		fallbackName,
 		onProgress,
 		fetchFn
 	);
-	const written = Number(headers.get('x-exported-stops') ?? ids.length);
+	const written = Number(
+		headers.get(costs ? 'x-exported-costs' : 'x-exported-stops') ?? ids.length
+	);
 	return { file, missing: Math.max(0, new Set(ids).size - written) };
 }
 

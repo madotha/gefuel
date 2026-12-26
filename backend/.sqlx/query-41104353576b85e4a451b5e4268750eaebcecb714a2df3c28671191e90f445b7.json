@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"count!\" FROM fuel_stops WHERE vehicle_id = $1",
+  "query": "SELECT (SELECT count(*) FROM fuel_stops WHERE vehicle_id = $1)\n                  + (SELECT count(*) FROM costs WHERE vehicle_id = $1) AS \"count!\"",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "5171943bf1a81a6fd56bcbe520e06521dbb4b926beaaa10a321b11f078e0fbdf"
+  "hash": "41104353576b85e4a451b5e4268750eaebcecb714a2df3c28671191e90f445b7"
 }

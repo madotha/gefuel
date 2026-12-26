@@ -57,13 +57,13 @@ use crate::{
 };
 
 /// Stops per page of the list unless the request says otherwise.
-const PAGE_SIZE: usize = 50;
+pub(super) const PAGE_SIZE: usize = 50;
 /// Most stops per page.
-const PAGE_MAX: usize = 200;
+pub(super) const PAGE_MAX: usize = 200;
 /// Longest text to search for, in characters.
 const SEARCH_MAX: usize = 100;
 /// Most stops one batch changes.
-const BATCH_MAX: usize = 200;
+pub(super) const BATCH_MAX: usize = 200;
 /// Most stops one question about gaps names: as many as a selection may have.
 const GAPS_MAX: usize = 5000;
 /// Longest station name, in characters.
@@ -83,7 +83,7 @@ const LONGITUDE_LIMIT: Decimal = Decimal::from_parts(180, 0, 0, false, 0);
 /// Offsets from UTC in use anywhere, in minutes (-12:00 to +14:00).
 const UTC_OFFSETS: std::ops::RangeInclusive<i16> = -720..=840;
 /// `paid_total_vehicle` is below this (`NUMERIC(12,3)`).
-const TOTAL_LIMIT: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
+pub(super) const TOTAL_LIMIT: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
 
 /// Which pump price the user typed; the server derives the other one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -150,6 +150,16 @@ pub enum FxSourceKind {
     Ecb,
     /// Typed by the user.
     Manual,
+}
+
+impl From<FxSource> for FxSourceKind {
+    fn from(source: FxSource) -> Self {
+        match source {
+            FxSource::Same => Self::Same,
+            FxSource::Ecb => Self::Ecb,
+            FxSource::Manual => Self::Manual,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -281,11 +291,7 @@ impl FuelStopResponse {
             paid_total: money(stop.paid_total, &stop.currency),
             paid_price_per_l: price_per_l(stop.paid_total, stop.volume_l).to_string(),
             fx_rate: decimal_text(stop.fx_rate),
-            fx_source: match fx_source(&stop.fx_source) {
-                FxSource::Same => FxSourceKind::Same,
-                FxSource::Ecb => FxSourceKind::Ecb,
-                FxSource::Manual => FxSourceKind::Manual,
-            },
+            fx_source: fx_source(&stop.fx_source).into(),
             fx_rate_date: stop.fx_rate_date.map(date_text),
             paid_total_vehicle: money(stop.paid_total_vehicle, &stop.vehicle_currency),
             currency: stop.currency,
@@ -305,7 +311,7 @@ impl FuelStopResponse {
     }
 }
 
-fn fx_source(stored: &str) -> FxSource {
+pub(super) fn fx_source(stored: &str) -> FxSource {
     match stored {
         "same" => FxSource::Same,
         "ecb" => FxSource::Ecb,
@@ -340,7 +346,9 @@ pub struct Matching {
 
 /// Tells a field that was left out (`None`) from `null` (`Some(None)`).
 #[allow(clippy::option_option)]
-fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<String>>, D::Error> {
+pub(super) fn present<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
     Option::<String>::deserialize(deserializer).map(Some)
 }
 
@@ -638,20 +646,20 @@ pub(super) struct Draft {
 
 /// Collects the rejected fields, so all are reported at once.
 #[derive(Default)]
-struct Errors(Vec<FieldError>);
+pub(super) struct Errors(Vec<FieldError>);
 
 impl Errors {
-    fn push(&mut self, field: &str, code: &str) {
+    pub(super) fn push(&mut self, field: &str, code: &str) {
         self.0.push(FieldError::new(field, code));
     }
 
     /// The value, or none and an error for the field.
-    fn take<T>(&mut self, field: &str, value: Result<T, &'static str>) -> Option<T> {
+    pub(super) fn take<T>(&mut self, field: &str, value: Result<T, &'static str>) -> Option<T> {
         value.map_err(|code| self.push(field, code)).ok()
     }
 
     /// The checked value, unless a field was rejected.
-    fn finish<T>(self, value: T) -> Result<T, ApiError> {
+    pub(super) fn finish<T>(self, value: T) -> Result<T, ApiError> {
         if self.0.is_empty() {
             Ok(value)
         } else {
@@ -662,7 +670,7 @@ impl Errors {
 
 /// A plain decimal string (`45`, `45.5`, `-1`): no exponent, spaces or `+`.
 /// Limits are checked by the caller.
-fn number(typed: &str) -> Result<Decimal, &'static str> {
+pub(super) fn number(typed: &str) -> Result<Decimal, &'static str> {
     let unsigned = typed.strip_prefix('-').unwrap_or(typed);
     let (whole, fraction) = match unsigned.split_once('.') {
         Some((whole, fraction)) if !fraction.is_empty() => (whole, fraction),
@@ -682,7 +690,7 @@ fn number(typed: &str) -> Result<Decimal, &'static str> {
 }
 
 /// Decimals that count (`1.850` has 2).
-fn check_decimals(value: Decimal, most: u32) -> Result<Decimal, &'static str> {
+pub(super) fn check_decimals(value: Decimal, most: u32) -> Result<Decimal, &'static str> {
     if value.normalize().scale() > most {
         Err("too_many_decimals")
     } else {
@@ -690,7 +698,7 @@ fn check_decimals(value: Decimal, most: u32) -> Result<Decimal, &'static str> {
     }
 }
 
-fn parse_odometer(typed: &str) -> Result<Decimal, &'static str> {
+pub(super) fn parse_odometer(typed: &str) -> Result<Decimal, &'static str> {
     let km = number(typed)?;
     if km < Decimal::ZERO || km >= ODOMETER_LIMIT_KM {
         return Err("out_of_range");
@@ -741,8 +749,8 @@ pub(super) fn parse_occurred_at(
     Ok(at)
 }
 
-/// Trimmed; empty means none.
-fn parse_station_name(typed: Option<&str>) -> Result<Option<String>, &'static str> {
+/// A name of up to 100 characters: trimmed; empty means none.
+pub(super) fn parse_name(typed: Option<&str>) -> Result<Option<String>, &'static str> {
     let Some(name) = typed.map(str::trim).filter(|name| !name.is_empty()) else {
         return Ok(None);
     };
@@ -777,7 +785,7 @@ fn parse_osm_id(typed: Option<&str>, named: bool) -> Result<Option<String>, &'st
 }
 
 /// Like the station name, but with line breaks.
-fn parse_note(typed: Option<&str>) -> Result<Option<String>, &'static str> {
+pub(super) fn parse_note(typed: Option<&str>) -> Result<Option<String>, &'static str> {
     let note = typed.unwrap_or_default().replace("\r\n", "\n");
     let note = note.trim();
     if note.is_empty() {
@@ -792,9 +800,18 @@ fn parse_note(typed: Option<&str>) -> Result<Option<String>, &'static str> {
     Ok(Some(note.to_owned()))
 }
 
+/// A typed exchange rate; its limits count only when the currency is `foreign`.
+pub(super) fn parse_fx_rate(typed: &str, foreign: bool) -> Result<Decimal, &'static str> {
+    let rate = number(typed)?;
+    match validate_fx_rate(rate) {
+        Some(error) if foreign => Err(error.code.as_str()),
+        _ => Ok(rate),
+    }
+}
+
 /// Trimmed, runs of spaces as one; empty and repeated tags (ignoring case)
 /// are dropped.
-fn parse_tags(typed: &[String]) -> Result<Vec<String>, &'static str> {
+pub(super) fn parse_tags(typed: &[String]) -> Result<Vec<String>, &'static str> {
     let mut tags: Vec<String> = Vec::new();
     for tag in typed {
         let tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -852,16 +869,10 @@ impl Typed {
         if decimals.is_none() {
             errors.push("currency", "unknown_currency");
         }
-        let typed_rate = match self.fx_rate.as_deref() {
-            None => None,
-            Some(rate) => errors.take(
-                "fx_rate",
-                number(rate).and_then(|rate| match validate_fx_rate(rate) {
-                    Some(error) if currency != vehicle_currency => Err(error.code.as_str()),
-                    _ => Ok(rate),
-                }),
-            ),
-        };
+        let typed_rate = self.fx_rate.as_deref().and_then(|rate| {
+            let foreign = currency != vehicle_currency;
+            errors.take("fx_rate", parse_fx_rate(rate, foreign))
+        });
         let coupon_per_l = self
             .coupon_per_l
             .as_deref()
@@ -877,10 +888,7 @@ impl Typed {
             "fuel_type_other",
             parse_fuel_type_other(self.fuel_type, self.fuel_type_other.as_deref()),
         );
-        let station_name = errors.take(
-            "station_name",
-            parse_station_name(self.station_name.as_deref()),
-        );
+        let station_name = errors.take("station_name", parse_name(self.station_name.as_deref()));
         let named = !matches!(station_name, Some(None));
         let station_osm_id = errors.take(
             "station_osm_id",
@@ -1067,12 +1075,7 @@ impl Draft {
         add("trip_a_km", self.trip_a_km.map(decimal_text));
         add("trip_b_km", self.trip_b_km.map(decimal_text));
         add("station_osm_id", self.station_osm_id.clone());
-        let mut hasher = Sha256::new();
-        for (name, value) in parts {
-            // The length keeps a value from running into the next name.
-            hasher.update(format!("{name}:{}:{value}\n", value.len()));
-        }
-        hasher.finalize().into()
+        hash_of(&parts)
     }
 
     /// Adds the exchange rate: `kept` (an edit that leaves the rate alone),
@@ -1083,29 +1086,13 @@ impl Draft {
         kept: Option<Fx>,
         rates: &[EurRate],
     ) -> Result<StopFields, ApiError> {
-        let fx = match kept {
-            Some(fx) => fx,
-            None => resolve_fx(
-                &self.currency,
-                vehicle_currency,
-                self.local_date(),
-                self.typed_rate,
-                rates,
-            )
-            .map_err(|error| ApiError::field(error.field.as_str(), error.code.as_str()))?,
+        let payment = Payment {
+            amount: self.pricing.paid_total,
+            currency: &self.currency,
+            date: self.local_date(),
+            typed_rate: self.typed_rate,
         };
-        let vehicle_decimals = currency::decimals(vehicle_currency).ok_or_else(|| {
-            ApiError::Internal(format!("unknown vehicle currency {vehicle_currency}").into())
-        })?;
-        let paid_total_vehicle =
-            convert_to_vehicle(self.pricing.paid_total, fx.rate, vehicle_decimals);
-        // The rate alone is in range, but the amount it gives may not be.
-        if paid_total_vehicle <= Decimal::ZERO {
-            return Err(ApiError::field("fx_rate", "not_positive"));
-        }
-        if paid_total_vehicle >= TOTAL_LIMIT {
-            return Err(ApiError::field("fx_rate", "too_large"));
-        }
+        let (fx, paid_total_vehicle) = payment.exchange(vehicle_currency, kept, rates)?;
         Ok(StopFields {
             occurred_at: self.occurred_at,
             local_date: self.local_date(),
@@ -1139,10 +1126,64 @@ impl Draft {
     }
 }
 
+/// SHA-256 of named values in this order.
+pub(super) fn hash_of(parts: &[(&str, String)]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    for (name, value) in parts {
+        // The length keeps a value from running into the next name.
+        hasher.update(format!("{name}:{}:{value}\n", value.len()));
+    }
+    hasher.finalize().into()
+}
+
+/// An amount paid, as typed.
+pub(super) struct Payment<'a> {
+    pub amount: Decimal,
+    pub currency: &'a str,
+    /// It decides which ECB rate counts.
+    pub date: Date,
+    pub typed_rate: Option<Decimal>,
+}
+
+impl Payment<'_> {
+    /// The exchange rate and the amount in the vehicle's currency. The rate is `kept` (an edit
+    /// that leaves it alone), else by the order of `resolve_fx` from the stored ECB `rates`.
+    pub(super) fn exchange(
+        &self,
+        vehicle_currency: &str,
+        kept: Option<Fx>,
+        rates: &[EurRate],
+    ) -> Result<(Fx, Decimal), ApiError> {
+        let fx = match kept {
+            Some(fx) => fx,
+            None => resolve_fx(
+                self.currency,
+                vehicle_currency,
+                self.date,
+                self.typed_rate,
+                rates,
+            )
+            .map_err(|error| ApiError::field(error.field.as_str(), error.code.as_str()))?,
+        };
+        let decimals = currency::decimals(vehicle_currency).ok_or_else(|| {
+            ApiError::Internal(format!("unknown vehicle currency {vehicle_currency}").into())
+        })?;
+        let converted = convert_to_vehicle(self.amount, fx.rate, decimals);
+        // The rate alone is in range, but the amount it gives may not be.
+        if converted <= Decimal::ZERO && self.amount > Decimal::ZERO {
+            return Err(ApiError::field("fx_rate", "not_positive"));
+        }
+        if converted >= TOTAL_LIMIT {
+            return Err(ApiError::field("fx_rate", "too_large"));
+        }
+        Ok((fx, converted))
+    }
+}
+
 /// Has the ECB rates for a stop fetched if they are missing. Before the vehicle is
 /// locked, because it can take seconds; nothing is decided here, and a field that is
 /// wrong is reported later.
-async fn ensure_rates<R: Requirement>(
+pub(super) async fn ensure_rates<R: Requirement>(
     state: &AppState,
     access: &VehicleAccess<R>,
     currency: &str,
@@ -1280,7 +1321,7 @@ async fn load<R: Requirement>(
 
 /// Refuses an odometer that does not lie between the nearest earlier and
 /// later known ones. `timeline`: the vehicle's stops, read while its row is locked.
-async fn check_order(
+pub(super) async fn check_order(
     connection: &mut PgConnection,
     access: &VehicleAccess<Write>,
     timeline: &[TimelineStop],
@@ -1506,7 +1547,7 @@ pub struct FuelStopQuery {
 }
 
 /// A whole number in a query.
-fn whole_number(
+pub(super) fn whole_number(
     typed: &str,
     range: std::ops::RangeInclusive<usize>,
 ) -> Result<usize, &'static str> {
@@ -1523,12 +1564,12 @@ fn whole_number(
 /// Which stops the list and the months are about.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Filter {
-    year: Option<i32>,
-    text: Option<String>,
+    pub(super) year: Option<i32>,
+    pub(super) text: Option<String>,
 }
 
 impl Filter {
-    fn check(errors: &mut Errors, year: Option<&str>, q: Option<&str>) -> Self {
+    pub(super) fn check(errors: &mut Errors, year: Option<&str>, q: Option<&str>) -> Self {
         let year = year
             .and_then(|typed| errors.take("year", whole_number(typed, 1886..=9999)))
             .and_then(|year| i32::try_from(year).ok());
@@ -2047,7 +2088,7 @@ pub struct BatchFuelStops {
 }
 
 /// Why a list of stops is refused: empty, too long, or one stop twice.
-fn wrong_count(stops: &[StopVersion], max: usize) -> Option<&'static str> {
+pub(super) fn wrong_count(stops: &[StopVersion], max: usize) -> Option<&'static str> {
     let distinct: HashSet<Uuid> = stops.iter().map(|stop| stop.id).collect();
     if stops.is_empty() {
         Some("required")
@@ -2077,8 +2118,8 @@ impl BatchFuelStops {
 
         let mut station = None;
         if self.action == BatchAction::SetStation {
-            let name = parse_station_name(self.station_name.as_deref())
-                .and_then(|name| name.ok_or("required"));
+            let name =
+                parse_name(self.station_name.as_deref()).and_then(|name| name.ok_or("required"));
             let name = errors.take("station_name", name);
             let lat = self.station_lat.as_deref();
             let pin = parse_pin(&mut errors, lat, self.station_lon.as_deref());
@@ -2586,13 +2627,13 @@ mod tests {
 
     #[test]
     fn texts_are_cleaned_and_limited() {
-        assert_eq!(parse_station_name(Some("  ")), Ok(None));
+        assert_eq!(parse_name(Some("  ")), Ok(None));
         assert_eq!(
-            parse_station_name(Some(" Main St ")),
+            parse_name(Some(" Main St ")),
             Ok(Some("Main St".to_owned()))
         );
-        assert_eq!(parse_station_name(Some("a\nb")), Err("invalid"));
-        assert_eq!(parse_station_name(Some(&"x".repeat(101))), Err("too_long"));
+        assert_eq!(parse_name(Some("a\nb")), Err("invalid"));
+        assert_eq!(parse_name(Some(&"x".repeat(101))), Err("too_long"));
         assert_eq!(parse_note(Some("a\r\nb\n")), Ok(Some("a\nb".to_owned())));
         assert_eq!(parse_note(Some("a\u{202e}b")), Err("invalid"));
         assert_eq!(parse_note(Some(&"x".repeat(1001))), Err("too_long"));

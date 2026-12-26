@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO costs (\n             id, vehicle_id, create_hash, created_by, updated_by, occurred_at, local_date,\n             utc_offset_minutes, category, title, vendor, amount, currency, fx_rate, fx_source,\n             fx_rate_date, amount_vehicle, odometer_km, period_from, period_until, warranty_until,\n             warranty_km, tags, note)\n         VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,\n                 $18, $19, $20, $21, $22, $23)\n         ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Uuid",
+        "Timestamptz",
+        "Date",
+        "Int2",
+        "Text",
+        "Text",
+        "Text",
+        "Numeric",
+        "Bpchar",
+        "Numeric",
+        "Text",
+        "Date",
+        "Numeric",
+        "Numeric",
+        "Date",
+        "Date",
+        "Date",
+        "Numeric",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6fdfaec89d539e7b8b4fe87188291a6f2383cedefc226e2b1fe7d74fc6fa7aee"
+}

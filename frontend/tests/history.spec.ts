@@ -108,7 +108,7 @@ test('history by month: states, paging with the totals of the server, scroll pos
 	guard
 }) => {
 	test.setTimeout(150_000);
-	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
+	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/(fuel-stops|history)/);
 	await freshInstance(page);
 
 	await tab(page, 'Verlauf').click();
@@ -124,11 +124,11 @@ test('history by month: states, paging with the totals of the server, scroll pos
 	await checkPage(page);
 
 	// Loading fails: said, and tried again on tap.
-	await page.route('**/fuel-stops/months', (route) => route.fulfill({ status: 500 }));
+	await page.route('**/history/months?*', (route) => route.fulfill({ status: 500 }));
 	await page.reload();
 	await expect(page.getByRole('alert')).toBeVisible();
 	await checkPage(page);
-	await page.unroute('**/fuel-stops/months');
+	await page.unroute('**/history/months?*');
 	await button(page, 'Erneut versuchen').click();
 	await expect(page.getByRole('heading', { level: 2, name: 'Noch kein Tankstopp' })).toBeVisible();
 
@@ -164,11 +164,11 @@ test('history by month: states, paging with the totals of the server, scroll pos
 	expect(await shownFebruary()).toBeLessThan(inFebruary.length);
 
 	// A page that cannot be loaded waits for a tap; afterwards scrolling loads by itself.
-	await page.route('**/fuel-stops?before=*', (route) => route.fulfill({ status: 500 }));
+	await page.route(/\/history\?.*before=/, (route) => route.fulfill({ status: 500 }));
 	await button(page, 'Ältere laden').scrollIntoViewIfNeeded();
 	await expect(page.getByRole('alert')).toContainText('vielleicht nicht aktuell');
 	await expect(rows(page)).toHaveCount(50);
-	await page.unroute('**/fuel-stops?before=*');
+	await page.unroute(/\/history\?.*before=/);
 	await button(page, 'Ältere laden').click();
 	await expect(rows(page)).toHaveCount(60);
 	await expect(header.last()).toBeVisible();
@@ -214,7 +214,7 @@ test('a stop with everything set, in another currency; links to stops of other v
 	page,
 	guard
 }) => {
-	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
+	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/(fuel-stops|history)/);
 	await signedIn(page, newUsername, newPassword);
 	const vehicle = await useNewVehicle(page, 'Motorrad');
 	await log(page, vehicle, '2025-03-01', 1000, '10');
@@ -360,7 +360,7 @@ test('editing changes the consumption of the stops around it (C5 and C6)', async
 	page,
 	guard
 }) => {
-	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
+	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/(fuel-stops|history)/);
 	await signedIn(page, newUsername, newPassword);
 	const first = 'Erste Volltankung';
 
@@ -406,7 +406,7 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 	context
 }) => {
 	test.setTimeout(180_000);
-	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
+	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/(fuel-stops|history)/);
 	await signedIn(page, newUsername, newPassword);
 	const vehicle = await useNewVehicle(page, 'Kleinwagen');
 	await log(page, vehicle, '2025-04-01', 1000, '30');
@@ -633,7 +633,7 @@ test('the form of a stored stop: nothing gets lost, conflicts, leaving, location
 
 test('deleting with undo, a refused undo, and the pages in English', async ({ page, guard }) => {
 	test.setTimeout(150_000);
-	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops/);
+	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/(fuel-stops|history)/);
 	await signedIn(page, newUsername, newPassword);
 	const vehicle = await useNewVehicle(page, 'Lieferwagen');
 	await log(page, vehicle, '2025-05-01', 10_000, '30');

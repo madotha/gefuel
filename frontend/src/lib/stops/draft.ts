@@ -1,3 +1,4 @@
+import type { CostValues } from '#lib/costs/form.ts';
 import { fromOlderForm, type StopValues } from './form.ts';
 import type { PhonePlace } from './nearby.ts';
 
@@ -6,13 +7,13 @@ import type { PhonePlace } from './nearby.ts';
  * holds the stop's ID too, which makes sending it again safe. Without storage (private window, full disk) the form works
  * as before, only without the draft.
  */
-export interface StopDraft {
+interface Draft<Values> {
 	id: string;
 	/**
 	 * Without `occurred_at` unless the time was changed or sent: a new stop is now. Without the phone's location (from
 	 * "Nearby") until it was sent: before that, it is not kept anywhere.
 	 */
-	values: Partial<StopValues>;
+	values: Partial<Values>;
 	/** The instant as sent; set once sending was tried and the answer is not known. */
 	sentAt: string | null;
 	/** The coordinates are the phone's, taken at this moment (ms since 1970); left out when they are not. */
@@ -20,6 +21,7 @@ export interface StopDraft {
 	/** When it was last changed (ISO). */
 	savedAt: string;
 }
+export type StopDraft = Draft<StopValues>;
 
 /** The draft of a form: what of it may be stored on the device. */
 export function draftOf(form: {
@@ -55,7 +57,9 @@ export function phonePlaceOf(draft: StopDraft | null): Omit<PhonePlace, 'accurac
 	return draft?.locatedAt !== undefined && lat && lon ? { lat, lon, at: draft.locatedAt } : null;
 }
 
+/** Every form has its own; signing out removes all of them. */
 const PREFIX = 'gefuel.stop-draft.';
+const COST_PREFIX = 'gefuel.cost-draft.';
 const keyOf = (user: string, vehicle: string) => `${PREFIX}${user}.${vehicle}`;
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
@@ -71,14 +75,14 @@ function store(): Store | null {
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 
-export function readDraft(user: string, vehicle: string): StopDraft | null {
+function read<Values>(key: string): Draft<Values> | null {
 	try {
-		const draft: unknown = JSON.parse(store()?.getItem(keyOf(user, vehicle)) ?? 'null');
+		const draft: unknown = JSON.parse(store()?.getItem(key) ?? 'null');
 		if (!isObject(draft) || !isObject(draft.values)) return null;
 		if (typeof draft.id !== 'string' || typeof draft.savedAt !== 'string') return null;
 		return {
 			id: draft.id,
-			values: draft.values,
+			values: draft.values as Partial<Values>,
 			sentAt: typeof draft.sentAt === 'string' ? draft.sentAt : null,
 			savedAt: draft.savedAt,
 			...(typeof draft.locatedAt === 'number' ? { locatedAt: draft.locatedAt } : {})
@@ -89,23 +93,41 @@ export function readDraft(user: string, vehicle: string): StopDraft | null {
 }
 
 /** False when the device does not store it: then only the open form holds everything. */
-export function writeDraft(user: string, vehicle: string, draft: StopDraft): boolean {
+function write(key: string, draft: Draft<unknown>): boolean {
 	try {
 		const to = store();
-		to?.setItem(keyOf(user, vehicle), JSON.stringify(draft));
+		to?.setItem(key, JSON.stringify(draft));
 		return to !== null;
 	} catch {
 		return false;
 	}
 }
 
-export function dropDraft(user: string, vehicle: string): void {
+function drop(key: string): void {
 	try {
-		store()?.removeItem(keyOf(user, vehicle));
+		store()?.removeItem(key);
 	} catch {
 		// Nothing was stored then.
 	}
 }
+
+export const readDraft = (user: string, vehicle: string): StopDraft | null =>
+	read<StopValues>(keyOf(user, vehicle));
+export const writeDraft = (user: string, vehicle: string, draft: StopDraft): boolean =>
+	write(keyOf(user, vehicle), draft);
+export const dropDraft = (user: string, vehicle: string): void => drop(keyOf(user, vehicle));
+
+/** The same for the form of a cost. */
+const costKey = (user: string, vehicle: string) => `${COST_PREFIX}${user}.${vehicle}`;
+export type CostDraft = Draft<CostValues>;
+export const costDraft = {
+	read: (user: string, vehicle: string): CostDraft | null =>
+		read<CostValues>(costKey(user, vehicle)),
+	write: (user: string, vehicle: string, draft: CostDraft): boolean =>
+		write(costKey(user, vehicle), draft),
+	drop: (user: string, vehicle: string): void => drop(costKey(user, vehicle)),
+	restore: (empty: CostValues, draft: CostDraft): CostValues => over(empty, draft)
+};
 
 /** Signing out: no draft stays. With `except` (the user who signed in) only the drafts of other accounts go. */
 export function dropDrafts(except?: string): void {
@@ -113,17 +135,22 @@ export function dropDrafts(except?: string): void {
 	if (from === null) return;
 	const keys = Array.from({ length: from.length }, (_, i) => from.key(i) ?? '');
 	for (const key of keys) {
-		if (!key.startsWith(PREFIX)) continue;
-		if (except === undefined || !key.startsWith(keyOf(except, ''))) from.removeItem(key);
+		const prefix = [PREFIX, COST_PREFIX].find((each) => key.startsWith(each));
+		if (prefix === undefined) continue;
+		if (except === undefined || !key.startsWith(`${prefix}${except}.`)) from.removeItem(key);
 	}
 }
 
+const over = <Values extends object>(empty: Values, draft: Draft<Values>): Values => {
+	const known = Object.entries(draft.values).filter(
+		([field, value]) => field in empty && typeof value === typeof empty[field as keyof Values]
+	);
+	return { ...empty, ...Object.fromEntries(known) };
+};
+
 /** The draft over the empty form; a value of another kind (an older version of the app) is left out. */
 export function restoreValues(empty: StopValues, draft: StopDraft): StopValues {
-	const known = Object.entries(draft.values).filter(
-		([field, value]) => field in empty && typeof value === typeof empty[field as keyof StopValues]
-	);
-	const values: StopValues = { ...empty, ...Object.fromEntries(known) };
+	const values = over(empty, draft);
 	// Up to 0.6.1 the form asked for the total before the discount, and had no other.
 	const older = 'pump_total' in draft.values && !('paid' in draft.values);
 	return older ? fromOlderForm(values) : values;

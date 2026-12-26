@@ -1,19 +1,15 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
-	import type { FuelStop } from '#lib/api/client.ts';
+	import type { HistoryKind } from '#lib/api/client.ts';
+	import { amountOf, costTitle } from '#lib/costs/answers.ts';
+	import { categoryIcon } from '#lib/costs/categories.ts';
 	import { formatNumber } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { StatusPill } from '#lib/ui/index.ts';
-	import { columns, visibleColumns, type Column, type ColumnKey } from './columns.ts';
+	import { Icon, StatusPill } from '#lib/ui/index.ts';
+	import { columnsFor, visibleColumns, type Column, type ColumnKey } from './columns.ts';
+	import { isCost, nouns, type Entry } from './entry.ts';
 	import { rows } from './rows.svelte.ts';
-	import {
-		formatDay,
-		formatExact,
-		formatLitres,
-		formatMonth,
-		stopCount,
-		type MonthGroup
-	} from './stops.ts';
+	import { formatDay, formatExact, formatLitres, formatMonth, type MonthGroup } from './stops.ts';
 
 	/**
 	 * The history on the desktop. One tab stop: the arrow keys move between the rows, Enter opens one. The link in the
@@ -24,19 +20,22 @@
 		/** The vehicle's. */
 		currency: string;
 		caption: string;
-		/** The stop in the sheet. */
+		/** What is listed, and whether the vehicle has other costs at all: the columns follow it. */
+		kind: HistoryKind;
+		hasCosts: boolean;
+		/** The entry in the sheet. */
 		openId: string | null;
 		busy: boolean;
-		href: (id: string) => string;
-		onopen: (id: string) => void;
+		href: (entry: Entry) => string;
+		onopen: (entry: Entry) => void;
 		/** The arrow key at the last loaded row. */
 		onend?: () => void;
 		/** A narrow first cell in every row (null: in the head), e.g. a checkbox. */
-		lead?: Snippet<[FuelStop | null]>;
+		lead?: Snippet<[Entry | null]>;
 		/** The row is ticked. */
 		selected?: (id: string) => boolean;
 		/** The Space bar on a row; `range` with Shift. */
-		onselect?: (stop: FuelStop, range: boolean) => void;
+		onselect?: (entry: Entry, range: boolean) => void;
 		/** Above the head, in the same card. */
 		top?: Snippet;
 		/** Below the table, after the keys. */
@@ -47,6 +46,8 @@
 		months,
 		currency,
 		caption,
+		kind,
+		hasCosts,
 		openId,
 		busy,
 		href,
@@ -69,28 +70,40 @@
 	/** Where that row stands, for when it is gone. */
 	let activeAt = 0;
 
-	const stops = $derived(months.flatMap((month) => month.stops));
+	const entries = $derived(months.flatMap((month) => month.entries));
+	const columns = $derived(columnsFor(kind, hasCosts));
+	/** Among costs an icon tells what a row is. */
+	const icons = $derived(hasCosts && kind !== 'fuel');
 
-	/** The stop's amount in the vehicle's currency, or in its own while the rate is not known on this device. */
-	function paid(stop: FuelStop): { amount: string; currency: string } {
+	/** The amount in the vehicle's currency, or in its own while the rate is not known on this device. */
+	function paid(stop: Entry): { amount: string; currency: string } {
+		if (isCost(stop))
+			return stop.amount_vehicle
+				? { amount: formatExact(stop.amount_vehicle), currency }
+				: { amount: '', currency: amountOf(stop) };
 		return rows.waitingOf(stop)?.rated === false
 			? { amount: formatExact(stop.paid_total), currency: stop.currency }
 			: { amount: formatExact(stop.paid_total_vehicle), currency };
 	}
 
-	const text: Record<Exclude<ColumnKey, 'station'>, (stop: FuelStop) => string> = {
-		day: (stop) => formatDay(stop.local_date),
-		litres: (stop) => formatLitres(stop.volume_l),
-		price: (stop) => formatExact(stop.paid_price_per_l),
-		odometer: (stop) => (stop.odometer_km ? formatNumber(stop.odometer_km) : '–'),
-		consumption: (stop) => rows.statusOf(stop).text,
-		paid: (stop) => `${paid(stop).amount} ${paid(stop).currency}`
+	const text: Record<Exclude<ColumnKey, 'station'>, (entry: Entry) => string> = {
+		day: (entry) => formatDay(entry.local_date),
+		litres: (entry) => (isCost(entry) ? '' : formatLitres(entry.volume_l)),
+		price: (entry) => (isCost(entry) ? '' : formatExact(entry.paid_price_per_l)),
+		odometer: (entry) => (entry.odometer_km ? formatNumber(entry.odometer_km) : '–'),
+		consumption: (entry) => rows.statusOf(entry).text,
+		paid: (entry) => `${paid(entry).amount} ${paid(entry).currency}`.trim()
 	};
+	const place = (entry: Entry) =>
+		isCost(entry)
+			? [costTitle(entry), entry.vendor].filter(Boolean).join(' · ')
+			: (entry.station_name ?? '');
+	const foreign = (entry: Entry) => entry.currency != null && entry.currency !== currency;
 	const longest = $derived(
 		Object.fromEntries(
 			Object.entries(text).map(([key, of]) => [
 				key,
-				stops.reduce((most, stop) => Math.max(most, of(stop).length), 0)
+				entries.reduce((most, entry) => Math.max(most, of(entry).length), 0)
 			])
 		)
 	);
@@ -98,22 +111,23 @@
 		if (width === 0) return columns;
 		// Larger text needs more room.
 		const scale = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-		return visibleColumns((width - EDGE) / scale - (lead ? LEAD : 0), longest);
+		return visibleColumns((width - EDGE) / scale - (lead ? LEAD : 0), longest, columns);
 	});
 	const count = $derived(shown.length + (lead ? 1 : 0));
 
 	/** The row that Tab reaches. */
 	const reached = $derived(
-		[active, openId].find((id) => id !== null && stops.some((stop) => stop.id === id)) ??
-			stops[0]?.id
+		[active, openId].find((id) => id !== null && entries.some((entry) => entry.id === id)) ??
+			entries[0]?.id
 	);
 
 	const linkOf = (id: string) =>
 		table.querySelector<HTMLAnchorElement>(`a[data-stop="${CSS.escape(id)}"]`);
 
-	/** Moves the focus to a stop's row, or when it is gone to the one that took its place. */
+	/** Moves the focus to an entry's row, or when it is gone to the one that took its place. */
 	export function focusRow(id: string | undefined, at: number): void {
-		const target = stops.find((stop) => stop.id === id) ?? stops[Math.min(at, stops.length - 1)];
+		const target =
+			entries.find((entry) => entry.id === id) ?? entries[Math.min(at, entries.length - 1)];
 		if (target) linkOf(target.id)?.focus();
 	}
 
@@ -122,36 +136,37 @@
 		focusRow(active ?? undefined, activeAt);
 	}
 
-	// The open row stays in view while the sheet walks through the stops.
+	// The open row stays in view while the sheet walks through the entries.
 	$effect(() => {
 		const id = openId;
 		if (id !== null)
 			void tick().then(() => linkOf(id)?.closest('tr')?.scrollIntoView({ block: 'nearest' }));
 	});
 
-	function open(event: MouseEvent, id: string) {
+	function open(event: MouseEvent, entry: Entry) {
 		// With such a key the browser opens the link elsewhere.
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 		if (event.target instanceof Element && event.target.closest('.lead')) return;
 		event.preventDefault();
-		active = id;
-		onopen(id);
+		active = entry.id;
+		onopen(entry);
 	}
 
 	function move(event: KeyboardEvent) {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		if (!(event.target instanceof HTMLElement) || event.target.dataset.stop === undefined) return;
-		const at = stops.findIndex((stop) => stop.id === (event.target as HTMLElement).dataset.stop);
+		const { stop } = event.target.dataset;
+		const at = entries.findIndex((entry) => entry.id === stop);
 		if (event.key === ' ' && onselect) {
 			event.preventDefault();
-			if (!event.repeat) onselect(stops[at], event.shiftKey);
+			if (!event.repeat) onselect(entries[at], event.shiftKey);
 			return;
 		}
 		if (event.shiftKey) return;
-		const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: stops.length - 1 }[event.key];
+		const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: entries.length - 1 }[event.key];
 		if (to === undefined) return;
 		event.preventDefault();
-		const next = stops[to];
+		const next = entries[to];
 		if (next) linkOf(next.id)?.focus();
 		else if (to > 0) onend?.();
 	}
@@ -169,15 +184,15 @@
 				{/each}
 			</tr>
 		</thead>
-		{#each months as { month, stops: inMonth, total } (month)}
+		{#each months as { month, entries: inMonth, head } (month)}
 			<!-- The keys are for the links inside. -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<tbody onkeydown={move}>
 				<tr class="month">
-					<th scope="rowgroup" colspan={total ? 2 : count}>{formatMonth(month)}</th>
-					{#if total}
+					<th scope="rowgroup" colspan={head ? 2 : count}>{formatMonth(month)}</th>
+					{#if head}
 						<td class="end" colspan={count - 2}>
-							{stopCount(total.stop_count)} · {formatExact(total.paid_total)}
+							{[head.count, head.split, head.total].filter(Boolean).join(' · ')}
 							{currency}
 						</td>
 					{/if}
@@ -186,7 +201,7 @@
 					<!-- The keyboard has the link; the rest of the row is the same target for the mouse. -->
 					<tr
 						class={['stop', { open: stop.id === openId, selected: selected(stop.id) }]}
-						onclick={(event) => open(event, stop.id)}
+						onclick={(event) => open(event, stop)}
 					>
 						{#if lead}<td class="lead">{@render lead(stop)}</td>{/if}
 						{#each shown as { key, end } (key)}
@@ -194,14 +209,14 @@
 								<th scope="row" class="day">
 									<!-- eslint-disable svelte/no-navigation-without-resolve -- the caller resolves it -->
 									<a
-										href={href(stop.id)}
+										href={href(stop)}
 										data-stop={stop.id}
 										data-sveltekit-preload-data="off"
 										tabindex={stop.id === reached ? 0 : -1}
 										aria-current={stop.id === openId ? 'true' : undefined}
 										aria-label={[
 											formatDay(stop.local_date),
-											stop.station_name,
+											place(stop),
 											text.paid(stop),
 											selected(stop.id) && m.select_selected()
 										]
@@ -209,7 +224,7 @@
 											.join(', ')}
 										onfocus={() => {
 											active = stop.id;
-											activeAt = stops.indexOf(stop);
+											activeAt = entries.indexOf(stop);
 										}}
 									>
 										{formatDay(stop.local_date)}
@@ -220,8 +235,14 @@
 								<td class={[key, { end }]}>
 									{#if key === 'station'}
 										<span class="place">
-											<span class="name" title={stop.station_name}>{stop.station_name ?? ''}</span>
-											{#if stop.currency !== currency}
+											{#if icons}
+												<Icon
+													name={isCost(stop) ? categoryIcon(stop.category) : 'fuel'}
+													size={18}
+												/>
+											{/if}
+											<span class="name" title={place(stop)}>{place(stop)}</span>
+											{#if foreign(stop)}
 												<StatusPill kind="partial">{stop.currency}</StatusPill>
 											{/if}
 										</span>
@@ -234,7 +255,7 @@
 										<span class="unit">{paid(stop).currency}</span>
 									{:else}
 										{text[key](stop)}
-										{#if key === 'price' && stop.currency !== currency}
+										{#if key === 'price' && !isCost(stop) && foreign(stop)}
 											<span class="visually-hidden">{stop.currency}</span>
 										{/if}
 									{/if}
@@ -247,7 +268,9 @@
 		{/each}
 	</table>
 </div>
-<p class="keys" id="history-keys">{[m.history_keys(), note].filter(Boolean).join(' ')}</p>
+<p class="keys" id="history-keys">
+	{[m.history_keys(nouns(icons)), note].filter(Boolean).join(' ')}
+</p>
 
 <style>
 	.card {
@@ -291,7 +314,7 @@
 		align-items: center;
 		gap: var(--space-2);
 	}
-	.place > :global(.pill) {
+	.place > :global(:is(.pill, svg)) {
 		flex: none;
 	}
 	.name {

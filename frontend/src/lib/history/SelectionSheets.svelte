@@ -5,11 +5,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, Sheet } from '#lib/ui/index.ts';
 	import { batch, type GapAnswer } from './batch.svelte.ts';
+	import { stopsOf } from './entry.ts';
 	import { selection } from './selection.svelte.ts';
 	import StationSheet from './StationSheet.svelte';
 
 	/**
-	 * What is asked about the selected stops: the question before deleting, and the station. Each is a step in the browser's
+	 * What is asked about the selected entries: the question before deleting, and the station. Each is a step in the browser's
 	 * history, so "Back" closes it.
 	 */
 	interface Props {
@@ -87,9 +88,9 @@
 <StationSheet
 	open={page.state.selection === 'station' && selection.size > 0}
 	{vehicleId}
-	stops={selection.stops}
+	stops={stopsOf(selection.entries)}
 	returnFocus={opener}
-	onset={(station) => close(() => void batch.setStation(vehicleId, selection.stops, station))}
+	onset={(station) => close(() => void batch.setStation(vehicleId, selection.entries, station))}
 	oncancel={() => close()}
 />
 

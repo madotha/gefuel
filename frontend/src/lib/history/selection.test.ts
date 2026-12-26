@@ -3,10 +3,13 @@ import {
 	api,
 	ApiError,
 	type BatchResult,
+	type Cost,
 	type Failure,
 	type FuelStop,
-	type Matching
+	type HistoryMatching,
+	type HistoryPage
 } from '#lib/api/client.ts';
+import type { Entry } from './entry.ts';
 import { NO_FILTER } from './filter.ts';
 import { stopHistory } from './history.svelte.ts';
 import { daysText, doneText, reportOf } from './report.ts';
@@ -35,8 +38,20 @@ const stop = (n: number, more: Partial<FuelStop> = {}): FuelStop =>
 		...more
 	}) as FuelStop;
 const stops = (count: number) => Array.from({ length: count }, (_, i) => stop(count - i));
-const ids = (found: readonly FuelStop[]) => found.map(({ id }) => id);
-const done = ({ id, version }: FuelStop) =>
+const cost = (n: number, more: Partial<Cost> = {}): Cost =>
+	({
+		id: `c${n}`,
+		version: 1,
+		occurred_at: `${year}-01-${String(n).padStart(2, '0')}T09:00:00+01:00`,
+		local_date: `${year}-01-${String(n).padStart(2, '0')}`,
+		category: 'service',
+		amount: '30.05',
+		amount_vehicle: '30.05',
+		currency: 'CHF',
+		...more
+	}) as Cost;
+const ids = (found: readonly Entry[]) => found.map(({ id }) => id);
+const done = ({ id, version }: Entry) =>
 	({ id, outcome: 'done', version: version + 1 }) as BatchResult;
 const fails = (failure: Failure) => Promise.reject(new ApiError(failure));
 
@@ -54,9 +69,19 @@ describe('what is selected', () => {
 		);
 		expect(sums).toEqual({
 			count: 4,
+			costs: 0,
 			litres: '44.305',
 			paid: '210.50',
 			converted: ['CZK', 'EUR']
+		});
+		// A cost adds money, no litres; without an amount it adds nothing.
+		const bare = cost(3, { amount: null, amount_vehicle: null, currency: null });
+		expect(sumsOf([stop(1), cost(2), bare], 'CHF')).toEqual({
+			count: 3,
+			costs: 2,
+			litres: '40.1',
+			paid: '100.15',
+			converted: []
 		});
 	});
 
@@ -77,20 +102,30 @@ describe('what is selected', () => {
 describe('the selection', () => {
 	beforeEach(() => stopHistory.clear());
 	afterEach(() => vi.restoreAllMocks());
-	const matching = (stop_count: number): Matching => ({
+	const matching = (stop_count: number): HistoryMatching => ({
 		stop_count,
+		cost_count: 0,
 		volume_l: '0',
-		paid_total: '0',
+		fuel_total: '0',
+		other_total: '0',
+		total: '0',
 		currency: 'CHF'
+	});
+	const pageOf = (found: FuelStop[], count: number, next: string | null): HistoryPage => ({
+		entries: found.map((fuel_stop) => ({ kind: 'fuel_stop', fuel_stop })),
+		next_cursor: next,
+		has_costs: false,
+		matching: matching(count),
+		years: []
 	});
 
 	it('ticks rows and ranges, and the box in the head all or none', () => {
 		const rows = stops(6);
 		selection.toggle(rows, rows[1], false);
 		selection.toggle(rows, rows[3], true);
-		expect(ids(selection.stops)).toEqual(['s5', 's4', 's3']);
+		expect(ids(selection.entries)).toEqual(['s5', 's4', 's3']);
 		selection.toggle(rows, rows[2], true);
-		expect(ids(selection.stops)).toEqual(['s5']);
+		expect(ids(selection.entries)).toEqual(['s5']);
 		selection.toggleLoaded(rows);
 		expect(selection.size).toBe(6);
 		selection.toggleLoaded(rows);
@@ -100,19 +135,14 @@ describe('the selection', () => {
 	it('keeps the version that was seen, and ends with another filter', async () => {
 		const rows = stops(2);
 		selection.toggle(rows, rows[0], false);
-		vi.spyOn(api, 'fuelStopMonths').mockResolvedValue([]);
-		vi.spyOn(api, 'fuelStops').mockResolvedValue({
-			stops: [stop(2, { version: 7 })],
-			next_cursor: null,
-			matching: matching(1),
-			years: []
-		});
+		vi.spyOn(api, 'historyMonths').mockResolvedValue([]);
+		vi.spyOn(api, 'history').mockResolvedValue(pageOf([stop(2, { version: 7 })], 1, null));
 		await stopHistory.open('me', 'v');
 		// Opened for the first time: another vehicle.
 		expect(selection.size).toBe(0);
 		selection.toggle(rows, rows[0], false);
 		await stopHistory.refresh();
-		expect(selection.stops[0].version).toBe(1);
+		expect(selection.entries[0].version).toBe(1);
 		await stopHistory.choose(NO_FILTER);
 		expect(selection.size).toBe(1);
 		await stopHistory.choose({ year: 2020, text: '' });
@@ -121,33 +151,29 @@ describe('the selection', () => {
 
 	it('loads what matches page by page; stopped, it adds nothing', async () => {
 		const all = stops(9);
-		const load = vi.spyOn(api, 'fuelStops').mockImplementation(async (_, before) => {
+		const load = vi.spyOn(api, 'history').mockImplementation(async (_, _kind, before) => {
 			const from = all.findIndex(({ id }) => id === before) + 1;
-			return {
-				stops: all.slice(from, from + 3),
-				next_cursor: from + 3 < all.length ? all[from + 2].id : null,
-				matching: matching(9),
-				years: []
-			};
+			const next = from + 3 < all.length ? all[from + 2].id : null;
+			return pageOf(all.slice(from, from + 3), 9, next);
 		});
 		selection.toggleLoaded(all.slice(0, 2));
-		await selection.selectAll('v', NO_FILTER, all[1].id, 9);
+		await selection.selectAll('v', 'all', NO_FILTER, all[1].id, 9);
 		expect(selection.size).toBe(9);
 		expect(selection.whole).toBe(true);
 		expect(load).toHaveBeenCalledTimes(3);
-		expect(load.mock.calls[0]).toEqual(['v', 's8', NO_FILTER, 200]);
+		expect(load.mock.calls[0]).toEqual(['v', 'all', 's8', NO_FILTER, 200]);
 		selection.toggle(all, all[0], false);
 		expect(selection.whole).toBe(false);
 
 		selection.clear();
 		selection.toggleLoaded(all.slice(0, 2));
-		const loading = selection.selectAll('v', NO_FILTER, all[1].id, 9);
+		const loading = selection.selectAll('v', 'all', NO_FILTER, all[1].id, 9);
 		selection.stop();
 		await loading;
 		expect(selection.size).toBe(2);
 		expect(selection.loading).toBeNull();
 
-		await selection.selectAll('v', NO_FILTER, all[1].id, 5001);
+		await selection.selectAll('v', 'all', NO_FILTER, all[1].id, 5001);
 		expect(selection.failure).toBe('too_many');
 	});
 });
@@ -174,12 +200,31 @@ describe('sending in parts', () => {
 		expect(outcome.done.map(({ version }) => version)).toEqual([2, 2, 2, 2, 2]);
 	});
 
+	it('sends stops and costs apart, and tells what became of each when one of the requests fails', async () => {
+		const outcome = emptyOutcome('delete');
+		const sent: string[][] = [];
+		await inParts([cost(5), stop(4), cost(3), stop(2)], outcome, async (part) => {
+			sent.push(ids(part));
+			return sent.length === 1
+				? part.map(done)
+				: fails({ kind: 'problem', status: 500, code: 'internal', requestId: null });
+		});
+		expect(sent).toEqual([
+			['s4', 's2'],
+			['c5', 'c3']
+		]);
+		const report = reportOf(outcome);
+		expect(report?.title).toBe('2 von 4 Einträgen gelöscht');
+		expect(report?.lines.map(({ title }) => title)).toEqual(['2 gelöscht', '2 nicht bearbeitet']);
+		expect(report?.lines[1].text).toMatch(/5\. Jan.* \(Service\) und .*3\. Jan.* \(Service\)/);
+	});
+
 	it('ends at the first failure: not known without an answer, not done when it was refused', async () => {
 		const run = async (failure: Failure) => {
 			const outcome = emptyOutcome('delete');
 			const send = vi
 				.fn()
-				.mockImplementationOnce(async (part: FuelStop[]) => part.map(done))
+				.mockImplementationOnce(async (part: Entry[]) => part.map(done))
 				.mockImplementation(() => fails(failure));
 			await inParts(stops(5), outcome, send, undefined, undefined, 2);
 			expect(send).toHaveBeenCalledTimes(2);
@@ -208,22 +253,24 @@ describe('sending in parts', () => {
 				['s2', 3]
 			])
 		);
-		expect(outcome.done).toEqual([{ stop: part[0], version: 2 }]);
+		expect(outcome.done).toEqual([{ entry: part[0], version: 2 }]);
 		expect(ids(outcome.gone)).toEqual(['s2', 's1']);
 	});
 });
 
 describe('the report', () => {
 	it('is one line when all is done', () => {
-		const all = emptyOutcome('delete', [{ stop: stop(1), version: 2 }]);
+		const all = emptyOutcome('delete', [{ entry: stop(1), version: 2 }]);
 		expect(reportOf(all)).toBeNull();
 		expect(doneText(all)).toBe('1 Tankstopp gelöscht.');
-		all.done.push({ stop: stop(2), version: 2 });
+		all.done.push({ entry: stop(2), version: 2 });
 		expect(doneText(all)).toBe('2 Tankstopps gelöscht.');
+		all.done.push({ entry: cost(3), version: 2 });
+		expect(doneText(all)).toBe('3 Einträge gelöscht.');
 	});
 
 	it('has a line with its word, reason and way out for every outcome', () => {
-		const outcome = emptyOutcome('delete', [{ stop: stop(9), version: 2 }]);
+		const outcome = emptyOutcome('delete', [{ entry: stop(9), version: 2 }]);
 		outcome.changed.push(stop(8), stop(7));
 		outcome.gone.push(stop(6));
 		const [undo, anyway] = [vi.fn(), vi.fn()];
@@ -239,11 +286,11 @@ describe('the report', () => {
 
 	it('tells why a stop stays deleted, and what an interruption leaves behind', () => {
 		const back = emptyOutcome('restore');
-		back.refused.push({ stop: stop(1), code: 'odometer_out_of_order', neighbours: null });
+		back.refused.push({ entry: stop(1), code: 'odometer_out_of_order', neighbours: null });
 		expect(reportOf(back)?.title).toBe('Kein Tankstopp wiederhergestellt');
 		expect(reportOf(back)?.lines[0].text).toMatch(/80.932 km\) passt nicht mehr.*bleibt gelöscht/);
 
-		const cut = emptyOutcome('delete', [{ stop: stop(9), version: 2 }]);
+		const cut = emptyOutcome('delete', [{ entry: stop(9), version: 2 }]);
 		cut.unknown.push(stop(8));
 		cut.undone.push(stop(7));
 		cut.failure = { kind: 'network' };

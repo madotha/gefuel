@@ -3,8 +3,8 @@ import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures
 import { expectHome, firstRunToTotpStep, skipVehicle, useVehicle } from './totp-flow.ts';
 
 /**
- * The statistics page with the numbers per year: cards on the phone, a table on the desktop. How they are calculated is in the
- * API tests (summary.rs, numbers_per_year).
+ * The page "Costs": a year with its parts and months, and the numbers per year, cards on the phone and a table on the desktop. How
+ * they are calculated is in the API tests (summary.rs, numbers_per_year; costs.rs, years_with_costs).
  */
 
 async function post(page: Page, path: string, data: unknown): Promise<{ id: string }> {
@@ -27,7 +27,9 @@ test('the numbers of a vehicle per year', async ({ page }) => {
 		fuel_type: 'diesel',
 		currency: 'CHF'
 	});
+	// The address up to 0.9.0 still leads here.
 	await page.goto('/stats');
+	await expect(page).toHaveURL(/\/costs$/);
 	const main = page.getByRole('main');
 	await expect(main.getByText('Kilometer, Verbrauch und Kosten von Kombi')).toBeVisible();
 	await expect(main.getByRole('link', { name: 'Tankstopp erfassen' })).toBeVisible();
@@ -59,7 +61,64 @@ test('the numbers of a vehicle per year', async ({ page }) => {
 	await expect(before).toContainText(/1.272[.,]40 CHF/);
 	// Nothing to measure in the first year: said, and no number.
 	await expect(first.getByText('kein Wert')).toHaveCount(3);
+	// Fuel alone: the year, its months, and one line that mentions other costs until it is hidden.
+	const card = main.getByRole('region', { name: '2026 bisher' });
+	await expect(card).toContainText(/76[.,]85 CHF/);
+	// January to March, although nothing was paid in two of them.
+	await expect(card).toContainText(/Pro Monat im Schnitt\s*25[.,]62 CHF/);
+	await expect(main.getByText('Auch Service, Versicherung oder Reifen?')).toBeVisible();
 	await expectNoOverflow(page, 'the years');
+	await checkPage(page);
+
+	await main.getByRole('button', { name: 'Ausblenden' }).click();
+	await expect(main.getByText('Auch Service, Versicherung oder Reifen?')).toHaveCount(0);
+
+	// The months are read by touch, mouse and keyboard; what is still to come has nothing to read.
+	const months = main.getByRole('slider', { name: 'Pro Monat' });
+	await expect(months).toHaveAttribute('aria-valuetext', /^März 2026: 0[.,]00 CHF$/);
+	await months.focus();
+	await page.keyboard.press('ArrowLeft');
+	await expect(months).toHaveAttribute('aria-valuetext', /^Februar 2026: 76[.,]85 CHF$/);
+	await page.keyboard.press('End');
+	await expect(months).toHaveAttribute('aria-valuetext', /^März/);
+
+	// The year stands in the address; it is no step of its own for "Back".
+	await main.getByLabel('Jahr', { exact: true }).selectOption('2025');
+	await expect(page).toHaveURL(/\/costs\?year=2025$/);
+	await expect(main.getByRole('region', { name: '2025', exact: true })).toContainText(
+		/1.272[.,]40/
+	);
+
+	// With other costs: the parts of the year, and the total first in every year.
+	for (const [date, category, amount] of [
+		['2026-01-12', 'insurance', '390'],
+		['2026-02-16', 'service', '233.15'],
+		['2025-10-28', 'tyres', '520']
+	])
+		await post(page, `/vehicles/${id}/costs`, {
+			occurred_at: `${date}T10:00:00Z`,
+			category,
+			amount
+		});
+	await page.goto('/costs');
+	await expect(card).toContainText(/700[.,]00 CHF/);
+	await expect(card).toContainText(
+		/Tanken\s*76[.,]85\s*Unterhalt\s*233[.,]15\s*Fixkosten\s*390[.,]00/
+	);
+	// 700 km in the year are too few for a cost per km; 2025 has enough.
+	await expect(card).toContainText('ab 1000 km');
+	await expect(now).toContainText(/700[.,]00 CHF/);
+	await expect(before).toContainText(/1.792[.,]40 CHF/);
+	await expect(before).toContainText(/0[.,]75\s*CHF/);
+	await expect(months).toHaveAttribute('aria-valuetext', /^März 2026: 0/);
+	await months.focus();
+	await page.keyboard.press('ArrowLeft');
+	await expect(months).toHaveAttribute(
+		'aria-valuetext',
+		/^Februar 2026: 310[.,]00 CHF, Tanken 76[.,]85 · Kosten 233[.,]15$/
+	);
+	await expect(main.getByText('Auch Service, Versicherung oder Reifen?')).toHaveCount(0);
+	await expectNoOverflow(page, 'the costs');
 	await checkPage(page);
 
 	// Another vehicle has its own.

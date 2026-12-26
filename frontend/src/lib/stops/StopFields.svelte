@@ -304,6 +304,8 @@
 			<RateField
 				bind:values
 				vehicleCurrency={vehicle.currency}
+				day={values.occurred_at.slice(0, 10)}
+				converted={(rate) => preview({ ...values, fx_rate: rate }, vehicle.currency)?.paidVehicle}
 				kept={keptRate}
 				error={errors.fx_rate}
 			/>

@@ -269,10 +269,10 @@ identity gets a new account at its first sign-in, username suggested from `prefe
 | Money, litres, km, rates | `NUMERIC` in PostgreSQL, `rust_decimal::Decimal` in Rust, strings in JSON, our own BigInt fixed-point type in TypeScript. No floats anywhere | Numbers must be trusted |
 | Rounding | Half away from zero ("commercial"), once, at the defined step | What receipts do |
 | Currency | ISO 4217 code; a table in code gives the number of decimals (default 2) | CHF/EUR have 2, others 0 or 3 |
-| Timestamps | `timestamptz` for instants. A fuel stop also stores `local_date` and `utc_offset_minutes` as entered | "Monday's stop" stays on Monday for every viewer; periods and exchange rates use the local date |
-| IDs | UUIDv7 everywhere (`DEFAULT uuidv7()`). Fuel stops (and later costs) accept a client-generated UUIDv7 | Sortable, no enumeration, idempotent offline creates |
-| Delete | Vehicles and fuel stops are soft-deleted (`deleted_at`), purged after 30 days by a job. Everything else is deleted for real | Undo for irreplaceable data; no data kept longer than needed |
-| Concurrent edits | `version` column on vehicles and fuel stops; an update sends the version it read, a mismatch returns 409 with the current row | Two people share a vehicle |
+| Timestamps | `timestamptz` for instants. A fuel stop and a cost also store `local_date` and `utc_offset_minutes` as entered | "Monday's stop" stays on Monday for every viewer; periods and exchange rates use the local date |
+| IDs | UUIDv7 everywhere (`DEFAULT uuidv7()`). Fuel stops and costs accept a client-generated UUIDv7 | Sortable, no enumeration, idempotent offline creates |
+| Delete | Vehicles, fuel stops and costs are soft-deleted (`deleted_at`), purged after 30 days by a job. Everything else is deleted for real | Undo for irreplaceable data; no data kept longer than needed |
+| Concurrent edits | `version` column on vehicles, fuel stops and costs; an update sends the version it read, a mismatch returns 409 with the current row | Two people share a vehicle |
 | Derived values | Stored at write time by the server (`pump_total` or `pump_price_per_l`, `paid_total`, `paid_total_vehicle`); consumption is never stored, always computed from the ordered stops | Sums are simple; out-of-order edits need no repair |
 | Units | Stored in km and litres only; other units are converted at the edge later | One canonical form |
 
@@ -320,8 +320,8 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services), `map_picture` (`none` default, `own`, `osm`; section 10) | Typed columns, not key/value |
-| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
+| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services), `costs_enabled` (0.10.0, default true: new costs can be logged), `map_picture` (`none` default, `own`, `osm`; section 10) | Typed columns, not key/value |
+| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `costs_hidden` (0.10.0, default false: the app does not offer costs), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
@@ -341,6 +341,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `vehicle_members` | `vehicle_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`vehicle_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
 | `vehicle_access` (view) | `vehicle_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `vehicles` plus `vehicle_members`, deleted vehicles left out. The one definition of who sees which vehicle; `VehicleAccess`, the vehicle list and the default vehicle read it |
 | `fuel_stops` | see below | |
+| `costs` (since 0.10.0) | `id`, `vehicle_id` FK cascade, `create_hash`, `occurred_at`, `local_date`, `utc_offset_minutes`, `category` (`CHECK`), `title`, `vendor`, `amount` NUMERIC(12,3) (>= 0), `currency`, `fx_rate`, `fx_source`, `fx_rate_date`, `amount_vehicle`, `odometer_km`, `period_from`, `period_until`, `warranty_until`, `warranty_km`, `tags`, `note`, `created_by`, `updated_by`, `version`, `deleted_at` | Amount, currency, rate and amount in the vehicle's currency: all or none (`CHECK`). See "Costs" below |
 | `imports` (since 0.9.0) | `id` (UUIDv7 from the client, `CHECK`), `user_id` FK users (set null), `file_kind` (`csv`, `xlsx`, `ods`), `created_at` | One import. No file name and no text of the file |
 | `import_vehicles` (since 0.9.0) | `import_id` FK cascade, `vehicle_id` FK cascade, `position`, `fuel_stops` (how many were stored), `undone_at`; PK (`import_id`, `vehicle_id`) | Its part on each vehicle: undone one by one, because the owner of a vehicle may undo that part alone |
 | `exchange_rates` (since 0.4.0) | `rate_date` (from 1999-01-04), `currency` (never EUR), `eur_rate` NUMERIC(18,8) (> 0), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published. Public data, no reference to or from other tables |
@@ -433,6 +434,37 @@ is fetched later can change a saved stop.*
 - Audit entries (`fuel_stop_created`, `_updated`, `_deleted`, `_restored`) hold the stop's and the vehicle's ID and
   the names of changed fields.
 
+**Costs** (`/vehicles/{vehicle_id}/costs`, 0.10.0): the rules of the fuel stops, by the same code where the thing is the same.
+
+| Route | Needs | Does |
+|---|---|---|
+| `POST /costs` | write | Create, repeatable with the client's ID: the table above with `cost_exists` and `cost_deleted` |
+| `GET`, `PUT`, `DELETE /costs/{cost_id}`, `POST /costs/{cost_id}/restore` | read; write | As for a stop, without `on_gap` |
+| `POST /costs/batch` | write | `delete` or `restore` 1 to 200 costs, one result each (section 5, "Several stops at once"); nothing is ever `refused` |
+| `GET /costs/years` | read | Section 5, "Summary and month totals" |
+| `GET /history`, `GET /history/months` | read | Stops and costs in one list, and its months (below) |
+| `GET`, `POST /export-costs.csv` | read | All costs, or those of a selection (`X-Exported-Costs`) |
+
+- `amount` must be sent; `null` says "no amount recorded". Then no currency and no rate are kept, and a later amount in a foreign currency
+  needs a rate again.
+- **Odometer**: checked against the stops of other days when it or the time is typed (`409 odometer_out_of_order`), not when something else
+  is edited and not at a restore. *Why: a stop saved since may contradict it, and that must not keep anybody from correcting an amount or
+  undoing a deletion.* `odometer_fits` in the answer tells, calculated for every answer.
+- **Limit**: 20 000 per vehicle, deleted ones included (`409 too_many_costs`).
+- **The admin's switch** (`costs_enabled`): `403 costs_off` for a new cost, checked after the repeat, so an answer that got lost is still
+  given. Everything else works as before. *Why: a switch must not make data unreachable or change totals.* The personal switch
+  (`costs_hidden`, `PATCH /me`) is only told to the app.
+- **The vehicle's currency** is locked by costs as by stops (`409 currency_locked`). A trigger on `vehicles` refuses the change too. *Why
+  in the database as well: release 0.9.0 starts on this schema and asks for stops only.* It also purges vehicles without knowing
+  costs; the foreign key takes them along. One thing it cannot know: undoing an import there deletes a vehicle the import created also when it
+  has costs (soft, for 30 days); from 0.10.0 on a cost keeps such a vehicle.
+- **The history** has one order for all entries: `occurred_at`, at the same instant stops before costs, stops in their own order, costs by ID;
+  the list is that, newest first. Paging goes by the place of the last entry, whose cursor names kind and ID (`cost.<id>`), so nothing comes
+  twice or is lost when the kinds are mixed or the entry is deleted meanwhile. Filters: `kind` (`all`, `fuel`, `costs`), `year`, `q` (for costs
+  the title, vendor, note and tags). `matching`, `years` and the months follow the filter as in the list of stops, which stays as it is
+  for the released app.
+- Audit entries: `cost_created`, `_updated`, `_deleted`, `_restored`, with IDs and names of fields only.
+
 **Imports** (`/imports`, 0.9.0): many stops at once from a spreadsheet, which the browser reads. The server never gets the file.
 
 | Route | Does |
@@ -457,17 +489,17 @@ is fetched later can change a saved stop.*
 - **Limits**: 5000 stops, 20 vehicles, 4 MiB of body on this route, one import at a time per user and instance of the app (another one gets `429`).
 - **Undo**: the stops that are left are deleted like any others, also those changed since, and purged after 30 days. In the same transaction the stops that need it
   get the mark "a stop before this one is missing" (section 5, "Deleting several stops"). Whoever imported needs the right to change stops at that moment; the
-  owner of a vehicle undoes the part on it. A vehicle that the import created goes too if the user owns it and nothing else is on it: no other stop (also none
+  owner of a vehicle undoes the part on it. A vehicle that the import created goes too if the user owns it and nothing else is on it: no other stop and no cost (also none
   that is deleted but not purged yet), no plate, nobody it is shared with. No time limit; a repeat changes nothing.
 - The audit log gets one entry per import (`import_stored`, `import_undone`) with the vehicles' IDs and counts, none per stop; `vehicle_created` and
   `vehicle_deleted` as always. Neither it nor the log holds a text of the file.
 - When a vehicle is purged, its part of the import goes too; an import without parts is deleted by the purge. When an account is deleted, its imports stay for the owners of the vehicles.
 
-**The purge** (`jobs::purge`, decided 2026-12-22): the only code that removes vehicles and stops for good.
+**The purge** (`jobs::purge`, decided 2026-12-22): the only code that removes vehicles, stops and costs for good.
 
-- What goes: vehicles and stops with `deleted_at` more than 30 days (720 hours) ago. The limit is computed once per run, by
-  the database's clock, which also wrote `deleted_at`. A stop has its own 30 days, whether its vehicle is deleted or not.
-  With a vehicle go, by foreign key, its plates, memberships, invitations and all its stops, also those not deleted or
+- What goes: vehicles, stops and costs with `deleted_at` more than 30 days (720 hours) ago. The limit is computed once per run, by
+  the database's clock, which also wrote `deleted_at`. A stop or a cost has its own 30 days, whether its vehicle is deleted or not.
+  With a vehicle go, by foreign key, its plates, memberships, invitations and all its stops and costs, also those not deleted or
   deleted a day ago. *Why: without the vehicle nobody can see or restore them.*
 - What stays: everything else, unchanged. Accounts are not touched: a deleted vehicle is nobody's default any more, and a
   member's default is settled by the rule below, which changes nothing here.
@@ -475,11 +507,11 @@ is fetched later can change a saved stop.*
   locked row: a restore that came first wins and the row stays, one that comes during or after the purge gets `404`.
   Waiting for a row longer than 10 seconds ends the run without any change.
 - Until the purge has run a restore works, also after more than 30 days. After it the vehicle's currency can be changed
-  again if no stop is left.
-- The first run after each start that got through writes one `info` line with both counts, also when nothing was deleted;
+  again if no stop and no cost is left.
+- The first run after each start that got through writes one `info` line with the counts, also when nothing was deleted;
   later runs without anything to delete only a `debug` line and never an audit entry. *Why: a job that never says anything
   looks like one that does not run.*
-- The log and the audit log (`deleted_data_purged`, without actor and target) hold two counts, vehicles and stops, and nothing
+- The log and the audit log (`deleted_data_purged`, without actor and target) hold three counts, vehicles, stops and costs, and nothing
   else; the audit entry only when something was deleted. Older audit entries keep the IDs of what is gone; they never held contents.
 - It runs hourly, for the first time 15 minutes after a start. *Why: whoever sees after an update or a restored backup that
   something is wrong can still stop the app; and `./dev migrate-check` compares row counts right after a start.*
@@ -737,6 +769,9 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `odometer_conflicts` | many stops in any order | every stop out of order with `previous` and `next`, as `check_odometer_order` says of each against the others; one pass over the sorted list |
 | `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above, with the number of measured segments |
 | `year_summaries` (server only) | the vehicle's stops | per calendar year, newest first: its period summary and the kilometres between the readings |
+| `CostPeriod` (server only, `costs.rs`) | stops and costs, one by one | their counts, litres, fuel and other costs, categories: the one rule for a month, a year and a filtered history |
+| `cost_per_km` (server only) | everything paid, kilometres or none | 2 decimals, or none |
+| `cost_years` (server only) | the vehicle's stops, its costs (`DatedCost`: `local_date`, `category`, `amount_vehicle` or none) | every year with a stop or a cost, newest first: its `CostPeriod`, those of its twelve months, cost per km, and the year of `year_summaries` unchanged |
 
 ### Summary and month totals (API)
 
@@ -757,6 +792,9 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
 - `GET /vehicles/{vehicle_id}/years` (0.7.0): for every year with a stop its number of stops, litres, amount paid, kilometres driven, consumption
   and cost per 100 km (rules: [statistics.md](statistics.md)). Calculated from all stops at every request with `year_summaries` in
   `gefuel-calc`, access like the summary. *Why no `today`: every year is there as it is; which one is the current one the app knows.*
+- `GET /vehicles/{vehicle_id}/costs/years` (0.10.0): for every year with a stop or a cost `total`, `fuel_total`, `other_total`, `stop_count`, `volume_l`,
+  `cost_count` and `groups` with their categories (only those with a cost), the same for each of its twelve `months`, `cost_per_km`, and in `fuel` the year exactly as `/years` gives it (`null`
+  without a stop). `/summary` and `/years` stay about fuel. *Why its own endpoint: the released app reads the others.* Whatever needs these numbers later calls `api::costs::load_years`.
 - `GET /vehicles/{vehicle_id}/fuel-stops/months`: stops and amount paid per calendar month, newest first. *Why from the
   server: the history is paged, so the client cannot add up a month.* It takes the filters `year` and `q` of the list
   (0.6.0); the months then count only the stops that match, and months without any are left out. *Why: a head that says
@@ -793,7 +831,7 @@ the group), `lat` and `lon` (those of the newest stop of the group that has some
 
 ### Export (API, step 15)
 
-Two `GET` endpoints, both in the access matrix: `/vehicles/{vehicle_id}/export.csv` (`VehicleAccess<Read>`: every role;
+Three `GET` endpoints, all in the access matrix: `/vehicles/{vehicle_id}/export-costs.csv` (0.10.0, the same for costs), `/vehicles/{vehicle_id}/export.csv` (`VehicleAccess<Read>`: every role;
 a vehicle one cannot see gives the one `404` of section 7) and `/me/export.json` (the signed-in user). Formats and
 columns: [data-model.md](data-model.md). Plain functions in `src/export.rs` (unit tests), queries in `src/db/export.rs`,
 the endpoints in `src/api/export.rs`.
@@ -868,7 +906,7 @@ One endpoint, `POST /vehicles/{vehicle_id}/fuel-stops/batch` (`VehicleAccess<Wri
 - CSV of a selection: `POST /vehicles/{vehicle_id}/export.csv` (`VehicleAccess<Read>`) with `ids`, 1 to 5000; same columns, limits,
   breaking off and audit entry as the whole export (with the number of stops). A stop that vanished is missing in the
   file; the header `X-Exported-Stops` says how many are in it, counted in the same snapshot, and the app tells the difference.
-  This route takes a body of up to 256 KiB and `gaps` one of up to 384 KiB, every other one 64 KiB.
+  This route and its sibling for costs take a body of up to 256 KiB and `gaps` one of up to 384 KiB, every other one 64 KiB.
 - The list gets the filters `year` (dates as entered) and `q` (part of the station name, the note or a tag) and `limit` up to
   200. `q` ignores case, accents and repeated spaces (`name_search_key`, as for people); there is no pattern behind it, so `%`
   and `_` are ordinary characters. "ß" and "ss" are different.
@@ -1225,8 +1263,8 @@ edge cases; `testdata/calc/*.json` is the full list.
 
 | Action | Read-only | Member | Owner | Instance admin (not a member) |
 |---|---|---|---|---|
-| See the vehicle, its stops, its stations and statistics; export | yes | yes | yes | no |
-| Add, edit, delete, restore stops (any stop of the vehicle, not only one's own) | no | yes | yes | no |
+| See the vehicle, its stops, costs, stations and statistics; export | yes | yes | yes | no |
+| Add, edit, delete, restore stops and costs (any of the vehicle, not only one's own) | no | yes | yes | no |
 | Import fuel stops (0.9.0); undo one's own import | no | yes | yes | no |
 | Undo somebody else's import into the vehicle | no | no | yes | no |
 | Edit the vehicle, plates | no | no | yes | no |
@@ -1411,16 +1449,21 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### Routes
 
-`/` dashboard, `/add`, `/history`, `/history/[id]`, `/stats`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
+`/` dashboard, `/add`, `/history`, `/history/[id]`, `/costs`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
 `/prices`, `/settings`, `/settings/fields`, `/settings/export`, `/install`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
+- `/costs` (0.10.0) is what `/stats` was up to 0.9.0; exactly `/stats` leads there for good. `/stats/<name>` is not used, so that full statistics
+  can live there later. The year shown is in the address (`?year=2025`), without one the newest.
+- `/history/[id]` is the page of a fuel stop and, with `cost-` before the ID, of a cost: one route, so on the desktop the sheet stays open from
+  one kind to the other. `/add?kind=cost` opens the form for a cost.
+- The one place that asks whether costs are offered (`costs_enabled`, `costs_hidden`) is `src/lib/costs/offered.ts`.
 - The page of price links (`/prices`) is switched on or off for the instance by an admin (`instance_settings.fuel_price_links`,
   `PUT /admin/instance`, no step-up: it only hides links; signed-in users read it in `GET /me`, nothing public names it). The
   one place the app asks is `src/lib/prices/enabled.ts`; off, neither entry is shown and `/prices` leads back to "More".
 - The root layout loads `/api/v1/me`, `/api/v1/instance` and (signed in) `/api/v1/vehicles`, and redirects to `/login`
   or `/setup`. This is convenience only; the server decides. Vehicles that could not be loaded are `null`, which the
   pages show as an error, never as "no vehicle".
-- Phone: bottom tab bar (dashboard, history, add in the middle, statistics, more) and a top bar with the vehicle
+- Phone: bottom tab bar (dashboard, history, add in the middle, costs, more) and a top bar with the vehicle
   switcher. From 1100 px the sidebar takes the place of both (see "Desktop layout").
 - "More" leads to the vehicles, the settings, the administration (admins only), signing out, the appearance, the help and
   "About Gefuel", and the language.

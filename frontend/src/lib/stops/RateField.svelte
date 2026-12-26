@@ -6,29 +6,41 @@
 	import { savedRate, saveRate } from '#lib/offline/cache.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, NumberInput } from '#lib/ui/index.ts';
-	import { currencyOf, preview, type StopValues } from './form.ts';
+	import { currencyOf } from './form.ts';
 	import {
 		isApproximate,
 		newerRateDay,
 		rateHint,
 		rateInUse,
 		type KeptRate,
-		type RateLookup
+		type RateLookup,
+		type RateValues
 	} from './rate.ts';
 
 	/**
-	 * The exchange rate of a stop in another currency than its vehicle's. It may stay empty where the server finds the
+	 * The exchange rate of a stop or a cost in another currency than its vehicle's. It may stay empty where the server finds the
 	 * ECB's rate; the text below says which rate counts and of which day, or why one has to be typed.
 	 */
 	interface Props {
-		values: StopValues;
+		values: RateValues;
 		vehicleCurrency: string;
-		/** Editing: the stop as it is stored. */
+		/** The date the rate is for, `YYYY-MM-DD`. */
+		day: string;
+		/** The amount in the vehicle's currency with this rate; null: not known yet. */
+		converted: (rate: string) => string | null | undefined;
+		/** Editing: the rate as it is stored. */
 		kept?: KeptRate | null;
 		error?: string;
 	}
 
-	let { values = $bindable(), vehicleCurrency, kept = null, error }: Props = $props();
+	let {
+		values = $bindable(),
+		vehicleCurrency,
+		day,
+		converted,
+		kept = null,
+		error
+	}: Props = $props();
 
 	/** So the server is not asked at every key and turn of the date. */
 	const WAIT_MS = 300;
@@ -37,7 +49,6 @@
 
 	let lookup = $state.raw<RateLookup>('idle');
 	const from = $derived(currencyOf(values));
-	const day = $derived(values.occurred_at.slice(0, 10));
 
 	const user = $derived(page.data.me?.id as string | undefined);
 
@@ -82,10 +93,7 @@
 		};
 	});
 
-	const paid = $derived(
-		preview({ ...values, fx_rate: rateInUse(values, kept, lookup) ?? '' }, vehicleCurrency)
-			?.paidVehicle
-	);
+	const paid = $derived(converted(rateInUse(values, kept, lookup) ?? ''));
 	const other = $derived(newerRateDay(values, kept, lookup));
 </script>
 

@@ -105,6 +105,31 @@
   - After saving the phone still goes to the dashboard, to its top, wherever the form was opened: the new stop and its consumption are there.
   - Editing a stop on its page stays a page.
 
+## Costs (0.10.0)
+
+- **The switch** "Fuel stop | Costs" stands above the form for a new stop. The add button always opens the fuel stop, with the litres ready to
+  type: *a fuel stop costs no extra tap*. Each form has its own draft, so changing back and forth loses nothing. On the desktop the sidebar has a
+  second, quiet button "Costs".
+- **The form:** amount, then the kinds as chips (one tap, the last used first, none chosen beforehand: *a wrong kind that nobody noticed would be worse
+  than a tap*), title, date, odometer; the rest under "More details". The warranty asks for the odometer reading at which it ends, says so and refuses one that
+  is not above the current reading.
+- **After saving** the page stays, on the phone too. *Why not the dashboard as for a stop: it says nothing about costs.*
+- **The history** holds both. The filter "All | Fuel | Costs" appears with the vehicle's first cost and is remembered on the device; "Fuel" is
+  the history as it was. Among costs every row has an icon, and a cost its kind as an outlined pill where a stop has its consumption. The head of a
+  month gives the total and, with both kinds, what each of them is. The filter has a line of its own above the list, also on the desktop. *Why: in the line of
+  the title there is no room for it beside search, years and CSV from 1100 px, or beside an open sheet.*
+- **In the table** the station's column is called "What", the consumption's "Consumption / kind". Only costs: no litres and no price per litre.
+- **A cost's page** reads like a stop's; its odometer says when it does not fit the stops around it. Swiping, selecting, deleting and undo work
+  as for stops. Stops and costs of one selection are two requests: when one fails, the report says what is done and what is not, and
+  the rest stays selected. A station can only be set when no cost is among them. Stops and costs are two CSV files; where both are meant, the app
+  asks which one.
+- **Without a connection** the history shows the newest stops and says that other costs need one.
+- **The page "Costs"** is described in [statistics.md](statistics.md). For whoever only logs fuel one line at its end mentions other costs and can be hidden
+  on the device.
+- **Not for everybody:** "Log other costs" in the settings (on the phone among the vehicles, on the desktop below the fields of the form) and the admin's
+  switch under "Features" take away the switch, the second button and that line. What was logged stays in the history and in every total.
+- **Colours of the parts** are never alone: every part has its name and its number, the chosen month is underlined.
+
 ## Stops that are not synced yet
 
 - Dashboard, above the last stop: a light card with the crossed-out cloud, "2 fuel stops not synced yet" and "Sync now"; no card
@@ -205,8 +230,8 @@ From 0.8.0, for the line of the prices per litre on the dashboard, the only char
 
 For windows from 1100 px (0.6.0). Below that everything stays the phone layout, centred.
 
-- **Sidebar** at the left, always visible: the four places of the tab bar (dashboard, history, statistics, more), below
-  them every vehicle, then the button for a new stop. The vehicle list is the switcher: one click shows another
+- **Sidebar** at the left, always visible: the four places of the tab bar (dashboard, history, costs, more), below
+  them every vehicle, then the button for a new stop and one for costs. The vehicle list is the switcher: one click shows another
   vehicle; the chosen one is a teal card with a check mark, its fuel, role or "default", and its first plate. From 1100 to
   1279 px the sidebar is a rail of icons with their names as tooltips and for screen readers.
 - **History is a table**, and only a table: day, station, litres, price per litre, odometer, consumption, paid. Months are

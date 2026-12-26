@@ -10,6 +10,7 @@
 	import { batch } from '#lib/history/batch.svelte.ts';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
 	import { isHeld, leadsBack, leaveThen } from '#lib/leave.ts';
+	import { costsOffered } from '#lib/costs/offered.ts';
 	import { stockUp } from '#lib/offline/cache.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { reportText } from '#lib/offline/texts.ts';
@@ -26,7 +27,7 @@
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
 	import { movePages } from '#lib/nav.ts';
 	import { currentTab, hasNavigation, isSection, type TabPath } from '#lib/shell.ts';
-	import { addComesFirst, isAdding, openAdd } from '#lib/stops/adding.svelte.ts';
+	import { addComesFirst, addKindOf, isAdding, openAdd } from '#lib/stops/adding.svelte.ts';
 	import AddSheet from '#lib/stops/AddSheet.svelte';
 	import { dropDrafts } from '#lib/stops/draft.ts';
 	import { toast } from '#lib/toast.svelte.ts';
@@ -74,7 +75,7 @@
 	const tabs: [Tab, Tab, Tab, Tab] = $derived([
 		tab('/', m.home_title(), 'home'),
 		tab('/history', m.nav_history(), 'list'),
-		tab('/stats', m.nav_stats(), 'chart'),
+		tab('/costs', m.nav_costs(), 'coin'),
 		tab('/more', m.nav_more(), 'more')
 	]);
 	const loggable = $derived(canLog(activeVehicle(data.vehicles, data.me?.default_vehicle_id)));
@@ -90,7 +91,7 @@
 		// The form for a new stop opens over the page, wherever a link leads to it.
 		if (to.route.id === '/add') {
 			cancel();
-			void openAdd(link);
+			void openAdd(link, addKindOf(to.url));
 			return;
 		}
 		// What the app itself opens has asked already; a link closes the form first, which may ask.
@@ -193,7 +194,12 @@
 		</div>
 	{/if}
 	{#if navigation && desktop.current && data.me}
-		<VehicleNav {tabs} vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
+		<VehicleNav
+			{tabs}
+			vehicles={data.vehicles}
+			defaultId={data.me.default_vehicle_id}
+			costs={costsOffered(data.me)}
+		/>
 	{/if}
 	<!-- The same element on both layouts: a window that changes its width keeps what is typed on the page. -->
 	<div data-page>
@@ -218,7 +224,7 @@
 		<VehiclePicker vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
 	{/if}
 	{#if data.me && !data.me.must_change_password}
-		<AddSheet me={data.me} vehicles={data.vehicles} />
+		<AddSheet me={data.me} vehicles={data.vehicles} offline={data.offline} />
 	{/if}
 	<div class="messages">
 		<Report

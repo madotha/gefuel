@@ -7,7 +7,7 @@
 	import { api, failureOf, redirectFor, type Plate } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import ExportRow from '#lib/export/ExportRow.svelte';
-	import { csvPath } from '#lib/export/download.ts';
+	import { costsCsvPath, csvPath } from '#lib/export/download.ts';
 	import Sharing from '#lib/sharing/Sharing.svelte';
 	import { ownChange } from '#lib/vehicles/access.ts';
 	import VehicleEditor from '#lib/vehicles/VehicleEditor.svelte';
@@ -278,6 +278,12 @@
 							hint={m.export_csv_hint()}
 							path={csvPath(vehicle.id)}
 							fallbackName="gefuel-vehicle.csv"
+						/>
+						<ExportRow
+							label={m.export_costs_label()}
+							hint={m.export_costs_hint()}
+							path={costsCsvPath(vehicle.id)}
+							fallbackName="gefuel-costs.csv"
 						/>
 					</ListGroup>
 

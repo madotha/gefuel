@@ -127,13 +127,23 @@ pub enum Action {
     FuelStopDeleted,
     /// A user brought a deleted fuel stop back (detail: the vehicle's ID).
     FuelStopRestored,
+    /// A user logged a cost (target: the cost; detail: the vehicle's ID). Never contents, also not
+    /// its category.
+    CostCreated,
+    /// A user changed a cost (detail: the vehicle's ID and the names of the changed fields, never
+    /// their values).
+    CostUpdated,
+    /// A user deleted a cost (soft; detail: the vehicle's ID).
+    CostDeleted,
+    /// A user brought a deleted cost back (detail: the vehicle's ID).
+    CostRestored,
     /// A user stored an import (target: the import; detail: per vehicle its ID and how many stops).
     /// There is no entry per stop.
     ImportStored,
     /// Someone undid an import (detail: per vehicle its ID, how many stops went and how many got the
     /// mark "a stop before this one is missing").
     ImportUndone,
-    /// The job deleted vehicles and fuel stops for good, 30 days after they were
+    /// The job deleted vehicles, fuel stops and costs for good, 30 days after they were
     /// deleted (no actor, no target; detail: how many of each, nothing else).
     DeletedDataPurged,
     /// A user downloaded the CSV of a vehicle (target: the vehicle; no contents).
@@ -202,6 +212,10 @@ impl Action {
             Self::FuelStopUpdated => "fuel_stop_updated",
             Self::FuelStopDeleted => "fuel_stop_deleted",
             Self::FuelStopRestored => "fuel_stop_restored",
+            Self::CostCreated => "cost_created",
+            Self::CostUpdated => "cost_updated",
+            Self::CostDeleted => "cost_deleted",
+            Self::CostRestored => "cost_restored",
             Self::ImportStored => "import_stored",
             Self::ImportUndone => "import_undone",
             Self::DeletedDataPurged => "deleted_data_purged",

@@ -6,6 +6,7 @@
 	import { api, failureOf, redirectFor } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { backTo } from '#lib/nav.ts';
+	import HideSwitch from '#lib/costs/HideSwitch.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
 		fieldKeys,
@@ -17,7 +18,7 @@
 		type Place,
 		type Places
 	} from '#lib/stops/fields.ts';
-	import { Button, Cell, Icon, ListGroup, Notice, Sheet, TopBar } from '#lib/ui/index.ts';
+	import { Button, Cell, desktop, Icon, ListGroup, Notice, Sheet, TopBar } from '#lib/ui/index.ts';
 
 	/**
 	 * Where the fields of the form for a fuel stop stand. A choice counts at once and is saved at once; the sheet stays open
@@ -137,6 +138,8 @@
 		{#if message && !open}<Notice>{message}</Notice>{/if}
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 		<Button variant="tinted" size="large" onclick={reset}>{m.fields_reset()}</Button>
+		<!-- On the phone it stands in the settings, right below the way to this page. -->
+		{#if desktop.current}<HideSwitch me={data.me} />{/if}
 	</main>
 
 	<Sheet

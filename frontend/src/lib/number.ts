@@ -83,6 +83,12 @@ export function amountText(typed: string): string | null {
 	return decimalText(text);
 }
 
+/** A text while it is typed: no decimal too many, or (`grouped`) digits that can still become a group of thousands. */
+export function fitsDecimals(text: string, decimals: number, grouped = false): boolean {
+	if ((/[.,](\d*)$/.exec(text)?.[1] ?? '').length <= decimals) return true;
+	return grouped && /^[1-9]\d{0,2}([.,])(\d{3}\1)*\d{1,3}$/.test(text.replace(GROUPING, ''));
+}
+
 /** A decimal string for the screen with exactly this many decimals ("78.40" stays "78.40"). */
 export function formatDecimals(
 	value: string,

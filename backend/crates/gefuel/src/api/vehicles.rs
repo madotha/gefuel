@@ -388,7 +388,7 @@ pub struct UpdateVehicle {
     pub fuel_type_other: Option<String>,
     #[serde(default)]
     pub tank_capacity_l: Option<String>,
-    /// A different currency only while the vehicle has no fuel stops (else `409
+    /// A different currency only while the vehicle has no fuel stops and no costs (else `409
     /// currency_locked`).
     pub currency: String,
     #[serde(default)]
@@ -676,8 +676,8 @@ fn changed_fields(before: &Vehicle, after: &VehicleFields) -> Vec<&'static str> 
 
 /// Whether the currency may change: only while the vehicle has no fuel stops
 /// (stored exchange rates point to the vehicle's currency).
-fn check_currency_change(before: &str, after: &str, stops: i64) -> Result<(), ApiError> {
-    if before != after && stops > 0 {
+fn check_currency_change(before: &str, after: &str, entries: i64) -> Result<(), ApiError> {
+    if before != after && entries > 0 {
         return Err(ApiError::Conflict("currency_locked"));
     }
     Ok(())
@@ -788,7 +788,7 @@ pub async fn show(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: only the owner edits the vehicle", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `currency_locked`: the vehicle has fuel stops", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `currency_locked`: the vehicle has fuel stops or costs", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "As at creation; `vehicle_kind`: `required`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -824,8 +824,8 @@ pub async fn update(
             .map_err(ApiError::internal)?;
         return Err(ApiError::VersionConflict(Box::new(current)));
     }
-    let stops = db::vehicles::stop_count(&mut *tx, &access).await?;
-    check_currency_change(&before.currency, &fields.currency, stops)?;
+    let entries = db::vehicles::entry_count(&mut *tx, &access).await?;
+    check_currency_change(&before.currency, &fields.currency, entries)?;
     let current = VehicleKind::parse(&before.vehicle_kind);
     VehicleKind::requested(body.vehicle_kind, body.vehicle_type, Some(current))
         .unwrap_or(current)

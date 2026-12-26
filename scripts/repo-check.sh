@@ -131,7 +131,7 @@ else
 fi
 
 # 10. "What's new": the server knows the releases (told after the sign-in), the web app the lists
-news_v="$(grep -c '", // news$' backend/crates/gefuel/src/version.rs || true)"
+news_v="$(grep -cE '", +// news$' backend/crates/gefuel/src/version.rs || true)"
 news_l="$(sed -n '/^export const lists/,/^];/p' frontend/src/lib/news/news.ts | grep -cE '^	\[$' || true)"
 [ "$news_v" -gt 0 ] && [ "$news_v" = "$news_l" ] ||
   fail "what's new: $news_v releases in version.rs (NEWS), but $news_l lists in news.ts"

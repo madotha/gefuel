@@ -79,9 +79,18 @@
   needs no more than that; see [ux.md](ux.md) ("Import").
 - The whole import can be undone later, from the result or from "Earlier imports".
 
-## Statistics
+## Costs and statistics
 
-- Key stats on the dashboard; advanced stats in a separate tab (see [statistics.md](statistics.md)).
+- Key stats about fuel on the dashboard, everything paid on the page "Costs" (see [statistics.md](statistics.md)).
+
+## Log another cost (0.10.0)
+
+- Tap add, then "Costs" above the form. Amount, a tap on the kind, save. Title, date (today) and odometer are in view, the rest is folded away:
+  provider, currency with its rate, the period paid for, warranty (for a part or tyres), tags, note.
+- Without an amount the form says that the entry then counts in no total, and asks once.
+- Saved: a short message, and the page it was opened from. The kind used last stands first the next time.
+- No connection: a cost cannot be saved. The form says so and keeps what was typed on the device, with the ID, so saving again never makes
+  a second one.
 
 ## Missed stop
 

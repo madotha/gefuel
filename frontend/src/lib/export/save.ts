@@ -2,6 +2,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { failureOf, redirectFor } from '#lib/api/client.ts';
 import { failureMessage } from '#lib/api/messages.ts';
+import { nouns } from '#lib/history/entry.ts';
 import { outbox } from '#lib/offline/outbox.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
@@ -12,10 +13,12 @@ const LONG_MS = 60_000;
 
 /**
  * An export that starts from a button without a place of its own for what happens: the message at the bottom tells it.
- * `missing`: stops that are not in the file any more. Null: it was given up, and `load` has said why.
+ * `missing`: entries that are not in the file any more. Null: it was given up, and `load` has said why.
  */
 export async function saveFile(
-	load: () => Promise<{ file: File; missing: number } | null>
+	load: () => Promise<{ file: File; missing: number } | null>,
+	/** The file holds costs: none of them waits on this device. */
+	costs = false
 ): Promise<void> {
 	const preparing = { text: m.export_preparing(), ms: Infinity };
 	toast.show(preparing);
@@ -26,9 +29,9 @@ export async function saveFile(
 		const { file, missing } = answer;
 		const size = sizeText(file.size, getLocale());
 		const notes = [
-			missing === 1 ? m.export_missing_one() : '',
-			missing > 1 ? m.export_missing({ count: String(missing) }) : '',
-			outbox.entries.length > 0 ? m.export_waiting() : ''
+			missing === 1 ? m.export_missing_one(nouns(costs)) : '',
+			missing > 1 ? m.export_missing({ count: String(missing), ...nouns(costs) }) : '',
+			!costs && outbox.entries.length > 0 ? m.export_waiting() : ''
 		];
 		const text = (first: string) => [first, ...notes].filter(Boolean).join(' ');
 		if (viaShareSheet(file)) {

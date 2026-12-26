@@ -8,6 +8,8 @@
 	import { desktop, Icon } from '#lib/ui/index.ts';
 	import { batch } from './batch.svelte.ts';
 	import { progressText } from './report.ts';
+	import { nouns } from './entry.ts';
+	import { stopHistory } from './history.svelte.ts';
 	import { selection } from './selection.svelte.ts';
 	import { sumsOf } from './selection.ts';
 	import { formatLitres } from './stops.ts';
@@ -46,7 +48,7 @@
 	// It is fixed to the window, which a page on its way would not let it be.
 	onMount(settlePages);
 
-	const sums = $derived(sumsOf(selection.stops, currency));
+	const sums = $derived(sumsOf(selection.entries, currency));
 	const count = $derived(String(sums.count));
 	const busy = $derived(batch.running !== null);
 	const text = $derived.by(() => {
@@ -58,7 +60,7 @@
 			sums.converted
 		);
 		return [
-			`${formatLitres(sums.litres)} ${m.unit_litre()}`,
+			sums.costs < sums.count && `${formatLitres(sums.litres)} ${m.unit_litre()}`,
 			`${formatDecimals(sums.paid, currencyDecimals(currency))} ${currency}`,
 			converted && m.select_converted({ currencies: converted })
 		]
@@ -89,7 +91,12 @@
 		} as const;
 		const end = { icon: 'close', text: m.select_end(), run: onend } as const;
 		return [
-			...(offline || sums.count === 0 ? [] : writable ? [station, csv, remove] : [csv]),
+			...(offline || sums.count === 0
+				? []
+				: writable
+					? // A cost has no station.
+						[...(sums.costs > 0 ? [] : [station]), csv, remove]
+					: [csv]),
 			...(phone ? [] : [end])
 		];
 	});
@@ -131,7 +138,7 @@
 			<p class="text">{text}</p>
 		</div>
 	{:else if !offline}
-		<p class="count">{m.select_tap()}</p>
+		<p class="count">{m.select_tap(nouns(stopHistory.mixed))}</p>
 	{/if}
 	{#if offline || (!writable && sums.count > 0)}
 		<p class="reason" id="selection-reason">

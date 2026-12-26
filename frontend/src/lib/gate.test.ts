@@ -15,6 +15,8 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	share_from_list: false,
 	share_by_link: true,
 	fuel_price_links: true,
+	costs_enabled: true,
+	costs_hidden: false,
 	default_vehicle_id: null,
 	default_currency: null,
 	instance_currency: 'EUR',

@@ -60,6 +60,20 @@ async fn seed_stop(pool: &PgPool, vehicle: Uuid, note: &str) -> Uuid {
     .unwrap()
 }
 
+async fn seed_cost(pool: &PgPool, vehicle: Uuid, note: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO costs (vehicle_id, occurred_at, local_date, utc_offset_minutes, category, amount,
+             currency, fx_rate, fx_source, amount_vehicle, note)
+         VALUES ($1, '2026-03-08T08:00Z', '2026-03-08', 0, 'service', 80, 'CHF', 1, 'same', 80, $2)
+         RETURNING id",
+    )
+    .bind(vehicle)
+    .bind(note)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 /// An import into these vehicles.
 async fn seed_import(pool: &PgPool, user: Uuid, vehicles: &[Uuid]) -> Uuid {
     let id = Uuid::now_v7();
@@ -108,6 +122,7 @@ async fn share(pool: &PgPool, vehicle: Uuid, owner: Uuid, member: Uuid) {
 async fn deleted_since(pool: &PgPool, table: &str, id: Uuid, age: &str) {
     let sql = match table {
         "vehicles" => "UPDATE vehicles SET deleted_at = now() - $2::interval WHERE id = $1",
+        "costs" => "UPDATE costs SET deleted_at = now() - $2::interval WHERE id = $1",
         _ => "UPDATE fuel_stops SET deleted_at = now() - $2::interval WHERE id = $1",
     };
     let done = sqlx::query(sql)
@@ -193,6 +208,13 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
     let old_in_under = seed_stop(&pool, under, "deleted long ago").await;
     let new_in_under = seed_stop(&pool, under, "deleted recently").await;
 
+    // Costs go by the same rules.
+    seed_cost(&pool, live, "live cost").await;
+    let cost_over = seed_cost(&pool, live, "just over the limit").await;
+    let cost_under = seed_cost(&pool, live, "just under the limit").await;
+    seed_cost(&pool, over, "live cost in a purged vehicle").await;
+    let old_cost_in_under = seed_cost(&pool, under, "deleted long ago").await;
+
     // Of someone else, shared with the member too, who has chosen it.
     let elses = seed_vehicle(&pool, other, "ELSE").await;
     seed_stop(&pool, elses, "someone else's").await;
@@ -234,11 +256,20 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
         deleted_since(&pool, "fuel_stops", stop, age).await;
     }
 
+    for (cost, age) in [
+        (cost_over, JUST_OVER),
+        (cost_under, JUST_UNDER),
+        (old_cost_in_under, "400 days"),
+    ] {
+        deleted_since(&pool, "costs", cost, age).await;
+    }
+
     let before = everything(&pool).await;
     let purged = purge(&pool).await.unwrap();
     let expected = Purged {
         vehicles: 1,
         fuel_stops: 5,
+        costs: 3,
     };
     assert_eq!(purged, Some(expected));
     let after = everything(&pool).await;
@@ -247,12 +278,20 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
         after,
         without(
             before.clone(),
-            &[over, stop_over, old_in_under, import_over]
+            &[
+                over,
+                stop_over,
+                old_in_under,
+                import_over,
+                cost_over,
+                old_cost_in_under
+            ]
         )
     );
     for (table, gone) in [
         ("vehicles", 1),
         ("fuel_stops", 5),
+        ("costs", 3),
         ("vehicle_plates", 1),
         ("vehicle_members", 1),
         ("invitations", 1),
@@ -263,7 +302,7 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
         assert_eq!(before[table].len() - after[table].len(), gone, "{table}");
     }
     // The log counts and names nothing.
-    let entry = json!({ "vehicles": 1, "fuel_stops": 5, "named": false });
+    let entry = json!({ "vehicles": 1, "fuel_stops": 5, "costs": 3, "named": false });
     assert_eq!(purge_entries(&pool).await, std::slice::from_ref(&entry));
 
     // A second run has nothing to do and says nothing.

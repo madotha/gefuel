@@ -44,7 +44,8 @@ Planned for version 1.0; what is already built is marked ✅.
   rate limits, a setup wizard on the first start.
 - ✅ **A stop in seconds:** litres, price and odometer on one phone screen, with coupons and other currencies.
 - ✅ **Numbers you can trust:** exact decimals everywhere; consumption only between two full tanks.
-- **Statistics:** kilometres, consumption and cost per year are there ✅; prices over time and costs per month follow.
+- ✅ **All costs of a vehicle:** service, insurance, tyres, tolls and more beside the fuel, per month and year and per kilometre.
+- **Statistics:** kilometres, consumption and cost per year and month are there ✅; prices over time follow.
 - ✅ **Shared vehicles:** log stops together, invited by link or picked from the list of users.
 - ✅ **Single sign-on:** OpenID Connect (Pocket ID, Authelia, Authentik, Keycloak …).
 - ✅ **On your phone:** installs as an app on the home screen, light and dark.
@@ -52,7 +53,7 @@ Planned for version 1.0; what is already built is marked ✅.
 - ✅ **Bring your history:** import a spreadsheet (CSV, Excel, LibreOffice), check it before anything is stored, and undo it if you change your mind.
 - ✅ **No reception at the pump:** stops are saved on the phone and synced later, never twice.
 - **Dashboards:** a read-only API for tiles such as Homepage (days since the last stop, price, litres).
-- ✅ **Export:** a vehicle's stops as CSV for a spreadsheet, and all your data as a JSON backup.
+- ✅ **Export:** a vehicle's stops and costs as CSV for a spreadsheet, and all your data as a JSON backup.
 - **Import:** from Fuelio, Spritmonitor, LubeLogger and Fuelly, and from Gefuel's own backup.
 
 What Gefuel is meant to become, and why, is written down in [concept/](concept/README.md).

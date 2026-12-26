@@ -79,7 +79,7 @@ test('tabs, "Back", the states without a vehicle and without stops, and the vehi
 	// The tabs.
 	for (const [name, path] of [
 		['Verlauf', '/history'],
-		['Statistik', '/stats'],
+		['Kosten', '/costs'],
 		['Mehr', '/more'],
 		['Übersicht', '/']
 	]) {
@@ -231,13 +231,13 @@ test('the tapped tab is marked before its page is there', async ({ page }) => {
 		await held;
 		await route.continue();
 	});
-	await tab(page, 'Statistik').click();
-	await expect(tab(page, 'Statistik')).toHaveAttribute('aria-current', 'page');
+	await tab(page, 'Kosten').click();
+	await expect(tab(page, 'Kosten')).toHaveAttribute('aria-current', 'page');
 	await expect(navigation(page).locator('[aria-current]')).toHaveCount(1);
 	await expect(pageTitle(page, 'Übersicht')).toBeVisible();
 	arrive();
-	await expect(pageTitle(page, 'Statistik')).toBeVisible();
-	await expect(tab(page, 'Statistik')).toHaveAttribute('aria-current', 'page');
+	await expect(pageTitle(page, 'Kosten')).toBeVisible();
+	await expect(tab(page, 'Kosten')).toHaveAttribute('aria-current', 'page');
 	await page.unrouteAll({ behavior: 'wait' });
 });
 

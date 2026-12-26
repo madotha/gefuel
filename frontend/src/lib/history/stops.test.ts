@@ -8,6 +8,7 @@ import {
 	formatExact,
 	formatLitres,
 	formatMonth,
+	monthHead,
 	noConsumption,
 	priceSteps,
 	stopCount,
@@ -80,11 +81,36 @@ describe('formats', () => {
 });
 
 describe('byMonth', () => {
+	const month = (
+		name: string,
+		stop_count: number,
+		fuel: string,
+		cost_count = 0,
+		other = '0.00'
+	) => ({
+		month: name,
+		stop_count,
+		cost_count,
+		fuel_total: fuel,
+		other_total: other,
+		total: (Number(fuel) + Number(other)).toFixed(2)
+	});
+	it('says in its head how many, the total, and with both kinds what each of them is', () => {
+		void setLocale('de', { reload: false });
+		const head = (...args: Parameters<typeof month>) => {
+			const { count, total, split } = monthHead(month(...args));
+			return [count, total, split].map((text) => text?.replaceAll(',', '.'));
+		};
+		expect(head('2026-12', 2, '122.77')).toEqual(['2 Stopps', '122.77', undefined]);
+		expect(head('2026-12', 0, '0.00', 1, '12.00')).toEqual(['1 Eintrag', '12.00', undefined]);
+		expect(head('2026-12', 2, '122.77', 2, '730.00')).toEqual([
+			'4 Einträge',
+			'852.77',
+			'Tanken 122.77 · Kosten 730.00'
+		]);
+	});
 	it('groups by the local date, newest first, with the totals of the server', () => {
-		const totals = [
-			{ month: '2026-12', stop_count: 9, paid_total: '700.00' },
-			{ month: '2026-10', stop_count: 1, paid_total: '50.00' }
-		];
+		const totals = [month('2026-12', 9, '700.00'), month('2026-10', 1, '50.00')];
 		const groups = byMonth(
 			[
 				stop({ id: 'c' }),
@@ -93,7 +119,7 @@ describe('byMonth', () => {
 			],
 			totals
 		);
-		expect(groups.map((g) => [g.month, g.stops.map((s) => s.id), g.total?.stop_count])).toEqual([
+		expect(groups.map((g) => [g.month, g.entries.map((s) => s.id), g.total?.stop_count])).toEqual([
 			['2026-12', ['c', 'b'], 9],
 			['2026-10', ['a'], 1]
 		]);
@@ -107,7 +133,7 @@ describe('byMonth', () => {
 			],
 			[]
 		);
-		expect(groups.map((g) => [g.month, g.stops.length, g.total])).toEqual([
+		expect(groups.map((g) => [g.month, g.entries.length, g.total])).toEqual([
 			['2026-12', 2, null],
 			['2026-11', 1, null]
 		]);

@@ -1,7 +1,7 @@
 import type { Way } from './motion/index.ts';
 
 /** The four tabs; the add button in the middle opens the form for a new stop over the page. */
-export const tabPaths = ['/', '/history', '/stats', '/more'] as const;
+export const tabPaths = ['/', '/history', '/costs', '/more'] as const;
 export type TabPath = (typeof tabPaths)[number];
 
 /** Pages below a tab, which keep the navigation. */
@@ -17,7 +17,7 @@ const parents: Record<string, TabPath> = {
 	'/admin': '/more'
 };
 
-/** The tab a page lies below, if any: also every stop's and vehicle's page, but not the form for a new vehicle. */
+/** The tab a page lies below, if any: also the page of every stop, cost and vehicle, but not the form for a new vehicle. */
 function parentOf(path: string): TabPath | undefined {
 	if (/^\/history\/[^/]+$/.test(path)) return '/history';
 	if (/^\/vehicles\/(?!new$)[^/]+$/.test(path)) return '/more';
@@ -84,7 +84,7 @@ function above(path: string, wide: boolean): string[] | null {
 
 /**
  * How the page `to` comes in after `from`. Deeper than before: `in`. Up to a page it lies below: `out`. Anything else only fades:
- * another tab, a page of another area, signing in and out. Null: the page stays (a stop beside the desktop's table).
+ * another tab, a page of another area, signing in and out. Null: the page stays (a stop or cost beside the desktop's table).
  */
 export function wayTo(from: string, to: string, wide: boolean): Way | null {
 	const table = (path: string) => path === '/history' || parentOf(path) === '/history';

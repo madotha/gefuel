@@ -18,6 +18,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
         [
             "audit_log",
             "auth_identities",
+            "costs",
             "exchange_rates",
             "fuel_stops",
             "import_vehicles",
@@ -234,7 +235,7 @@ async fn database_of_0_1_3(pool: &PgPool) {
 async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT (to_jsonb(t) - 'default_vehicle_id' - 'vehicle_id' - 'news_seen'
-           - 'install_hint_closed_at' - 'form_fields')::text FROM {table} t ORDER BY id"
+           - 'install_hint_closed_at' - 'form_fields' - 'costs_hidden')::text FROM {table} t ORDER BY id"
     )))
     .fetch_all(pool)
     .await
@@ -758,6 +759,115 @@ async fn release_0_8_0_works_with_imports(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(left, (3, 1, 1, 1));
+}
+
+/// The newest migration of release 0.9.0, the last one without costs.
+const RELEASE_0_9_0: i64 = 20_270_106_000_000;
+
+/// The previous release must stay startable: what it stored is as it was, and its own statements
+/// (copied from its code) keep a vehicle's costs right although it does not know them.
+#[sqlx::test(migrations = false)]
+async fn release_0_9_0_works_with_costs(pool: PgPool) {
+    let released: Vec<_> = gefuel::db::MIGRATOR
+        .iter()
+        .filter(|migration| migration.version <= RELEASE_0_9_0)
+        .cloned()
+        .collect();
+    sqlx::migrate::Migrator::with_migrations(released)
+        .run(&pool)
+        .await
+        .unwrap();
+    let owner: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO users (username, display_name) VALUES ('owner', 'owner') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let vehicle = || {
+        sqlx::query_scalar::<_, uuid::Uuid>(
+            "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+             VALUES ($1, 'Vehicle', 'petrol', 'CHF') RETURNING id",
+        )
+        .bind(owner)
+        .fetch_one(&pool)
+    };
+    let (with_costs, without, purged) = (
+        vehicle().await.unwrap(),
+        vehicle().await.unwrap(),
+        vehicle().await.unwrap(),
+    );
+    let rows = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT to_jsonb(v)::text FROM vehicles v
+             UNION ALL SELECT (to_jsonb(u) - 'costs_hidden')::text FROM users u
+             UNION ALL SELECT (to_jsonb(i) - 'costs_enabled')::text FROM instance_settings i",
+        )
+        .fetch_all(&pool)
+    };
+    let before = rows().await.unwrap();
+    gefuel::db::migrate(&pool).await.unwrap();
+    assert_eq!(rows().await.unwrap(), before, "everything is as it was");
+
+    // The new release logs costs, one of them deleted since.
+    for (vehicle, deleted) in [(with_costs, true), (purged, false)] {
+        sqlx::query(
+            "INSERT INTO costs (vehicle_id, created_by, occurred_at, local_date, utc_offset_minutes,
+                 category, amount, currency, fx_rate, fx_source, amount_vehicle, deleted_at)
+             VALUES ($1, $2, '2026-03-08T08:00Z', '2026-03-08', 0, 'service', 80, 'CHF', 1, 'same', 80,
+                 CASE WHEN $3 THEN now() END)",
+        )
+        .bind(vehicle)
+        .bind(owner)
+        .bind(deleted)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    // Back on 0.9.0, which asks for fuel stops only before it changes the currency.
+    let edit = |vehicle: uuid::Uuid, name: &'static str, currency: &'static str| {
+        sqlx::query(
+            "UPDATE vehicles SET name = $2, currency = $3, version = version + 1
+             WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(vehicle)
+        .bind(name)
+        .bind(currency)
+        .execute(&pool)
+    };
+    let refused = edit(with_costs, "Renamed", "EUR").await.unwrap_err();
+    let refused = refused.into_database_error().unwrap();
+    assert_eq!(refused.code().as_deref(), Some("23514"), "{refused}");
+    edit(with_costs, "Renamed", "CHF").await.unwrap();
+    edit(without, "Renamed", "EUR").await.unwrap();
+    let vehicles: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, currency::text FROM vehicles ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let text = |name: &str, currency: &str| (name.to_owned(), currency.to_owned());
+    let expected = [
+        text("Renamed", "CHF"),
+        text("Renamed", "EUR"),
+        text("Vehicle", "CHF"),
+    ];
+    assert_eq!(vehicles, expected);
+
+    // It writes the settings and the account, and purges a vehicle.
+    for sql in [
+        "UPDATE instance_settings SET instance_name = 'Other', fuel_price_links = false",
+        "UPDATE users SET color_mode = 'dark'",
+        "UPDATE vehicles SET deleted_at = now() - interval '31 days' WHERE name = 'Vehicle'",
+        "DELETE FROM vehicles WHERE deleted_at < now() - interval '30 days'",
+    ] {
+        let done = sqlx::query(sql).execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), 1, "{sql}");
+    }
+    let left: Vec<uuid::Uuid> = sqlx::query_scalar("SELECT vehicle_id FROM costs")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, [with_costs]);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

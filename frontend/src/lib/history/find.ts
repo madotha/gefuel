@@ -1,23 +1,29 @@
-import { api, failureOf, type FuelStop } from '#lib/api/client.ts';
+import { api, failureOf } from '#lib/api/client.ts';
+import { fromRef, type Entry } from './entry.ts';
 
-export interface FoundStop {
+export interface FoundEntry {
 	/** The ID of the vehicle it belongs to. */
 	vehicle: string;
-	stop: FuelStop;
+	entry: Entry;
 }
 
+const fromServer = (vehicle: string, ref: string): Promise<Entry> => {
+	const { id, cost } = fromRef(ref);
+	return cost ? api.cost(vehicle, id) : api.fuelStop(vehicle, id);
+};
+
 /**
- * The stop with this ID on one of the vehicles, the likeliest first; null when none has it. A stop's address does not
- * name its vehicle, and the stop may belong to another one than the active one (a link, a switch in between).
+ * The stop or cost of an address (`refOf`) on one of the vehicles, the likeliest first; null when none has it. The address does not
+ * name the vehicle, and the entry may belong to another one than the active one (a link, a switch in between).
  */
-export async function findStop(
-	id: string,
+export async function findEntry(
+	ref: string,
 	[first, ...others]: string[],
-	load: (vehicle: string, id: string) => Promise<FuelStop> = api.fuelStop
-): Promise<FoundStop | null> {
-	const ask = async (vehicle: string): Promise<FoundStop | null> => {
+	load: (vehicle: string, ref: string) => Promise<Entry> = fromServer
+): Promise<FoundEntry | null> {
+	const ask = async (vehicle: string): Promise<FoundEntry | null> => {
 		try {
-			return { vehicle, stop: await load(vehicle, id) };
+			return { vehicle, entry: await load(vehicle, ref) };
 		} catch (caught) {
 			const failure = failureOf(caught);
 			if (failure.kind === 'problem' && failure.code === 'not_found') return null;

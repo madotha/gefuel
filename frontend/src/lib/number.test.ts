@@ -3,6 +3,7 @@ import {
 	amountText,
 	decimalText,
 	editableNumber,
+	fitsDecimals,
 	formatDate,
 	formatDecimals,
 	formatFixed,
@@ -86,5 +87,16 @@ describe('formatDecimals', () => {
 	it('keeps the decimals of money', () => {
 		expect(formatDecimals('78.4', 2, 'de-CH')).toBe('78.40');
 		expect(formatDecimals('1.859', 3, 'de-DE')).toBe('1,859');
+	});
+});
+
+describe('fitsDecimals', () => {
+	it('refuses a decimal too many, but not a group of thousands where one is likely', () => {
+		for (const text of ['12', '12.', '12.50']) expect(fitsDecimals(text, 2), text).toBe(true);
+		expect(fitsDecimals('1.200', 2)).toBe(false);
+		for (const text of ['1.200', '1.200,50', '1.200.000', "1'200.50", '12,345'])
+			expect(fitsDecimals(text, 2, true), text).toBe(true);
+		for (const text of ['0.125', '1200.505', '1.200,505', '1.2000'])
+			expect(fitsDecimals(text, 2, true), text).toBe(false);
 	});
 });

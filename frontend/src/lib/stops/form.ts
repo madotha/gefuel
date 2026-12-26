@@ -247,7 +247,8 @@ export const valuesOfBody = (body: CreateFuelStop, vehicleCurrency: string): Sto
 export const isTouched = (values: StopValues, start: StopValues): boolean =>
 	(Object.keys(start) as StopField[]).some((field) => values[field] !== start[field]);
 
-export const currencyOf = (values: StopValues): string => values.currency.trim().toUpperCase();
+export const currencyOf = (values: Pick<StopValues, 'currency'>): string =>
+	values.currency.trim().toUpperCase();
 
 export const tagsOf = (values: StopValues): string[] =>
 	values.tags

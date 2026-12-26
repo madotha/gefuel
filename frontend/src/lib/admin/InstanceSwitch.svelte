@@ -6,7 +6,17 @@
 	import { ServerAction } from '#lib/sharing/action.svelte.ts';
 	import { Button, Cell, ListGroup, Notice, SwitchRow } from '#lib/ui/index.ts';
 
-	/** The page of price links, on or off for the whole instance. Like the switches for sharing it counts at once. */
+	/** One part of the app, on or off for the whole instance. Like the switches for sharing it counts at once. */
+	interface Props {
+		setting: 'fuel_price_links' | 'costs_enabled';
+		/** Stable: an address can point to it. */
+		id: string;
+		header: string;
+		label: string;
+		hint: string;
+	}
+
+	let { setting, id, header, label, hint }: Props = $props();
 
 	/** As the server has it; null: not known yet. */
 	let saved = $state<boolean | null>(null);
@@ -18,7 +28,7 @@
 
 	const load = () =>
 		loading.run(async () => {
-			saved = shown = (await api.instanceSettings()).fuel_price_links;
+			saved = shown = (await api.instanceSettings())[setting];
 		});
 	onMount(load);
 
@@ -32,10 +42,10 @@
 				instance_name,
 				default_language,
 				default_currency,
-				fuel_price_links: on
+				[setting]: on
 			});
-			saved = settings.fuel_price_links;
-			// The rest of the app reads in the account whether the page is on.
+			saved = settings[setting];
+			// The rest of the app reads in the account whether it is on.
 			await refreshAll();
 			notice = m.sharing_switch_saved();
 		});
@@ -43,10 +53,10 @@
 	}
 </script>
 
-<ListGroup id="fuel-prices" header={m.admin_prices_header()} footer={m.admin_prices_hint()}>
+<ListGroup {id} {header} footer={hint}>
 	<Cell>
 		<SwitchRow
-			label={m.admin_prices_label()}
+			{label}
 			disabled={saved === null || action.busy}
 			bind:checked={() => shown, (on) => void toggle(on)}
 		/>

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/madotha/gefuel/schema/gefuel-backup.v1.schema.json",
   "title": "Gefuel backup, format version 1",
-  "description": "The JSON backup a user downloads from the settings (GET /api/v1/me/export.json). Decimal numbers are strings with a decimal point, never floats. Times are ISO 8601; a stop's occurred_at has the offset it was entered in. A change that breaks a reader gets a new format_version and a new schema file; adding an optional field does not.",
+  "description": "The JSON backup a user downloads from the settings (GET /api/v1/me/export.json). Decimal numbers are strings with a decimal point, never floats. Times are ISO 8601; the occurred_at of a stop or a cost has the offset it was entered in. A change that breaks a reader gets a new format_version and a new schema file; adding an optional field does not.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "format_version", "exported_at", "app_version", "units", "user", "vehicles"],
@@ -36,7 +36,7 @@
       }
     },
     "vehicles": {
-      "description": "The vehicles the user owns and those shared with them, by name. Deleted vehicles and deleted stops are not in it.",
+      "description": "The vehicles the user owns and those shared with them, by name. Deleted vehicles, stops and costs are not in it.",
       "type": "array",
       "items": { "$ref": "#/$defs/vehicle" }
     }
@@ -101,7 +101,50 @@
           "description": "Oldest first.",
           "type": "array",
           "items": { "$ref": "#/$defs/stop" }
+        },
+        "costs": {
+          "description": "What the vehicle cost besides fuel, oldest first; since 0.10.0.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/cost" }
         }
+      }
+    },
+    "cost": {
+      "description": "Without an amount (done, nothing recorded) currency, amount, fx_rate, fx_source, fx_rate_date and amount_vehicle are null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "occurred_at", "local_date", "utc_offset_minutes", "category", "title", "vendor", "currency", "amount",
+        "fx_rate", "fx_source", "fx_rate_date", "amount_vehicle", "odometer_km", "period_from", "period_until",
+        "warranty_until", "warranty_km", "tags", "note", "created_at", "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "occurred_at": { "$ref": "#/$defs/instant", "description": "The day of the cost with the time of entry" },
+        "local_date": { "$ref": "#/$defs/date" },
+        "utc_offset_minutes": { "type": "integer", "minimum": -720, "maximum": 840 },
+        "category": {
+          "description": "service, repair, tyres, part, inspection, wash, insurance, tax, finance, membership, toll, parking, fine or other. A later version may add some: a reader maps one it does not know to other.",
+          "type": "string",
+          "pattern": "^[a-z_]+$"
+        },
+        "title": { "type": ["string", "null"], "maxLength": 100 },
+        "vendor": { "type": ["string", "null"], "maxLength": 100 },
+        "currency": { "oneOf": [{ "$ref": "#/$defs/currency" }, { "type": "null" }], "description": "Currency of amount" },
+        "amount": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "fx_rate": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }], "description": "Units of the vehicle's currency for 1 unit of the cost's currency; 1 for the same currency" },
+        "fx_source": { "enum": ["same", "ecb", "manual", null] },
+        "fx_rate_date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "Publication date of an ECB rate" },
+        "amount_vehicle": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }], "description": "amount in the vehicle's currency; statistics use it" },
+        "odometer_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "period_from": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "First day the payment covers" },
+        "period_until": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "Last day the payment covers" },
+        "warranty_until": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "Last day of the warranty" },
+        "warranty_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }], "description": "Reading of the odometer up to which the warranty lasts" },
+        "tags": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 30 } },
+        "note": { "type": ["string", "null"], "maxLength": 1000 },
+        "created_at": { "$ref": "#/$defs/instant" },
+        "updated_at": { "$ref": "#/$defs/instant" }
       }
     },
     "stop": {

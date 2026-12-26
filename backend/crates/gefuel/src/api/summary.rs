@@ -13,7 +13,7 @@ use axum::{
     Json,
     extract::{Query, State, rejection::QueryRejection},
 };
-use gefuel_calc::{StopConsumption, period_summary, sort_stops, year_summaries};
+use gefuel_calc::{StopConsumption, YearSummary, period_summary, sort_stops, year_summaries};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
@@ -345,6 +345,20 @@ pub struct YearResponse {
     pub cost_per_100km: Option<String>,
 }
 
+impl YearResponse {
+    pub(super) fn new(found: &YearSummary, currency: &str) -> Self {
+        Self {
+            year: found.year,
+            stop_count: found.summary.stop_count,
+            volume_l: decimal_text(found.summary.volume_l),
+            paid_total: money(found.summary.cost_vehicle, currency),
+            driven_km: found.driven_km.map(decimal_text),
+            l_per_100km: found.summary.l_per_100km.map(|value| value.to_string()),
+            cost_per_100km: found.summary.cost_per_100km.map(|value| value.to_string()),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct YearsResponse {
     /// ISO 4217 code of the vehicle.
@@ -381,15 +395,7 @@ pub async fn years(
     tx.commit().await?;
     let years = year_summaries(&timeline, purchase)
         .into_iter()
-        .map(|found| YearResponse {
-            year: found.year,
-            stop_count: found.summary.stop_count,
-            volume_l: decimal_text(found.summary.volume_l),
-            paid_total: money(found.summary.cost_vehicle, &currency),
-            driven_km: found.driven_km.map(decimal_text),
-            l_per_100km: found.summary.l_per_100km.map(|value| value.to_string()),
-            cost_per_100km: found.summary.cost_per_100km.map(|value| value.to_string()),
-        })
+        .map(|found| YearResponse::new(&found, &currency))
         .collect();
     Ok(Json(YearsResponse { currency, years }))
 }

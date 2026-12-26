@@ -1,66 +1,72 @@
 import { refreshAll } from '$app/navigation';
-import { api, failureOf, type FuelStop, type NextStop } from '#lib/api/client.ts';
+import { api, failureOf, type NextStop } from '#lib/api/client.ts';
 import { failureMessage } from '#lib/api/messages.ts';
 import { formatDate, formatNumber } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { neighboursText } from '#lib/stops/answers.ts';
 import { toast } from '#lib/toast.svelte.ts';
+import { isCost, type Entry } from './entry.ts';
 import { stopHistory } from './history.svelte.ts';
 
 export const UNDO_MS = 10_000;
 
-/** What every page shows about stops is loaded again: the history here, the rest through their load functions. */
-export async function reloadStops(): Promise<void> {
+/** What every page shows about stops and costs is loaded again: the history here, the rest through their load functions. */
+export async function reloadEntries(): Promise<void> {
 	await Promise.all([stopHistory.refresh(), refreshAll()]);
 }
 
 /**
- * Deletes the stop, takes it out of the history and offers to undo it. Throws when the server refuses, also when it
- * asks first (consumption_gap).
+ * Deletes the stop or cost, takes it out of the history and offers to undo it. Throws when the server refuses, for a stop also when
+ * it asks first (consumption_gap).
  */
-export async function removeStop(
+export async function removeEntry(
 	vehicle: string,
-	stop: FuelStop,
+	entry: Entry,
 	onGap: 'ask' | 'just_delete' | NextStop
 ): Promise<void> {
-	await api.deleteFuelStop(vehicle, stop.id, onGap);
-	offerUndo(vehicle, stop);
+	await (isCost(entry)
+		? api.deleteCost(vehicle, entry.id)
+		: api.deleteFuelStop(vehicle, entry.id, onGap));
+	offerUndo(vehicle, entry);
 }
 
-export function offerUndo(vehicle: string, stop: FuelStop): void {
-	stopHistory.drop(stop.id);
+export function offerUndo(vehicle: string, entry: Entry): void {
+	stopHistory.drop(entry.id);
+	const date = formatDate(entry.local_date);
 	toast.show({
-		text: m.detail_deleted({ date: formatDate(stop.local_date) }),
-		action: { label: m.action_undo(), run: () => undo(vehicle, stop) },
+		text: isCost(entry) ? m.cost_deleted({ date }) : m.detail_deleted({ date }),
+		action: { label: m.action_undo(), run: () => undo(vehicle, entry) },
 		ms: UNDO_MS
 	});
 }
 
-async function undo(vehicle: string, stop: FuelStop): Promise<void> {
+async function undo(vehicle: string, entry: Entry): Promise<void> {
+	const cost = isCost(entry);
 	try {
-		await api.restoreFuelStop(vehicle, stop.id);
-		toast.show({ text: m.detail_restored() });
+		await (cost ? api.restoreCost(vehicle, entry.id) : api.restoreFuelStop(vehicle, entry.id));
+		toast.show({ text: cost ? m.cost_restored() : m.detail_restored() });
 	} catch (caught) {
 		const failure = failureOf(caught);
 		const code = failure.kind === 'problem' ? failure.code : '';
 		if (failure.kind === 'problem' && code === 'odometer_out_of_order') {
 			toast.show({
 				text: m.detail_undo_refused({
-					km: formatNumber(stop.odometer_km ?? '0'),
+					km: formatNumber(entry.odometer_km ?? '0'),
 					reason: neighboursText(failure.neighbours ?? { previous: null, next: null })
 				}),
 				ms: 20_000
 			});
 		} else if (code === 'not_found') {
-			toast.show({ text: m.detail_undo_gone(), ms: UNDO_MS });
+			toast.show({ text: cost ? m.cost_undo_gone() : m.detail_undo_gone(), ms: UNDO_MS });
 		} else {
+			const reason = failureMessage(failure);
 			toast.show({
-				text: m.detail_undo_failed({ reason: failureMessage(failure) }),
-				action: { label: m.action_retry(), run: () => undo(vehicle, stop) },
+				text: cost ? m.cost_undo_failed({ reason }) : m.detail_undo_failed({ reason }),
+				action: { label: m.action_retry(), run: () => undo(vehicle, entry) },
 				ms: UNDO_MS
 			});
 			return;
 		}
 	}
-	await reloadStops();
+	await reloadEntries();
 }

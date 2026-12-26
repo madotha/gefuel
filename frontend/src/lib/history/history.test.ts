@@ -1,28 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, type FuelStop } from '#lib/api/client.ts';
-import { findStop } from './find.ts';
+import { findEntry } from './find.ts';
 import { stopHistory } from './history.svelte.ts';
 
 const ids = (count: number) => Array.from({ length: count }, (_, i) => `s${i}`);
 let stored: string[] = [];
+let hasCosts = false;
 
 beforeEach(() => {
+	hasCosts = false;
 	stopHistory.clear();
-	vi.spyOn(api, 'fuelStopMonths').mockResolvedValue([]);
-	vi.spyOn(api, 'fuelStops').mockImplementation(async (_, before = null) => {
-		const from = before === null ? 0 : stored.indexOf(before) + 1;
-		const page = stored.slice(from, from + 50);
+	vi.spyOn(api, 'historyMonths').mockResolvedValue([]);
+	vi.spyOn(api, 'history').mockImplementation(async (_, kind, before = null) => {
+		const all = kind === 'costs' ? [] : stored;
+		const from = before === null ? 0 : all.indexOf(before.replace('fuel_stop.', '')) + 1;
+		const page = all.slice(from, from + 50);
 		return {
-			stops: page.map((id) => ({ id }) as FuelStop),
-			next_cursor: from + 50 < stored.length ? page[49] : null,
-			matching: { stop_count: 0, volume_l: '0', paid_total: '0.00', currency: 'CHF' },
+			entries: page.map((id) => ({ kind: 'fuel_stop', fuel_stop: { id } as FuelStop })),
+			next_cursor: from + 50 < all.length ? `fuel_stop.${page[49]}` : null,
+			has_costs: hasCosts,
+			matching: {
+				stop_count: 0,
+				cost_count: 0,
+				volume_l: '0',
+				fuel_total: '0.00',
+				other_total: '0.00',
+				total: '0.00',
+				currency: 'CHF'
+			},
 			years: []
 		};
 	});
 });
 afterEach(() => vi.restoreAllMocks());
 
-const shown = () => stopHistory.stops?.map((stop) => stop.id);
+const shown = () => stopHistory.entries?.map((stop) => stop.id);
 
 describe('the loaded history', () => {
 	it('loads page by page and reloads as much as is shown', async () => {
@@ -55,13 +67,13 @@ describe('the loaded history', () => {
 		for (const answers of [0, 2]) {
 			const loading = stopHistory.refresh();
 			await vi.waitFor(() =>
-				expect(vi.mocked(api.fuelStops).mock.calls.length).toBeGreaterThanOrEqual(answers)
+				expect(vi.mocked(api.history).mock.calls.length).toBeGreaterThanOrEqual(answers)
 			);
 			for (let turn = 0; turn < answers * 3; turn += 1) await Promise.resolve();
 			stopHistory.shorten();
 			await loading;
 			expect(shown()).toEqual(ids(50));
-			expect(stopHistory.next).toBe('s49');
+			expect(stopHistory.next).toBe('fuel_stop.s49');
 			await stopHistory.more();
 			await stopHistory.more();
 			expect(shown()).toEqual(ids(120));
@@ -75,9 +87,26 @@ describe('the loaded history', () => {
 		expect(stopHistory.find('you', 's1')).toBeNull();
 		stored = [];
 		const opening = stopHistory.open('you', 'v');
-		expect(stopHistory.stops).toBeNull();
+		expect(stopHistory.entries).toBeNull();
 		await opening;
 		expect(shown()).toEqual([]);
+	});
+
+	it('remembers fuel or costs, and shows everything for a vehicle without costs', async () => {
+		stored = ids(3);
+		hasCosts = true;
+		await stopHistory.open('me', 'v');
+		expect([stopHistory.kind, stopHistory.mixed]).toEqual(['all', true]);
+		await stopHistory.show('fuel');
+		expect([stopHistory.kind, stopHistory.mixed]).toEqual(['fuel', false]);
+		await stopHistory.show('costs');
+		expect(shown()).toEqual([]);
+		// Another vehicle has none: there is no choice, so nothing may be missing.
+		hasCosts = false;
+		await stopHistory.open('me', 'w');
+		expect([stopHistory.kind, stopHistory.mixed]).toEqual(['all', false]);
+		expect(shown()).toEqual(ids(3));
+		await stopHistory.show('all');
 	});
 
 	it('drops an answer that was overtaken', async () => {
@@ -93,7 +122,7 @@ describe('the loaded history', () => {
 	it('keeps the rows when loading again fails, and says so', async () => {
 		stored = ids(3);
 		await stopHistory.open('me', 'v');
-		vi.spyOn(api, 'fuelStopMonths').mockRejectedValue(new ApiError({ kind: 'network' }));
+		vi.spyOn(api, 'historyMonths').mockRejectedValue(new ApiError({ kind: 'network' }));
 		await stopHistory.refresh();
 		expect(shown()).toEqual(ids(3));
 		expect(stopHistory.failure).toEqual({ kind: 'network' });
@@ -101,7 +130,7 @@ describe('the loaded history', () => {
 	});
 });
 
-describe('findStop', () => {
+describe('findEntry', () => {
 	const missing = new ApiError({
 		kind: 'problem',
 		status: 404,
@@ -114,35 +143,47 @@ describe('findStop', () => {
 	};
 
 	it('finds the stop on any vehicle', async () => {
-		expect((await findStop('x', ['a', 'b', 'c'], on('a')))?.vehicle).toBe('a');
-		expect((await findStop('x', ['a', 'b', 'c'], on('c')))?.vehicle).toBe('c');
+		expect((await findEntry('x', ['a', 'b', 'c'], on('a')))?.vehicle).toBe('a');
+		expect((await findEntry('x', ['a', 'b', 'c'], on('c')))?.vehicle).toBe('c');
 	});
 	it('says "gone" only when every vehicle answered', async () => {
-		expect(await findStop('x', ['a', 'b'], on('z'))).toBeNull();
-		expect(await findStop('x', [], on('z'))).toBeNull();
+		expect(await findEntry('x', ['a', 'b'], on('z'))).toBeNull();
+		expect(await findEntry('x', [], on('z'))).toBeNull();
 		const flaky = async (asked: string) => {
 			throw asked === 'b' ? new ApiError({ kind: 'network' }) : missing;
 		};
-		await expect(findStop('x', ['a', 'b'], flaky)).rejects.toThrow('network');
+		await expect(findEntry('x', ['a', 'b'], flaky)).rejects.toThrow('network');
 	});
 
 	it('starts a new filter with one page, and never shows the rows of another one', async () => {
 		stored = ids(120);
 		await stopHistory.open('me', 'v');
 		await stopHistory.more();
-		const asked = vi.mocked(api.fuelStops);
+		const asked = vi.mocked(api.history);
 		stored = ids(60);
 		await stopHistory.choose({ year: 2025, text: 'süd' });
 		expect(shown()).toHaveLength(50);
-		expect(asked).toHaveBeenLastCalledWith('v', null, { year: 2025, text: 'süd' }, undefined);
+		expect(asked).toHaveBeenLastCalledWith(
+			'v',
+			'all',
+			null,
+			{ year: 2025, text: 'süd' },
+			undefined
+		);
 		// Another vehicle: the filter is what the page asks for.
 		await stopHistory.open('me', 'w');
-		expect(asked).toHaveBeenLastCalledWith('w', null, { year: 2025, text: 'süd' }, undefined);
+		expect(asked).toHaveBeenLastCalledWith(
+			'w',
+			'all',
+			null,
+			{ year: 2025, text: 'süd' },
+			undefined
+		);
 
 		const failure = { kind: 'validation' as const, errors: [] };
-		vi.spyOn(api, 'fuelStopMonths').mockRejectedValue(new ApiError(failure));
+		vi.spyOn(api, 'historyMonths').mockRejectedValue(new ApiError(failure));
 		await stopHistory.choose({ year: null, text: 'nord' });
-		expect(stopHistory.stops).toBeNull();
+		expect(stopHistory.entries).toBeNull();
 		expect(stopHistory.failure).toEqual(failure);
 	});
 

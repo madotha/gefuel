@@ -13,7 +13,7 @@
 	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { markBody } from '#lib/history/edit.ts';
-	import { reloadStops } from '#lib/history/remove.ts';
+	import { reloadEntries } from '#lib/history/remove.ts';
 	import { readFile, ReadError } from '#lib/import/index.ts';
 	import ColumnsStep from '#lib/import/ColumnsStep.svelte';
 	import Earlier from '#lib/import/Earlier.svelte';
@@ -458,7 +458,7 @@
 		uncertain = false;
 		result = { stored, hidden, unmarked };
 		await goBack(steps);
-		await Promise.all([earlier?.load(), reloadStops()]);
+		await Promise.all([earlier?.load(), reloadEntries()]);
 	}
 
 	const total = $derived(

@@ -7,10 +7,13 @@
   vehicle the user can see, owned or shared. A user who sees exactly one vehicle has it as default; when the default
   vehicle is deleted, left or no longer shared, the only remaining vehicle takes its place, else none is chosen.
 - Vehicles can be shared between users. Each vehicle has one owner.
-- Per-vehicle roles: **owner** (everything, incl. sharing and deleting), **member** (log and edit stops), **read-only** (view).
+- Per-vehicle roles: **owner** (everything, incl. sharing and deleting), **member** (log and edit stops and costs), **read-only** (view).
 - The owner changes roles, removes members and can hand the vehicle to a member; the old owner then stays as
   a member until the new one changes that. Members can leave; the owner only after handing the vehicle over. Everyone
   with access sees who else has it (names and roles).
+- Costs (0.10.0) follow the roles of the fuel stops and are hidden from nobody who sees the vehicle: the totals are the same for everyone.
+- An instance admin can switch costs off for the instance: no new ones then, and the app does not offer them; those that are there stay, count
+  and can be changed. Each user can hide them for themselves, which changes only what the app offers.
 - **Instance admin** is a separate role: manages users and invitations, not automatically a member of every vehicle.
 
 ## Invitations and sign-up

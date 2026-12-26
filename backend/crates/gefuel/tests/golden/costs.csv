@@ -1,0 +1,5 @@
+﻿cost_id,occurred_at,category,title,vendor,currency,amount,fx_rate_to_vehicle_currency,fx_source,fx_rate_date,vehicle_currency,amount_in_vehicle_currency,odometer_km,period_from,period_until,warranty_until,warranty_km,tags,note
+018f0000-0000-7000-8000-0000000000c1,2026-01-10T18:00:00+01:00,tyres,"Winterräder, ""neu""",Garage Müller,EUR,520.00,0.9341,ecb,2026-01-09,CHF,485.73,10100.5,2026-01-10,2027-01-09,2028-01-10,50100,winter;a\;b,"two
+lines"
+018f0000-0000-7000-8000-0000000000c2,2026-03-01T00:30:00+01:00,service,,,,,,,,CHF,,,,,,,,
+018f0000-0000-7000-8000-0000000000c3,2026-03-06T10:00:00Z,other,'=1+1,'+41 vendor,CHF,12.50,1,same,,CHF,12.50,,,,,,'-1,'@home

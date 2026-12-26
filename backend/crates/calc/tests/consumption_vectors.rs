@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use gefuel_calc::{
-    ConsumptionStop, FullAtPurchase, StopConsumption, period_summary, segments, stop_consumptions,
+    ConsumptionStop, DatedCost, FullAtPurchase, StopConsumption, cost_years, period_summary,
+    segments, stop_consumptions, year_summaries,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -316,5 +317,34 @@ fn insertion_order_never_changes_random_stops() {
             })
             .collect();
         assert_order_free(&stops, None, &format!("random round {round}"), &mut rng);
+    }
+}
+
+/// Costs stand beside the numbers about fuel and never change them: with none, a year's total is what
+/// was paid for fuel; with some, only the total grows.
+#[test]
+fn costs_leave_the_numbers_of_every_vector_alone() {
+    for case in load() {
+        let stops: Vec<Stop> = case.stops.iter().map(to_stop).collect();
+        let fuel = year_summaries(&stops, case.purchase());
+        let costs: Vec<DatedCost<u8>> = stops
+            .iter()
+            .map(|stop| DatedCost {
+                local_date: stop.local_date,
+                category: 0,
+                amount_vehicle: Some(Decimal::TEN),
+            })
+            .collect();
+        for (costs, each) in [(&[][..], Decimal::ZERO), (&costs[..], Decimal::TEN)] {
+            let years = cost_years(&stops, costs, case.purchase());
+            let beside: Vec<_> = years.iter().filter_map(|y| y.fuel.clone()).collect();
+            assert_eq!(beside, fuel, "{}", case.id);
+            for (year, fuel) in years.iter().zip(&fuel) {
+                let paid = fuel.summary.cost_vehicle;
+                let other = Decimal::from(fuel.summary.stop_count) * each;
+                assert_eq!(year.period.fuel, paid, "{}", case.id);
+                assert_eq!(year.period.total(), paid + other, "{}", case.id);
+            }
+        }
     }
 }

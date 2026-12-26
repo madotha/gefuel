@@ -1,6 +1,5 @@
-//! Exports: the CSV of one vehicle (`GET /vehicles/{vehicle_id}/export.csv`, of some of
-//! its stops with `POST`) and
-//! the JSON backup of the signed-in user (`GET /me/export.json`).
+//! Exports: the CSV of the fuel stops of one vehicle (`GET /vehicles/{vehicle_id}/export.csv`, of
+//! some of them with `POST`), the same for its costs (`export-costs.csv`) and the JSON backup of the signed-in user (`GET /me/export.json`).
 //!
 //! - Formats and field rules: [`crate::export`]; queries: [`crate::db::export`].
 //! - One export is one `REPEATABLE READ` read-only transaction, so the file is
@@ -236,7 +235,7 @@ pub async fn vehicle_csv(
     State(state): State<AppState>,
     access: VehicleAccess<Read>,
 ) -> Result<Response<Body>, ApiError> {
-    csv(&state, &access, None).await
+    csv(&state, &access, Rows::Stops, None).await
 }
 
 /// Most stops one selection may have.
@@ -244,6 +243,8 @@ const MAX_SELECTED: usize = 5000;
 /// Tells how many stops the file of a selection holds: the rows come only after the
 /// headers, and the app must be able to say that some have vanished.
 const STOPS_HEADER: &str = "x-exported-stops";
+/// The same for costs.
+const COSTS_HEADER: &str = "x-exported-costs";
 
 /// The stops to export.
 #[derive(Debug, Deserialize, ToSchema)]
@@ -279,19 +280,92 @@ pub async fn selection_csv(
     access: VehicleAccess<Read>,
     ApiJson(body): ApiJson<ExportSelection>,
 ) -> Result<Response<Body>, ApiError> {
-    if body.ids.is_empty() {
-        return Err(ApiError::field("ids", "required"));
-    }
-    if body.ids.len() > MAX_SELECTED {
-        return Err(ApiError::field("ids", "too_many"));
-    }
-    csv(&state, &access, Some(body.ids)).await
+    let ids = checked(body.ids)?;
+    csv(&state, &access, Rows::Stops, Some(ids)).await
 }
 
-/// The CSV of all stops, or of `selected` ones.
+fn checked(ids: Vec<Uuid>) -> Result<Vec<Uuid>, ApiError> {
+    if ids.is_empty() {
+        return Err(ApiError::field("ids", "required"));
+    }
+    if ids.len() > MAX_SELECTED {
+        return Err(ApiError::field("ids", "too_many"));
+    }
+    Ok(ids)
+}
+
+/// The costs of one vehicle as CSV, with the rules of the CSV of its stops: one line per cost that is
+/// not deleted, oldest first.
+#[utoipa::path(
+    get,
+    path = "/vehicles/{vehicle_id}/export-costs.csv",
+    operation_id = "export_costs",
+    tag = "export",
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
+    responses(
+        (status = 200, description = "The CSV file (attachment, `no-store`); the columns are listed in the data model", content_type = "text/csv", body = String),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 429, description = "`too_many_requests`: other exports are running", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn costs_csv(
+    State(state): State<AppState>,
+    access: VehicleAccess<Read>,
+) -> Result<Response<Body>, ApiError> {
+    csv(&state, &access, Rows::Costs, None).await
+}
+
+/// The costs to export.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CostExportSelection {
+    /// 1 to 5000 costs of the vehicle; an ID sent twice counts once.
+    #[schema(min_items = 1, max_items = 5000)]
+    pub ids: Vec<Uuid>,
+}
+
+/// The CSV of some costs of one vehicle: the same file as `GET`, with only these. A cost that is
+/// deleted by now (or was never on this vehicle) is left out; the header `X-Exported-Costs` tells
+/// how many the file holds.
+#[utoipa::path(
+    post,
+    path = "/vehicles/{vehicle_id}/export-costs.csv",
+    operation_id = "export_selected_costs",
+    tag = "export",
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
+    request_body = CostExportSelection,
+    responses(
+        (status = 200, description = "The CSV file (attachment, `no-store`)", content_type = "text/csv", body = String,
+            headers(("X-Exported-Costs" = i64, description = "How many costs the file holds"))),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 413, description = "`payload_too_large`: more than 256 KiB", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`ids`: `required`, `too_many`; `body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 429, description = "`too_many_requests`: other exports are running", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn selected_costs_csv(
+    State(state): State<AppState>,
+    access: VehicleAccess<Read>,
+    ApiJson(body): ApiJson<CostExportSelection>,
+) -> Result<Response<Body>, ApiError> {
+    let ids = checked(body.ids)?;
+    csv(&state, &access, Rows::Costs, Some(ids)).await
+}
+
+/// What a CSV holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rows {
+    Stops,
+    Costs,
+}
+
+/// The CSV of all stops or costs, or of `selected` ones.
 async fn csv(
     state: &AppState,
     access: &VehicleAccess<Read>,
+    rows: Rows,
     selected: Option<Vec<Uuid>>,
 ) -> Result<Response<Body>, ApiError> {
     let permit = take_place().await?;
@@ -304,13 +378,25 @@ async fn csv(
         .ok_or(ApiError::NotFound)?;
     let (user_id, vehicle_id) = (access.user_id(), access.vehicle_id());
     // The same snapshot as the rows, so the number is right.
-    let count = match &selected {
-        Some(ids) => Some(db::export::count(&mut tx, user_id, vehicle_id, ids).await?),
-        None => None,
+    let count = match (&selected, rows) {
+        (Some(ids), Rows::Stops) => {
+            Some(db::export::count(&mut tx, user_id, vehicle_id, ids).await?)
+        }
+        (Some(ids), Rows::Costs) => {
+            Some(db::export::count_costs(&mut tx, user_id, vehicle_id, ids).await?)
+        }
+        (None, _) => None,
     };
     let mut detail = json!({ "format": "csv" });
+    if rows == Rows::Costs {
+        detail["content"] = json!("costs");
+    }
+    let (selected_key, count_header) = match rows {
+        Rows::Stops => ("selected_stops", STOPS_HEADER),
+        Rows::Costs => ("selected_costs", COSTS_HEADER),
+    };
     if let Some(count) = count {
-        detail["selected_stops"] = json!(count);
+        detail[selected_key] = json!(count);
     }
     db::audit::record(
         &state.pool,
@@ -320,16 +406,32 @@ async fn csv(
         detail,
     )
     .await?;
-    let file_name = export::csv_file_name(&vehicle.name, OffsetDateTime::now_utc().date());
+    let today = OffsetDateTime::now_utc().date();
+    let file_name = match rows {
+        Rows::Stops => export::csv_file_name(&vehicle.name, today),
+        Rows::Costs => export::cost_csv_file_name(&vehicle.name, today),
+    };
     let mut response = respond(
         "text/csv; charset=utf-8",
         &file_name,
         permit,
         move |mut out| async move {
-            out.push(&export::csv_header()).await?;
-            let mut stops = db::export::stops(&mut tx, user_id, vehicle_id, selected.as_deref());
-            while let Some(stop) = stops.next().await {
-                out.push(&export::csv_row(&stop?)).await?;
+            let ids = selected.as_deref();
+            match rows {
+                Rows::Stops => {
+                    out.push(&export::csv_header()).await?;
+                    let mut stops = db::export::stops(&mut tx, user_id, vehicle_id, ids);
+                    while let Some(stop) = stops.next().await {
+                        out.push(&export::csv_row(&stop?)).await?;
+                    }
+                }
+                Rows::Costs => {
+                    out.push(&export::cost_csv_header()).await?;
+                    let mut costs = db::export::costs(&mut tx, user_id, vehicle_id, ids);
+                    while let Some(cost) = costs.next().await {
+                        out.push(&export::cost_csv_row(&cost?)).await?;
+                    }
+                }
             }
             out.finish().await
         },
@@ -337,14 +439,14 @@ async fn csv(
     if let Some(count) = count {
         response
             .headers_mut()
-            .insert(STOPS_HEADER, HeaderValue::from(count));
+            .insert(count_header, HeaderValue::from(count));
     }
     Ok(response)
 }
 
 /// The backup of everything the signed-in user has in Gefuel, as JSON: the
 /// vehicles they own and those shared with them (with their role), plates and all
-/// stops that are not deleted. No password, second factor, session, token, sign-in
+/// stops and costs that are not deleted. No password, second factor, session, token, sign-in
 /// provider or invitation; of other people only the owner's display name on a
 /// shared vehicle. Described by `backup.schema.json` (`format_version` 1).
 #[utoipa::path(
@@ -411,6 +513,14 @@ pub async fn backup(
                     first = false;
                 }
                 drop(stops);
+                out.push(export::backup_costs_start(!first)).await?;
+                let mut costs = db::export::costs(&mut tx, user_id, vehicle.id, None);
+                let mut first = true;
+                while let Some(cost) = costs.next().await {
+                    out.push(&export::backup_cost(first, &cost?)?).await?;
+                    first = false;
+                }
+                drop(costs);
                 out.push(export::backup_vehicle_end(!first)).await?;
             }
             out.push(export::backup_end(!vehicles.is_empty())).await?;

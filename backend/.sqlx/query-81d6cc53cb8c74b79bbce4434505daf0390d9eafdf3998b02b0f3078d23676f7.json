@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT fuel_price_links, costs_enabled FROM instance_settings FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fuel_price_links",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "fuel_price_links"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "costs_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "costs_enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "81d6cc53cb8c74b79bbce4434505daf0390d9eafdf3998b02b0f3078d23676f7"
+}

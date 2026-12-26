@@ -2,6 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, Icon, SegmentedControl } from '#lib/ui/index.ts';
+	import { nouns } from './entry.ts';
 	import { yearChoices } from './filter.ts';
 	import { stopHistory } from './history.svelte.ts';
 	import { chooseFilter } from './open.ts';
@@ -22,6 +23,7 @@
 	/** What is typed and not asked for yet. */
 	let typing = $state<string | null>(null);
 	let input: HTMLInputElement;
+	const words = $derived(nouns(stopHistory.mixed));
 	const text = $derived(typing ?? stopHistory.filter.text);
 	const years = $derived(yearChoices(stopHistory.years, stopHistory.filter.year));
 	const options = $derived([
@@ -71,8 +73,8 @@
 		<input
 			bind:this={input}
 			type="search"
-			aria-label={m.history_search()}
-			placeholder={m.history_search_hint()}
+			aria-label={m.history_search(words)}
+			placeholder={stopHistory.mixed ? m.history_search_hint_entries() : m.history_search_hint()}
 			maxlength={100}
 			autocomplete="off"
 			autocapitalize="off"
@@ -112,7 +114,7 @@
 	<div class="csv">
 		<Button
 			variant="tinted"
-			aria-label={stopHistory.active ? m.history_csv_matching() : m.history_csv_all()}
+			aria-label={stopHistory.active ? m.history_csv_matching(words) : m.history_csv_all(words)}
 			onclick={oncsv}
 		>
 			<Icon name="share" size={18} weight={2.4} />

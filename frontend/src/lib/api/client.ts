@@ -71,13 +71,29 @@ export type OdometerNeighbours = Schemas['OdometerNeighbours'];
 /** The stop a deletion with a gap can mark. */
 export type NextStop = Schemas['NextStop'];
 export type FuelStopPage = Schemas['FuelStopPage'];
-/** Number, litres and amount paid of everything that matches a filter. */
-export type Matching = Schemas['Matching'];
 /** A stop as the person saw it. */
 export type StopVersion = Schemas['StopVersion'];
 export type BatchResult = Schemas['BatchResult'];
+/** A month of fuel stops, as releases before 0.10.0 have kept it on the device. */
 export type MonthTotal = Schemas['MonthResponse'];
-export type VehicleYears = Schemas['YearsResponse'];
+/** Something paid or done for a vehicle besides fuel. */
+export type Cost = Schemas['CostResponse'];
+export type CostCategory = Schemas['CostCategory'];
+export type CostGroup = Schemas['CostGroup'];
+export type CreateCost = Schemas['CreateCost'];
+export type UpdateCost = Schemas['UpdateCost'];
+/** What was paid in a month or a year. */
+export type CostPeriod = Schemas['CostPeriodResponse'];
+export type CostYear = Schemas['CostYearResponse'];
+export type CostYears = Schemas['CostYearsResponse'];
+/** A page of the history: fuel stops and costs in one list. */
+export type HistoryPage = Schemas['HistoryPage'];
+export type HistoryMonth = Schemas['HistoryMonth'];
+export type HistoryMatching = Schemas['HistoryMatching'];
+/** Which entries the history shows. */
+export type HistoryKind = 'all' | 'fuel' | 'costs';
+/** A year of the fuel stops. */
+export type FuelYear = Schemas['YearResponse'];
 export type ImportRequest = Schemas['ImportRequest'];
 export type ImportAnswer = Schemas['ImportAnswer'];
 /** What is wrong with an import on one vehicle. */
@@ -307,6 +323,9 @@ const vehiclePath = (id: string) => `/api/v1/vehicles/${encodeURIComponent(id)}`
 const stopPath = (vehicle: string, id: string) =>
 	`${vehiclePath(vehicle)}/fuel-stops/${encodeURIComponent(id)}` as const;
 
+const costPath = (vehicle: string, id: string) =>
+	`${vehiclePath(vehicle)}/costs/${encodeURIComponent(id)}` as const;
+
 const countryPath = (code: string) =>
 	`/api/v1/admin/map/countries/${encodeURIComponent(code)}` as const;
 
@@ -350,6 +369,22 @@ const batch = async (vehicle: string, body: Schemas['BatchFuelStops']): Promise<
 	return answer.results;
 };
 
+/** The same for costs. The server never refuses a single one. */
+const costBatch = async (
+	vehicle: string,
+	body: Schemas['BatchCosts']
+): Promise<Schemas['CostBatchResult'][]> => {
+	const path = `${vehiclePath(vehicle)}/costs/batch` as const;
+	const answer = await request<Schemas['CostBatchResponse']>(
+		'POST',
+		path,
+		body,
+		undefined,
+		BATCH_TIMEOUT_MS
+	);
+	return answer.results;
+};
+
 /** The endpoints the app uses. `fetchFn` lets SvelteKit load functions pass their own fetch. */
 export const api = {
 	instance: (fetchFn?: Fetch) =>
@@ -371,6 +406,8 @@ export const api = {
 	setNewsSeen: (news_seen: string) => request<Me>('PATCH', '/api/v1/me', { news_seen }),
 	/** No hint to install the app any more, on every device. */
 	closeInstallHint: () => request<Me>('PATCH', '/api/v1/me', { install_hint_closed: true }),
+	/** Whether the app offers this person costs besides fuel. */
+	setCostsHidden: (costs_hidden: boolean) => request<Me>('PATCH', '/api/v1/me', { costs_hidden }),
 	/** The vehicles the user can see (own and shared), by name. */
 	vehicles: (fetchFn?: Fetch) =>
 		request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn, START_TIMEOUT_MS),
@@ -423,7 +460,6 @@ export const api = {
 	/** The dashboard's numbers. `today`: the user's local date, which the server cannot know. */
 	vehicleSummary: (id: string, today: string) =>
 		request<VehicleSummary>('GET', `${vehiclePath(id)}/summary?today=${today}`),
-	vehicleYears: (id: string) => request<VehicleYears>('GET', `${vehiclePath(id)}/years`),
 	/** With an ID made by the app, sending it again never creates a second stop. */
 	createFuelStop: (vehicle: string, body: CreateFuelStop) =>
 		request<FuelStop>(
@@ -574,12 +610,54 @@ export const api = {
 			undefined,
 			PUMP_TIMEOUT_MS
 		),
-	/** Count and total of every month with stops, in the vehicle's currency; only of the stops that match the filter. */
-	fuelStopMonths: (vehicle: string, filter: StopFilter = {}) =>
-		request<MonthTotal[]>(
+	/** One page of fuel stops and costs, newest first; `before` and `filter` as in `fuelStops`. */
+	history: (
+		vehicle: string,
+		kind: HistoryKind,
+		before: string | null = null,
+		filter: StopFilter = {},
+		limit?: number
+	) => {
+		const query = filterQuery(filter);
+		query.set('kind', kind);
+		if (before !== null) query.set('before', before);
+		if (limit !== undefined) query.set('limit', String(limit));
+		return request<HistoryPage>('GET', withQuery(`${vehiclePath(vehicle)}/history`, query));
+	},
+	/** Count and totals of every month with such entries. */
+	historyMonths: (vehicle: string, kind: HistoryKind, filter: StopFilter = {}) => {
+		const query = filterQuery(filter);
+		query.set('kind', kind);
+		return request<HistoryMonth[]>(
 			'GET',
-			withQuery(`${vehiclePath(vehicle)}/fuel-stops/months`, filterQuery(filter))
+			withQuery(`${vehiclePath(vehicle)}/history/months`, query)
+		);
+	},
+	/** With an ID made by the app, sending it again never creates a second cost. */
+	createCost: (vehicle: string, body: CreateCost) =>
+		request<Cost>('POST', `${vehiclePath(vehicle)}/costs`, body, undefined, PUMP_TIMEOUT_MS),
+	cost: (vehicle: string, id: string) =>
+		request<Cost>('GET', costPath(vehicle, id), undefined, undefined, PUMP_TIMEOUT_MS),
+	/** Refused with version_conflict (and the cost as it is now) unless `version` is the current one. */
+	updateCost: (vehicle: string, id: string, body: UpdateCost) =>
+		request<Cost>('PUT', costPath(vehicle, id), body, undefined, PUMP_TIMEOUT_MS),
+	deleteCost: (vehicle: string, id: string) =>
+		request<void>('DELETE', costPath(vehicle, id), undefined, undefined, PUMP_TIMEOUT_MS),
+	restoreCost: (vehicle: string, id: string) =>
+		request<Cost>(
+			'POST',
+			`${costPath(vehicle, id)}/restore`,
+			undefined,
+			undefined,
+			PUMP_TIMEOUT_MS
 		),
+	/** Deletes or restores up to `BATCH_MAX` costs, as for stops. */
+	deleteCosts: (vehicle: string, costs: StopVersion[]) =>
+		costBatch(vehicle, { action: 'delete', costs }),
+	restoreCosts: (vehicle: string, costs: StopVersion[]) =>
+		costBatch(vehicle, { action: 'restore', costs }),
+	/** Everything paid per year and month, fuel apart from the rest. */
+	costYears: (vehicle: string) => request<CostYears>('GET', `${vehiclePath(vehicle)}/costs/years`),
 	/**
 	 * Checks or stores fuel stops from a spreadsheet. Storing is all or nothing: refused with import_refused and what is wrong. With the ID
 	 * of a stored import it answers with that one and stores nothing again.

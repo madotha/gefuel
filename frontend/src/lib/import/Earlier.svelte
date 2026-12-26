@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { api, failureOf, redirectFor, type StoredImport } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
-	import { reloadStops } from '#lib/history/remove.ts';
+	import { reloadEntries } from '#lib/history/remove.ts';
 	import { formatDate } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { pushState } from '#lib/step.ts';
@@ -80,7 +80,7 @@
 			busy = false;
 			close();
 			onundone(id);
-			await Promise.all([load(), reloadStops()]);
+			await Promise.all([load(), reloadEntries()]);
 		} catch (caught) {
 			const failure = failureOf(caught);
 			const target = redirectFor(failure);

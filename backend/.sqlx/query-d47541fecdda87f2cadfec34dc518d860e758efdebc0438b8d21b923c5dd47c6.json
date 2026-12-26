@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"count!\" FROM fuel_stops WHERE vehicle_id = ANY($1)",
+  "query": "SELECT count(*) AS \"count!\" FROM costs WHERE vehicle_id = $1",
   "describe": {
     "columns": [
       {
@@ -12,12 +12,12 @@
     ],
     "parameters": {
       "Left": [
-        "UuidArray"
+        "Uuid"
       ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "cd7bcb48ee48730dc5bf8caaf63238ea7ee8b20c9a5e888689359178edf12a05"
+  "hash": "d47541fecdda87f2cadfec34dc518d860e758efdebc0438b8d21b923c5dd47c6"
 }

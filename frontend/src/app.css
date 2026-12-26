@@ -32,6 +32,12 @@
 	--text-secondary: #5b5b5e; /* passes on cards and on the darkest point of the wash */
 	--separator: #d9d9de;
 	--outline: #8a8a8f; /* outlined pills */
+	/* The parts of what a vehicle costs. Their names and numbers always stand beside them. */
+	--bar-fuel: var(--accent);
+	--bar-other: color-mix(in srgb, var(--accent) 55%, var(--surface));
+	--bar-fixed: #8a8a8f;
+	--bar-road: color-mix(in srgb, var(--accent) 45%, var(--text));
+	--bar-rest: color-mix(in srgb, var(--outline) 55%, var(--surface));
 	--danger: #b81419;
 	--danger-fill: #c0262b; /* a red button, in both themes */
 	--on-danger: #ffffff;

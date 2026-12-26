@@ -428,12 +428,12 @@ test(WIDE, async ({ page }) => {
 	await expect(title(page, 'Prüfen')).toBeVisible();
 	await page
 		.getByRole('navigation', { name: 'Hauptnavigation' })
-		.getByRole('link', { name: 'Statistik', exact: true })
+		.getByRole('link', { name: 'Kosten', exact: true })
 		.click();
 	await page
 		.getByRole('dialog', { name: 'Import verlassen?' })
 		.getByRole('button', { name: 'Verlassen' })
 		.click();
-	await expect(title(page, 'Statistik')).toBeVisible();
+	await expect(title(page, 'Kosten')).toBeVisible();
 	expect(await ask(page.context(), '/vehicles', undefined, 'GET')).toEqual([]);
 });

@@ -724,7 +724,8 @@ export interface paths {
         /**
          * Changes the signed-in user's display name (the username stays), default
          *     vehicle, default currency, theme, the list of changes they have seen, the closed hint to
-         *     install the app and where the fields of the forms stand; fields left out stay. Needs no step-up:
+         *     install the app, where the fields of the forms stand and whether costs are offered; fields left out
+         *     stay. Needs no step-up:
          *     it only changes how the name is shown and how the app looks and what it opens
          *     with. Not audited: it is a display preference.
          */
@@ -741,7 +742,7 @@ export interface paths {
         /**
          * The backup of everything the signed-in user has in Gefuel, as JSON: the
          *     vehicles they own and those shared with them (with their role), plates and all
-         *     stops that are not deleted. No password, second factor, session, token, sign-in
+         *     stops and costs that are not deleted. No password, second factor, session, token, sign-in
          *     provider or invitation; of other people only the owner's display name on a
          *     shared vehicle. Described by `backup.schema.json` (`format_version` 1).
          */
@@ -1092,6 +1093,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logs a cost (members and the owner).
+         * @description With a client-made `id` the request can be repeated safely: the same request again answers 200
+         *     with the cost as it is now and changes nothing. The same ID otherwise answers 409:
+         *     `cost_exists` (the user's own cost of this vehicle, sent with other values: read it and edit it),
+         *     `cost_deleted` (the user's own cost of this vehicle, deleted since), `id_taken` (any other cost;
+         *     nothing about it is told: use a new ID).
+         */
+        post: operations["create_cost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/costs/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deletes or restores up to 200 costs (members and the owner).
+         * @description The same shape as the batch of fuel stops: every cost has its own result, one that is skipped
+         *     does not hold up the others, all in one transaction, and a repeat is harmless.
+         */
+        post: operations["change_costs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/costs/years": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything paid for the vehicle per year: fuel apart from the rest, by group and category, per
+         *     month and per km. The numbers about fuel are those of `/years`.
+         */
+        get: operations["list_cost_years"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_cost"];
+        /**
+         * Replaces the cost's fields (members and the owner, also costs others logged). The `version` must
+         *     be the current one, else `409 version_conflict` with the current cost in `current`. The exchange
+         *     rate stays as it is, unless another one is typed, `refresh_fx_rate` is set or the currency
+         *     changes. A rate of the ECB belongs to its date: when that changes, the cost gets the rate of the
+         *     new one (a fuel stop keeps its rate). The odometer is compared with the fuel stops only when it or
+         *     the time changes.
+         */
+        put: operations["update_cost"];
+        post?: never;
+        /**
+         * Deletes the cost (members and the owner, also costs others logged). It can be restored until it
+         *     is purged after 30 days.
+         */
+        delete: operations["remove_cost"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Brings a deleted cost back (undo; members and the owner). A cost that is not deleted is answered
+         *     as it is, so a repeat is safe. Never refused because of fuel stops saved since: `odometer_fits`
+         *     tells.
+         */
+        post: operations["restore_cost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/export-costs.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The costs of one vehicle as CSV, with the rules of the CSV of its stops: one line per cost that is
+         *     not deleted, oldest first.
+         */
+        get: operations["export_costs"];
+        put?: never;
+        /**
+         * The CSV of some costs of one vehicle: the same file as `GET`, with only these. A cost that is
+         *     deleted by now (or was never on this vehicle) is left out; the header `X-Exported-Costs` tells
+         *     how many the file holds.
+         */
+        post: operations["export_selected_costs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/export.csv": {
         parameters: {
             query?: never;
@@ -1271,6 +1411,48 @@ export interface paths {
          *     on the next stop is taken back, unless that stop was changed since.
          */
         post: operations["restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The vehicle's fuel stops and costs in one list, newest first (by `occurred_at`; at the same
+         *     instant the cost comes first). `kind`, `year` and `q` choose the entries; the consumption of a
+         *     stop is always calculated from all stops of the vehicle.
+         */
+        get: operations["list_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/history/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Counts and sums of every month with an entry, newest first, fuel apart from the costs. With
+         *     `kind`, `year` and `q` only the entries that the history then shows count, so a month never says
+         *     more than the rows below it.
+         */
+        get: operations["list_history_months"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1696,6 +1878,11 @@ export interface components {
          * @enum {string}
          */
         BatchAction: "delete" | "restore" | "set_station";
+        BatchCosts: {
+            action: components["schemas"]["CostBatchAction"];
+            /** @description 1 to 200 costs, each once. For `restore` the versions that the deletion answered. */
+            costs: components["schemas"]["StopVersion"][];
+        };
         BatchFuelStops: {
             action: components["schemas"]["BatchAction"];
             /** @description Only with `on_gap` `mark`: the `next_stops` of the answer to `ask`. */
@@ -1745,6 +1932,13 @@ export interface components {
              */
             version?: number | null;
         };
+        /** @description Costs of one category in a year. */
+        CategoryResponse: {
+            category: components["schemas"]["CostCategory"];
+            /** @description Those without an amount included. */
+            cost_count: number;
+            total: string;
+        };
         /** @description A change of the choice: only what is sent changes. */
         ChangeFormFields: {
             /** @description By field: its new place. A field the server does not know is ignored. `null` instead of the object: every field back to the standard. */
@@ -1777,6 +1971,150 @@ export interface components {
         };
         /** @enum {string} */
         ConsumptionState: "none" | "void" | "known";
+        /**
+         * @description What a batch does with its costs.
+         * @enum {string}
+         */
+        CostBatchAction: "delete" | "restore";
+        CostBatchResponse: {
+            /** @description One per cost, in the order of the request. */
+            results: components["schemas"]["CostBatchResult"][];
+        };
+        CostBatchResult: {
+            /**
+             * @description Only for `skipped`: `changed` or `gone` (deleted or purged; for `restore`: purged, or deleted
+             *     again since).
+             */
+            code?: string | null;
+            current?: components["schemas"]["CostResponse"] | null;
+            /** Format: uuid */
+            id: string;
+            /** @description `done` or `skipped`; no rule refuses a single cost. */
+            outcome: components["schemas"]["BatchOutcome"];
+            /**
+             * Format: int32
+             * @description Only for `done`: the version now (for a deleted cost the one to restore it with).
+             */
+            version?: number | null;
+        };
+        /**
+         * @description What a cost was for.
+         * @enum {string}
+         */
+        CostCategory: "service" | "repair" | "tyres" | "part" | "inspection" | "wash" | "insurance" | "tax" | "finance" | "membership" | "toll" | "parking" | "fine" | "other";
+        /** @description The costs to export. */
+        CostExportSelection: {
+            /** @description 1 to 5000 costs of the vehicle; an ID sent twice counts once. */
+            ids: string[];
+        };
+        /**
+         * @description The parts of a year besides fuel.
+         * @enum {string}
+         */
+        CostGroup: "upkeep" | "fixed" | "on_the_road" | "other";
+        /** @description Counts and sums of a month or a year, both by the same rule. Money in the vehicle's currency. */
+        CostPeriodResponse: {
+            /** @description Costs besides fuel, those without an amount included. */
+            cost_count: number;
+            /** @description Paid for fuel. */
+            fuel_total: string;
+            /** @description Only groups with a cost: upkeep, fixed, on the road, other. */
+            groups: components["schemas"]["GroupResponse"][];
+            /** @description The costs besides fuel. */
+            other_total: string;
+            /** @description Fuel stops. */
+            stop_count: number;
+            /** @description `fuel_total` and `other_total` together. */
+            total: string;
+            /** @description Litres of all stops. */
+            volume_l: string;
+        };
+        /**
+         * @description A cost. Decimals are strings: money with its currency's decimals, everything else without
+         *     trailing zeros.
+         */
+        CostResponse: {
+            /** @description In `currency`. `null`: done, no amount recorded; then the next five are `null` too. */
+            amount?: string | null;
+            /** @description The amount in the vehicle's currency; the sums use it. */
+            amount_vehicle?: string | null;
+            category: components["schemas"]["CostCategory"];
+            /** Format: date-time */
+            created_at: string;
+            /** @description ISO 4217 code of the cost. */
+            currency?: string | null;
+            /** @description Units of the vehicle's currency for 1 unit of `currency`, fixed when the cost was saved. */
+            fx_rate?: string | null;
+            /**
+             * Format: date
+             * @description Publication date of the rate; only for `ecb`.
+             */
+            fx_rate_date?: string | null;
+            fx_source?: components["schemas"]["FxSourceKind"] | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date
+             * @description The date as entered, `YYYY-MM-DD`; years and months use it.
+             */
+            local_date: string;
+            note?: string | null;
+            /**
+             * Format: date-time
+             * @description With the offset it was entered in.
+             */
+            occurred_at: string;
+            /** @description `false`: a fuel stop saved since contradicts the odometer. `null` without one. */
+            odometer_fits?: boolean | null;
+            odometer_km?: string | null;
+            /**
+             * Format: date
+             * @description What the payment covers; the sums count it on `local_date`.
+             */
+            period_from?: string | null;
+            /** Format: date */
+            period_until?: string | null;
+            tags: string[];
+            title?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Workshop, shop, insurer ... */
+            vendor?: string | null;
+            /**
+             * Format: int32
+             * @description Send it back with an edit.
+             */
+            version: number;
+            /** @description The reading of the odometer up to which the warranty lasts. */
+            warranty_km?: string | null;
+            /**
+             * Format: date
+             * @description The last day of the warranty.
+             */
+            warranty_until?: string | null;
+        };
+        /** @description Everything paid in one calendar year, by the dates as entered. */
+        CostYearResponse: components["schemas"]["CostPeriodResponse"] & {
+            /**
+             * @description `total` by the kilometres of the year (`fuel.driven_km`), 2 decimals; `null` without them or below
+             *     1000 km.
+             */
+            cost_per_km?: string | null;
+            fuel?: components["schemas"]["YearResponse"] | null;
+            /** @description January to December, also those without anything. */
+            months: components["schemas"]["YearMonthResponse"][];
+            /**
+             * Format: int32
+             * @example 2026
+             */
+            year: number;
+        };
+        CostYearsResponse: {
+            /** @description ISO 4217 code of the vehicle. */
+            currency: string;
+            /** @description Every year with a fuel stop or a cost, newest first. */
+            years: components["schemas"]["CostYearResponse"][];
+        };
         /** @description The map of a country that is there. */
         CountryMap: {
             /** Format: int64 */
@@ -1790,6 +2128,69 @@ export interface components {
             data_date?: string | null;
             /** Format: int32 */
             max_zoom?: number | null;
+        };
+        /** @description A new cost, as typed. Numbers are decimal strings with a point. */
+        CreateCost: {
+            /**
+             * @description 0 or more, below 1 000 000 000, up to the currency's decimals. `null`: done, no amount
+             *     recorded (must be said; leaving it out is `required`); then `currency` and `fx_rate`
+             *     are not kept.
+             */
+            amount: string | null;
+            category: components["schemas"]["CostCategory"];
+            /** @description ISO 4217 code in capitals. Left out: the vehicle's currency. */
+            currency?: string | null;
+            /**
+             * @description Units of the vehicle's currency for 1 unit of `currency`, up to 8 decimals. Ignored when
+             *     both are the same. Left out: the ECB rate of the date (see `/exchange-rates`), if there is
+             *     one.
+             */
+            fx_rate?: string | null;
+            /**
+             * Format: uuid
+             * @description A `UUIDv7` made by the client, so a repeated request creates the cost once. Left out: made
+             *     by the server.
+             */
+            id?: string | null;
+            /** @description Up to 1000 characters, line breaks allowed; empty means none. */
+            note?: string | null;
+            /**
+             * Format: date-time
+             * @description RFC 3339 with the offset of the place, e.g. `2026-03-08T14:30:00+01:00`: the day of the cost
+             *     with the time of entry. From 1886 to one day from now.
+             */
+            occurred_at: string;
+            /**
+             * @description Kilometres, 0 or more, below 10 000 000, up to 1 decimal. Between the readings of the
+             *     nearest fuel stops of earlier and later days.
+             */
+            odometer_km?: string | null;
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`: the first day the payment covers.
+             */
+            period_from?: string | null;
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`: the last day the payment covers, not before `period_from`.
+             */
+            period_until?: string | null;
+            /**
+             * @description Up to 10, each up to 30 characters; empty ones and repeated ones (ignoring case) are
+             *     dropped.
+             */
+            tags?: string[];
+            /** @description Up to 100 characters; empty means none (the app then shows the category). */
+            title?: string | null;
+            /** @description Workshop, shop, insurer ...: up to 100 characters; empty means none. */
+            vendor?: string | null;
+            /** @description The reading of the odometer up to which the warranty lasts, not a distance: above `odometer_km`. */
+            warranty_km?: string | null;
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`: the last day of the warranty, not before the cost's.
+             */
+            warranty_until?: string | null;
         };
         /** @description A new fuel stop, as typed. Numbers are decimal strings with a point. */
         CreateFuelStop: {
@@ -2101,9 +2502,82 @@ export interface components {
             /** @description 1 to 5000 stops as the client saw them, each once. */
             stops: components["schemas"]["StopVersion"][];
         };
+        /** @description Costs of one group in a year. */
+        GroupResponse: {
+            /** @description Only those with a cost, in the order of the list of categories. */
+            categories: components["schemas"]["CategoryResponse"][];
+            cost_count: number;
+            group: components["schemas"]["CostGroup"];
+            total: string;
+        };
         Health: {
             /** @description Always `ok`. */
             status: string;
+        };
+        /** @description One entry of the history: `kind` says which, and the field of that name holds it. */
+        HistoryEntry: {
+            fuel_stop: components["schemas"]["FuelStopResponse"];
+            /** @enum {string} */
+            kind: "fuel_stop";
+        } | {
+            cost: components["schemas"]["CostResponse"];
+            /** @enum {string} */
+            kind: "cost";
+        };
+        /**
+         * @description Everything that matches `kind`, `year` and `q`, on all pages together. Money in the vehicle's
+         *     currency.
+         */
+        HistoryMatching: {
+            cost_count: number;
+            /** @description ISO 4217 code of the vehicle. */
+            currency: string;
+            /** @description Paid for fuel. */
+            fuel_total: string;
+            /** @description The costs besides fuel. */
+            other_total: string;
+            stop_count: number;
+            /** @description Both together. */
+            total: string;
+            /** @description Litres. */
+            volume_l: string;
+        };
+        /** @description The entries of one calendar month (dates as entered). Money in the vehicle's currency. */
+        HistoryMonth: {
+            /** @description Costs, those without an amount included. */
+            cost_count: number;
+            /** @description Paid for fuel. */
+            fuel_total: string;
+            /**
+             * @description `YYYY-MM`.
+             * @example 2026-12
+             */
+            month: string;
+            /** @description The costs besides fuel. */
+            other_total: string;
+            stop_count: number;
+            /** @description Both together. */
+            total: string;
+        };
+        HistoryPage: {
+            /** @description Newest first. */
+            entries: components["schemas"]["HistoryEntry"][];
+            /**
+             * @description The vehicle has a cost, whatever the request asks for: without one there is nothing to
+             *     choose between.
+             */
+            has_costs: boolean;
+            matching: components["schemas"]["HistoryMatching"];
+            /**
+             * @description Pass as `before` for the next page (with the same `kind`, `year` and `q`); `null` on the last
+             *     page.
+             */
+            next_cursor?: string | null;
+            /**
+             * @description Every year in which the vehicle has entries of this `kind`, newest first, whatever `year` and
+             *     `q` say (dates as entered).
+             */
+            years: number[];
         };
         ImportAnswer: {
             import?: components["schemas"]["ImportResponse"] | null;
@@ -2272,6 +2746,11 @@ export interface components {
         };
         /** @description All instance settings (admins only). */
         InstanceSettings: {
+            /**
+             * @description Costs other than fuel can be logged. Off: the app does not offer them and the API takes no
+             *     new ones; those that are there stay, count and can be changed.
+             */
+            costs_enabled: boolean;
             /** @description ISO 4217 code, proposed for new vehicles. */
             default_currency: string;
             /** @description Language for people who have not picked one (`de` or `en`). */
@@ -2502,6 +2981,16 @@ export interface components {
             can_invite: boolean;
             /** @description The theme: `system`, `light` or `dark`. */
             color_mode: string;
+            /**
+             * @description Whether costs other than fuel can be logged (an admin's setting). Off: the app does not offer
+             *     them; costs that are there stay.
+             */
+            costs_enabled: boolean;
+            /**
+             * @description The user logs fuel only: the app does not offer costs to them. The API answers the same
+             *     either way.
+             */
+            costs_hidden: boolean;
             /**
              * Format: date-time
              * @description When the account was made. The app does not suggest installing it on the first day.
@@ -2946,6 +3435,44 @@ export interface components {
             user_id: string;
         };
         /**
+         * @description All fields of a cost, and the version they replace. Same rules as at creation; an optional field
+         *     left out is emptied, except `fx_rate`.
+         */
+        UpdateCost: {
+            amount: string | null;
+            category: components["schemas"]["CostCategory"];
+            currency?: string | null;
+            /**
+             * @description Left out while `currency` stays the same: the cost keeps its rate and where it came from, one of
+             *     the ECB only while the date stays too.
+             */
+            fx_rate?: string | null;
+            note?: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            odometer_km?: string | null;
+            /** Format: date */
+            period_from?: string | null;
+            /** Format: date */
+            period_until?: string | null;
+            /**
+             * @description Gives up the stored rate, also a typed one, for the ECB rate of the date. Not together with
+             *     `fx_rate`. Left out: `false`.
+             */
+            refresh_fx_rate?: boolean;
+            tags?: string[];
+            title?: string | null;
+            vendor?: string | null;
+            /**
+             * Format: int32
+             * @description The `version` of the cost as read.
+             */
+            version: number;
+            warranty_km?: string | null;
+            /** Format: date */
+            warranty_until?: string | null;
+        };
+        /**
          * @description All editable fields of a fuel stop, and the version they replace. Same
          *     rules as at creation; an optional field left out is emptied, except
          *     `fx_rate`, `trip_a_km` and `trip_b_km`.
@@ -3001,6 +3528,11 @@ export interface components {
         };
         /** @description The settings of the setup wizard (step 2) and the administration. */
         UpdateInstanceSettings: {
+            /**
+             * @description Costs other than fuel can be logged. Left out: stays. No step-up: nothing is deleted or
+             *     hidden.
+             */
+            costs_enabled?: boolean | null;
             /** @description ISO 4217 code in capitals, e.g. `CHF`. */
             default_currency: string;
             /** @description One of the languages in `GET /instance` (`de`, `en`). */
@@ -3051,6 +3583,8 @@ export interface components {
         UpdateProfile: {
             /** @description The theme: `system` (follow the device), `light` or `dark`. */
             color_mode?: string | null;
+            /** @description `true`: the app does not offer costs to this user; `false`: it does. */
+            costs_hidden?: boolean | null;
             /** @description ISO 4217 code in capitals, for new vehicles. `null`: the instance's default. */
             default_currency?: string | null;
             /**
@@ -3079,7 +3613,7 @@ export interface components {
         /** @description All editable fields of a vehicle, and the version they replace. */
         UpdateVehicle: {
             /**
-             * @description A different currency only while the vehicle has no fuel stops (else `409
+             * @description A different currency only while the vehicle has no fuel stops and no costs (else `409
              *     currency_locked`).
              */
             currency: string;
@@ -3184,6 +3718,14 @@ export interface components {
          * @enum {string}
          */
         VehicleType: "car" | "motorbike" | "moped" | "van" | "other";
+        /** @description One month of a year. */
+        YearMonthResponse: components["schemas"]["CostPeriodResponse"] & {
+            /**
+             * @description `YYYY-MM`.
+             * @example 2026-12
+             */
+            month: string;
+        };
         /** @description One calendar year of a vehicle, by the dates as entered. */
         YearResponse: {
             /** @description Over the same stretches, in the vehicle's currency, 2 decimals. */
@@ -6023,7 +6565,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `currency_locked`: the vehicle has fuel stops */
+            /** @description `version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `currency_locked`: the vehicle has fuel stops or costs */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6082,6 +6624,534 @@ export interface operations {
             };
             /** @description `not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCost"];
+            };
+        };
+        responses: {
+            /** @description A repeat: the cost exists already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members add no costs; `costs_off`: an admin has switched costs off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `body`: `invalid` (also an unknown category) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchCosts"];
+            };
+        };
+        responses: {
+            /** @description One result per cost, in the order of the request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostBatchResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members change no costs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `costs`: `required`, `too_many`, `duplicate`; `body`: `invalid` (also an unknown action) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_cost_years: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The years */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostYearsResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The cost */
+                cost_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cost */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such cost on this vehicle, or deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The cost */
+                cost_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCost"];
+            };
+        };
+        responses: {
+            /** @description The cost as it is now (new `version` if anything changed) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members edit no costs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such cost on this vehicle, or deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict`: changed in the meantime (`current` holds the cost as it is now); `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As at creation; `refresh_fx_rate`: `not_allowed` (together with `fx_rate`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The cost */
+                cost_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members delete no costs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such cost on this vehicle, or deleted already */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restore_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The cost */
+                cost_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cost, not deleted any more */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members restore no costs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such cost on this vehicle, or purged */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    export_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The CSV file (attachment, `no-store`); the columns are listed in the data model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: other exports are running */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    export_selected_costs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostExportSelection"];
+            };
+        };
+        responses: {
+            /** @description The CSV file (attachment, `no-store`) */
+            200: {
+                headers: {
+                    /** @description How many costs the file holds */
+                    "X-Exported-Costs"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `payload_too_large`: more than 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ids`: `required`, `too_many`; `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: other exports are running */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6802,6 +7872,128 @@ export interface operations {
             };
             /** @description `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; the stop stays deleted */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_history: {
+        parameters: {
+            query?: {
+                /** @description Default `all`. */
+                kind?: "all" | "fuel" | "costs";
+                /** @description Cursor: the `next_cursor` of the previous page. */
+                before?: string;
+                /** @description Entries per page, 1 to 200, default 50. */
+                limit?: number;
+                /** @description Only the entries of this year (dates as entered). */
+                year?: number;
+                /**
+                 * @description Only fuel stops with this text in the station name, the note or a tag, and costs with it in
+                 *     the title, the vendor, the note or a tag. Compared as in the list of fuel stops. Up to 100
+                 *     characters; empty: every entry.
+                 */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `before`: `invalid` (also for an unknown parameter); `kind`: `invalid`; `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_history_months: {
+        parameters: {
+            query?: {
+                /** @description As for the history. */
+                kind?: "all" | "fuel" | "costs";
+                /** @description As for the history. */
+                year?: number;
+                /** @description As for the history. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryMonth"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `kind`: `invalid`; `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

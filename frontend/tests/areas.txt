@@ -11,6 +11,7 @@
 test about          browser-1  -
 test admin          browser-2  -
 test add-stop       browser-2  -
+test costs          browser-1  -
 test dashboard      browser-1  -
 test desktop        browser-3  *desktop
 test export         browser-1  -
@@ -61,14 +62,16 @@ when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-c
 when frontend/tests/areas.txt : none
 
 # Fuel stops
-when frontend/tests/finger.ts : history-select-phone offline
+when frontend/tests/finger.ts : history-select-phone offline costs
 when frontend/src/lib/offline/* : offline add-stop history dashboard stations vehicles shell login
 when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop motion missing-stop stop-fields offline stations map history dashboard history-table
 when frontend/src/routes/add/* : add-stop offline stations vehicles shell news history-table
-when frontend/src/lib/history/* frontend/src/routes/history/* : history stop-fields offline stations shell history-table history-select history-select-phone
+when frontend/src/lib/history/* frontend/src/routes/history/* : history costs stop-fields offline stations shell history-table history-select history-select-phone
 when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles news
-when frontend/src/routes/stats/* : stats shell theme
+when frontend/src/routes/costs/* frontend/src/routes/stats/* : stats costs shell theme
 when frontend/src/lib/stats/* : stats
+when frontend/src/lib/costs/* : costs stats history history-table
+when backend/crates/gefuel/src/api/costs.rs backend/crates/gefuel/src/db/costs.rs backend/crates/gefuel/src/api/history.rs : costs stats history history-table
 when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop missing-stop stop-fields offline stations history dashboard sharing history-table history-select
 when backend/crates/gefuel/src/api/summary.rs : dashboard stats
 # Exchange rates and the background jobs: files and rules have their own API tests.
@@ -113,7 +116,7 @@ when frontend/tests/fixtures.ts frontend/tests/totp-flow.ts : vehicles history d
 
 # The rest
 when frontend/src/routes/settings/fields/* backend/crates/gefuel/src/form_fields.rs : stop-fields desktop
-when frontend/src/routes/settings/* : totp-settings totp-recovery oidc vehicles shell export
+when frontend/src/routes/settings/* : admin totp-settings totp-recovery oidc vehicles shell export
 # "More" on the desktop and the table of users.
 when frontend/src/lib/more/* : desktop
 when frontend/src/lib/admin/* : admin desktop map

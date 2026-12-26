@@ -1,5 +1,5 @@
-//! The final deletion of vehicles and fuel stops that were deleted long ago. These are
-//! the only statements that remove vehicles or stops for good.
+//! The final deletion of vehicles, fuel stops and costs that were deleted long ago. These are
+//! the only statements that remove them for good.
 //!
 //! Unlike the rest of the vehicle data no [`crate::access::vehicle::VehicleAccess`] is
 //! needed: nobody asks for it, and nothing is read but how many rows there were. Every
@@ -29,13 +29,13 @@ pub async fn limit_waiting(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
 }
 
 /// Deletes the vehicles deleted before `cutoff`. With each go, by foreign key and
-/// for no other vehicle: its plates, memberships, invitations and all its stops,
-/// whether deleted or not. Returns how many vehicles and how many stops.
+/// for no other vehicle: its plates, memberships, invitations and all its stops and costs,
+/// whether deleted or not. Returns how many vehicles, stops and costs.
 pub async fn vehicles(
     conn: &mut PgConnection,
     cutoff: OffsetDateTime,
-) -> Result<(u64, u64), sqlx::Error> {
-    // Locked first: from here on nobody adds a stop, so the count is right.
+) -> Result<[u64; 3], sqlx::Error> {
+    // Locked first: from here on nobody adds a stop or a cost, so the counts are right.
     let ids = sqlx::query_scalar!(
         "SELECT id FROM vehicles WHERE deleted_at < $1 ORDER BY id FOR UPDATE",
         cutoff,
@@ -43,10 +43,11 @@ pub async fn vehicles(
     .fetch_all(&mut *conn)
     .await?;
     if ids.is_empty() {
-        return Ok((0, 0));
+        return Ok([0; 3]);
     }
-    let stops = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM fuel_stops WHERE vehicle_id = ANY($1)"#,
+    let gone = sqlx::query!(
+        r#"SELECT (SELECT count(*) FROM fuel_stops WHERE vehicle_id = ANY($1)) AS "stops!",
+                  (SELECT count(*) FROM costs WHERE vehicle_id = ANY($1)) AS "costs!""#,
         &ids,
     )
     .fetch_one(&mut *conn)
@@ -58,10 +59,11 @@ pub async fn vehicles(
     )
     .execute(&mut *conn)
     .await?;
-    Ok((
+    Ok([
         done.rows_affected(),
-        u64::try_from(stops).unwrap_or_default(),
-    ))
+        u64::try_from(gone.stops).unwrap_or_default(),
+        u64::try_from(gone.costs).unwrap_or_default(),
+    ])
 }
 
 /// Deletes the imports of which no part is left, because their vehicles are gone for good.
@@ -79,6 +81,14 @@ pub async fn imports(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
 /// Deletes the stops deleted before `cutoff`, whatever their vehicle.
 pub async fn stops(conn: &mut PgConnection, cutoff: OffsetDateTime) -> Result<u64, sqlx::Error> {
     let done = sqlx::query!("DELETE FROM fuel_stops WHERE deleted_at < $1", cutoff)
+        .execute(conn)
+        .await?;
+    Ok(done.rows_affected())
+}
+
+/// Deletes the costs deleted before `cutoff`, whatever their vehicle.
+pub async fn costs(conn: &mut PgConnection, cutoff: OffsetDateTime) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query!("DELETE FROM costs WHERE deleted_at < $1", cutoff)
         .execute(conn)
         .await?;
     Ok(done.rows_affected())

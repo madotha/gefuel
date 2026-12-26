@@ -2,12 +2,14 @@
 # The API side of `./dev upgrade-check`, run in a curl container next to the app:
 #   upgrade-api.sh setup <base-url> <state-dir>    fills an empty instance with made-up data
 #   upgrade-api.sh verify <base-url> <state-dir>   checks that data, the sessions and new sign-ins
+#   upgrade-api.sh again <base-url> <state-dir>    on the new release once more, after the way back: what the
+#                                                  previous release does not know is still there
 # `setup` talks to the previous release, `verify` to the previous and to the new one, so
 # only use routes both have. The state directory (in the container's memory) holds the
 # generated passwords, the invitation tokens and the session cookies between the calls.
 # INITIAL_ADMIN_PASSWORD: the admin's first password (setup only).
 set -eu
-mode="${1:?usage: upgrade-api.sh setup|verify <base-url> <state-dir>}"
+mode="${1:?usage: upgrade-api.sh setup|verify|again <base-url> <state-dir>}"
 base="${2:?base-url missing}"
 state="${3:?state-dir missing}"
 failed=0
@@ -121,6 +123,14 @@ case "$mode" in
       expect "the vehicle's numbers with it" 200 user GET "/vehicles/$(get vehicle.id)/summary?today=2026-03-10" || true
       has "count what was paid" '"paid_total":"161.50"'
     fi
+    # A cost (0.10.0): the new release stores one; the previous one works on beside it.
+    if [ -s "$state/vehicle.id" ] && [ "$(call user GET "/vehicles/$(get vehicle.id)/history")" = 200 ]; then
+      expect "a cost is stored" 201 user POST "/vehicles/$(get vehicle.id)/costs" \
+        '{"id":"0195f000-0000-7000-8000-000000000002","occurred_at":"2026-03-10T18:00:00+01:00","category":"service","amount":"120"}' || true
+      if expect "the history holds it with the fuel stops" 200 user GET "/vehicles/$(get vehicle.id)/history"; then
+        has "fuel and costs add up" '"fuel_total":"161.50","other_total":"120.00","total":"281.50"'
+      fi
+    fi
     # The new release gives the vehicle a kind the previous one does not know; then that one edits it.
     if [ -s "$state/vehicle.id" ] && expect "the vehicle is there" 200 user GET "/vehicles/$(get vehicle.id)"; then
       has "its type is one 0.2.0 knows" '"vehicle_type":"car"'
@@ -129,6 +139,12 @@ case "$mode" in
       expect "the vehicle can be edited ($kind)" 200 user PUT "/vehicles/$(get vehicle.id)" \
         "{\"version\":$(field version),\"name\":\"Upgrade Vehicle\",$kind,\"fuel_type\":\"diesel\",\"currency\":\"CHF\"}" || true
       has "the edit is saved" "$kind"
+    fi
+    ;;
+  again)
+    if expect "the history can be read again" 200 user GET "/vehicles/$(get vehicle.id)/history"; then
+      has "the cost survived the way back" '"id":"0195f000-0000-7000-8000-000000000002"'
+      has "with its amount" '"other_total":"120.00"'
     fi
     ;;
   *) echo "unknown mode: $mode" >&2; exit 2 ;;

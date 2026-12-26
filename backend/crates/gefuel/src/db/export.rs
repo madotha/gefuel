@@ -1,5 +1,5 @@
-//! Reading for the exports: the stops of one vehicle as a stream, row by row,
-//! so an export holds a few rows in memory however many stops there are.
+//! Reading for the exports: the stops and the costs of one vehicle as streams, row by row,
+//! so an export holds a few rows in memory however many there are.
 //!
 //! Like [`super::vehicles::list_visible`] these functions take the signed-in
 //! user's ID and join `vehicle_access` themselves: a vehicle the user cannot see
@@ -13,6 +13,8 @@ use sqlx::PgConnection;
 use time::{Date, OffsetDateTime};
 use tokio_stream::Stream;
 use uuid::Uuid;
+
+use crate::db::costs::Cost;
 
 /// Every stored column of a stop that an export writes.
 #[derive(Debug, Clone)]
@@ -100,6 +102,57 @@ pub async fn count(
            FROM fuel_stops s
            JOIN vehicle_access a ON a.vehicle_id = s.vehicle_id AND a.user_id = $1
            WHERE s.vehicle_id = $2 AND s.deleted_at IS NULL AND s.id = ANY($3)"#,
+        user_id,
+        vehicle_id,
+        ids,
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// A stream of costs, read from the database as it is polled.
+pub type CostStream<'e> = Pin<Box<dyn Stream<Item = Result<Cost, sqlx::Error>> + Send + 'e>>;
+
+/// The costs of one vehicle that are not deleted, oldest first, for a user who has a role for it;
+/// with `ids` only those.
+pub fn costs<'e>(
+    conn: &'e mut PgConnection,
+    user_id: Uuid,
+    vehicle_id: Uuid,
+    ids: Option<&[Uuid]>,
+) -> CostStream<'e> {
+    sqlx::query_as!(
+        Cost,
+        r#"SELECT c.id, c.occurred_at, c.local_date, c.utc_offset_minutes, c.category, c.title,
+                  c.vendor, c.amount, c.currency, c.fx_rate, c.fx_source, c.fx_rate_date,
+                  c.amount_vehicle, v.currency AS "vehicle_currency!", c.odometer_km, c.period_from,
+                  c.period_until, c.warranty_until, c.warranty_km, c.tags, c.note, c.version,
+                  c.created_at, c.updated_at
+           FROM costs c
+           JOIN vehicles v ON v.id = c.vehicle_id
+           JOIN vehicle_access a ON a.vehicle_id = c.vehicle_id AND a.user_id = $1
+           WHERE c.vehicle_id = $2 AND c.deleted_at IS NULL
+             AND ($3::uuid[] IS NULL OR c.id = ANY($3))
+           ORDER BY c.occurred_at, c.id"#,
+        user_id,
+        vehicle_id,
+        ids,
+    )
+    .fetch(conn)
+}
+
+/// How many costs [`costs`] gives for these IDs, in the same transaction.
+pub async fn count_costs(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    vehicle_id: Uuid,
+    ids: &[Uuid],
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!"
+           FROM costs c
+           JOIN vehicle_access a ON a.vehicle_id = c.vehicle_id AND a.user_id = $1
+           WHERE c.vehicle_id = $2 AND c.deleted_at IS NULL AND c.id = ANY($3)"#,
         user_id,
         vehicle_id,
         ids,

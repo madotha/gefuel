@@ -15,7 +15,7 @@ export type RateLookup =
 /** The rate of the stop that is edited, as long as its currency is still in the form. */
 export type KeptRate = Pick<FuelStop, 'currency' | 'fx_rate' | 'fx_source' | 'fx_rate_date'>;
 
-type RateValues = Pick<StopValues, 'currency' | 'fx_rate' | 'fx_refresh'>;
+export type RateValues = Pick<StopValues, 'currency' | 'fx_rate' | 'fx_refresh'>;
 
 const lastOf = (lookup: RateLookup): ExchangeRate | null =>
 	typeof lookup === 'object' && 'last' in lookup ? lookup.last : null;
@@ -42,7 +42,7 @@ function keptRate(values: RateValues & { currency: string }, kept: KeptRate | nu
 
 const normal = (values: RateValues): RateValues => ({
 	...values,
-	currency: currencyOf(values as StopValues)
+	currency: currencyOf(values)
 });
 
 /** The rate the stop will be saved with, as far as it is known: typed, stored or automatic. */

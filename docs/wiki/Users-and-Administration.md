@@ -33,6 +33,7 @@ Under "More", "Administration":
 - change the name, the default language and the default currency of the instance; existing vehicles keep their currency
 - switch the two ways to share a vehicle on or off: by link (on at first) and from the list of all users (off at first, because every user
   then sees the names of all others)
+- switch costs other than fuel on or off: off, nobody can log new ones; those that are there stay visible and count
 - switch the page with links to fuel prices on or off
 - choose the [picture of the map](Map.md) of fuel stations and download maps of countries
 - with single sign-on: limit the [password form](Single-Sign-On.md#password-form-for-admins-only) to admins

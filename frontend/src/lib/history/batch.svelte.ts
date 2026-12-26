@@ -7,15 +7,14 @@ import {
 	BATCH_MAX,
 	failureOf,
 	redirectFor,
-	type BatchResult,
-	type FuelStop,
 	type NextStop,
 	type StationChoice
 } from '#lib/api/client.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { toast, type Report } from '#lib/toast.svelte.ts';
+import { fromRef, isCost, isStop, stopsOf, type Entry } from './entry.ts';
 import { stopHistory } from './history.svelte.ts';
-import { closeStop } from './open.ts';
+import { closeEntry } from './open.ts';
 import { UNDO_MS } from './remove.ts';
 import { doneText, progressText, reportOf, type Ways } from './report.ts';
 import { selection } from './selection.svelte.ts';
@@ -28,6 +27,7 @@ import {
 	versionOf,
 	type BatchAction,
 	type Done,
+	type EntryResult,
 	type Outcome
 } from './selection.ts';
 
@@ -41,7 +41,7 @@ class Cancelled extends Error {}
 const TRIES = 5;
 
 /**
- * Actions on several stops: one at a time, in parts of what the server takes at once, and one report about all of it.
+ * Actions on several stops and costs: one at a time, in parts of what the server takes at once, and one report about all of it.
  * It outlives the page, so an action goes on when the person goes elsewhere in the app.
  */
 class Batch {
@@ -49,9 +49,9 @@ class Batch {
 	/** Asked before anything is deleted: were these stops real? */
 	question = $state.raw<{ count: number } | null>(null);
 	#answer: ((answer: GapAnswer | null) => void) | null = null;
-	/** Stops that this app has deleted: an open page of theirs has nothing to load any more. */
+	/** Entries that this app has deleted: an open page of theirs has nothing to load any more. */
 	readonly #deleted = new Set<string>();
-	/** Deletions without an answer: the stop and the version that was sent. */
+	/** Deletions without an answer: the entry and the version that was sent. */
 	readonly #unanswered = new Map<string, number>();
 	/** Where the focus goes when its button is gone. The history sets it. */
 	home: (() => void) | null = null;
@@ -77,33 +77,35 @@ class Batch {
 	}
 
 	/**
-	 * Deletes the stops. The question about the consumption comes at most once and before anything is deleted: for one
+	 * Deletes the stops and costs, with a request for each kind; the report says what became of both. The question about the consumption comes at most once and before anything is deleted: for one
 	 * part the server asks and deletes in one step, for more it is asked about all of them first. The answer then holds for
 	 * every part: "leave the stretches out" marks what each part needs, so the consumption is right after every one of them.
-	 * `earlier`: stops of the same selection that are deleted already, for the report and the undo.
+	 * `earlier`: entries of the same selection that are deleted already, for the report and the undo.
 	 */
 	async delete(
 		vehicle: string,
-		stops: readonly FuelStop[],
+		entries: readonly Entry[],
 		earlier: Done[] = [],
 		answered: GapAnswer | null = null
 	): Promise<void> {
-		const all = newestFirst(stops);
+		const all = newestFirst(entries);
+		const stops = stopsOf(all);
 		const outcome = emptyOutcome('delete', earlier);
 		let answer = answered;
 		await this.#run(vehicle, outcome, all.length, {
 			before: async () => {
-				if (answer !== null || all.length <= BATCH_MAX) return;
-				const next = await api.gapsWithout(vehicle, all.map(versionOf));
-				if (next.length > 0) answer = await this.#ask(all.length);
+				if (answer !== null || stops.length <= BATCH_MAX) return;
+				const next = await api.gapsWithout(vehicle, stops.map(versionOf));
+				if (next.length > 0) answer = await this.#ask(stops.length);
 				else {
 					answer = 'just_delete';
 					outcome.unmarked = true;
 				}
 			},
-			stops: all,
+			entries: all,
 			send: async (part) => {
 				const versions = part.map(versionOf);
+				if (part.every(isCost)) return api.deleteCosts(vehicle, versions);
 				let onGap: 'ask' | 'just_delete' | NextStop[] =
 					answer === 'just_delete' ? 'just_delete' : 'ask';
 				for (let tries = 1; ; tries += 1) {
@@ -114,7 +116,7 @@ class Batch {
 						const next = failure.kind === 'problem' ? failure.nextStops : undefined;
 						if (next === undefined || tries === TRIES) throw caught;
 						// Nothing was deleted yet.
-						answer ??= await this.#ask(all.length);
+						answer ??= await this.#ask(stops.length);
 						onGap = answer === 'mark' ? next : 'just_delete';
 					}
 				}
@@ -128,13 +130,13 @@ class Batch {
 	/** Gives the stops another station: name and place, and nothing else. */
 	async setStation(
 		vehicle: string,
-		stops: readonly FuelStop[],
+		stops: readonly Entry[],
 		station: StationChoice,
 		earlier: Done[] = []
 	): Promise<void> {
 		const outcome = emptyOutcome('station', earlier);
 		await this.#run(vehicle, outcome, stops.length, {
-			stops: newestFirst(stops),
+			entries: newestFirst(stops.filter(isStop)),
 			send: (part) => api.setFuelStopStation(vehicle, part.map(versionOf), station),
 			ways: () => ({
 				anyway: () => void this.setStation(vehicle, outcome.changed, station, outcome.done)
@@ -148,16 +150,19 @@ class Batch {
 	 */
 	async restore(vehicle: string, deleted: readonly Done[], earlier: Done[] = []): Promise<void> {
 		const outcome = emptyOutcome('restore', earlier);
-		const stops = deleted.map(({ stop, version }) => ({ ...stop, version }));
-		await this.#run(vehicle, outcome, stops.length, {
-			stops: newestFirst(stops).reverse(),
-			send: (part) => api.restoreFuelStops(vehicle, part.map(versionOf)),
+		const entries = deleted.map(({ entry, version }): Entry => ({ ...entry, version }));
+		await this.#run(vehicle, outcome, entries.length, {
+			entries: newestFirst(entries).reverse(),
+			send: (part) =>
+				part.every(isCost)
+					? api.restoreCosts(vehicle, part.map(versionOf))
+					: api.restoreFuelStops(vehicle, part.map(versionOf)),
 			ways: () => ({
 				retry: () => {
 					const rest = [...outcome.unknown, ...outcome.undone];
 					void this.restore(
 						vehicle,
-						rest.map((stop) => ({ stop, version: stop.version })),
+						rest.map((entry) => ({ entry, version: entry.version })),
 						outcome.done
 					);
 				}
@@ -171,8 +176,8 @@ class Batch {
 		total: number,
 		work: {
 			before?: () => Promise<void>;
-			stops: readonly FuelStop[];
-			send: (part: FuelStop[]) => Promise<BatchResult[]>;
+			entries: readonly Entry[];
+			send: (part: Entry[]) => Promise<EntryResult[]>;
 			ways: () => Ways;
 		}
 	): Promise<void> {
@@ -191,19 +196,19 @@ class Batch {
 		let reload: boolean;
 		try {
 			let cancelled = false;
-			const send = (part: FuelStop[]) =>
+			const send = (part: Entry[]) =>
 				work.send(part).catch((caught: unknown) => {
 					cancelled ||= caught instanceof Cancelled;
 					throw caught;
 				});
 			try {
 				await work.before?.();
-				await inParts(work.stops, outcome, send, progress, this.#unanswered);
+				await inParts(work.entries, outcome, send, progress, this.#unanswered);
 			} catch (caught) {
 				cancelled ||= caught instanceof Cancelled;
 				// The question before the first part: nothing was sent.
 				outcome.failure = failureOf(caught);
-				outcome.undone.push(...work.stops);
+				outcome.undone.push(...work.entries);
 			}
 			if (cancelled) {
 				toast.report = report;
@@ -231,13 +236,13 @@ class Batch {
 		this.#remember(outcome);
 		if (stopHistory.vehicle === vehicle) {
 			// What is not done stays selected; what changed meanwhile as it is now.
-			selection.drop([...done.map(({ stop }) => stop.id), ...gone.map(({ id }) => id)]);
-			changed.forEach((stop) => selection.see(stop));
+			selection.drop([...done.map(({ entry }) => entry.id), ...gone.map(({ id }) => id)]);
+			changed.forEach((entry) => selection.see(entry));
 			if (action === 'delete')
-				stopHistory.drop(...done.map(({ stop }) => stop.id), ...gone.map(({ id }) => id));
+				stopHistory.drop(...done.map(({ entry }) => entry.id), ...gone.map(({ id }) => id));
 		}
-		const open = page.route.id === '/history/[id]' ? page.params.id : undefined;
-		if (action === 'delete' && done.some(({ stop }) => stop.id === open)) closeStop();
+		const open = page.route.id === '/history/[id]' ? fromRef(page.params.id ?? '').id : undefined;
+		if (action === 'delete' && done.some(({ entry }) => entry.id === open)) closeEntry();
 
 		const target = failure && redirectFor(failure);
 		if (target) {
@@ -263,10 +268,10 @@ class Batch {
 	}
 
 	#remember({ action, done, unknown, failure }: Outcome): void {
-		for (const { stop } of done) {
-			if (action === 'delete') this.#deleted.add(stop.id);
-			else if (action === 'restore') this.#deleted.delete(stop.id);
-			this.#unanswered.delete(stop.id);
+		for (const { entry } of done) {
+			if (action === 'delete') this.#deleted.add(entry.id);
+			else if (action === 'restore') this.#deleted.delete(entry.id);
+			this.#unanswered.delete(entry.id);
 		}
 		if (action === 'delete' && failure !== null && mayHaveArrived(failure))
 			for (const { id, version } of unknown) this.#unanswered.set(id, version);

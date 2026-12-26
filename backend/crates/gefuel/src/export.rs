@@ -1,10 +1,10 @@
-//! The two export formats, as plain functions over stored rows (no I/O): the CSV
-//! of one vehicle and the JSON backup of one user. The endpoints are in
+//! The export formats, as plain functions over stored rows (no I/O): the two CSV files
+//! of one vehicle (fuel stops, costs) and the JSON backup of one user. The endpoints are in
 //! `api::export`, the queries in `db::export`.
 //!
 //! - Numbers are exact decimals written as text, never floats. Values are what is
 //!   stored; only trailing zeros beyond a currency's decimals are dropped.
-//! - Text that other people can write (station, fuel name, tags, note) is
+//! - Text that other people can write (station, fuel name, title, vendor, tags, note) is
 //!   neutralised in the CSV so a spreadsheet does not run it as a formula
 //!   ([`neutralise`]); the JSON backup keeps every text exactly.
 //! - The formats are documented in `concept/data-model.md`; the JSON has a schema,
@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::{
     currency,
     db::{
+        costs::Cost,
         export::ExportStop,
         vehicles::{Plate, Vehicle},
     },
@@ -60,6 +61,29 @@ pub const CSV_COLUMNS: [&str; 27] = [
     "note",
     "trip_a_km",
     "trip_b_km",
+];
+
+/// The columns of the CSV of the costs, under the same contract.
+pub const COST_CSV_COLUMNS: [&str; 19] = [
+    "cost_id",
+    "occurred_at",
+    "category",
+    "title",
+    "vendor",
+    "currency",
+    "amount",
+    "fx_rate_to_vehicle_currency",
+    "fx_source",
+    "fx_rate_date",
+    "vehicle_currency",
+    "amount_in_vehicle_currency",
+    "odometer_km",
+    "period_from",
+    "period_until",
+    "warranty_until",
+    "warranty_km",
+    "tags",
+    "note",
 ];
 
 /// The UTF-8 byte order mark at the start of the CSV, so that spreadsheets
@@ -145,11 +169,37 @@ fn tags_cell(tags: &[String]) -> String {
         .join(";")
 }
 
-/// The header line, with the byte order mark.
+/// The header line with these columns, with the byte order mark.
+fn header(columns: &[&str]) -> String {
+    format!("{BOM}{}\r\n", columns.join(","))
+}
+
+/// The header line of the fuel stops.
 #[must_use]
 pub fn csv_header() -> String {
-    let mut line = String::from(BOM);
-    line.push_str(&CSV_COLUMNS.join(","));
+    header(&CSV_COLUMNS)
+}
+
+/// The header line of the costs.
+#[must_use]
+pub fn cost_csv_header() -> String {
+    header(&COST_CSV_COLUMNS)
+}
+
+/// The tags as a text cell, neutralised.
+fn tags_text(tags: &[String]) -> Cow<'static, str> {
+    Cow::Owned(neutralise(&tags_cell(tags)).into_owned())
+}
+
+/// The cells as a line that ends with CRLF.
+fn line(cells: &[Cow<'_, str>]) -> String {
+    let mut line = String::new();
+    for (index, cell) in cells.iter().enumerate() {
+        if index > 0 {
+            line.push(',');
+        }
+        push_field(&mut line, cell);
+    }
     line.push_str("\r\n");
     line
 }
@@ -181,24 +231,45 @@ pub fn csv_row(stop: &ExportStop) -> String {
         text(stop.station_name.as_deref()),
         opt(stop.station_lat.map(plain)),
         opt(stop.station_lon.map(plain)),
-        if stop.tags.is_empty() {
-            Cow::Borrowed("")
-        } else {
-            Cow::Owned(neutralise(&tags_cell(&stop.tags)).into_owned())
-        },
+        tags_text(&stop.tags),
         text(stop.note.as_deref()),
         opt(stop.trip_a_km.map(plain)),
         opt(stop.trip_b_km.map(plain)),
     ];
-    let mut line = String::new();
-    for (index, cell) in cells.iter().enumerate() {
-        if index > 0 {
-            line.push(',');
-        }
-        push_field(&mut line, cell);
-    }
-    line.push_str("\r\n");
-    line
+    line(&cells)
+}
+
+/// The amount in its currency; none without an amount.
+fn cost_money(value: Option<Decimal>, code: Option<&str>) -> Option<String> {
+    Some(money(value?, code?))
+}
+
+/// One cost as a CSV line (ends with CRLF).
+#[must_use]
+pub fn cost_csv_row(cost: &Cost) -> String {
+    let vehicle_currency = Some(cost.vehicle_currency.as_str());
+    let cells: [Cow<'_, str>; 19] = [
+        Cow::Owned(cost.id.to_string()),
+        Cow::Owned(iso(as_entered(cost.occurred_at, cost.utc_offset_minutes))),
+        Cow::Borrowed(&cost.category),
+        text(cost.title.as_deref()),
+        text(cost.vendor.as_deref()),
+        opt(cost.currency.clone()),
+        opt(cost_money(cost.amount, cost.currency.as_deref())),
+        opt(cost.fx_rate.map(plain)),
+        opt(cost.fx_source.clone()),
+        opt(cost.fx_rate_date.map(date_text)),
+        Cow::Borrowed(&cost.vehicle_currency),
+        opt(cost_money(cost.amount_vehicle, vehicle_currency)),
+        opt(cost.odometer_km.map(plain)),
+        opt(cost.period_from.map(date_text)),
+        opt(cost.period_until.map(date_text)),
+        opt(cost.warranty_until.map(date_text)),
+        opt(cost.warranty_km.map(plain)),
+        tags_text(&cost.tags),
+        text(cost.note.as_deref()),
+    ];
+    line(&cells)
 }
 
 /// A text cell, neutralised; empty for none.
@@ -219,6 +290,13 @@ fn yes_no(value: bool) -> &'static str {
 #[must_use]
 pub fn csv_file_name(vehicle_name: &str, date: time::Date) -> String {
     format!("gefuel-{}-{}.csv", file_slug(vehicle_name), date_text(date))
+}
+
+/// The same for the CSV of the costs.
+#[must_use]
+pub fn cost_csv_file_name(vehicle_name: &str, date: time::Date) -> String {
+    let slug = file_slug(vehicle_name);
+    format!("gefuel-{slug}-costs-{}.csv", date_text(date))
 }
 
 #[must_use]
@@ -372,6 +450,35 @@ struct BackupStop<'a> {
     updated_at: OffsetDateTime,
 }
 
+/// A cost of the backup, with every stored field like a stop.
+#[derive(Debug, Serialize)]
+struct BackupCost<'a> {
+    id: Uuid,
+    occurred_at: String,
+    local_date: String,
+    utc_offset_minutes: i16,
+    category: &'a str,
+    title: Option<&'a str>,
+    vendor: Option<&'a str>,
+    currency: Option<&'a str>,
+    amount: Option<String>,
+    fx_rate: Option<String>,
+    fx_source: Option<&'a str>,
+    fx_rate_date: Option<String>,
+    amount_vehicle: Option<String>,
+    odometer_km: Option<String>,
+    period_from: Option<String>,
+    period_until: Option<String>,
+    warranty_until: Option<String>,
+    warranty_km: Option<String>,
+    tags: &'a [String],
+    note: Option<&'a str>,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    updated_at: OffsetDateTime,
+}
+
 /// The start of the backup, up to and including the opening of the vehicle list.
 pub fn backup_head(
     now: OffsetDateTime,
@@ -388,9 +495,9 @@ pub fn backup_head(
             volume: "l",
             consumption: "l per 100 km",
             coordinates: "degrees (WGS 84), decimal",
-            time: "ISO 8601 with the offset the stop was entered in; created_at and updated_at in UTC",
-            numbers: "decimal numbers as text with a decimal point; money in the currency of its stop, \
-                      paid_total_vehicle in the currency of the vehicle",
+            time: "ISO 8601 with the offset the stop or cost was entered in; created_at and updated_at in UTC",
+            numbers: "decimal numbers as text with a decimal point; money in the currency of its stop or \
+                      cost, paid_total_vehicle and amount_vehicle in the currency of the vehicle",
         },
         user: BackupUser {
             username,
@@ -405,7 +512,8 @@ pub fn backup_head(
 }
 
 /// The opening of one vehicle up to `"stops": [` (followed by [`backup_stop`]
-/// lines separated by commas, then [`backup_vehicle_end`]). `first` is false
+/// lines separated by commas, [`backup_costs_start`], [`backup_cost`] in the same way, then
+/// [`backup_vehicle_end`]). `first` is false
 /// for every vehicle after the first.
 pub fn backup_vehicle_start(
     first: bool,
@@ -485,10 +593,51 @@ pub fn backup_stop(first: bool, stop: &ExportStop) -> Result<String, serde_json:
     Ok(text)
 }
 
+/// From the stops of a vehicle to its costs.
+#[must_use]
+pub fn backup_costs_start(has_stops: bool) -> &'static str {
+    if has_stops {
+        "\n],\n\"costs\": ["
+    } else {
+        "],\n\"costs\": ["
+    }
+}
+
+/// One cost; `first` is false for every cost after the first of its vehicle.
+pub fn backup_cost(first: bool, cost: &Cost) -> Result<String, serde_json::Error> {
+    let entry = BackupCost {
+        id: cost.id,
+        occurred_at: iso(as_entered(cost.occurred_at, cost.utc_offset_minutes)),
+        local_date: date_text(cost.local_date),
+        utc_offset_minutes: cost.utc_offset_minutes,
+        category: &cost.category,
+        title: cost.title.as_deref(),
+        vendor: cost.vendor.as_deref(),
+        currency: cost.currency.as_deref(),
+        amount: cost_money(cost.amount, cost.currency.as_deref()),
+        fx_rate: cost.fx_rate.map(plain),
+        fx_source: cost.fx_source.as_deref(),
+        fx_rate_date: cost.fx_rate_date.map(date_text),
+        amount_vehicle: cost_money(cost.amount_vehicle, Some(&cost.vehicle_currency)),
+        odometer_km: cost.odometer_km.map(plain),
+        period_from: cost.period_from.map(date_text),
+        period_until: cost.period_until.map(date_text),
+        warranty_until: cost.warranty_until.map(date_text),
+        warranty_km: cost.warranty_km.map(plain),
+        tags: &cost.tags,
+        note: cost.note.as_deref(),
+        created_at: cost.created_at,
+        updated_at: cost.updated_at,
+    };
+    let mut text = String::from(if first { "\n" } else { ",\n" });
+    text.push_str(&serde_json::to_string(&entry)?);
+    Ok(text)
+}
+
 /// The end of one vehicle.
 #[must_use]
-pub fn backup_vehicle_end(has_stops: bool) -> &'static str {
-    if has_stops { "\n]}" } else { "]}" }
+pub fn backup_vehicle_end(has_costs: bool) -> &'static str {
+    if has_costs { "\n]}" } else { "]}" }
 }
 
 /// The end of the file.

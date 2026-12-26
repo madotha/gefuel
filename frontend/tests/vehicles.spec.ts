@@ -404,7 +404,7 @@ test('the owner edits a vehicle, also when it changed meanwhile', async ({ page,
 	await button(page, 'Speichern').click();
 	await expect(
 		page.getByText(
-			'Die Währung lässt sich nicht mehr ändern, weil das Fahrzeug schon Tankstopps hat.'
+			'Die Währung lässt sich nicht mehr ändern, weil das Fahrzeug schon Einträge hat.'
 		)
 	).toBeVisible();
 	await expect(field(page, 'Währung')).toHaveValue('CHF');
@@ -825,6 +825,7 @@ test('members and read-only members see a shared vehicle without the owner’s c
 			'Zurück',
 			'Fahrzeug verlassen',
 			/^\s*Tankstopps als CSV exportieren/,
+			/^\s*Kosten als CSV exportieren/,
 			'Als Standardfahrzeug verwenden'
 		]);
 		await checkPage(page);

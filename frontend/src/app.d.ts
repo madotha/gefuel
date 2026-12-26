@@ -26,6 +26,8 @@ declare global {
 			selecting?: boolean;
 			/** What is open about the selected stops: the question before deleting, or the station (as above). */
 			selection?: 'gap' | 'station';
+			/** The question which file is meant, of the selected or of all matching entries, is open (as above). */
+			csv?: 'selected' | 'matching';
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
 			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
 			/** The open sheet about sharing on a vehicle's page (shallow routing, as above). */

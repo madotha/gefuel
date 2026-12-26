@@ -4,15 +4,16 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { pushState } from '#lib/step.ts';
-	import { failureOf, redirectFor, type FuelStop, type NextStop } from '#lib/api/client.ts';
+	import { failureOf, redirectFor, type NextStop } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import DiscardSheet from '#lib/offline/DiscardSheet.svelte';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import type { OutboxEntry } from '#lib/offline/store.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
+	import { isCost, type Entry } from './entry.ts';
 	import GapSheet from './GapSheet.svelte';
-	import { offerUndo, reloadStops, removeStop } from './remove.ts';
+	import { offerUndo, reloadEntries, removeEntry } from './remove.ts';
 	import { rows } from './rows.svelte.ts';
 
 	/**
@@ -25,7 +26,7 @@
 
 	let { vehicleId }: Props = $props();
 
-	let gap = $state.raw<{ vehicle: string; stop: FuelStop; next: NextStop; again: boolean } | null>(
+	let gap = $state.raw<{ vehicle: string; stop: Entry; next: NextStop; again: boolean } | null>(
 		null
 	);
 	let waiting = $state.raw<OutboxEntry | null>(null);
@@ -35,7 +36,7 @@
 
 	export const busy = (): boolean => working;
 
-	export function remove(stop: FuelStop): void {
+	export function remove(stop: Entry): void {
 		const entry = rows.waitingOf(stop)?.entry;
 		if (entry === undefined) void send(vehicleId, stop, 'ask');
 		else {
@@ -60,11 +61,11 @@
 		history.back();
 	}
 
-	async function send(vehicle: string, stop: FuelStop, onGap: 'ask' | 'just_delete' | NextStop) {
+	async function send(vehicle: string, stop: Entry, onGap: 'ask' | 'just_delete' | NextStop) {
 		if (working) return;
 		working = true;
 		try {
-			await removeStop(vehicle, stop, onGap);
+			await removeEntry(vehicle, stop, onGap);
 		} catch (caught) {
 			const problem = failureOf(caught);
 			if (problem.kind === 'problem' && problem.nextStop) {
@@ -81,13 +82,19 @@
 			}
 			const code = problem.kind === 'problem' ? problem.code : '';
 			if (code === 'not_found' && unanswered.delete(stop.id)) offerUndo(vehicle, stop);
-			else if (code === 'not_found') toast.show({ text: m.detail_gone_card() });
+			else if (code === 'not_found')
+				toast.show({ text: isCost(stop) ? m.cost_gone_card() : m.detail_gone_card() });
 			else {
 				if (problem.kind === 'network') unanswered.add(stop.id);
 				// May only read now: the list is drawn anew without the swipe.
 				if (code === 'forbidden') void refreshAll();
 				toast.show({
-					text: code === 'forbidden' ? m.detail_no_access() : failureMessage(problem),
+					text:
+						code !== 'forbidden'
+							? failureMessage(problem)
+							: isCost(stop)
+								? m.cost_edit_no_access()
+								: m.detail_no_access(),
 					ms: 12_000
 				});
 				return;
@@ -95,7 +102,7 @@
 		} finally {
 			working = false;
 		}
-		await reloadStops();
+		await reloadEntries();
 	}
 
 	function answer(onGap: 'just_delete' | NextStop) {

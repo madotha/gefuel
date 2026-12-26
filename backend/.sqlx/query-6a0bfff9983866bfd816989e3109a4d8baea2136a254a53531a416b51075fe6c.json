@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE costs SET\n             updated_by = $3, occurred_at = $4, local_date = $5, utc_offset_minutes = $6,\n             category = $7, title = $8, vendor = $9, amount = $10, currency = $11, fx_rate = $12,\n             fx_source = $13, fx_rate_date = $14, amount_vehicle = $15, odometer_km = $16,\n             period_from = $17, period_until = $18, warranty_until = $19, warranty_km = $20,\n             tags = $21, note = $22, version = version + 1\n         WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Date",
+        "Int2",
+        "Text",
+        "Text",
+        "Text",
+        "Numeric",
+        "Bpchar",
+        "Numeric",
+        "Text",
+        "Date",
+        "Numeric",
+        "Numeric",
+        "Date",
+        "Date",
+        "Date",
+        "Numeric",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a0bfff9983866bfd816989e3109a4d8baea2136a254a53531a416b51075fe6c"
+}

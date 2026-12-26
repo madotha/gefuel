@@ -1,0 +1,306 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.occurred_at, c.local_date, c.utc_offset_minutes, c.category, c.title,\n                  c.vendor, c.amount, c.currency, c.fx_rate, c.fx_source, c.fx_rate_date,\n                  c.amount_vehicle, v.currency AS \"vehicle_currency!\", c.odometer_km, c.period_from,\n                  c.period_until, c.warranty_until, c.warranty_km, c.tags, c.note, c.version,\n                  c.created_at, c.updated_at\n           FROM costs c\n           JOIN vehicles v ON v.id = c.vehicle_id\n           JOIN vehicle_access a ON a.vehicle_id = c.vehicle_id AND a.user_id = $1\n           WHERE c.vehicle_id = $2 AND c.deleted_at IS NULL\n             AND ($3::uuid[] IS NULL OR c.id = ANY($3))\n           ORDER BY c.occurred_at, c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "local_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "local_date"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "utc_offset_minutes",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "utc_offset_minutes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "category",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "category"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "vendor",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "vendor"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "amount",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "currency",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "fx_rate",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "fx_rate"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "fx_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "fx_source"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "fx_rate_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "fx_rate_date"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "amount_vehicle",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "amount_vehicle"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "vehicle_currency!",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "odometer_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "odometer_km"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "period_from",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "period_from"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "period_until",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "period_until"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "warranty_until",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "warranty_until"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "warranty_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "warranty_km"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "tags",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "tags"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6f867eda81450af565191499bea7c5fb74cb3db449f757849e3078ad15c257be"
+}
