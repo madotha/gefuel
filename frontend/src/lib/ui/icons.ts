@@ -3,6 +3,7 @@ export const icons = {
 	alert: 'M12 4 2.5 20h19zM12 10v4M12 17h.01',
 	ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8',
 	back: 'm15 6-6 6 6 6',
+	bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4M12 3v2',
 	box: 'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8',
 	calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
 	camper:

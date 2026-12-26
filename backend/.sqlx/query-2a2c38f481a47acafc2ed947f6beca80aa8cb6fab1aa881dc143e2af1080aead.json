@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, occurred_at, local_date, category, amount_vehicle,\n                (category IN ('part', 'tyres') OR warranty_until IS NOT NULL\n                 OR warranty_km IS NOT NULL) AS \"is_part!\"\n         FROM costs WHERE vehicle_id = $1 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "local_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "local_date"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "category",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "category"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "amount_vehicle",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "amount_vehicle"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "is_part!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "2a2c38f481a47acafc2ed947f6beca80aa8cb6fab1aa881dc143e2af1080aead"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE inbox_entries SET read_at = now()\n         WHERE id IN (\n             SELECT e.id FROM inbox_entries e\n             JOIN unnest($2::uuid[], $3::integer[]) AS s(id, version) ON e.id = s.id AND e.version = s.version\n             WHERE e.user_id = $1 AND e.read_at IS NULL\n             FOR UPDATE OF e SKIP LOCKED)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f71bb3c506cc7ff3f1a953962042e93cd429aa561a2533b4bda1e1e9ac11ce3f"
+}

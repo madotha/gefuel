@@ -293,6 +293,8 @@ pub struct VehicleResponse {
     /// The vehicle has costs besides fuel that are not deleted, also while the instance or the user has costs
     /// switched off: their CSV is worth offering.
     pub has_costs: bool,
+    /// The user gets the reminders of this vehicle (`PUT /vehicles/{vehicle_id}/reminders`).
+    pub reminders: bool,
     /// In `position` order.
     pub plates: Vec<PlateResponse>,
     #[serde(with = "time::serde::rfc3339")]
@@ -323,6 +325,7 @@ impl VehicleResponse {
             role,
             owner_display_name: vehicle.owner_display_name,
             has_costs: vehicle.has_costs,
+            reminders: vehicle.reminders,
             plates: plates.into_iter().map(PlateResponse::from).collect(),
             created_at: vehicle.created_at,
             updated_at: vehicle.updated_at,
@@ -544,9 +547,15 @@ pub(super) async fn delete_locked(
     access: &VehicleAccess<Own>,
 ) -> Result<bool, ApiError> {
     db::members::lock_people(&mut *conn, access).await?;
+    let members: Vec<Uuid> = db::members::list(&mut *conn, access)
+        .await?
+        .into_iter()
+        .map(|member| member.user_id)
+        .collect();
     if !db::vehicles::soft_delete(&mut *conn, access).await? {
         return Ok(false);
     }
+    db::inbox::access_ended(&mut *conn, access.vehicle_id(), &members, true).await?;
     let revoked = db::vehicles::revoke_open_invitations(&mut *conn, access).await?;
     db::audit::record(
         conn,

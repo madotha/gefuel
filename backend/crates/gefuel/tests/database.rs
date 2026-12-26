@@ -23,12 +23,17 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "fuel_stops",
             "import_vehicles",
             "imports",
+            "inbox_entries",
             "instance_settings",
             "invitations",
             "login_failures",
             "login_flows",
             "login_known_networks",
             "places",
+            "plan_completions",
+            "plan_snoozes",
+            "plans",
+            "reminders_sent",
             "sessions",
             "station_data",
             "stations",
@@ -36,6 +41,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "totp_recovery_codes",
             "users",
             "vehicle_members",
+            "vehicle_notifications",
             "vehicle_plates",
             "vehicles"
         ]
@@ -235,7 +241,8 @@ async fn database_of_0_1_3(pool: &PgPool) {
 async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT (to_jsonb(t) - 'default_vehicle_id' - 'vehicle_id' - 'news_seen'
-           - 'install_hint_closed_at' - 'form_fields' - 'costs_hidden')::text FROM {table} t ORDER BY id"
+           - 'install_hint_closed_at' - 'form_fields' - 'costs_hidden' - 'time_zone' - 'lead_days'
+           - 'lead_km')::text FROM {table} t ORDER BY id"
     )))
     .fetch_all(pool)
     .await
@@ -799,7 +806,7 @@ async fn release_0_9_0_works_with_costs(pool: PgPool) {
     let rows = || {
         sqlx::query_scalar::<_, String>(
             "SELECT to_jsonb(v)::text FROM vehicles v
-             UNION ALL SELECT (to_jsonb(u) - 'costs_hidden')::text FROM users u
+             UNION ALL SELECT (to_jsonb(u) - 'costs_hidden' - 'time_zone' - 'lead_days' - 'lead_km')::text FROM users u
              UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder')::text FROM instance_settings i",
         )
         .fetch_all(&pool)
@@ -868,6 +875,47 @@ async fn release_0_9_0_works_with_costs(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(left, [with_costs]);
+}
+
+/// Release 0.11.0 knows no plans: it deletes a cost that completed one, and its purge takes a vehicle with
+/// plans, reminders and entries of the inbox.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn release_0_11_0_works_with_plans(pool: PgPool) {
+    for sql in [
+        "INSERT INTO users (username, display_name) VALUES ('owner', 'owner')",
+        "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+         SELECT id, 'Vehicle', 'petrol', 'CHF' FROM users",
+        "INSERT INTO costs (vehicle_id, occurred_at, local_date, utc_offset_minutes, category)
+         SELECT id, '2026-03-08T08:00Z', '2026-03-08', 0, 'service' FROM vehicles",
+        "INSERT INTO plans (vehicle_id, kind, category, due_date, due_day, repeat_from)
+         SELECT id, 'task', 'service', '2027-03-08', 8, 'done' FROM vehicles",
+        "INSERT INTO plan_completions (cost_id, plan_id, automatic, ended)
+         SELECT c.id, p.id, false, false FROM costs c, plans p",
+        "INSERT INTO plan_snoozes (plan_id, user_id, until)
+         SELECT p.id, u.id, '2027-04-01' FROM plans p, users u",
+        "INSERT INTO reminders_sent (user_id, plan_id, subject, due_date, stage, sent_at)
+         SELECT u.id, p.id, 'due', p.due_date, 1, now() FROM plans p, users u",
+        "INSERT INTO inbox_entries (user_id, kind, vehicle_id, plan_id, subject, due_date, stage,
+             created_at, updated_at)
+         SELECT u.id, 'plan_due', p.vehicle_id, p.id, 'due', p.due_date, 1, now(), now()
+         FROM plans p, users u",
+        // Its own statements.
+        "UPDATE costs SET deleted_at = now(), version = version + 1 WHERE deleted_at IS NULL",
+        "UPDATE vehicles SET deleted_at = now() - interval '31 days'",
+        "DELETE FROM vehicles WHERE deleted_at < now() - interval '30 days'",
+    ] {
+        let done = sqlx::query(sql).execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), 1, "{sql}");
+    }
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM plans) + (SELECT count(*) FROM plan_completions)
+              + (SELECT count(*) FROM plan_snoozes) + (SELECT count(*) FROM reminders_sent)
+              + (SELECT count(*) FROM inbox_entries)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

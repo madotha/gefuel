@@ -14,6 +14,8 @@
 		leading?: Snippet;
 		/** End of the bar, instead of the small title: what must stay in view, e.g. the vehicle of a stop. */
 		trailing?: Snippet;
+		/** On the phone at the very end of the bar, always: the bell. */
+		end?: Snippet;
 		/** The page is a section of "More": on the desktop the list beside it takes the place of the back button. */
 		section?: boolean;
 		/** On the phone at the end of the title's line, below it when the text is very large. */
@@ -32,6 +34,7 @@
 		backLabel,
 		leading,
 		trailing,
+		end,
 		section = false,
 		aside,
 		action,
@@ -65,6 +68,7 @@
 		{#if trailing}
 			{@render trailing()}
 		{:else if titleGone}<span class="small-title" aria-hidden="true">{title}</span>{/if}
+		{#if end && !desktop.current}{@render end()}{/if}
 	</div>
 </header>
 {#if desktop.current && titleElsewhere}

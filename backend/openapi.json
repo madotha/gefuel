@@ -1594,6 +1594,119 @@
         }
       }
     },
+    "/api/v1/inbox": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "The user's inbox. Reading it marks nothing: see `POST /inbox/seen`.",
+        "operationId": "show_inbox",
+        "responses": {
+          "200": {
+            "description": "The entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/count": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "The number on the bell: the unread entries that the user may read now.",
+        "operationId": "count_inbox",
+        "responses": {
+          "200": {
+            "description": "The number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/seen": {
+      "post": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "Marks entries as read, for all devices of the user. One that says something new since (another\n`version`) stays unread; IDs that are not there are ignored, so a repeat is harmless.",
+        "operationId": "see_inbox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeenEntries"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What is still unread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`entries`: `required`, `too_many`, `duplicate`; `body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/instance": {
       "get": {
         "tags": [
@@ -2216,7 +2329,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app, where the fields of the forms stand and whether costs are offered; fields left out\nstay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
+        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app, where the fields of the forms stand, whether costs are offered, the time zone and how early\nto remind; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -2260,7 +2373,7 @@
             }
           },
           "422": {
-            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have)",
+            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2277,7 +2390,7 @@
         "tags": [
           "export"
         ],
-        "summary": "The backup of everything the signed-in user has in Gefuel, as JSON: the\nvehicles they own and those shared with them (with their role), plates and all\nstops and costs that are not deleted. No password, second factor, session, token, sign-in\nprovider or invitation; of other people only the owner's display name on a\nshared vehicle. Described by `backup.schema.json` (`format_version` 1).",
+        "summary": "The backup of everything the signed-in user has in Gefuel, as JSON: the\nvehicles they own and those shared with them (with their role), plates and all\nstops, costs and plans that are not deleted (a plan for the owner only is in the owner's backup alone).\nNo password, second factor, session, token, sign-in\nprovider or invitation; of other people only the owner's display name on a\nshared vehicle. Described by `backup.schema.json` (`format_version` 1).",
         "operationId": "backup",
         "responses": {
           "200": {
@@ -3484,7 +3597,7 @@
             }
           },
           "409": {
-            "description": "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days)",
+            "description": "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3494,7 +3607,7 @@
             }
           },
           "422": {
-            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `body`: `invalid` (also an unknown category)",
+            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `completes`: `unknown` (no such plan for this user); `body`: `invalid` (also an unknown category)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3809,7 +3922,7 @@
         "tags": [
           "costs"
         ],
-        "summary": "Deletes the cost (members and the owner, also costs others logged). It can be restored until it\nis purged after 30 days.",
+        "summary": "Deletes the cost (members and the owner, also costs others logged). It can be restored until it\nis purged after 30 days. A plan it completed moves back, unless it was completed again or edited since; a\ncost the app entered by itself moves nothing (it would enter it again).",
         "operationId": "remove_cost",
         "parameters": [
           {
@@ -5146,7 +5259,8 @@
               "enum": [
                 "all",
                 "fuel",
-                "costs"
+                "costs",
+                "parts"
               ]
             }
           },
@@ -5266,7 +5380,8 @@
               "enum": [
                 "all",
                 "fuel",
-                "costs"
+                "costs",
+                "parts"
               ]
             }
           },
@@ -6201,6 +6316,604 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/plans": {
+      "get": {
+        "tags": [
+          "plans"
+        ],
+        "summary": "Every plan of the vehicle that the user may know of, ended ones included (there are at most 500).",
+        "operationId": "list_plans",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plans",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlansResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plans"
+        ],
+        "summary": "Makes a plan (members and the owner). Repeatable with a client-made `id`, as a cost is: the same\nrequest again answers 200 with the plan as it is now; the same ID otherwise 409 `plan_exists`,\n`plan_deleted` or `id_taken`.",
+        "operationId": "create_plan",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A repeat: the plan exists already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members make no plans; `costs_off`: an admin has switched costs off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`plan_exists`, `plan_deleted`, `id_taken`: see above; `too_many_plans`: the vehicle has 500 (deleted ones count for 30 days)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`id`: `invalid`; `due_date`: `required` (a task without `due_km`), `invalid`, `out_of_range` (also more than a year ago with `auto_log`); other dates: `invalid`, `out_of_range`; numbers: `invalid`, `out_of_range`, `too_many_decimals`; `amount`: `required` (with `auto_log`), `too_large`; `currency`: `unknown_currency`; `not_allowed`: a field that the kind does not have, or that needs another one which is missing, `repeat_from` `done` for a contract or with `auto_log`, `owner_only` from anybody but the owner; texts: `too_long`, `invalid`; `body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}": {
+      "get": {
+        "tags": [
+          "plans"
+        ],
+        "operationId": "show_plan",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "path",
+            "description": "The plan",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such plan on this vehicle, deleted, or for the owner only",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "plans"
+        ],
+        "summary": "Replaces the plan's fields (members and the owner). The `version` must be the current one, else\n`409 version_conflict` with the current plan in `current`. When what is due changes, everybody's\n\"remind me later\" ends and the inbox forgets the old date; a stage that has passed by more than two days\nis not told about.",
+        "operationId": "update_plan",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "path",
+            "description": "The plan",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The plan as it is now (new `version` if anything changed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members edit no plans",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such plan on this vehicle, deleted, or for the owner only",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict`: changed in the meantime, also by the app or by a cost that completed it (`current` holds the plan as it is now)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As at creation",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plans"
+        ],
+        "summary": "Deletes the plan (members and the owner). The costs that completed it stay. It can be restored until it\nis purged after 30 days.",
+        "operationId": "remove_plan",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "path",
+            "description": "The plan",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members delete no plans",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such plan on this vehicle, deleted already, or for the owner only",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/restore": {
+      "post": {
+        "tags": [
+          "plans"
+        ],
+        "summary": "Brings a deleted plan back (undo; members and the owner). A plan that is not deleted is answered as it\nis, so a repeat is safe.",
+        "operationId": "restore_plan",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "path",
+            "description": "The plan",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plan, not deleted any more",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: read-only members restore no plans",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such plan on this vehicle, purged, or for the owner only",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/snooze": {
+      "put": {
+        "tags": [
+          "plans"
+        ],
+        "summary": "\"Remind me later\": holds the reminders of this plan back for the signed-in user (every role). On that day\nthe user is told once how it stands by then. Completing the plan ends it for everybody.",
+        "operationId": "snooze_plan",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "path",
+            "description": "The plan",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnoozePlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The plan, with `snoozed_until`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such plan on this vehicle, deleted, or for the owner only",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`until`: `invalid`, `out_of_range`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plans"
+        ],
+        "summary": "Ends \"remind me later\" for the signed-in user. A repeat is harmless.",
+        "operationId": "unsnooze_plan",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plan_id",
+            "in": "path",
+            "description": "The plan",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such plan on this vehicle, deleted, or for the owner only",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/plates": {
       "get": {
         "tags": [
@@ -6493,6 +7206,79 @@
           },
           "404": {
             "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/reminders": {
+      "put": {
+        "tags": [
+          "plans"
+        ],
+        "summary": "The signed-in user's switch for the reminders of this vehicle (every role): plans that come due and\npayments the app enters. The vehicle tells how it stands (`reminders`).",
+        "operationId": "set_vehicle_reminders",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleReminders"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "As it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleReminders"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`body`: `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7346,6 +8132,26 @@
         },
         "additionalProperties": false
       },
+      "CompletesPlan": {
+        "type": "object",
+        "description": "The plan a new cost completes, as the client saw it.",
+        "required": [
+          "plan_id",
+          "version"
+        ],
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` of the plan as read: two people who do the same thing at once move it on once."
+          }
+        },
+        "additionalProperties": false
+      },
       "ConsumptionResponse": {
         "type": "object",
         "description": "The consumption of the stretch a full stop closes; always calculated from\nthe vehicle's stops as they are now.",
@@ -7537,6 +8343,29 @@
           }
         }
       },
+      "CostPlan": {
+        "type": "object",
+        "description": "The plan a cost completed.",
+        "required": [
+          "id",
+          "category"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/CostCategory"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CostResponse": {
         "type": "object",
         "description": "A cost. Decimals are strings: money with its currency's decimals, everything else without\ntrailing zeros.",
@@ -7546,6 +8375,7 @@
           "local_date",
           "category",
           "tags",
+          "automatic",
           "version",
           "created_at",
           "updated_at"
@@ -7564,6 +8394,10 @@
               "null"
             ],
             "description": "The amount in the vehicle's currency; the sums use it."
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "The app entered it by itself on the due date of a plan."
           },
           "category": {
             "$ref": "#/components/schemas/CostCategory"
@@ -7651,6 +8485,17 @@
               "null"
             ],
             "format": "date"
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CostPlan",
+                "description": "The plan it completed; `null` without one, when that is deleted, and when it is for the owner only\n(`automatic` is then `false`, too)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tags": {
             "type": "array",
@@ -7819,6 +8664,17 @@
           },
           "category": {
             "$ref": "#/components/schemas/CostCategory"
+          },
+          "completes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CompletesPlan",
+                "description": "The cost completes this plan, which moves on in the same step: \"done\". With `amount` `null` it is\ndone without a cost. An edit of the cost does not change which plan it completed."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "currency": {
             "type": [
@@ -8094,6 +8950,166 @@
               "null"
             ],
             "description": "Who it is for (1 to 100 characters, no control characters), so the\nlist can be told apart. Only the creator and admins see it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatePlan": {
+        "type": "object",
+        "description": "A new plan, as typed. Numbers with decimals are strings with a point.",
+        "required": [
+          "kind",
+          "category"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is expected to cost: 0 or more, up to the currency's decimals."
+          },
+          "auto_log": {
+            "type": "boolean",
+            "description": "The app enters the cost on each due date. Needs `amount` and a `due_date` not more than a year\nago; every payment since then is entered. Not with `due_km`."
+          },
+          "category": {
+            "$ref": "#/components/schemas/CostCategory",
+            "description": "That of the cost which completes it."
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 100 characters."
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 4217 code in capitals, kept only with an amount. Left out: the vehicle's currency."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`YYYY-MM-DD`, up to 2199. A task needs this or `due_km`; with both, whichever comes first. A\ncontract: its next payment."
+          },
+          "due_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reading of the odometer at which it is due, up to 1 decimal. Not for a contract."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A `UUIDv7` made by the client, so a repeated request creates the plan once. Left out: made by the\nserver."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PlanKind"
+          },
+          "lead_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many days before to remind, 0 to 366. For a contract: before the notice deadline."
+          },
+          "lead_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How many kilometres before to remind. Not for a contract."
+          },
+          "notice_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "0 to 60; only with `term_end`. 0: remind of the end itself."
+          },
+          "owner_only": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Nobody but the owner knows of the plan; only the owner may set it. Left out: `true` for a\ncontract the owner makes, else `false`."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Contracts only, like everything below but `owner_only`. Up to 100 characters."
+          },
+          "renew_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "1 to 240; only with `term_end`: the contract renews itself by this. Left out: it ends."
+          },
+          "repeat_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepeatFromKind",
+                "description": "Left out: `done`; for a contract and with `auto_log` `schedule`, the only one they can have."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repeat_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "More than 0; only with `due_km`."
+          },
+          "repeat_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "1 to 240; only with `due_date`. Left out with `repeat_km`: it happens once."
+          },
+          "term_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the last day of the term, not before `term_start`."
+          },
+          "term_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`YYYY-MM-DD`."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 100 characters; empty means none (the app then shows the category)."
           }
         },
         "additionalProperties": false
@@ -9212,6 +10228,270 @@
           }
         }
       },
+      "InboxCost": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "InboxCount": {
+        "type": "object",
+        "required": [
+          "unread"
+        ],
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "InboxEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "unread",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InboxCost",
+                "description": "`cost_logged`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`plan_due`: what was or is due; `cost_logged`: the day of the payment."
+          },
+          "due_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InboxKind"
+          },
+          "person": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The display name of who did it; `null` when the account is gone."
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InboxPlan",
+                "description": "`plan_due`, `cost_logged`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`plan_due`: the plan was done meanwhile."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InboxStage",
+                "description": "`plan_due`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InboxSubject",
+                "description": "`plan_due`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unread": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it last said something new; the list is sorted by it."
+          },
+          "vehicle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InboxVehicle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "One more whenever the entry says something new. Send it back with \"seen\"."
+          }
+        }
+      },
+      "InboxKind": {
+        "type": "string",
+        "enum": [
+          "plan_due",
+          "cost_logged",
+          "access_granted",
+          "access_changed",
+          "access_removed",
+          "ownership_received",
+          "member_joined",
+          "member_left"
+        ]
+      },
+      "InboxPlan": {
+        "type": "object",
+        "required": [
+          "kind",
+          "category"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/CostCategory"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` when it is deleted (only with `cost_logged`)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PlanKind"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "InboxResponse": {
+        "type": "object",
+        "required": [
+          "entries",
+          "unread"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxEntry"
+            },
+            "description": "The newest first; at most 200, none older than 90 days."
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number on the bell."
+          }
+        }
+      },
+      "InboxStage": {
+        "type": "string",
+        "enum": [
+          "early",
+          "due",
+          "overdue"
+        ]
+      },
+      "InboxSubject": {
+        "type": "string",
+        "description": "What an entry about a plan is about.",
+        "enum": [
+          "due",
+          "notice"
+        ]
+      },
+      "InboxVehicle": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for `access_removed`."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "InstanceInfo": {
         "type": "object",
         "description": "Public, so only this: no version (it would help attackers pick exploits),\nno user data.",
@@ -9969,6 +11249,21 @@
             ],
             "description": "`None`: the instance default."
           },
+          "lead_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many days before to remind of a plan without its own lead. `None`: 30. For a short interval it\nis at most 7 days per month of it."
+          },
+          "lead_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How many kilometres before; decimal string. `None`: 1000. At most a fifth of the interval."
+          },
           "must_change_password": {
             "type": "boolean"
           },
@@ -10005,6 +11300,13 @@
           "station_finder": {
             "type": "boolean",
             "description": "Whether the page for finding fuel stations is on (an admin's setting): the app shows\nno entry when it is off."
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA name (`Europe/Vienna`): the user's day, and the hours of reminders (09:00 to 20:00). `None`:\nnot told yet, UTC counts; the app sends the browser's."
           },
           "username": {
             "type": "string"
@@ -10108,6 +11410,32 @@
           }
         }
       },
+      "NextDue": {
+        "type": "object",
+        "description": "What would be due after the plan is done.",
+        "required": [
+          "ends"
+        ],
+        "properties": {
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "due_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ends": {
+            "type": "boolean",
+            "description": "It does not repeat: the plan ends."
+          }
+        }
+      },
       "NextStop": {
         "type": "object",
         "description": "The stop after one whose deletion would distort the consumption: it can be\nmarked as \"a stop before this one is missing\".",
@@ -10140,6 +11468,34 @@
           "loading",
           "unavailable"
         ]
+      },
+      "OdometerEstimate": {
+        "type": "object",
+        "description": "The odometer of the vehicle as the plans see it.",
+        "required": [
+          "last_km",
+          "last_date",
+          "today_km",
+          "estimated"
+        ],
+        "properties": {
+          "estimated": {
+            "type": "boolean",
+            "description": "`false`: too few readings for an estimate (two that are 14 days apart)."
+          },
+          "last_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "last_km": {
+            "type": "string",
+            "description": "The last reading of a fuel stop or a cost."
+          },
+          "today_km": {
+            "type": "string",
+            "description": "Today, in whole kilometres; the last reading while there is no estimate."
+          }
+        }
       },
       "OdometerNeighbour": {
         "type": "object",
@@ -10280,6 +11636,290 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "PlanKind": {
+        "type": "string",
+        "enum": [
+          "task",
+          "contract"
+        ]
+      },
+      "PlanResponse": {
+        "type": "object",
+        "description": "A plan. Decimals are strings; money with its currency's decimals.",
+        "required": [
+          "id",
+          "kind",
+          "category",
+          "state",
+          "due_state",
+          "repeat_from",
+          "auto_log",
+          "owner_only",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is expected to cost, in `currency`."
+          },
+          "auto_log": {
+            "type": "boolean",
+            "description": "The app enters the cost on the due date and moves the plan on."
+          },
+          "category": {
+            "$ref": "#/components/schemas/CostCategory",
+            "description": "That of the cost which completes it."
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "With `due_km`: whichever comes first. A contract: its next payment."
+          },
+          "due_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_state": {
+            "$ref": "#/components/schemas/PlanState",
+            "description": "Of `due_date` and `due_km`. With `auto_log` it is `later` until the app has failed to enter the\npayment for two days."
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "estimated_due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "When the odometer reaches `due_km` by the estimate; `null` without one and once it is reached."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PlanKind"
+          },
+          "last_cost_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The cost that completed it last, if it is still there."
+          },
+          "last_done_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "last_done_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As typed with the cost that completed it."
+          },
+          "lead_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`null`: the user's default. For a contract: before the notice deadline (`null`: 60)."
+          },
+          "lead_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next_if_done_today": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NextDue",
+                "description": "What comes next if it is done today; `null` when nothing is due."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notice_deadline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`term_end` minus `notice_months`: the last day to give notice."
+          },
+          "notice_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "notice_state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlanState",
+                "description": "Of `notice_deadline`; `null` without one and once it has passed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner_only": {
+            "type": "boolean",
+            "description": "Only the owner knows of the plan."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "renew_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`null`: the contract ends with its term."
+          },
+          "repeat_from": {
+            "$ref": "#/components/schemas/RepeatFromKind"
+          },
+          "repeat_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repeat_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`null` with `repeat_km`: it happens once."
+          },
+          "snoozed_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "This user has put it off until then."
+          },
+          "state": {
+            "$ref": "#/components/schemas/PlanState",
+            "description": "The more urgent of `due_state` and `notice_state`."
+          },
+          "term_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The last day of the term."
+          },
+          "term_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send it back with an edit, and with the cost that completes the plan."
+          }
+        }
+      },
+      "PlanState": {
+        "type": "string",
+        "description": "How something stands today for this user.",
+        "enum": [
+          "later",
+          "soon",
+          "due",
+          "overdue",
+          "ended"
+        ]
+      },
+      "PlansResponse": {
+        "type": "object",
+        "required": [
+          "plans"
+        ],
+        "properties": {
+          "odometer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OdometerEstimate",
+                "description": "`null`: no reading yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanResponse"
+            },
+            "description": "The open ones first, by the day they come due (by date, estimate or notice deadline); then those\nthat ended, the latest first."
           }
         }
       },
@@ -10526,6 +12166,14 @@
           }
         }
       },
+      "RepeatFromKind": {
+        "type": "string",
+        "description": "Where the interval to the next due date starts.",
+        "enum": [
+          "done",
+          "schedule"
+        ]
+      },
       "SearchResults": {
         "type": "object",
         "required": [
@@ -10561,6 +12209,24 @@
             "description": "The factor to send to `POST /auth/totp`: always `totp`."
           }
         }
+      },
+      "SeenEntries": {
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StopVersion"
+            },
+            "description": "1 to 200 entries that were shown, each once, with their `version`.",
+            "maxItems": 200,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
       },
       "SessionInfo": {
         "type": "object",
@@ -10668,6 +12334,20 @@
             "description": "The name for the button (`OIDC_NAME`), if configured."
           }
         }
+      },
+      "SnoozePlan": {
+        "type": "object",
+        "required": [
+          "until"
+        ],
+        "properties": {
+          "until": {
+            "type": "string",
+            "format": "date",
+            "description": "`YYYY-MM-DD`, after today and at most a year away: no reminder of this plan before that day."
+          }
+        },
+        "additionalProperties": false
       },
       "StartLink": {
         "type": "object",
@@ -11315,6 +12995,142 @@
         },
         "additionalProperties": false
       },
+      "UpdatePlan": {
+        "type": "object",
+        "description": "All fields of a plan, and the version they replace; its `kind` stays. Same rules as at creation; an\noptional field left out is emptied, except `owner_only`. Another due date, odometer or term opens an\nended plan again.",
+        "required": [
+          "version",
+          "category"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "auto_log": {
+            "type": "boolean"
+          },
+          "category": {
+            "$ref": "#/components/schemas/CostCategory"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "due_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lead_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "lead_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notice_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "owner_only": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Left out: stays."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "renew_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "repeat_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepeatFromKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repeat_km": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repeat_months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "term_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "term_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` of the plan as read."
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdatePlate": {
         "type": "object",
         "description": "A plate's new text, note and (optionally) place in the list.",
@@ -11401,12 +13217,34 @@
             ],
             "description": "`true`: no hint to install the app any more, on every device. There is no way\nback, so `false` is refused."
           },
+          "lead_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "0 to 366. `null`: the app's default."
+          },
+          "lead_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kilometres, 0 or more, up to 1 decimal. `null`: the app's default."
+          },
           "news_seen": {
             "type": [
               "string",
               "null"
             ],
             "description": "The user closed the list of changes of this release (`X.Y.Z`, at most the\nrunning one). An older one than the stored one changes nothing."
+          },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA name, as the browser tells it."
           }
         },
         "additionalProperties": false
@@ -11570,6 +13408,19 @@
           "other"
         ]
       },
+      "VehicleReminders": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Without a choice: on for the owner, off for everybody else."
+          }
+        },
+        "additionalProperties": false
+      },
       "VehicleResponse": {
         "type": "object",
         "description": "A vehicle as the signed-in user sees it.",
@@ -11585,6 +13436,7 @@
           "role",
           "owner_display_name",
           "has_costs",
+          "reminders",
           "plates",
           "created_at",
           "updated_at"
@@ -11647,6 +13499,10 @@
               "null"
             ],
             "description": "Kilometres, decimal string (up to 1 decimal)."
+          },
+          "reminders": {
+            "type": "boolean",
+            "description": "The user gets the reminders of this vehicle (`PUT /vehicles/{vehicle_id}/reminders`)."
           },
           "role": {
             "$ref": "#/components/schemas/VehicleRole",
@@ -11818,6 +13674,14 @@
     {
       "name": "costs",
       "description": "What a vehicle cost besides fuel, the history of fuel stops and costs together, and all costs per year"
+    },
+    {
+      "name": "plans",
+      "description": "What comes due on a vehicle: services, inspections, repeating payments, contracts; completed by a cost"
+    },
+    {
+      "name": "inbox",
+      "description": "What the app said to the signed-in user: plans that come due, payments it entered, changes of sharing"
     },
     {
       "name": "imports",

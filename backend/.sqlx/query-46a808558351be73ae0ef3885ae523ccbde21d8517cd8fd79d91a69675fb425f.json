@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.id AS user_id, r.role AS \"role!\", local_time_in($2, u.time_zone)::date AS \"today!\",\n                  extract(hour FROM local_time_in($2, u.time_zone))::integer AS \"hour!\",\n                  u.lead_days, u.lead_km\n           FROM vehicle_reminders r JOIN users u ON u.id = r.user_id\n           WHERE r.vehicle_id = $1 AND r.enabled AND u.disabled_at IS NULL AND NOT u.costs_hidden\n           ORDER BY u.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicle_reminders",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "today!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "hour!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "lead_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lead_days"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "lead_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lead_km"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "46a808558351be73ae0ef3885ae523ccbde21d8517cd8fd79d91a69675fb425f"
+}

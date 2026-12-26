@@ -55,5 +55,9 @@ Requirements from the first line of code.
   anything, with OpenStreetMap's live picture its server learns each user's address and the area they look at. The app says so where an
   admin chooses it, and to the users.
 - Which area someone looks at on the map is not logged, and the tiles of the own map are not kept in the browser.
-- Deleted vehicles and fuel stops are deleted for good after 30 days.
+- Plans (0.12.0): title, provider, contract number and dates are in no log and no audit entry, only IDs and names of fields. A plan for the owner only answers everybody else
+  like one that does not exist.
+- The inbox stores who was told what and when: IDs, dates and a stage, no texts; the vehicle's name only for someone who lost access to it. Provider and contract number are in no
+  entry. It goes after 90 days and with the account. The person's time zone is stored for it.
+- Deleted vehicles, fuel stops, costs and plans are deleted for good after 30 days.
 - Legal pages (privacy policy, imprint) are required as soon as open sign-up exists.

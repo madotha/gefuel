@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM plan_completions\n                          WHERE plan_id = $1 AND due_date = $2 AND automatic) AS \"logged!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "logged!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6443015534895d28373ddc0e44cd58752b8e26af06a8f1ae3288db18c5aeba87"
+}

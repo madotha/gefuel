@@ -4,6 +4,8 @@
 //! the same embedded migrator the server runs at startup.
 #![allow(dead_code)] // each test file uses a different part
 
+pub mod plans;
+
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},

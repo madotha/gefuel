@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (o.plan_id) o.plan_id, o.cost_id\n         FROM plan_completions o JOIN costs c ON c.id = o.cost_id\n         WHERE o.plan_id = ANY($1) AND c.deleted_at IS NULL\n         ORDER BY o.plan_id, c.occurred_at DESC, o.cost_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cost_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "cost_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "58a5d97106387a2da188668ab91e33216a66c77c4c2133273b8da85a02e1348d"
+}

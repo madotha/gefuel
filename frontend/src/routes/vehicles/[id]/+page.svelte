@@ -8,6 +8,8 @@
 	import { failureMessage } from '#lib/api/messages.ts';
 	import ExportRow from '#lib/export/ExportRow.svelte';
 	import { costsCsvPath, csvPath } from '#lib/export/download.ts';
+	import { costsOffered } from '#lib/costs/offered.ts';
+	import ReminderSwitch from '#lib/plans/ReminderSwitch.svelte';
 	import Sharing from '#lib/sharing/Sharing.svelte';
 	import { ownChange } from '#lib/vehicles/access.ts';
 	import VehicleEditor from '#lib/vehicles/VehicleEditor.svelte';
@@ -271,6 +273,7 @@
 				</div>
 				<div>
 					<Sharing {vehicle} me={data.me} onleft={leaveFor} />
+					{#if costsOffered(data.me)}<ReminderSwitch {vehicle} />{/if}
 
 					<ListGroup header={m.export_section()} footer={m.export_csv_footer()}>
 						<ExportRow

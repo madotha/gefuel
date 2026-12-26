@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT occurred_at AS \"occurred_at!\", local_date AS \"local_date!\",\n                  odometer_km AS \"odometer_km!\", is_cost AS \"is_cost!\"\n           FROM (SELECT occurred_at, local_date, odometer_km, false AS is_cost FROM fuel_stops\n                 WHERE vehicle_id = $1 AND deleted_at IS NULL AND odometer_km IS NOT NULL\n                 UNION ALL\n                 SELECT occurred_at, local_date, odometer_km, true FROM costs\n                 WHERE vehicle_id = $1 AND deleted_at IS NULL AND odometer_km IS NOT NULL) r\n           ORDER BY occurred_at, odometer_km",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "occurred_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "local_date!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "odometer_km!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_cost!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ac1c234d439987871dde462a7bbb95a87bee2c1b86185d237e61b08a57e08ed8"
+}

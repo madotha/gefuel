@@ -52,6 +52,7 @@ other costs by group and category ([data-model.md](data-model.md), "Cost"), cost
 - **The page "Costs"** (`/costs`) shows one year (the total, a bar with fuel and each group and their numbers, cost per km), its months as bars with
   fuel and the rest one above the other, and all years. A month is read by touch, mouse or arrow keys. While the vehicle has no other cost
   the page is about fuel: the year with the average per month and the cost per 100 km, the months, and the years as before.
+- Below the months stand the next dates, contracts and parts (0.12.0, see [ux.md](ux.md)); on the desktop at the right of the money.
 - **Average per month**: the total by the months that count: up to this month in the running year, and from the first month with an entry in the
   vehicle's first year.
 - The history shows fuel stops and costs together or apart; the head of a month gives the total, fuel and costs of what is shown.

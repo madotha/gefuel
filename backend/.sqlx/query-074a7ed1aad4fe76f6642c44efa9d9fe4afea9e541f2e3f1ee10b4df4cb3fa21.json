@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE inbox_entries SET read_at = now()\n         WHERE plan_id = $1 AND kind = 'plan_due' AND read_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "074a7ed1aad4fe76f6642c44efa9d9fe4afea9e541f2e3f1ee10b4df4cb3fa21"
+}

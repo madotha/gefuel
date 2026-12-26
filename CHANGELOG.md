@@ -8,6 +8,24 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.12.0] - 2026-12-26
+
+### Added
+
+- Dates that come due and contracts on the page "Costs", with a page for each and one for parts and equipment: done with or without a cost, "remind me later", undo. The form for a cost asks whether it
+  completes an open date. What presses also stands on the overview.
+- Notifications: a bell with the number of unread ones, a page on the phone and a sheet on the desktop. They are read by being seen.
+- Settings for how early to remind, and a switch for reminders on every vehicle's page. The app tells the server the time zone of the device.
+- Costs entered by Gefuel are marked "automatic", and a cost names the date it completed.
+- Handing a vehicle over says that the new owner will see the contracts and dates that only the owner saw.
+- API for plans of a vehicle: services, inspections, repeating payments and contracts, due by date, by odometer or by whichever comes first, once or repeating. A cost completes
+  a plan (`completes`), also one without an amount; deleting that cost moves the plan back.
+- API for contracts with their term, notice deadline and renewal. A contract is visible to the owner alone unless the owner shares it.
+- The app enters repeating payments on their day where a plan asks for it, and marks such costs (`automatic`).
+- API for an inbox: plans that come due, payments the app has entered, and changes of sharing. Reminders per person: a switch per vehicle, "remind me later", time zone, how early.
+- API: `kind=parts` in the history: parts, tyres and everything with a warranty.
+- The JSON backup holds plans (an optional field, `format_version` stays 1).
+
 ## [0.11.0] - 2026-12-26
 
 ### Added

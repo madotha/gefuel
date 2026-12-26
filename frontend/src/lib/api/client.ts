@@ -90,6 +90,20 @@ export type CostYears = Schemas['CostYearsResponse'];
 export type HistoryPage = Schemas['HistoryPage'];
 export type HistoryMonth = Schemas['HistoryMonth'];
 export type HistoryMatching = Schemas['HistoryMatching'];
+/** Something that comes due: a service, an inspection, a repeating payment, a contract. */
+export type Plan = Schemas['PlanResponse'];
+export type PlanKind = Schemas['PlanKind'];
+export type PlanState = Schemas['PlanState'];
+/** What would be due next. */
+export type NextDue = Schemas['NextDue'];
+export type Plans = Schemas['PlansResponse'];
+/** The odometer today, estimated from the readings of the vehicle. */
+export type OdometerEstimate = Schemas['OdometerEstimate'];
+export type CreatePlan = Schemas['CreatePlan'];
+export type UpdatePlan = Schemas['UpdatePlan'];
+/** What the app said to this person. */
+export type Inbox = Schemas['InboxResponse'];
+export type InboxEntry = Schemas['InboxEntry'];
 /** Which entries the history shows. */
 export type HistoryKind = 'all' | 'fuel' | 'costs';
 /** A year of the fuel stops. */
@@ -284,7 +298,9 @@ export async function request<T>(
 	/** Give up after this time and count it as a network failure. */
 	timeoutMs?: number,
 	/** Ends the request when its answer is not needed any more; counts as a network failure, too. */
-	cancel?: AbortSignal
+	cancel?: AbortSignal,
+	/** Goes on when the app is closed meanwhile. */
+	keepalive = false
 ): Promise<T> {
 	// Relative paths only: the app never talks to another origin.
 	if (!path.startsWith('/api/v1/') || path.includes('//')) {
@@ -301,6 +317,7 @@ export async function request<T>(
 			credentials: 'same-origin',
 			cache: 'no-store',
 			redirect: 'error',
+			...(keepalive ? { keepalive } : {}),
 			signal: cancel ?? (timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs))
 		});
 	} catch {
@@ -325,6 +342,9 @@ const stopPath = (vehicle: string, id: string) =>
 
 const costPath = (vehicle: string, id: string) =>
 	`${vehiclePath(vehicle)}/costs/${encodeURIComponent(id)}` as const;
+
+const planPath = (vehicle: string, id: string) =>
+	`${vehiclePath(vehicle)}/plans/${encodeURIComponent(id)}` as const;
 
 const countryPath = (code: string) =>
 	`/api/v1/admin/map/countries/${encodeURIComponent(code)}` as const;
@@ -408,6 +428,11 @@ export const api = {
 	closeInstallHint: () => request<Me>('PATCH', '/api/v1/me', { install_hint_closed: true }),
 	/** Whether the app offers this person costs besides fuel. */
 	setCostsHidden: (costs_hidden: boolean) => request<Me>('PATCH', '/api/v1/me', { costs_hidden }),
+	/** The person's day and hours for reminders, by the name of the browser's time zone. */
+	setTimeZone: (time_zone: string) => request<Me>('PATCH', '/api/v1/me', { time_zone }),
+	/** How early to remind; `null`: the app's default. */
+	setLead: (body: Pick<UpdateProfile, 'lead_days' | 'lead_km'>) =>
+		request<Me>('PATCH', '/api/v1/me', body),
 	/** The vehicles the user can see (own and shared), by name. */
 	vehicles: (fetchFn?: Fetch) =>
 		request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn, START_TIMEOUT_MS),
@@ -656,6 +681,67 @@ export const api = {
 		costBatch(vehicle, { action: 'delete', costs }),
 	restoreCosts: (vehicle: string, costs: StopVersion[]) =>
 		costBatch(vehicle, { action: 'restore', costs }),
+	/** Parts, tyres and whatever has a warranty, newest first. */
+	parts: (vehicle: string, before: string | null = null, limit?: number) => {
+		const query = new URLSearchParams({ kind: 'parts' });
+		if (before !== null) query.set('before', before);
+		if (limit !== undefined) query.set('limit', String(limit));
+		return request<HistoryPage>('GET', withQuery(`${vehiclePath(vehicle)}/history`, query));
+	},
+	/** All plans the person may know of, ended ones too, by the day they come due; and the odometer with its estimate. */
+	plans: (vehicle: string) =>
+		request<Plans>('GET', `${vehiclePath(vehicle)}/plans`, undefined, undefined, PUMP_TIMEOUT_MS),
+	plan: (vehicle: string, id: string) =>
+		request<Plan>('GET', planPath(vehicle, id), undefined, undefined, PUMP_TIMEOUT_MS),
+	/** With an ID made by the app, sending it again never creates a second plan. */
+	createPlan: (vehicle: string, body: CreatePlan) =>
+		request<Plan>('POST', `${vehiclePath(vehicle)}/plans`, body, undefined, PUMP_TIMEOUT_MS),
+	/** Refused with version_conflict (and the plan as it is now) unless `version` is the current one. */
+	updatePlan: (vehicle: string, id: string, body: UpdatePlan) =>
+		request<Plan>('PUT', planPath(vehicle, id), body, undefined, PUMP_TIMEOUT_MS),
+	deletePlan: (vehicle: string, id: string) =>
+		request<void>('DELETE', planPath(vehicle, id), undefined, undefined, PUMP_TIMEOUT_MS),
+	restorePlan: (vehicle: string, id: string) =>
+		request<Plan>(
+			'POST',
+			`${planPath(vehicle, id)}/restore`,
+			undefined,
+			undefined,
+			PUMP_TIMEOUT_MS
+		),
+	/** "Remind me later", for oneself: no reminder before that day. `null` ends it. */
+	snoozePlan: (vehicle: string, id: string, until: string | null) =>
+		request<Plan>(
+			until === null ? 'DELETE' : 'PUT',
+			`${planPath(vehicle, id)}/snooze`,
+			until === null ? undefined : { until },
+			undefined,
+			PUMP_TIMEOUT_MS
+		),
+	/** One's own reminders for this vehicle. */
+	setReminders: (vehicle: string, enabled: boolean) =>
+		request<Schemas['VehicleReminders']>('PUT', `${vehiclePath(vehicle)}/reminders`, { enabled }),
+	inbox: () => request<Inbox>('GET', '/api/v1/inbox', undefined, undefined, PUMP_TIMEOUT_MS),
+	/** The number on the bell. */
+	inboxCount: () =>
+		request<Schemas['InboxCount']>(
+			'GET',
+			'/api/v1/inbox/count',
+			undefined,
+			undefined,
+			PUMP_TIMEOUT_MS
+		),
+	/** Marks 1 to 200 entries as read, each as it was shown: one that says something new since stays unread. The answer is what is left. */
+	inboxSeen: (entries: StopVersion[]) =>
+		request<Schemas['InboxCount']>(
+			'POST',
+			'/api/v1/inbox/seen',
+			{ entries },
+			undefined,
+			undefined,
+			undefined,
+			true
+		),
 	/** Everything paid per year and month, fuel apart from the rest. */
 	costYears: (vehicle: string) => request<CostYears>('GET', `${vehiclePath(vehicle)}/costs/years`),
 	/**

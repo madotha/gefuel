@@ -24,6 +24,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	// Listens for the browser's offer to install the app, which comes once and early.
 	import '#lib/pwa/install.svelte.ts';
+	import { inbox } from '#lib/inbox/inbox.svelte.ts';
+	import Bell from '#lib/inbox/Bell.svelte';
+	import InboxSheet from '#lib/inbox/InboxSheet.svelte';
+	import { planList } from '#lib/plans/plans.svelte.ts';
+	import PlanSheet from '#lib/plans/PlanSheet.svelte';
+	import { tellTimeZone } from '#lib/plans/zone.ts';
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
 	import { movePages } from '#lib/nav.ts';
 	import { currentTab, hasNavigation, isSection, type TabPath } from '#lib/shell.ts';
@@ -91,7 +97,9 @@
 		// The form for a new stop opens over the page, wherever a link leads to it.
 		if (to.route.id === '/add') {
 			cancel();
-			void openAdd(link, addKindOf(to.url));
+			// The sheet of a plan goes first: it would lie under the form.
+			if (page.state.plan) leaveThen(() => void openAdd(link, addKindOf(to.url)));
+			else void openAdd(link, addKindOf(to.url));
 			return;
 		}
 		// What the app itself opens has asked already; a link closes the form first, which may ask.
@@ -124,6 +132,19 @@
 		if (page.state.stop === undefined) await refreshAll();
 	}
 
+	// The number on the bell, and where the person's day begins and ends.
+	const ready = $derived(
+		data.me !== null && !data.me.must_change_password && !data.me.setup_pending
+	);
+	$effect(() => {
+		const user = ready ? (userId ?? null) : null;
+		untrack(() => inbox.start(user));
+	});
+	$effect(() => {
+		const me = data.me;
+		if (me && ready && !data.offline) untrack(() => tellTimeZone(me));
+	});
+
 	// The copies for the next pump without reception.
 	$effect(() => {
 		const [user, vehicles, offline] = [userId, data.vehicles, data.offline];
@@ -148,6 +169,14 @@
 		stopHistory.clear();
 		batch.answer(null);
 		toast.report = null;
+	});
+
+	// Also when another account takes over without a sign-out here (in another tab): plans can be for one person only.
+	// Before the pages below load theirs.
+	let planner: string | undefined;
+	$effect.pre(() => {
+		if (planner !== undefined && planner !== userId) untrack(() => planList.clear());
+		planner = userId;
 	});
 
 	// Access can change while the app is open: whoever loses it is told, instead of seeing a vehicle vanish. Not on the
@@ -183,8 +212,15 @@
 	});
 </script>
 
+{#snippet bell()}<Bell sheet />{/snippet}
+
 <svelte:window ononline={reconnect} />
-<svelte:document onvisibilitychange={reconnect} />
+<svelte:document
+	onvisibilitychange={() => {
+		reconnect();
+		inbox.visible(document.visibilityState === 'visible');
+	}}
+/>
 
 <div class={{ 'with-nav': navigation }}>
 	{#if problem}
@@ -199,6 +235,7 @@
 			vehicles={data.vehicles}
 			defaultId={data.me.default_vehicle_id}
 			costs={costsOffered(data.me)}
+			{bell}
 		/>
 	{/if}
 	<!-- The same element on both layouts: a window that changes its width keeps what is typed on the page. -->
@@ -222,6 +259,11 @@
 	{/if}
 	{#if data.me && navigation}
 		<VehiclePicker vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
+	{/if}
+	{#if data.me && ready}
+		<!-- In this order: what is opened from another one lies on top of it. -->
+		<InboxSheet />
+		{#key data.me.id}<PlanSheet me={data.me} vehicles={data.vehicles} />{/key}
 	{/if}
 	{#if data.me && !data.me.must_change_password}
 		<AddSheet me={data.me} vehicles={data.vehicles} offline={data.offline} />

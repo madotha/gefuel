@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM inbox_entries\n         WHERE user_id = $1 AND kind = $2 AND vehicle_id = $3 AND actor_id IS NOT DISTINCT FROM $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d015d571116595df4399686519e68cc366b2ba8227e2a865eb563b0f38c131c"
+}

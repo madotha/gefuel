@@ -507,6 +507,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The user's inbox. Reading it marks nothing: see `POST /inbox/seen`. */
+        get: operations["show_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The number on the bell: the unread entries that the user may read now. */
+        get: operations["count_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Marks entries as read, for all devices of the user. One that says something new since (another
+         *     `version`) stays unread; IDs that are not there are ignored, so a repeat is harmless.
+         */
+        post: operations["see_inbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/instance": {
         parameters: {
             query?: never;
@@ -724,8 +778,8 @@ export interface paths {
         /**
          * Changes the signed-in user's display name (the username stays), default
          *     vehicle, default currency, theme, the list of changes they have seen, the closed hint to
-         *     install the app, where the fields of the forms stand and whether costs are offered; fields left out
-         *     stay. Needs no step-up:
+         *     install the app, where the fields of the forms stand, whether costs are offered, the time zone and how early
+         *     to remind; fields left out stay. Needs no step-up:
          *     it only changes how the name is shown and how the app looks and what it opens
          *     with. Not audited: it is a display preference.
          */
@@ -742,7 +796,8 @@ export interface paths {
         /**
          * The backup of everything the signed-in user has in Gefuel, as JSON: the
          *     vehicles they own and those shared with them (with their role), plates and all
-         *     stops and costs that are not deleted. No password, second factor, session, token, sign-in
+         *     stops, costs and plans that are not deleted (a plan for the owner only is in the owner's backup alone).
+         *     No password, second factor, session, token, sign-in
          *     provider or invitation; of other people only the owner's display name on a
          *     shared vehicle. Described by `backup.schema.json` (`format_version` 1).
          */
@@ -1178,7 +1233,8 @@ export interface paths {
         post?: never;
         /**
          * Deletes the cost (members and the owner, also costs others logged). It can be restored until it
-         *     is purged after 30 days.
+         *     is purged after 30 days. A plan it completed moves back, unless it was completed again or edited since; a
+         *     cost the app entered by itself moves nothing (it would enter it again).
          */
         delete: operations["remove_cost"];
         options?: never;
@@ -1640,6 +1696,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every plan of the vehicle that the user may know of, ended ones included (there are at most 500). */
+        get: operations["list_plans"];
+        put?: never;
+        /**
+         * Makes a plan (members and the owner). Repeatable with a client-made `id`, as a cost is: the same
+         *     request again answers 200 with the plan as it is now; the same ID otherwise 409 `plan_exists`,
+         *     `plan_deleted` or `id_taken`.
+         */
+        post: operations["create_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_plan"];
+        /**
+         * Replaces the plan's fields (members and the owner). The `version` must be the current one, else
+         *     `409 version_conflict` with the current plan in `current`. When what is due changes, everybody's
+         *     "remind me later" ends and the inbox forgets the old date; a stage that has passed by more than two days
+         *     is not told about.
+         */
+        put: operations["update_plan"];
+        post?: never;
+        /**
+         * Deletes the plan (members and the owner). The costs that completed it stay. It can be restored until it
+         *     is purged after 30 days.
+         */
+        delete: operations["remove_plan"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Brings a deleted plan back (undo; members and the owner). A plan that is not deleted is answered as it
+         *     is, so a repeat is safe.
+         */
+        post: operations["restore_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Remind me later": holds the reminders of this plan back for the signed-in user (every role). On that day
+         *     the user is told once how it stands by then. Completing the plan ends it for everybody.
+         */
+        put: operations["snooze_plan"];
+        post?: never;
+        /** Ends "remind me later" for the signed-in user. A repeat is harmless. */
+        delete: operations["unsnooze_plan"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/plates": {
         parameters: {
             query?: never;
@@ -1670,6 +1815,26 @@ export interface paths {
         post?: never;
         /** Removes a plate (owner only). A plate ID of another vehicle is not found. */
         delete: operations["delete_plate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The signed-in user's switch for the reminders of this vehicle (every role): plans that come due and
+         *     payments the app enters. The vehicle tells how it stands (`reminders`).
+         */
+        put: operations["set_vehicle_reminders"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1960,6 +2125,16 @@ export interface components {
              */
             new_username?: string | null;
         };
+        /** @description The plan a new cost completes, as the client saw it. */
+        CompletesPlan: {
+            /** Format: uuid */
+            plan_id: string;
+            /**
+             * Format: int32
+             * @description The `version` of the plan as read: two people who do the same thing at once move it on once.
+             */
+            version: number;
+        };
         /**
          * @description The consumption of the stretch a full stop closes; always calculated from
          *     the vehicle's stops as they are now.
@@ -2029,6 +2204,13 @@ export interface components {
             /** @description Litres of all stops. */
             volume_l: string;
         };
+        /** @description The plan a cost completed. */
+        CostPlan: {
+            category: components["schemas"]["CostCategory"];
+            /** Format: uuid */
+            id: string;
+            title?: string | null;
+        };
         /**
          * @description A cost. Decimals are strings: money with its currency's decimals, everything else without
          *     trailing zeros.
@@ -2038,6 +2220,8 @@ export interface components {
             amount?: string | null;
             /** @description The amount in the vehicle's currency; the sums use it. */
             amount_vehicle?: string | null;
+            /** @description The app entered it by itself on the due date of a plan. */
+            automatic: boolean;
             category: components["schemas"]["CostCategory"];
             /** Format: date-time */
             created_at: string;
@@ -2074,6 +2258,7 @@ export interface components {
             period_from?: string | null;
             /** Format: date */
             period_until?: string | null;
+            plan?: components["schemas"]["CostPlan"] | null;
             tags: string[];
             title?: string | null;
             /** Format: date-time */
@@ -2138,6 +2323,7 @@ export interface components {
              */
             amount: string | null;
             category: components["schemas"]["CostCategory"];
+            completes?: components["schemas"]["CompletesPlan"] | null;
             /** @description ISO 4217 code in capitals. Left out: the vehicle's currency. */
             currency?: string | null;
             /**
@@ -2272,6 +2458,81 @@ export interface components {
              *     list can be told apart. Only the creator and admins see it.
              */
             note?: string | null;
+        };
+        /** @description A new plan, as typed. Numbers with decimals are strings with a point. */
+        CreatePlan: {
+            /** @description What it is expected to cost: 0 or more, up to the currency's decimals. */
+            amount?: string | null;
+            /**
+             * @description The app enters the cost on each due date. Needs `amount` and a `due_date` not more than a year
+             *     ago; every payment since then is entered. Not with `due_km`.
+             */
+            auto_log?: boolean;
+            /** @description That of the cost which completes it. */
+            category: components["schemas"]["CostCategory"];
+            /** @description Up to 100 characters. */
+            contract_number?: string | null;
+            /** @description ISO 4217 code in capitals, kept only with an amount. Left out: the vehicle's currency. */
+            currency?: string | null;
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`, up to 2199. A task needs this or `due_km`; with both, whichever comes first. A
+             *     contract: its next payment.
+             */
+            due_date?: string | null;
+            /** @description The reading of the odometer at which it is due, up to 1 decimal. Not for a contract. */
+            due_km?: string | null;
+            /**
+             * Format: uuid
+             * @description A `UUIDv7` made by the client, so a repeated request creates the plan once. Left out: made by the
+             *     server.
+             */
+            id?: string | null;
+            kind: components["schemas"]["PlanKind"];
+            /**
+             * Format: int64
+             * @description How many days before to remind, 0 to 366. For a contract: before the notice deadline.
+             */
+            lead_days?: number | null;
+            /** @description How many kilometres before to remind. Not for a contract. */
+            lead_km?: string | null;
+            /**
+             * Format: int64
+             * @description 0 to 60; only with `term_end`. 0: remind of the end itself.
+             */
+            notice_months?: number | null;
+            /**
+             * @description Nobody but the owner knows of the plan; only the owner may set it. Left out: `true` for a
+             *     contract the owner makes, else `false`.
+             */
+            owner_only?: boolean | null;
+            /** @description Contracts only, like everything below but `owner_only`. Up to 100 characters. */
+            provider?: string | null;
+            /**
+             * Format: int64
+             * @description 1 to 240; only with `term_end`: the contract renews itself by this. Left out: it ends.
+             */
+            renew_months?: number | null;
+            repeat_from?: components["schemas"]["RepeatFromKind"] | null;
+            /** @description More than 0; only with `due_km`. */
+            repeat_km?: string | null;
+            /**
+             * Format: int64
+             * @description 1 to 240; only with `due_date`. Left out with `repeat_km`: it happens once.
+             */
+            repeat_months?: number | null;
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`: the last day of the term, not before `term_start`.
+             */
+            term_end?: string | null;
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`.
+             */
+            term_start?: string | null;
+            /** @description Up to 100 characters; empty means none (the app then shows the category). */
+            title?: string | null;
         };
         /** @description A new plate. */
         CreatePlate: {
@@ -2718,6 +2979,89 @@ export interface components {
             /** @description `null`: the user cannot see the vehicle any more, or it is deleted. */
             vehicle_name?: string | null;
         };
+        InboxCost: {
+            amount?: string | null;
+            currency?: string | null;
+            /** Format: uuid */
+            id: string;
+        };
+        InboxCount: {
+            /** Format: int64 */
+            unread: number;
+        };
+        InboxEntry: {
+            cost?: components["schemas"]["InboxCost"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date
+             * @description `plan_due`: what was or is due; `cost_logged`: the day of the payment.
+             */
+            due_date?: string | null;
+            due_km?: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["InboxKind"];
+            /** @description The display name of who did it; `null` when the account is gone. */
+            person?: string | null;
+            plan?: components["schemas"]["InboxPlan"] | null;
+            /**
+             * Format: date-time
+             * @description `plan_due`: the plan was done meanwhile.
+             */
+            resolved_at?: string | null;
+            role?: components["schemas"]["MemberRole"] | null;
+            stage?: components["schemas"]["InboxStage"] | null;
+            subject?: components["schemas"]["InboxSubject"] | null;
+            unread: boolean;
+            /**
+             * Format: date-time
+             * @description When it last said something new; the list is sorted by it.
+             */
+            updated_at: string;
+            vehicle?: components["schemas"]["InboxVehicle"] | null;
+            /**
+             * Format: int32
+             * @description One more whenever the entry says something new. Send it back with "seen".
+             */
+            version: number;
+        };
+        /** @enum {string} */
+        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left";
+        InboxPlan: {
+            category: components["schemas"]["CostCategory"];
+            /**
+             * Format: uuid
+             * @description `null` when it is deleted (only with `cost_logged`).
+             */
+            id?: string | null;
+            kind: components["schemas"]["PlanKind"];
+            title?: string | null;
+        };
+        InboxResponse: {
+            /** @description The newest first; at most 200, none older than 90 days. */
+            entries: components["schemas"]["InboxEntry"][];
+            /**
+             * Format: int64
+             * @description The number on the bell.
+             */
+            unread: number;
+        };
+        /** @enum {string} */
+        InboxStage: "early" | "due" | "overdue";
+        /**
+         * @description What an entry about a plan is about.
+         * @enum {string}
+         */
+        InboxSubject: "due" | "notice";
+        InboxVehicle: {
+            /**
+             * Format: uuid
+             * @description `null` for `access_removed`.
+             */
+            id?: string | null;
+            name: string;
+        };
         /**
          * @description Public, so only this: no version (it would help attackers pick exploits),
          *     no user data.
@@ -3037,6 +3381,14 @@ export interface components {
             is_admin: boolean;
             /** @description `None`: the instance default. */
             language?: string | null;
+            /**
+             * Format: int32
+             * @description How many days before to remind of a plan without its own lead. `None`: 30. For a short interval it
+             *     is at most 7 days per month of it.
+             */
+            lead_days?: number | null;
+            /** @description How many kilometres before; decimal string. `None`: 1000. At most a fifth of the interval. */
+            lead_km?: string | null;
             must_change_password: boolean;
             /**
              * @description The releases with a list of changes, newest first; the web app has the lists in the
@@ -3071,6 +3423,11 @@ export interface components {
              *     no entry when it is off.
              */
             station_finder: boolean;
+            /**
+             * @description IANA name (`Europe/Vienna`): the user's day, and the hours of reminders (09:00 to 20:00). `None`:
+             *     not told yet, UTC counts; the app sends the browser's.
+             */
+            time_zone?: string | null;
             username: string;
         };
         /** @description An account the vehicle can be shared with. */
@@ -3115,6 +3472,14 @@ export interface components {
             /** Format: int64 */
             stop_count: number;
         };
+        /** @description What would be due after the plan is done. */
+        NextDue: {
+            /** Format: date */
+            due_date?: string | null;
+            due_km?: string | null;
+            /** @description It does not repeat: the plan ends. */
+            ends: boolean;
+        };
         /**
          * @description The stop after one whose deletion would distort the consumption: it can be
          *     marked as "a stop before this one is missing".
@@ -3132,6 +3497,17 @@ export interface components {
          * @enum {string}
          */
         NoRateReason: "off" | "not_covered" | "loading" | "unavailable";
+        /** @description The odometer of the vehicle as the plans see it. */
+        OdometerEstimate: {
+            /** @description `false`: too few readings for an estimate (two that are 14 days apart). */
+            estimated: boolean;
+            /** Format: date */
+            last_date: string;
+            /** @description The last reading of a fuel stop or a cost. */
+            last_km: string;
+            /** @description Today, in whole kilometres; the last reading while there is no estimate. */
+            today_km: string;
+        };
         /** @description A stop next to one whose odometer does not fit. */
         OdometerNeighbour: {
             /** Format: uuid */
@@ -3196,6 +3572,116 @@ export interface components {
             lat: string;
             lon: string;
             name: string;
+        };
+        /** @enum {string} */
+        PlanKind: "task" | "contract";
+        /** @description A plan. Decimals are strings; money with its currency's decimals. */
+        PlanResponse: {
+            /** @description What it is expected to cost, in `currency`. */
+            amount?: string | null;
+            /** @description The app enters the cost on the due date and moves the plan on. */
+            auto_log: boolean;
+            /** @description That of the cost which completes it. */
+            category: components["schemas"]["CostCategory"];
+            contract_number?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            currency?: string | null;
+            /**
+             * Format: date
+             * @description With `due_km`: whichever comes first. A contract: its next payment.
+             */
+            due_date?: string | null;
+            due_km?: string | null;
+            /**
+             * @description Of `due_date` and `due_km`. With `auto_log` it is `later` until the app has failed to enter the
+             *     payment for two days.
+             */
+            due_state: components["schemas"]["PlanState"];
+            /** Format: date-time */
+            ended_at?: string | null;
+            /**
+             * Format: date
+             * @description When the odometer reaches `due_km` by the estimate; `null` without one and once it is reached.
+             */
+            estimated_due_date?: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PlanKind"];
+            /**
+             * Format: uuid
+             * @description The cost that completed it last, if it is still there.
+             */
+            last_cost_id?: string | null;
+            /** Format: date */
+            last_done_date?: string | null;
+            /** @description As typed with the cost that completed it. */
+            last_done_km?: string | null;
+            /**
+             * Format: int32
+             * @description `null`: the user's default. For a contract: before the notice deadline (`null`: 60).
+             */
+            lead_days?: number | null;
+            lead_km?: string | null;
+            next_if_done_today?: components["schemas"]["NextDue"] | null;
+            /**
+             * Format: date
+             * @description `term_end` minus `notice_months`: the last day to give notice.
+             */
+            notice_deadline?: string | null;
+            /** Format: int32 */
+            notice_months?: number | null;
+            notice_state?: components["schemas"]["PlanState"] | null;
+            /** @description Only the owner knows of the plan. */
+            owner_only: boolean;
+            provider?: string | null;
+            /**
+             * Format: int32
+             * @description `null`: the contract ends with its term.
+             */
+            renew_months?: number | null;
+            repeat_from: components["schemas"]["RepeatFromKind"];
+            repeat_km?: string | null;
+            /**
+             * Format: int32
+             * @description `null` with `repeat_km`: it happens once.
+             */
+            repeat_months?: number | null;
+            /**
+             * Format: date
+             * @description This user has put it off until then.
+             */
+            snoozed_until?: string | null;
+            /** @description The more urgent of `due_state` and `notice_state`. */
+            state: components["schemas"]["PlanState"];
+            /**
+             * Format: date
+             * @description The last day of the term.
+             */
+            term_end?: string | null;
+            /** Format: date */
+            term_start?: string | null;
+            title?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int32
+             * @description Send it back with an edit, and with the cost that completes the plan.
+             */
+            version: number;
+        };
+        /**
+         * @description How something stands today for this user.
+         * @enum {string}
+         */
+        PlanState: "later" | "soon" | "due" | "overdue" | "ended";
+        PlansResponse: {
+            odometer?: components["schemas"]["OdometerEstimate"] | null;
+            /**
+             * @description The open ones first, by the day they come due (by date, estimate or notice deadline); then those
+             *     that ended, the latest first.
+             */
+            plans: components["schemas"]["PlanResponse"][];
         };
         /** @description One plate of a vehicle. */
         PlateResponse: {
@@ -3289,6 +3775,11 @@ export interface components {
              */
             recovery_codes: string[];
         };
+        /**
+         * @description Where the interval to the next due date starts.
+         * @enum {string}
+         */
+        RepeatFromKind: "done" | "schedule";
         SearchResults: {
             /** @description Up to 6, the larger ones first. */
             places: components["schemas"]["PlaceResponse"][];
@@ -3299,6 +3790,10 @@ export interface components {
         SecondFactorRequired: {
             /** @description The factor to send to `POST /auth/totp`: always `totp`. */
             second_factor: string;
+        };
+        SeenEntries: {
+            /** @description 1 to 200 entries that were shown, each once, with their `version`. */
+            entries: components["schemas"]["StopVersion"][];
         };
         /** @description One of the user's sessions (device and last use). */
         SessionInfo: {
@@ -3335,6 +3830,13 @@ export interface components {
             identities: components["schemas"]["LinkedIdentity"][];
             /** @description The name for the button (`OIDC_NAME`), if configured. */
             provider_name?: string | null;
+        };
+        SnoozePlan: {
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`, after today and at most a year away: no reminder of this plan before that day.
+             */
+            until: string;
         };
         StartLink: {
             /** @description Default `settings`. */
@@ -3588,6 +4090,45 @@ export interface components {
             confirm?: boolean;
             password_login: components["schemas"]["PasswordLoginMode"];
         };
+        /**
+         * @description All fields of a plan, and the version they replace; its `kind` stays. Same rules as at creation; an
+         *     optional field left out is emptied, except `owner_only`. Another due date, odometer or term opens an
+         *     ended plan again.
+         */
+        UpdatePlan: {
+            amount?: string | null;
+            auto_log?: boolean;
+            category: components["schemas"]["CostCategory"];
+            contract_number?: string | null;
+            currency?: string | null;
+            /** Format: date */
+            due_date?: string | null;
+            due_km?: string | null;
+            /** Format: int64 */
+            lead_days?: number | null;
+            lead_km?: string | null;
+            /** Format: int64 */
+            notice_months?: number | null;
+            /** @description Left out: stays. */
+            owner_only?: boolean | null;
+            provider?: string | null;
+            /** Format: int64 */
+            renew_months?: number | null;
+            repeat_from?: components["schemas"]["RepeatFromKind"] | null;
+            repeat_km?: string | null;
+            /** Format: int64 */
+            repeat_months?: number | null;
+            /** Format: date */
+            term_end?: string | null;
+            /** Format: date */
+            term_start?: string | null;
+            title?: string | null;
+            /**
+             * Format: int32
+             * @description The `version` of the plan as read.
+             */
+            version: number;
+        };
         /** @description A plate's new text, note and (optionally) place in the list. */
         UpdatePlate: {
             note?: string | null;
@@ -3624,10 +4165,19 @@ export interface components {
              */
             install_hint_closed?: boolean | null;
             /**
+             * Format: int64
+             * @description 0 to 366. `null`: the app's default.
+             */
+            lead_days?: number | null;
+            /** @description Kilometres, 0 or more, up to 1 decimal. `null`: the app's default. */
+            lead_km?: string | null;
+            /**
              * @description The user closed the list of changes of this release (`X.Y.Z`, at most the
              *     running one). An older one than the stored one changes nothing.
              */
             news_seen?: string | null;
+            /** @description IANA name, as the browser tells it. */
+            time_zone?: string | null;
         };
         /** @description All editable fields of a vehicle, and the version they replace. */
         UpdateVehicle: {
@@ -3677,6 +4227,10 @@ export interface components {
          * @enum {string}
          */
         VehicleKind: "car" | "compact" | "sedan" | "estate" | "suv" | "convertible" | "minivan" | "pickup" | "van" | "camper" | "truck" | "tractor" | "motorbike" | "moped" | "other";
+        VehicleReminders: {
+            /** @description Without a choice: on for the owner, off for everybody else. */
+            enabled: boolean;
+        };
         /** @description A vehicle as the signed-in user sees it. */
         VehicleResponse: {
             /** Format: date-time */
@@ -3712,6 +4266,8 @@ export interface components {
             purchase_full_tank: boolean;
             /** @description Kilometres, decimal string (up to 1 decimal). */
             purchase_odometer_km?: string | null;
+            /** @description The user gets the reminders of this vehicle (`PUT /vehicles/{vehicle_id}/reminders`). */
+            reminders: boolean;
             /** @description The signed-in user's role for this vehicle. */
             role: components["schemas"]["VehicleRole"];
             /** @description Litres, decimal string (up to 2 decimals). */
@@ -5102,6 +5658,106 @@ export interface operations {
             };
         };
     };
+    show_inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    count_inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCount"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    see_inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenEntries"];
+            };
+        };
+        responses: {
+            /** @description What is still unread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCount"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `entries`: `required`, `too_many`, `duplicate`; `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     instance: {
         parameters: {
             query?: never;
@@ -5658,7 +6314,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have) */
+            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6718,7 +7374,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days) */
+            /** @description `cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6727,7 +7383,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `body`: `invalid` (also an unknown category) */
+            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `completes`: `unknown` (no such plan for this user); `body`: `invalid` (also an unknown category) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7909,7 +8565,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Default `all`. */
-                kind?: "all" | "fuel" | "costs";
+                kind?: "all" | "fuel" | "costs" | "parts";
                 /** @description Cursor: the `next_cursor` of the previous page. */
                 before?: string;
                 /** @description Entries per page, 1 to 200, default 50. */
@@ -7974,7 +8630,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description As for the history. */
-                kind?: "all" | "fuel" | "costs";
+                kind?: "all" | "fuel" | "costs" | "parts";
                 /** @description As for the history. */
                 year?: number;
                 /** @description As for the history. */
@@ -8670,6 +9326,446 @@ export interface operations {
             };
         };
     };
+    list_plans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlansResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlan"];
+            };
+        };
+        responses: {
+            /** @description A repeat: the plan exists already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members make no plans; `costs_off`: an admin has switched costs off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `plan_exists`, `plan_deleted`, `id_taken`: see above; `too_many_plans`: the vehicle has 500 (deleted ones count for 30 days) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `id`: `invalid`; `due_date`: `required` (a task without `due_km`), `invalid`, `out_of_range` (also more than a year ago with `auto_log`); other dates: `invalid`, `out_of_range`; numbers: `invalid`, `out_of_range`, `too_many_decimals`; `amount`: `required` (with `auto_log`), `too_large`; `currency`: `unknown_currency`; `not_allowed`: a field that the kind does not have, or that needs another one which is missing, `repeat_from` `done` for a contract or with `auto_log`, `owner_only` from anybody but the owner; texts: `too_long`, `invalid`; `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The plan */
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such plan on this vehicle, deleted, or for the owner only */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The plan */
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePlan"];
+            };
+        };
+        responses: {
+            /** @description The plan as it is now (new `version` if anything changed) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members edit no plans */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such plan on this vehicle, deleted, or for the owner only */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict`: changed in the meantime, also by the app or by a cost that completed it (`current` holds the plan as it is now) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As at creation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The plan */
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members delete no plans */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such plan on this vehicle, deleted already, or for the owner only */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restore_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The plan */
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan, not deleted any more */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: read-only members restore no plans */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such plan on this vehicle, purged, or for the owner only */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snooze_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The plan */
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnoozePlan"];
+            };
+        };
+        responses: {
+            /** @description The plan, with `snoozed_until` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such plan on this vehicle, deleted, or for the owner only */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `until`: `invalid`, `out_of_range` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unsnooze_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+                /** @description The plan */
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such plan on this vehicle, deleted, or for the owner only */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     plates: {
         parameters: {
             query?: never;
@@ -8889,6 +9985,60 @@ export interface operations {
             };
             /** @description `not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_vehicle_reminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleReminders"];
+            };
+        };
+        responses: {
+            /** @description As it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleReminders"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `body`: `invalid` */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

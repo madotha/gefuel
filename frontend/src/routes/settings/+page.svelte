@@ -14,6 +14,7 @@
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import HideSwitch from '#lib/costs/HideSwitch.svelte';
+	import ReminderDefaults from '#lib/plans/ReminderDefaults.svelte';
 	import { backTo } from '#lib/nav.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import ExportSection from '#lib/export/ExportSection.svelte';
@@ -294,6 +295,7 @@
 				/>
 			</ListGroup>
 			<HideSwitch me={data.me} />
+			<ReminderDefaults me={data.me} />
 		</Group>
 	{/if}
 

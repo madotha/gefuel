@@ -106,7 +106,53 @@
           "description": "What the vehicle cost besides fuel, oldest first; since 0.10.0.",
           "type": "array",
           "items": { "$ref": "#/$defs/cost" }
+        },
+        "plans": {
+          "description": "What comes due, oldest first; since 0.12.0.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/plan" }
         }
+      }
+    },
+    "plan": {
+      "description": "Something that comes due. Since 0.12.0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "kind", "category", "title", "due_date", "due_day", "due_km", "repeat_months", "repeat_km",
+        "repeat_from", "lead_days", "lead_km", "amount", "currency", "auto_log", "provider",
+        "contract_number", "term_start", "term_end", "term_day", "notice_months", "renew_months",
+        "owner_only", "last_done_date", "last_done_km", "ended_at", "created_at", "updated_at"
+      ],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "kind": { "description": "task or contract. A later version may add some.", "type": "string", "pattern": "^[a-z_]+$" },
+        "category": { "description": "As for a cost", "type": "string", "pattern": "^[a-z_]+$" },
+        "title": { "type": ["string", "null"], "maxLength": 100 },
+        "due_date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "With due_km: whichever comes first. A contract: its next payment" },
+        "due_day": { "type": ["integer", "null"], "minimum": 1, "maximum": 31, "description": "The day of the month that is meant: the 31st comes back after a February" },
+        "due_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "repeat_months": { "type": ["integer", "null"], "minimum": 1, "maximum": 240 },
+        "repeat_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "repeat_from": { "enum": ["done", "schedule"], "description": "Where the interval starts: when it was done, or at the last due date" },
+        "lead_days": { "type": ["integer", "null"], "minimum": 0, "maximum": 366, "description": "How early to remind; of a contract before its notice deadline. null: the person's default" },
+        "lead_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "amount": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }], "description": "What it is expected to cost, in currency" },
+        "currency": { "oneOf": [{ "$ref": "#/$defs/currency" }, { "type": "null" }] },
+        "auto_log": { "type": "boolean", "description": "The app enters the cost on the due date" },
+        "provider": { "type": ["string", "null"], "maxLength": 100 },
+        "contract_number": { "type": ["string", "null"], "maxLength": 100 },
+        "term_start": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "term_end": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }], "description": "The last day of the term" },
+        "term_day": { "type": ["integer", "null"], "minimum": 1, "maximum": 31, "description": "Like due_day" },
+        "notice_months": { "type": ["integer", "null"], "minimum": 0, "maximum": 60, "description": "The notice deadline is term_end minus these months" },
+        "renew_months": { "type": ["integer", "null"], "minimum": 1, "maximum": 240 },
+        "owner_only": { "type": "boolean", "description": "Only in the backup of the owner when true" },
+        "last_done_date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "last_done_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "ended_at": { "oneOf": [{ "$ref": "#/$defs/instant" }, { "type": "null" }] },
+        "created_at": { "$ref": "#/$defs/instant" },
+        "updated_at": { "$ref": "#/$defs/instant" }
       }
     },
     "cost": {
@@ -143,6 +189,8 @@
         "warranty_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }], "description": "Reading of the odometer up to which the warranty lasts" },
         "tags": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 30 } },
         "note": { "type": ["string", "null"], "maxLength": 1000 },
+        "plan_id": { "type": "string", "format": "uuid", "description": "The plan it completed; left out without one or when that is not in the backup; since 0.12.0" },
+        "automatic": { "type": "boolean", "description": "The app entered it on the due date of a plan; left out when not; since 0.12.0" },
         "created_at": { "$ref": "#/$defs/instant" },
         "updated_at": { "$ref": "#/$defs/instant" }
       }

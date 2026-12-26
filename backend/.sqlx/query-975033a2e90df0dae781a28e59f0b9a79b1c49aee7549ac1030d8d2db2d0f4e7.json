@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO inbox_entries (user_id, kind, vehicle_id, plan_id, cost_id, subject, due_date,\n                                    created_at, updated_at)\n         SELECT u.id, 'cost_logged', $2, $3, $4, 'payment', $5, $6, $6\n         FROM unnest($1::uuid[]) AS u(id)\n         ON CONFLICT (user_id, plan_id, subject, due_date, due_km) WHERE plan_id IS NOT NULL DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "975033a2e90df0dae781a28e59f0b9a79b1c49aee7549ac1030d8d2db2d0f4e7"
+}

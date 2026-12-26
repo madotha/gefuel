@@ -54,8 +54,34 @@ the same ID, version, exchange rate, undo and purge.
   the road (toll, parking, fine), other.
 - **Odometer.** When it is typed it must lie between the readings of the nearest fuel stops of earlier and later days. Stops of the
   same day are not asked, because nobody typed which came first. Fuel stops never look at costs: one that is saved later and contradicts a
-  cost is right, and the cost says that its reading does not fit. No calculation uses the reading of a cost.
+  cost is right, and the cost says that its reading does not fit. No number about fuel uses the reading of a cost; the estimate for plans
+  uses it while it fits.
 - At most 20 000 costs per vehicle, deleted ones included until they are purged.
+
+## Plan (0.12.0)
+
+Something that comes due: a service, an inspection, a tax, seasonal work, a repeating payment, a contract. A cost completes it.
+
+| Field | Required | Note |
+|---|---|---|
+| Kind | Yes | Task or contract; stays as it is |
+| Category, title | Category | As for a cost |
+| Due: date, odometer | A task needs one | With both, whichever comes first. A contract has a date only, that of its next payment, or none |
+| Repeats: months, kilometres | No | Empty: once. From the day it was done (services), or from the last due date (payments, seasonal work, contracts) |
+| Lead: days, kilometres | No | Empty: the person's setting, else 30 days and 1000 km. For a contract: before the notice deadline, else 60 days |
+| Expected amount, currency | No | |
+| The app enters it | No | Writes the cost on the due date and moves the plan on; needs an amount and a date not more than a year ago. Such a cost is marked "automatic" |
+| Contract: provider, number, term, months of notice, renews by months | No | The notice deadline is the end of the term minus the months of notice. Without renewal the contract ends with its term |
+| For the owner only | | On for contracts the owner makes, off for the rest |
+
+- "Done" writes a cost, also one without an amount, so the history is the service log. The plan moves on, or ends when it does not repeat. Deleting the cost moves it back.
+- Parts are not a thing of their own: costs of the categories part and tyres, and others with a warranty.
+- At most 500 plans per vehicle, deleted ones included until they are purged. Dates up to 2199.
+
+## Reminders and inbox (0.12.0)
+
+- Per person: time zone, lead, one switch per vehicle (on for the owner, off for others), "remind me later" per plan.
+- The inbox holds what the app said: a plan has come due, the app has entered a payment, something about sharing. Kept 90 days, at most 200 entries. In no export.
 
 ## Stations of a vehicle
 
@@ -162,9 +188,10 @@ The formula protection covers `title`, `vendor`, `tags` and `note`.
   import which vehicles are the user's own), for a vehicle of someone else `owner.display_name` (what the app shows), the
   plates in order with their notes, and all stops that are not deleted, oldest first, with every stored field including
   the derived ones (amount paid, rate with source and date, amount in the vehicle's currency), so an import can check its
-  own arithmetic. Since 0.10.0 also `costs`, in the same way (an optional field, so `format_version` stays 1).
+  own arithmetic. Since 0.10.0 also `costs`, in the same way (an optional field, so `format_version` stays 1). Since 0.12.0 `plans`, and on a
+  cost `plan_id` and `automatic` when it completed one; a plan for the owner only is in the owner's backup alone.
 - Left out: password hashes, second factors and recovery codes, sessions, tokens, linked sign-in providers, invitations,
-  the email address, IDs of users, members of vehicles, who wrote a stop or a cost, deleted vehicles, stops and costs, settings of the
+  the email address, IDs of users, members of vehicles, who wrote a stop, a cost or a plan, deleted vehicles, stops, costs and plans, reminders and the inbox, settings of the
   account and the instance. Of other users nothing but the owner's display name of a shared vehicle.
 - Described by `backend/schema/gefuel-backup.v1.schema.json` (JSON Schema 2020-12). A change that breaks a reader gets a
   new `format_version` and a new schema file; an optional field may be added without. Kinds and fuel types are plain

@@ -96,7 +96,9 @@
 	};
 	const place = (entry: Entry) =>
 		isCost(entry)
-			? [costTitle(entry), entry.vendor].filter(Boolean).join(' · ')
+			? [costTitle(entry), entry.vendor, entry.automatic && m.cost_automatic()]
+					.filter(Boolean)
+					.join(' · ')
 			: (entry.station_name ?? '');
 	const foreign = (entry: Entry) => entry.currency != null && entry.currency !== currency;
 	const longest = $derived(

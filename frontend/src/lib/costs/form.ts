@@ -36,6 +36,8 @@ export interface CostValues {
 	/** Separated by commas. */
 	tags: string;
 	note: string;
+	/** The ID of the plan that a new cost completes; empty: none. */
+	completes: string;
 }
 export type CostField = keyof CostValues;
 
@@ -54,7 +56,8 @@ export const emptyCost = (currency: string, now: Date): CostValues => ({
 	warranty_until: '',
 	warranty_km: '',
 	tags: '',
-	note: ''
+	note: '',
+	completes: ''
 });
 
 /** A stored cost in the form. */
@@ -75,7 +78,9 @@ export function valuesOfCost(cost: Cost, vehicleCurrency: string): CostValues {
 		warranty_until: cost.warranty_until ?? '',
 		warranty_km: number(cost.warranty_km),
 		tags: cost.tags.join(', '),
-		note: cost.note ?? ''
+		note: cost.note ?? '',
+		// Which plan it completed stays as it is.
+		completes: ''
 	};
 }
 
@@ -135,7 +140,7 @@ export const detailFields: readonly string[] = [
 	'note'
 ];
 
-export type CostBody = Required<Omit<CreateCost, 'id'>>;
+export type CostBody = Required<Omit<CreateCost, 'id' | 'completes'>>;
 
 export interface CostContext {
 	vehicleCurrency: string;
@@ -149,6 +154,36 @@ export type CheckedCost =
 
 const TOTAL_LIMIT = dec('1000000000');
 const ODOMETER_LIMIT = dec('10000000');
+
+/** A typed number that is checked: what is sent, or a code like the server's. Both null: nothing is typed. */
+export interface CheckedNumber {
+	value: Decimal | null;
+	error: string | null;
+}
+
+export function checkAmount(typed: string, currency: string): CheckedNumber {
+	if (typed.trim() === '') return { value: null, error: null };
+	const value = amount(typed);
+	let error: string | null = null;
+	if (value === null) error = 'invalid_number';
+	// "1.200" can be meant as 1200: with zeros at the end, too, it is asked about and never saved as 1.20.
+	else if (Math.max(decimalPlaces(value), value.scale === 3 ? 3 : 0) > currencyDecimals(currency))
+		error = 'too_many_decimals';
+	else if (compare(value, TOTAL_LIMIT) >= 0) error = 'too_large';
+	return { value, error };
+}
+
+export function checkKm(typed: string): CheckedNumber {
+	if (typed.trim() === '') return { value: null, error: null };
+	const text = decimalText(typed);
+	const value = text === null ? null : parseDecimal(text);
+	let error: string | null = null;
+	if (value === null) error = 'invalid_number';
+	else if (compare(value, ODOMETER_LIMIT) >= 0) error = 'out_of_range';
+	else if (decimalPlaces(value) > 1) error = 'too_many_decimals';
+	return { value, error };
+}
+
 const DAY_MS = 86_400_000;
 
 /** The date with a time: the one it had, else the time of entry, which the form does not ask for. */
@@ -165,15 +200,8 @@ export function checkCost(values: CostValues, context: CostContext): CheckedCost
 	if (currency === '') errors.currency = 'required';
 	if (values.category === '') errors.category = 'required';
 
-	let paid: Decimal | null = null;
-	if (values.amount.trim() !== '') {
-		paid = amount(values.amount);
-		if (paid === null) errors.amount = 'invalid_number';
-		// "1.200" can be meant as 1200: with zeros at the end, too, it is asked about and never saved as 1.20.
-		else if (Math.max(decimalPlaces(paid), paid.scale === 3 ? 3 : 0) > currencyDecimals(currency))
-			errors.amount = 'too_many_decimals';
-		else if (compare(paid, TOTAL_LIMIT) >= 0) errors.amount = 'too_large';
-	}
+	const { value: paid, error: wrongAmount } = checkAmount(values.amount, currency);
+	if (wrongAmount) errors.amount = wrongAmount;
 
 	let rate: Decimal | null = null;
 	// Without an amount the form does not show the rate, so nothing is said about it.
@@ -185,13 +213,9 @@ export function checkCost(values: CostValues, context: CostContext): CheckedCost
 	}
 
 	const kilometres = (field: 'odometer_km' | 'warranty_km'): Decimal | null => {
-		if (values[field].trim() === '') return null;
-		const typed = decimalText(values[field]);
-		const km = typed === null ? null : parseDecimal(typed);
-		if (km === null) errors[field] = 'invalid_number';
-		else if (compare(km, ODOMETER_LIMIT) >= 0) errors[field] = 'out_of_range';
-		else if (decimalPlaces(km) > 1) errors[field] = 'too_many_decimals';
-		return km;
+		const { value, error } = checkKm(values[field]);
+		if (error) errors[field] = error;
+		return value;
 	};
 	const [odometer, warrantyKm] = [kilometres('odometer_km'), kilometres('warranty_km')];
 	// The distance typed in place of the reading at which it ends.
@@ -253,11 +277,12 @@ const editFields = {
 } as const satisfies Record<string, readonly CostField[]>;
 export type CostEditField = keyof typeof editFields;
 
+/** Without zeros at the end. */
 const plain = (number: string): string =>
 	number.includes('.') ? number.replace(/\.?0+$/, '') : number;
 /** A typed amount as the server would store it, so "50" and "50,0" are the same. */
-const money = (typed: string) => plain(amountText(typed) ?? typed.trim());
-const km = (typed: string) => plain(decimalText(typed) ?? typed.trim());
+export const money = (typed: string) => plain(amountText(typed) ?? typed.trim());
+export const km = (typed: string) => plain(decimalText(typed) ?? typed.trim());
 
 function canonical(field: CostEditField, form: CostValues): string {
 	switch (field) {

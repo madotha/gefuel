@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM reminders_sent\n         WHERE plan_id = $1 AND user_id = $2 AND NOT (subject = 'notice' AND due_date < $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fde3b306aee27726809711d07a6e645590077a3974e958e6387ba8fb2aacdea9"
+}

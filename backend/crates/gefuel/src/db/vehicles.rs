@@ -51,6 +51,8 @@ pub struct Vehicle {
     pub owner_display_name: String,
     /// It has costs besides fuel that are not deleted, also while the instance or the user has them off.
     pub has_costs: bool,
+    /// The user gets the reminders of the vehicle.
+    pub reminders: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -86,8 +88,8 @@ pub async fn list_visible(
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name,
                   EXISTS (SELECT 1 FROM costs k WHERE k.vehicle_id = c.id AND k.deleted_at IS NULL) AS "has_costs!",
-                  c.created_at, c.updated_at
-           FROM vehicle_access a
+                  a.enabled AS "reminders!", c.created_at, c.updated_at
+           FROM vehicle_reminders a
            JOIN vehicles c ON c.id = a.vehicle_id
            JOIN users o ON o.id = c.owner_id
            WHERE a.user_id = $1
@@ -111,8 +113,8 @@ pub async fn get<R: Requirement>(
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name,
                   EXISTS (SELECT 1 FROM costs k WHERE k.vehicle_id = c.id AND k.deleted_at IS NULL) AS "has_costs!",
-                  c.created_at, c.updated_at
-           FROM vehicle_access a
+                  a.enabled AS "reminders!", c.created_at, c.updated_at
+           FROM vehicle_reminders a
            JOIN vehicles c ON c.id = a.vehicle_id
            JOIN users o ON o.id = c.owner_id
            WHERE a.vehicle_id = $1 AND a.user_id = $2"#,
@@ -181,7 +183,7 @@ pub async fn create(
            SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS "vehicle_kind!",
                   c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS "role!",
-                  o.display_name AS owner_display_name, false AS "has_costs!", c.created_at, c.updated_at
+                  o.display_name AS owner_display_name, false AS "has_costs!", true AS "reminders!", c.created_at, c.updated_at
            FROM c JOIN users o ON o.id = c.owner_id"#,
         owner_id,
         fields.name,
@@ -280,6 +282,19 @@ pub async fn soft_delete(
     .execute(executor)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Whose vehicle it is.
+pub async fn owner<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<R>,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT owner_id FROM vehicles WHERE id = $1 AND deleted_at IS NULL",
+        access.vehicle_id(),
+    )
+    .fetch_optional(executor)
+    .await
 }
 
 /// Ends the open invitations to a vehicle for good (when it is deleted or changes

@@ -5,6 +5,7 @@ import { formatDate, formatNumber } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { neighboursText } from '#lib/stops/answers.ts';
 import { toast } from '#lib/toast.svelte.ts';
+import { inbox } from '#lib/inbox/inbox.svelte.ts';
 import { isCost, type Entry } from './entry.ts';
 import { stopHistory } from './history.svelte.ts';
 
@@ -28,6 +29,12 @@ export async function removeEntry(
 		? api.deleteCost(vehicle, entry.id)
 		: api.deleteFuelStop(vehicle, entry.id, onGap));
 	offerUndo(vehicle, entry);
+	planMoved(entry);
+}
+
+/** The plan that a cost completed is open again, or done again: what the inbox says of it changes. */
+function planMoved(entry: Entry): void {
+	if (isCost(entry) && entry.plan) inbox.changed();
 }
 
 export function offerUndo(vehicle: string, entry: Entry): void {
@@ -45,6 +52,7 @@ async function undo(vehicle: string, entry: Entry): Promise<void> {
 	try {
 		await (cost ? api.restoreCost(vehicle, entry.id) : api.restoreFuelStop(vehicle, entry.id));
 		toast.show({ text: cost ? m.cost_restored() : m.detail_restored() });
+		planMoved(entry);
 	} catch (caught) {
 		const failure = failureOf(caught);
 		const code = failure.kind === 'problem' ? failure.code : '';

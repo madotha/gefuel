@@ -135,6 +135,21 @@ case "$mode" in
         has "fuel and costs add up" '"fuel_total":"161.50","other_total":"120.00","total":"281.50"'
       fi
     fi
+    # A plan and an entry of the inbox (0.12.0), stored by the first release that knows them. The previous one works on beside them.
+    if [ -s "$state/vehicle.id" ] && [ ! -e "$state/plan" ] && [ "$(call user GET /inbox)" = 200 ]; then
+      : > "$state/plan"
+      expect "a plan is stored" 201 user POST "/vehicles/$(get vehicle.id)/plans" \
+        '{"id":"0195f000-0000-7000-8000-000000000003","kind":"contract","category":"insurance","title":"Upgrade Contract","due_date":"2199-01-31","repeat_months":6,"term_end":"2199-12-31","notice_months":3}' || true
+      expect "sharing from the list is switched on" 200 admin-new PUT /admin/instance \
+        '{"instance_name":"Upgrade check","default_language":"de","default_currency":"CHF","share_from_list":true}' || true
+      expect "the admin's own account" 200 admin-new GET /me || true
+      admin_id="$(sed -n 's/^{"id":"\([^"]*\)".*/\1/p' "$state/body")"
+      expect "the vehicle is shared with the admin" 201 user-new POST "/vehicles/$(get vehicle.id)/members" \
+        "{\"user_id\":\"$admin_id\",\"role\":\"member\"}" || true
+      if expect "the admin's inbox can be read" 200 admin-new GET /inbox; then
+        has "it says who shared what" '"kind":"access_granted"'
+      fi
+    fi
     # The new release gives the vehicle a kind the previous one does not know; then that one edits it.
     if [ -s "$state/vehicle.id" ] && expect "the vehicle is there" 200 user GET "/vehicles/$(get vehicle.id)"; then
       has "its type is one 0.2.0 knows" '"vehicle_type":"car"'
@@ -149,6 +164,13 @@ case "$mode" in
     if expect "the history can be read again" 200 user GET "/vehicles/$(get vehicle.id)/history"; then
       has "the cost survived the way back" '"id":"0195f000-0000-7000-8000-000000000002"'
       has "with its amount" '"other_total":"120.00"'
+    fi
+    if expect "the plan can be read again" 200 user GET "/vehicles/$(get vehicle.id)/plans/0195f000-0000-7000-8000-000000000003"; then
+      has "the plan survived the way back" '"title":"Upgrade Contract"'
+      has "with its deadline" '"notice_deadline":"2199-09-30"'
+    fi
+    if expect "the inbox can be read again" 200 admin GET /inbox; then
+      has "its entry survived the way back" '"kind":"access_granted"'
     fi
     ;;
   *) echo "unknown mode: $mode" >&2; exit 2 ;;

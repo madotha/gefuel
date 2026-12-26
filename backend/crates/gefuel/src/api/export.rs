@@ -446,7 +446,8 @@ async fn csv(
 
 /// The backup of everything the signed-in user has in Gefuel, as JSON: the
 /// vehicles they own and those shared with them (with their role), plates and all
-/// stops and costs that are not deleted. No password, second factor, session, token, sign-in
+/// stops, costs and plans that are not deleted (a plan for the owner only is in the owner's backup alone).
+/// No password, second factor, session, token, sign-in
 /// provider or invitation; of other people only the owner's display name on a
 /// shared vehicle. Described by `backup.schema.json` (`format_version` 1).
 #[utoipa::path(
@@ -521,6 +522,14 @@ pub async fn backup(
                     first = false;
                 }
                 drop(costs);
+                out.push(export::backup_plans_start(!first)).await?;
+                let mut plans = db::plans::export(&mut tx, user_id, vehicle.id);
+                let mut first = true;
+                while let Some(plan) = plans.next().await {
+                    out.push(&export::backup_plan(first, &plan?)?).await?;
+                    first = false;
+                }
+                drop(plans);
                 out.push(export::backup_vehicle_end(!first)).await?;
             }
             out.push(export::backup_end(!vehicles.is_empty())).await?;

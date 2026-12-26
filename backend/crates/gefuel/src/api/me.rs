@@ -6,8 +6,10 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -16,7 +18,9 @@ use crate::{
     access::CurrentUser,
     api::{
         extract::{ApiJson, ApiPath},
+        fuel_stops::parse_odometer,
         invitations::check_display_name,
+        vehicles::decimal_text,
     },
     auth::{
         SessionState,
@@ -75,6 +79,14 @@ pub struct MeResponse {
     /// The user logs fuel only: the app does not offer costs to them. The API answers the same
     /// either way.
     pub costs_hidden: bool,
+    /// IANA name (`Europe/Vienna`): the user's day, and the hours of reminders (09:00 to 20:00). `None`:
+    /// not told yet, UTC counts; the app sends the browser's.
+    pub time_zone: Option<String>,
+    /// How many days before to remind of a plan without its own lead. `None`: 30. For a short interval it
+    /// is at most 7 days per month of it.
+    pub lead_days: Option<i32>,
+    /// How many kilometres before; decimal string. `None`: 1000. At most a fifth of the interval.
+    pub lead_km: Option<String>,
     /// The vehicle the app opens with: any vehicle the user can see (owned or
     /// shared). `None`: no vehicle, or several and none chosen. Kept by the
     /// server: when the default vehicle is deleted, left or no longer shared with
@@ -131,6 +143,9 @@ impl MeResponse {
             costs_enabled: profile.costs_enabled,
             station_finder: profile.station_finder,
             costs_hidden: profile.costs_hidden,
+            time_zone: profile.time_zone,
+            lead_days: profile.lead_days,
+            lead_km: profile.lead_km.map(decimal_text),
             default_vehicle_id: profile.default_vehicle_id,
             default_currency: profile.default_currency,
             instance_currency: profile.instance_currency,
@@ -211,6 +226,17 @@ pub struct UpdateProfile {
     /// `true`: the app does not offer costs to this user; `false`: it does.
     #[serde(default)]
     pub costs_hidden: Option<bool>,
+    /// IANA name, as the browser tells it.
+    #[serde(default)]
+    pub time_zone: Option<String>,
+    /// 0 to 366. `null`: the app's default.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    pub lead_days: Option<Option<i64>>,
+    /// Kilometres, 0 or more, up to 1 decimal. `null`: the app's default.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub lead_km: Option<Option<String>>,
 }
 
 /// The release in `news_seen`: not newer than this server, or a list the user has never
@@ -223,13 +249,70 @@ fn check_news_seen(typed: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// The longest lead, in days.
+const LEAD_DAYS_MAX: i64 = 366;
+
+/// The checked fields about reminders; `None`: left out.
+#[allow(clippy::option_option)] // left out, or emptied
+struct Reminding {
+    time_zone: Option<String>,
+    lead_days: Option<Option<i32>>,
+    lead_km: Option<Option<Decimal>>,
+}
+
+impl Reminding {
+    async fn check(
+        state: &AppState,
+        body: &UpdateProfile,
+        errors: &mut Vec<FieldError>,
+    ) -> Result<Self, ApiError> {
+        if let Some(name) = &body.time_zone
+            && !db::users::is_time_zone(&state.pool, name).await?
+        {
+            errors.push(FieldError::new("time_zone", "unknown"));
+        }
+        let lead_days = body.lead_days.map(|typed| {
+            let days = typed.filter(|days| (0..=LEAD_DAYS_MAX).contains(days));
+            if days != typed {
+                errors.push(FieldError::new("lead_days", "out_of_range"));
+            }
+            days.and_then(|days| i32::try_from(days).ok())
+        });
+        let lead_km = body.lead_km.as_ref().map(|typed| {
+            let km = typed.as_deref().map(parse_odometer).transpose();
+            km.unwrap_or_else(|code| {
+                errors.push(FieldError::new("lead_km", code));
+                None
+            })
+        });
+        Ok(Self {
+            time_zone: body.time_zone.clone(),
+            lead_days,
+            lead_km,
+        })
+    }
+
+    async fn store(self, conn: &mut PgConnection, user_id: Uuid) -> Result<(), sqlx::Error> {
+        if let Some(name) = &self.time_zone {
+            db::users::set_time_zone(&mut *conn, user_id, name).await?;
+        }
+        if let Some(days) = self.lead_days {
+            db::users::set_lead_days(&mut *conn, user_id, days).await?;
+        }
+        if let Some(km) = self.lead_km {
+            db::users::set_lead_km(&mut *conn, user_id, km).await?;
+        }
+        Ok(())
+    }
+}
+
 /// The values `color_mode` takes (also the database's `CHECK`).
 const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
 
 /// Changes the signed-in user's display name (the username stays), default
 /// vehicle, default currency, theme, the list of changes they have seen, the closed hint to
-/// install the app, where the fields of the forms stand and whether costs are offered; fields left out
-/// stay. Needs no step-up:
+/// install the app, where the fields of the forms stand, whether costs are offered, the time zone and how early
+/// to remind; fields left out stay. Needs no step-up:
 /// it only changes how the name is shown and how the app looks and what it opens
 /// with. Not audited: it is a display preference.
 #[utoipa::path(
@@ -242,7 +325,7 @@ const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
         (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -279,6 +362,7 @@ pub async fn update(
     if body.install_hint_closed == Some(false) {
         errors.push(FieldError::new("install_hint_closed", "invalid"));
     }
+    let reminding = Reminding::check(&state, &body, &mut errors).await?;
     if !errors.is_empty() {
         return Err(ApiError::Validation(errors));
     }
@@ -321,6 +405,7 @@ pub async fn update(
     if let Some(hidden) = body.costs_hidden {
         db::users::set_costs_hidden(&mut *tx, user.id(), hidden).await?;
     }
+    reminding.store(&mut tx, user.id()).await?;
     if let Some(change) = body.form_fields {
         let stored = db::users::lock_form_fields(&mut *tx, user.id())
             .await?

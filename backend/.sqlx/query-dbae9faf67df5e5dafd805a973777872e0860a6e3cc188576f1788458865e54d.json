@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO inbox_entries (user_id, kind, vehicle_id, vehicle_name, created_at, updated_at)\n             SELECT u.id, 'access_removed', v.id, v.name, now(), now()\n             FROM vehicles v CROSS JOIN unnest($2::uuid[]) AS u(id) WHERE v.id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dbae9faf67df5e5dafd805a973777872e0860a6e3cc188576f1788458865e54d"
+}

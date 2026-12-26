@@ -5,6 +5,8 @@ German version will follow.
 
 - [Log a fuel stop](#log-a-fuel-stop)
 - [Log other costs](#log-other-costs)
+- [Dates and contracts](#dates-and-contracts)
+- [Notifications](#notifications)
 - [How the consumption is calculated](#how-the-consumption-is-calculated)
 - [Coupons and other currencies](#coupons-and-other-currencies)
 - [Fuel stations and "Nearby"](#fuel-stations-and-nearby)
@@ -61,6 +63,29 @@ another currency, the period you paid for, tags and a note, and for a part or ty
 
 The history then shows both, and above it you choose "All", "Fuel" or "Costs". You only log fuel? Switch off "Log other costs" in the settings (on the
 computer under "Fields for a fuel stop"). What you logged already stays.
+
+## Dates and contracts
+
+Service, inspection, road tax, insurance: Gefuel tells you in good time. They stand on the page **"Costs"** under "Dates" and "Contracts". Tap "Date" or "Contract" there to add one.
+
+- **A date** is due on a day, at an odometer reading, or at whichever comes first. "Repeat every" makes it come back. For a reading Gefuel estimates the day from your entries and then says "about".
+- **A contract** knows until when it runs and the notice period, and works out the last day to give notice. At first only the owner of the vehicle sees it; "Only visible to me" under
+  "More details" changes that. The costs of a contract are seen by everybody who sees the vehicle.
+- **Enter the payment by itself:** with a day and an amount Gefuel enters the cost on every payment day. Such costs are marked "automatic".
+- **Done:** tap the date, then "Done, log the cost" or "Done without a cost". The next date follows. "Undo", or deleting that cost later, opens the date again. You can also log a cost first: if a date of
+  its kind is open, the form asks whether it completes it.
+- **Remind me later** is only for you. The date stays, and the others are still reminded.
+
+What is due soon also stands on the overview. Parts, tyres and everything with a warranty are listed under "Parts and equipment".
+
+## Notifications
+
+The bell at the top of the overview (on the computer beside the name Gefuel) shows what is due, which payments Gefuel entered, and changes about shared vehicles. The number counts what you have not seen; once you
+looked, it is gone. Notifications stay for 90 days.
+
+- Reminders come between 9:00 and 20:00, in the time zone of your device. How early, you set under "Reminders" in the settings (on the computer under "Vehicles").
+- Every vehicle has a switch for your reminders on its page. It is on for your own vehicles and off for those shared with you.
+- Gefuel sends nothing to your phone yet: look at the bell.
 
 ## When a fuel stop was forgotten
 
@@ -221,7 +246,7 @@ On the vehicle's page under "Shared with". The other person needs an account on 
 | Member | Log, change and delete all fuel stops of the vehicle |
 | View only | See everything, change nothing |
 
-Tap a person to change the role, remove them or hand the vehicle over to them. Members can leave a vehicle themselves.
+Tap a person to change the role, remove them or hand the vehicle over to them. After that the new owner also sees the contracts that only you saw, and you do not any more. Members can leave a vehicle themselves.
 
 ## Import
 

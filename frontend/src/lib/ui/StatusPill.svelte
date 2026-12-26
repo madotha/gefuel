@@ -6,9 +6,9 @@
 		/**
 		 * `value`: a result such as the consumption, or a role; `partial`: no result yet (partial
 		 * fill), or a role that may only read; `pending`: waits for something (not synced yet);
-		 * `attention`: someone has to do something; `strong`: stands out from the others (the owner).
+		 * `attention`: someone has to do something; `soon`: before long; `strong`: stands out from the others (the owner).
 		 */
-		kind: 'value' | 'partial' | 'pending' | 'attention' | 'strong';
+		kind: 'value' | 'partial' | 'pending' | 'attention' | 'soon' | 'strong';
 		children: Snippet;
 	}
 
@@ -51,6 +51,7 @@
 		border-color: var(--danger);
 		color: var(--danger);
 	}
+	.soon,
 	.pending {
 		background: var(--warning-bg);
 		color: var(--warning-text);

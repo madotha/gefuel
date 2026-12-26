@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT local_time_in(now(), time_zone)::date AS \"today!\", lead_days, lead_km\n           FROM users WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "today!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "lead_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lead_days"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "lead_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "lead_km"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "2b03199e70487883e8a49f67c215c26486c4e258cb907bea9ccbd03d3f129b78"
+}

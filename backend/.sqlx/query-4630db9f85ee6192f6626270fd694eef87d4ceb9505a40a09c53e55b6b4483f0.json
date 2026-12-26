@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE plans SET term_end = COALESCE($2, term_end),\n             ended_at = CASE WHEN $2::date IS NULL THEN now() ELSE ended_at END, version = version + 1\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4630db9f85ee6192f6626270fd694eef87d4ceb9505a40a09c53e55b6b4483f0"
+}

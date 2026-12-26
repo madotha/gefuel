@@ -38,6 +38,7 @@ const stored: Cost = {
 	odometer_fits: true,
 	tags: ['a, b'],
 	note: null,
+	automatic: false,
 	version: 3,
 	created_at: '2026-12-01T09:30:15+02:00',
 	updated_at: '2026-12-01T09:30:15+02:00'

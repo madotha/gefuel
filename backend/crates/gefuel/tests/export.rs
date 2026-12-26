@@ -336,6 +336,29 @@ async fn insert_golden_costs(pool: &PgPool) {
     .unwrap();
 }
 
+/// The plans of the golden vehicle: a contract for the owner only that the first cost completed, and one that
+/// is deleted.
+async fn insert_golden_plans(pool: &PgPool) {
+    for sql in [
+        "INSERT INTO plans (id, vehicle_id, kind, category, title, due_date, due_day, repeat_months,
+             repeat_from, lead_days, amount, currency, provider, contract_number, term_start, term_end,
+             term_day, notice_months, renew_months, owner_only, last_done_date, deleted_at, created_at,
+             updated_at)
+         SELECT p.id::uuid, v.id, 'contract', 'insurance', p.title, '2027-02-28', 31, 6, 'schedule', 45,
+                390.5, 'EUR', 'Example \"AG\"', 'V-1', '2025-01-01', '2027-12-31', 31, 3, 12, true,
+                '2026-01-10', p.deleted_at::timestamptz, '2026-01-01T09:00:00Z', '2026-01-10T09:00:00Z'
+         FROM vehicles v, (VALUES
+             ('018f0000-0000-7000-8000-0000000000d1', 'Liability', NULL),
+             ('018f0000-0000-7000-8000-0000000000d2', 'deleted, so not in any export',
+              '2026-04-01Z')) p(id, title, deleted_at)
+         WHERE v.id = '018f0000-0000-7000-8000-0000000000a1'",
+        "INSERT INTO plan_completions (cost_id, plan_id, automatic, ended)
+         VALUES ('018f0000-0000-7000-8000-0000000000c1', '018f0000-0000-7000-8000-0000000000d1', true, false)",
+    ] {
+        sqlx::query(sql).execute(pool).await.unwrap();
+    }
+}
+
 struct World {
     pool: PgPool,
     app: Router,
@@ -384,6 +407,7 @@ impl World {
             stop.insert(&self.pool, V1.parse().unwrap()).await;
         }
         insert_golden_costs(&self.pool).await;
+        insert_golden_plans(&self.pool).await;
     }
 
     async fn token(&self, name: &str) -> String {

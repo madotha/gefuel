@@ -1,0 +1,192 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.cost_id, o.plan_id, o.automatic, o.applied, o.due_date, o.due_day, o.due_km,\n                  o.last_done_date, o.last_done_km, o.next_date, o.next_km, o.ended,\n                  c.deleted_at IS NOT NULL AS \"cost_deleted!\", c.local_date AS cost_date,\n                  c.odometer_km AS cost_km\n           FROM plan_completions this\n           JOIN plan_completions o ON o.plan_id = this.plan_id\n           JOIN costs c ON c.id = o.cost_id\n           WHERE this.cost_id = $2 AND c.vehicle_id = $1\n           ORDER BY o.created_at DESC, o.cost_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cost_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "cost_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "plan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "automatic",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "automatic"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "applied",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "applied"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "due_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "due_date"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "due_day",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "due_day"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "due_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "due_km"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "last_done_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "last_done_date"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "last_done_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "last_done_km"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "next_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "next_date"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "next_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "next_km"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "ended",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "plan_completions",
+            "name": "ended"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "cost_deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "cost_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "local_date"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "cost_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "costs",
+            "name": "odometer_km"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "894b66e635afdf76a9a3dee924b304f0b735ed6fc65b7f407d55ad6b189a8b31"
+}

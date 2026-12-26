@@ -32,12 +32,14 @@ mod fuel_stops;
 mod health;
 mod history;
 pub mod imports;
+mod inbox;
 mod instance;
 mod invitations;
 mod map;
 mod map_stations;
 pub mod me;
 mod oidc;
+mod plans;
 mod sharing;
 mod stations;
 mod summary;
@@ -65,6 +67,8 @@ mod vehicles;
         (name = "vehicles", description = "The user's vehicles (owned or shared) and their plates; access per vehicle role"),
         (name = "fuel-stops", description = "The fuel stops of a vehicle, with the consumption each full stop closes"),
         (name = "costs", description = "What a vehicle cost besides fuel, the history of fuel stops and costs together, and all costs per year"),
+        (name = "plans", description = "What comes due on a vehicle: services, inspections, repeating payments, contracts; completed by a cost"),
+        (name = "inbox", description = "What the app said to the signed-in user: plans that come due, payments it entered, changes of sharing"),
         (name = "imports", description = "Many fuel stops at once from a spreadsheet the browser has read: check, store all or nothing, undo"),
         (name = "map", description = "The map's picture, and the fuel stations and places of OpenStreetMap ((c) OpenStreetMap contributors, ODbL)"),
         (name = "export", description = "Downloads: the CSV files of one vehicle and the JSON backup of the signed-in user (no-store, as attachments)"),
@@ -145,6 +149,14 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(costs::restore))
         .routes(routes!(costs::batch))
         .routes(routes!(costs::years))
+        .routes(routes!(plans::list, plans::create))
+        .routes(routes!(plans::show, plans::update, plans::remove))
+        .routes(routes!(plans::restore))
+        .routes(routes!(plans::snooze, plans::unsnooze))
+        .routes(routes!(plans::set_reminders))
+        .routes(routes!(inbox::list))
+        .routes(routes!(inbox::count))
+        .routes(routes!(inbox::seen))
         .routes(routes!(history::list))
         .routes(routes!(history::months))
         // The body names the vehicles: the handlers ask for the role for each of them.

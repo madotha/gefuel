@@ -7,13 +7,19 @@
 		api,
 		failureOf,
 		redirectFor,
+		type Cost,
 		type CostYears,
 		type Me,
 		type Vehicle
 	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { localDate } from '#lib/dashboard/view.ts';
+	import { costsOf, entriesOf } from '#lib/history/entry.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { mayAdd } from '#lib/plans/offered.ts';
+	import { newPlan } from '#lib/plans/open.svelte.ts';
+	import Planned from '#lib/plans/Planned.svelte';
+	import { planList } from '#lib/plans/plans.svelte.ts';
 	import Years from '#lib/stats/Years.svelte';
 	import { Button, desktop, EmptyState, Icon, MonthBars, Notice } from '#lib/ui/index.ts';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
@@ -62,9 +68,22 @@
 		}
 	}
 
+	let parts = $state.raw<{ newest: Cost[]; count: number } | null>(null);
+	/** Without an answer the row is left out: the numbers above say what is wrong. */
+	async function loadParts(on: Vehicle) {
+		const found = on.has_costs ? await api.parts(on.id, null, 2).catch(() => null) : null;
+		if (on.id === vehicle.id)
+			parts = found && {
+				newest: costsOf(entriesOf(found)),
+				count: found.matching.cost_count
+			};
+	}
+
 	// `vehicle` is a new object after every refresh of the page's data, so this also runs then.
 	$effect(() => {
 		void load(vehicle.id);
+		void planList.load(vehicle.id);
+		void loadParts(vehicle);
 		return () => {
 			// A late answer of the previous request is ignored.
 			request += 1;
@@ -79,8 +98,18 @@
 		untrack(() => onyears(years, shown));
 	});
 
+	const plans = $derived(planList.of(vehicle.id));
+	/** Whoever only logs fuel sees the page as it was, with one line at its end. */
+	const planned = $derived(
+		split ||
+			(plans?.length ?? 0) > 0 ||
+			(plans === null && planList.failure(vehicle.id) !== null && vehicle.has_costs)
+	);
+
 	let hidden = $state(untrack(() => isHidden(me.id)));
-	const mention = $derived(!split && !hidden && costsOffered(me) && canLog(vehicle));
+	const mention = $derived(
+		!planned && plans !== null && !hidden && costsOffered(me) && canLog(vehicle)
+	);
 	function hideMention() {
 		hide(me.id);
 		hidden = true;
@@ -93,7 +122,9 @@
 
 <svelte:document
 	onvisibilitychange={() => {
-		if (document.visibilityState === 'visible') void load(vehicle.id);
+		if (document.visibilityState !== 'visible') return;
+		void load(vehicle.id);
+		void planList.load(vehicle.id);
 	}}
 />
 
@@ -108,47 +139,74 @@
 
 {#if answer === null}
 	{#if !problem}<p class="quiet" role="status">{m.costs_loading()}</p>{/if}
-{:else if year === null}
-	<EmptyState
-		title={m.home_first_stop_title()}
-		text={canLog(vehicle)
-			? m.stats_empty_text({ vehicle: vehicle.name })
-			: m.home_first_stop_read_only({ vehicle: vehicle.name })}
-		action={canLog(vehicle) ? add : undefined}
-	/>
 {:else}
-	<div class="stack">
-		<div class="money">
-			<YearCard
-				{year}
-				currency={answer.currency}
-				running={String(year.year) === today.slice(0, 4)}
-				{split}
-				average={perMonth(answer, year, today)}
-			/>
-			<section class="card months">
-				<MonthBars
-					label={m.costs_per_month()}
-					bars={monthBars(year, answer.currency, today, split, desktop.current)}
+	<div class="sides">
+		<div class={['stack', 'parts', { two: planned && year !== null }]}>
+			{#if year === null}
+				<EmptyState
+					title={m.home_first_stop_title()}
+					text={canLog(vehicle)
+						? m.stats_empty_text({ vehicle: vehicle.name })
+						: m.home_first_stop_read_only({ vehicle: vehicle.name })}
+					action={canLog(vehicle) ? add : undefined}
 				/>
-				{#if split}
-					<p class="legend" aria-hidden="true">
-						<span><i class="fuel"></i>{m.cost_group_fuel()}</span>
-						<span><i></i>{m.nav_costs()}</span>
-					</p>
-				{/if}
-			</section>
-		</div>
-		<Years years={answer.years} currency={answer.currency} {split} />
-		{#if mention}
-			<div class="card mention">
-				<div>
-					<p class="question">{m.costs_mention()}</p>
-					<p class="how">{m.costs_mention_text()}</p>
+			{:else}
+				<div class="money">
+					<YearCard
+						{year}
+						currency={answer.currency}
+						running={String(year.year) === today.slice(0, 4)}
+						{split}
+						average={perMonth(answer, year, today)}
+					/>
+					<section class="card months">
+						<MonthBars
+							label={m.costs_per_month()}
+							bars={monthBars(year, answer.currency, today, split, desktop.current)}
+						/>
+						{#if split}
+							<p class="legend" aria-hidden="true">
+								<span><i class="fuel"></i>{m.cost_group_fuel()}</span>
+								<span><i></i>{m.nav_costs()}</span>
+							</p>
+						{/if}
+					</section>
 				</div>
-				<Button variant="tinted" onclick={hideMention}>{m.costs_mention_hide()}</Button>
-			</div>
-		{/if}
+			{/if}
+			{#if planned}<div class="stack planned"><Planned {me} {vehicle} {parts} /></div>{/if}
+			{#if year !== null}
+				<div class="years"><Years years={answer.years} currency={answer.currency} {split} /></div>
+			{/if}
+			{#if mention}
+				<div class="card mention">
+					<div>
+						<p class="question">{m.costs_mention()}</p>
+						<p class="how">{m.costs_mention_text()}</p>
+					</div>
+					<div class="ways">
+						{#if mayAdd(me, vehicle)}
+							<Button
+								variant="tinted"
+								aria-haspopup="dialog"
+								onclick={(event) => newPlan(vehicle.id, 'task', event.currentTarget)}
+							>
+								<Icon name="plus" size={18} weight={2.6} />
+								{m.plan_word()}
+							</Button>
+							<Button
+								variant="tinted"
+								aria-haspopup="dialog"
+								onclick={(event) => newPlan(vehicle.id, 'contract', event.currentTarget)}
+							>
+								<Icon name="plus" size={18} weight={2.6} />
+								{m.contract_word()}
+							</Button>
+						{/if}
+						<Button variant="plain" onclick={hideMention}>{m.costs_mention_hide()}</Button>
+					</div>
+				</div>
+			{/if}
+		</div>
 	</div>
 {/if}
 
@@ -160,6 +218,36 @@
 {/snippet}
 
 <style>
+	.sides {
+		container-type: inline-size;
+	}
+	.parts > * {
+		min-width: 0;
+	}
+	.ways {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	/* Money at the left, what comes due at the right, as long as an open sheet leaves room for both. */
+	@container (min-width: 54rem) {
+		.two {
+			display: grid;
+			grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+			grid-template-rows: auto 1fr;
+			align-items: start;
+			gap: 1rem;
+		}
+		.two > .planned {
+			grid-row: 1 / span 2;
+			grid-column: 2;
+		}
+		.two > .years {
+			grid-row: 2;
+			grid-column: 1;
+		}
+	}
 	.money {
 		display: grid;
 		gap: var(--space-3);

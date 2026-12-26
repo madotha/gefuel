@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM reminders_sent r USING plans p\n         WHERE p.id = r.plan_id AND p.vehicle_id = $1 AND ($2::uuid IS NULL OR p.id = $2)\n           AND NOT EXISTS (SELECT 1 FROM plan_access a WHERE a.plan_id = p.id AND a.user_id = r.user_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "591f31525e44f677f4b8f06c3ca9131c88d44295c932391df42e948b90e3a42f"
+}

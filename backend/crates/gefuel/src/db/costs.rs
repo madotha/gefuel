@@ -18,7 +18,10 @@ use crate::{
     db::fuel_stops::Existing,
 };
 
-/// A stored cost. Decimals have the scale of their column.
+/// Most costs of one vehicle, deleted ones that can still come back included.
+pub const COSTS_MAX: i64 = 20_000;
+
+/// A stored cost, as one user may see it. Decimals have the scale of their column.
 #[derive(Debug, Clone)]
 pub struct Cost {
     pub id: Uuid,
@@ -45,6 +48,12 @@ pub struct Cost {
     pub warranty_km: Option<Decimal>,
     pub tags: Vec<String>,
     pub note: Option<String>,
+    /// The app wrote it for a plan. Not said of a plan the user may not know of.
+    pub automatic: bool,
+    /// The plan it completed, if the user may know of it and it is not deleted.
+    pub plan_id: Option<Uuid>,
+    pub plan_category: Option<String>,
+    pub plan_title: Option<String>,
     pub version: i32,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
@@ -65,7 +74,7 @@ pub struct CostFields {
     pub occurred_at: OffsetDateTime,
     pub local_date: Date,
     pub utc_offset_minutes: i16,
-    pub category: &'static str,
+    pub category: String,
     pub title: Option<String>,
     pub vendor: Option<String>,
     pub paid: Option<Paid>,
@@ -86,6 +95,8 @@ pub struct CostEntry {
     pub local_date: Date,
     pub category: String,
     pub amount_vehicle: Option<Decimal>,
+    /// Something fitted to the vehicle: a part, tyres, or anything with a warranty.
+    pub is_part: bool,
 }
 
 /// The vehicle's costs (not deleted), in no particular order.
@@ -95,8 +106,10 @@ pub async fn entries<R: Requirement>(
 ) -> Result<Vec<CostEntry>, sqlx::Error> {
     sqlx::query_as!(
         CostEntry,
-        "SELECT id, occurred_at, local_date, category, amount_vehicle
-         FROM costs WHERE vehicle_id = $1 AND deleted_at IS NULL",
+        r#"SELECT id, occurred_at, local_date, category, amount_vehicle,
+                (category IN ('part', 'tyres') OR warranty_until IS NOT NULL
+                 OR warranty_km IS NOT NULL) AS "is_part!"
+         FROM costs WHERE vehicle_id = $1 AND deleted_at IS NULL"#,
         access.vehicle_id(),
     )
     .fetch_all(executor)
@@ -112,8 +125,10 @@ pub async fn cursor<R: Requirement>(
 ) -> Result<Option<CostEntry>, sqlx::Error> {
     sqlx::query_as!(
         CostEntry,
-        "SELECT id, occurred_at, local_date, category, amount_vehicle
-         FROM costs WHERE id = $1 AND vehicle_id = $2",
+        r#"SELECT id, occurred_at, local_date, category, amount_vehicle,
+                (category IN ('part', 'tyres') OR warranty_until IS NOT NULL
+                 OR warranty_km IS NOT NULL) AS "is_part!"
+         FROM costs WHERE id = $1 AND vehicle_id = $2"#,
         cost_id,
         access.vehicle_id(),
     )
@@ -155,12 +170,18 @@ pub async fn by_ids<R: Requirement>(
         r#"SELECT c.id, c.occurred_at, c.local_date, c.utc_offset_minutes, c.category, c.title,
                   c.vendor, c.amount, c.currency, c.fx_rate, c.fx_source, c.fx_rate_date,
                   c.amount_vehicle, v.currency AS "vehicle_currency!", c.odometer_km, c.period_from,
-                  c.period_until, c.warranty_until, c.warranty_km, c.tags, c.note, c.version,
+                  c.period_until, c.warranty_until, c.warranty_km, c.tags, c.note,
+                  COALESCE(o.automatic AND a.plan_id IS NOT NULL, false) AS "automatic!",
+                  p.id AS "plan_id?", p.category AS "plan_category?", p.title AS plan_title, c.version,
                   c.created_at, c.updated_at
            FROM costs c JOIN vehicles v ON v.id = c.vehicle_id
+           LEFT JOIN plan_completions o ON o.cost_id = c.id
+           LEFT JOIN plan_access a ON a.plan_id = o.plan_id AND a.user_id = $3
+           LEFT JOIN plans p ON p.id = a.plan_id AND p.deleted_at IS NULL
            WHERE c.id = ANY($1) AND c.vehicle_id = $2 AND c.deleted_at IS NULL"#,
         ids,
         access.vehicle_id(),
+        access.user_id(),
     )
     .fetch_all(executor)
     .await
@@ -199,9 +220,14 @@ pub async fn count<R: Requirement>(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<R>,
 ) -> Result<i64, sqlx::Error> {
+    count_of(executor, access.vehicle_id()).await
+}
+
+/// The same for the job that writes payments.
+pub async fn count_of(executor: impl PgExecutor<'_>, vehicle_id: Uuid) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM costs WHERE vehicle_id = $1"#,
-        access.vehicle_id(),
+        vehicle_id,
     )
     .fetch_one(executor)
     .await
@@ -216,6 +242,28 @@ pub async fn create(
     create_hash: &[u8],
     fields: &CostFields,
 ) -> Result<bool, sqlx::Error> {
+    let by = Some((access.user_id(), create_hash));
+    insert(executor, access.vehicle_id(), by, cost_id, fields).await
+}
+
+/// Inserts a payment the app writes for a plan: nobody's cost. The caller holds the vehicle's lock.
+pub async fn create_automatic(
+    executor: impl PgExecutor<'_>,
+    vehicle_id: Uuid,
+    cost_id: Uuid,
+    fields: &CostFields,
+) -> Result<bool, sqlx::Error> {
+    insert(executor, vehicle_id, None, cost_id, fields).await
+}
+
+/// `by`: the person and the hash of their request.
+async fn insert(
+    executor: impl PgExecutor<'_>,
+    vehicle_id: Uuid,
+    by: Option<(Uuid, &[u8])>,
+    cost_id: Uuid,
+    fields: &CostFields,
+) -> Result<bool, sqlx::Error> {
     let paid = fields.paid.as_ref();
     let done = sqlx::query!(
         "INSERT INTO costs (
@@ -227,9 +275,9 @@ pub async fn create(
                  $18, $19, $20, $21, $22, $23)
          ON CONFLICT (id) DO NOTHING",
         cost_id,
-        access.vehicle_id(),
-        create_hash,
-        access.user_id(),
+        vehicle_id,
+        by.map(|(_, hash)| hash),
+        by.map(|(user_id, _)| user_id),
         fields.occurred_at,
         fields.local_date,
         fields.utc_offset_minutes,

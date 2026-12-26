@@ -14,6 +14,7 @@
 		StatusPill,
 		TopBar
 	} from '#lib/ui/index.ts';
+	import ReminderDefaults from '#lib/plans/ReminderDefaults.svelte';
 	import { vehicleNotice } from './notice.ts';
 	import NoVehicle from './NoVehicle.svelte';
 	import VehicleDefaults from './VehicleDefaults.svelte';
@@ -103,6 +104,7 @@
 	{#if desktop.current}
 		<!-- On the phone they are in the settings. -->
 		<VehicleDefaults {me} {vehicles} title={m.defaults_title()} />
+		<ReminderDefaults {me} />
 	{/if}
 </main>
 

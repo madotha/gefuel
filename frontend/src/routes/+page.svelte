@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import Dashboard from '#lib/dashboard/Dashboard.svelte';
 	import Extras from '#lib/dashboard/Extras.svelte';
+	import { costsOffered } from '#lib/costs/offered.ts';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
@@ -9,6 +10,7 @@
 	import FinderRow from '#lib/finder/FinderRow.svelte';
 	import PricesRow from '#lib/prices/PricesRow.svelte';
 	import WaitingCard from '#lib/offline/WaitingCard.svelte';
+	import Bell from '#lib/inbox/Bell.svelte';
 	import { pricesEnabled } from '#lib/prices/enabled.ts';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
@@ -39,6 +41,7 @@
 			{#snippet leading()}
 				<VehicleSwitcher vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 			{/snippet}
+			{#snippet end()}<Bell />{/snippet}
 		</TopBar>
 
 		{#if lastLogin.failedCodeAttempts > 0}
@@ -71,6 +74,7 @@
 			{:else}
 				{#key vehicle.id}<Dashboard
 						{vehicle}
+						dates={costsOffered(data.me)}
 						onstops={() => (hasStop = true)}
 						around={(priced || finder) && inside ? around : undefined}
 					/>{/key}

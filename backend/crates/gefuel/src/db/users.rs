@@ -1,5 +1,6 @@
 //! `users`.
 
+use rust_decimal::Decimal;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -59,6 +60,11 @@ pub struct Profile {
     pub station_finder: bool,
     /// ... but the user does not want to see them offered.
     pub costs_hidden: bool,
+    /// IANA name; `None`: not told yet (UTC).
+    pub time_zone: Option<String>,
+    /// How early to remind of plans without their own lead; `None`: the app's default.
+    pub lead_days: Option<i32>,
+    pub lead_km: Option<Decimal>,
     /// The default vehicle, only while the user can see it.
     pub default_vehicle_id: Option<Uuid>,
     /// The user's own default currency; `None`: the instance's.
@@ -85,7 +91,7 @@ pub async fn profile(
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
                   s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,
-                  s.station_finder, u.costs_hidden,
+                  s.station_finder, u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,
                   (SELECT a.vehicle_id FROM vehicle_access a
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency, u.news_seen,
@@ -399,6 +405,49 @@ pub async fn set_costs_hidden(
     )
     .execute(executor)
     .await?;
+    Ok(())
+}
+
+/// Whether the database knows a time zone.
+pub async fn is_time_zone(executor: impl PgExecutor<'_>, name: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1) AS "known!""#,
+        name,
+    )
+    .fetch_one(executor)
+    .await
+}
+
+pub async fn set_time_zone(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    name: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("UPDATE users SET time_zone = $2 WHERE id = $1", id, name)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+pub async fn set_lead_days(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    days: Option<i32>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("UPDATE users SET lead_days = $2 WHERE id = $1", id, days)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+pub async fn set_lead_km(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    km: Option<Decimal>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("UPDATE users SET lead_km = $2 WHERE id = $1", id, km)
+        .execute(executor)
+        .await?;
     Ok(())
 }
 

@@ -16,10 +16,13 @@ use std::{
 
 use serde_json::json;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use tokio::{sync::watch, task::JoinSet, time::sleep};
 
 use crate::{
     db::{self, JobLock, audit::Action},
+    rates::Rates,
+    reminders::{self, Reminded},
     station_file,
     web::AppState,
 };
@@ -32,6 +35,9 @@ const PURGE_EVERY: Duration = Duration::from_hours(1);
 const RATES_EVERY: Duration = Duration::from_hours(3);
 /// Only looks whether the station file is newer than what is loaded.
 const STATIONS_EVERY: Duration = Duration::from_hours(24);
+/// What has come due. Soon after a start, for what a stopped app missed.
+const REMINDERS_AFTER_START: Duration = Duration::from_mins(1);
+const REMINDERS_EVERY: Duration = Duration::from_hours(1);
 /// After a failure.
 const TRY_AGAIN: Duration = Duration::from_mins(30);
 /// How long the shutdown waits for the jobs to end.
@@ -92,6 +98,12 @@ impl Jobs {
                 }
                 Ok::<(), String>(())
             }
+        });
+        let (pool, rates) = (state.pool.clone(), state.rates.clone());
+        let first = REMINDERS_AFTER_START;
+        jobs.add("reminders", first, REMINDERS_EVERY, move || {
+            let (pool, rates) = (pool.clone(), rates.clone());
+            async move { remind(&pool, &rates).await }
         });
         if state.rates.is_on() {
             let (pool, rates) = (state.pool.clone(), state.rates.clone());
@@ -175,6 +187,8 @@ pub struct Purged {
     pub fuel_stops: u64,
     /// Including the costs that went with their vehicle.
     pub costs: u64,
+    /// Including the plans that went with their vehicle.
+    pub plans: u64,
 }
 
 impl Purged {
@@ -190,14 +204,38 @@ impl Purged {
             vehicles,
             fuel_stops,
             costs,
+            plans,
         } = self;
         let message = "purge done: deleted for good what was deleted more than 30 days ago";
         if self.is_news(first) {
-            tracing::info!(vehicles, fuel_stops, costs, "{message}");
+            tracing::info!(vehicles, fuel_stops, costs, plans, "{message}");
         } else {
-            tracing::debug!(vehicles, fuel_stops, costs, "{message}");
+            tracing::debug!(vehicles, fuel_stops, costs, plans, "{message}");
         }
     }
+}
+
+/// One run of the reminders, now. Fails when a vehicle failed, so that the next run comes sooner.
+async fn remind(pool: &PgPool, rates: &Arc<Rates>) -> Result<(), String> {
+    let done = reminders::run(pool, rates, OffsetDateTime::now_utc())
+        .await
+        .map_err(|error| db::error_for_log(&error))?;
+    let Some(done) = done else {
+        return Ok(());
+    };
+    let Reminded {
+        reminders,
+        payments,
+        contracts,
+        failed,
+    } = done;
+    if done != Reminded::default() {
+        tracing::info!(reminders, payments, contracts, "reminders done");
+    }
+    if failed > 0 {
+        return Err(format!("{failed} vehicles failed"));
+    }
+    Ok(())
 }
 
 /// Deletes for good what was deleted more than 30 days ago (architecture, section 4,
@@ -209,15 +247,18 @@ pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
     }
     db::purge::limit_waiting(&mut tx).await?;
     let cutoff = db::purge::cutoff(&mut tx).await?;
-    // Vehicles before their stops and costs, the order in which every write locks them.
-    let [vehicles, stops, costs] = db::purge::vehicles(&mut tx, cutoff).await?;
+    // Vehicles before their stops, costs and plans, the order in which every write locks them.
+    let [vehicles, stops, costs, plans] = db::purge::vehicles(&mut tx, cutoff).await?;
     let purged = Purged {
         vehicles,
         fuel_stops: stops + db::purge::stops(&mut tx, cutoff).await?,
         costs: costs + db::purge::costs(&mut tx, cutoff).await?,
+        plans: plans + db::purge::plans(&mut tx, cutoff).await?,
     };
-    // Not counted: they hold nothing but who, when and the kind of file.
+    // Not counted: they hold nothing but who, when and the kind of file, or
+    // what the app said long ago.
     db::purge::imports(&mut tx).await?;
+    db::inbox::clean(&mut tx).await?;
     if purged != Purged::default() {
         db::audit::record(
             &mut *tx,
@@ -225,7 +266,8 @@ pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
             Action::DeletedDataPurged,
             None,
             json!({
-                "vehicles": purged.vehicles, "fuel_stops": purged.fuel_stops, "costs": purged.costs
+                "vehicles": purged.vehicles, "fuel_stops": purged.fuel_stops, "costs": purged.costs,
+                "plans": purged.plans
             }),
         )
         .await?;

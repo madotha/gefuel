@@ -203,7 +203,7 @@ async fn a_cost_is_stored_and_answered_as_entered(pool: PgPool) {
             "fx_rate_date": null, "amount_vehicle": "494.48", "odometer_km": "12345.6",
             "odometer_fits": true, "period_from": "2026-03-08", "period_until": "2027-03-07",
             "warranty_until": "2028-03-08", "warranty_km": "52345", "tags": ["winter"],
-            "note": "line 1\nline 2", "version": 1
+            "note": "line 1\nline 2", "automatic": false, "plan": null, "version": 1
         })
     );
     assert_eq!(s.get(&format!("costs/{id}")).await, reply.json);

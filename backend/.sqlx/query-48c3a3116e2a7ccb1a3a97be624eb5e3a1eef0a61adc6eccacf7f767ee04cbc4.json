@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM plan_snoozes s USING plans p\n         WHERE p.id = s.plan_id AND p.vehicle_id = $1 AND s.user_id = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "48c3a3116e2a7ccb1a3a97be624eb5e3a1eef0a61adc6eccacf7f767ee04cbc4"
+}

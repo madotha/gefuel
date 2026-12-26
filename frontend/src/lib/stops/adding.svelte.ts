@@ -1,5 +1,6 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
+import type { Plan } from '#lib/api/client.ts';
 import type { StationValues } from './stations.ts';
 
 /**
@@ -12,8 +13,17 @@ let opener: HTMLElement | null = null;
 /** What the sheet asks for: a fuel stop, as always, or another cost. */
 export type AddKind = 'fuel' | 'cost';
 
+/** The plan that a new cost completes, opened from it: the form is filled in, and the vehicle is the plan's. */
+export interface Completing {
+	vehicle: string;
+	plan: Plan;
+}
+
 let kind = $state<AddKind>('fuel');
 let station = $state.raw<StationValues | null>(null);
+let completing = $state.raw<Completing | null>(null);
+/** The sheet that opens now was asked for, and not brought back with "forward". */
+let asked = false;
 export const adding = {
 	get kind(): AddKind {
 		return kind;
@@ -24,6 +34,9 @@ export const adding = {
 	/** Where the stop is, when the form was opened from a station. */
 	get station(): StationValues | null {
 		return station;
+	},
+	get completing(): Completing | null {
+		return completing;
 	},
 	/** The open sheet changes to the other form, as with the switch above it. It sets this. */
 	choose: null as ((next: AddKind) => void) | null
@@ -37,6 +50,12 @@ export const addKindOf = ({
 }: {
 	searchParams: Pick<URLSearchParams, 'get'>;
 }): AddKind => (searchParams.get(QUERY) === 'cost' ? 'cost' : 'fuel');
+
+/** The sheet has opened. Brought back it completes nothing: that plan is done, or was left. */
+export function addOpened(): void {
+	if (!asked) completing = null;
+	asked = false;
+}
 
 export const isAdding = (): boolean => page.state.addStop === true;
 
@@ -63,7 +82,8 @@ export const addOpener = (): HTMLElement | null =>
 export async function openAdd(
 	from: HTMLElement | null,
 	wanted: AddKind,
-	at: StationValues | null = null
+	at: StationValues | null = null,
+	done: Completing | null = null
 ): Promise<void> {
 	// Opened once more by something that knows no station: the form keeps the one it has.
 	if (at || !isAdding()) station = at;
@@ -72,6 +92,8 @@ export async function openAdd(
 		return;
 	}
 	kind = wanted;
+	completing = done;
+	asked = true;
 	opener = from;
 	// eslint-disable-next-line svelte/no-navigation-without-resolve -- the page's own address
 	await goto('', {

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO inbox_entries (user_id, kind, vehicle_id, actor_id, role, created_at, updated_at)\n         VALUES ($1, $2, $3, $4, $5, now(), now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8d34c76fbaab09f530ee56c1cbb7d6bd023cde8bd4926b8c1ba96f56f4bd4ff"
+}

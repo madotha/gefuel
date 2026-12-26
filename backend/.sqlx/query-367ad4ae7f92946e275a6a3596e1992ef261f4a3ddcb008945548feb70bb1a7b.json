@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM plan_snoozes WHERE plan_id = $1 AND ($2::uuid IS NULL OR user_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "367ad4ae7f92946e275a6a3596e1992ef261f4a3ddcb008945548feb70bb1a7b"
+}

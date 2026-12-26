@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (p.vehicle_id = $2 AND p.created_by IS NOT DISTINCT FROM $3\n                   AND EXISTS (SELECT 1 FROM plan_access a\n                               WHERE a.plan_id = p.id AND a.user_id = $3)) AS \"own!\",\n                  p.deleted_at IS NOT NULL AS \"deleted!\", p.create_hash\n           FROM plans p WHERE p.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "own!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "create_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "create_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "2e984350b6fa68eba0b5685804fa203a8f7e93fedc0bc931d672985a74ef7232"
+}

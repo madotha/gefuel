@@ -14,6 +14,8 @@
 	import { savedSummary, saveSummary, unreachable } from '#lib/offline/cache.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import Pressing from '#lib/plans/Pressing.svelte';
+	import { planList } from '#lib/plans/plans.svelte.ts';
 	import Beside from './Beside.svelte';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
 	import {
@@ -33,26 +35,32 @@
 	interface Props {
 		/** Another vehicle needs another instance ({#key}): numbers never stand under the wrong name. */
 		vehicle: Vehicle;
+		/** What comes due is shown: costs are not switched off. */
+		dates?: boolean;
 		/** On the desktop: the rows that lead to stations and prices, which stand with what belongs to the vehicle. */
 		around?: Snippet;
 		/** The vehicle has a stop. */
 		onstops?: () => void;
 	}
 
-	let { vehicle, around, onstops }: Props = $props();
+	let { vehicle, dates = false, around, onstops }: Props = $props();
 
 	let summary = $state.raw<VehicleSummary | null>(null);
 	let problem = $state('');
 	let request = 0;
 	let lookedAgain = false;
 
+	const pause = () => new Promise<void>((done) => setTimeout(done, 400));
 	const user = () => page.data.me?.id as string | undefined;
 
 	async function load(id: string) {
 		request += 1;
 		const mine = request;
+		const plans = dates ? planList.load(id) : Promise.resolve();
 		try {
 			const answer = await api.vehicleSummary(id, localDate());
+			// They stand above the tiles: both come at once, so nothing moves. The numbers do not wait for long.
+			if (summary === null && planList.of(id) === null) await Promise.race([plans, pause()]);
 			if (mine !== request) return;
 			summary = answer;
 			problem = '';
@@ -135,6 +143,8 @@
 {/if}
 
 {#if summary !== null && view === null}
+	<!-- Something can come due before the first fuel stop. -->
+	{#if dates}<Pressing vehicle={vehicle.id} />{/if}
 	<!-- The labelled button only while there is no stop: afterwards the add button is enough. -->
 	{#if canLog(vehicle)}
 		<EmptyState
@@ -167,6 +177,7 @@
 			href={loading ? undefined : `${resolve('/history')}/${shown.last.id}`}
 			beside={desktop.current && shown.prices ? chart : undefined}
 		/>
+		{#if dates && !loading}<Pressing vehicle={vehicle.id} />{/if}
 		<div class="tiles">
 			{#each dashboardParts.filter(isTile) as part (part)}{@render tiles[part]()}{/each}
 		</div>

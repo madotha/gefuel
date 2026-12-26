@@ -52,6 +52,8 @@
 		before?: Snippet;
 		/** Below the message of a refused save: what else can be done. */
 		choices?: Snippet<[busy: boolean]>;
+		/** Below what it was: which plan it completes. */
+		extra?: Snippet;
 		/** Editing: the stored rate and the date it belongs to. */
 		keptRate?: (KeptRate & { day: string }) | null;
 		/** In the sheet of the desktop: "Cancel" stands next to the save button. */
@@ -68,6 +70,7 @@
 		onsend,
 		before,
 		choices,
+		extra,
 		keptRate = null,
 		oncancel
 	}: Props = $props();
@@ -192,6 +195,7 @@
 			/>
 		</Cell>
 	</ListGroup>
+	{@render extra?.()}
 	{#if confirming}<Notice tone="warning">{m.cost_without_amount()}</Notice>{/if}
 
 	<ListGroup>

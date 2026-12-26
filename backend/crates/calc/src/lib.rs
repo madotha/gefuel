@@ -15,6 +15,7 @@ pub mod consumption;
 pub mod costs;
 pub mod fx;
 pub mod odometer;
+pub mod plans;
 pub mod pricing;
 
 pub use consumption::{

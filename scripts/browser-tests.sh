@@ -17,7 +17,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 TABLE=frontend/tests/areas.txt
 MANY=12 # so many selected files: the change is a wide one, and the short check runs the set of "else"
-SLOW_MOST=4 # so many changed test files run in slow mode in the short check: it takes about twice as long
+SLOW_MOST=2 # so many changed test files run in slow mode in the short check: it takes about twice as long
 SIZES="phone-small phone-large desktop phone-landscape" # the projects of playwright.config.ts
 WORKFLOW=.github/workflows/checks.yml
 

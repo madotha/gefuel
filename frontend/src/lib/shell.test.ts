@@ -11,6 +11,10 @@ describe('navigation of the app shell', () => {
 			'/history/0190f5d4',
 			'/history/cost-0190f5d4',
 			'/costs',
+			'/costs/plans',
+			'/costs/contracts',
+			'/costs/parts',
+			'/inbox',
 			'/more',
 			'/vehicles',
 			'/vehicles/0190f5d4',
@@ -93,6 +97,8 @@ describe('navigation of the app shell', () => {
 		expect(currentTab('/more', '/settings')).toBe('true');
 		expect(currentTab('/more', '/vehicles/0190f5d4')).toBe('true');
 		expect(currentTab('/history', '/history/0190f5d4')).toBe('true');
+		expect(currentTab('/costs', '/costs/plans')).toBe('true');
+		expect(currentTab('/', '/inbox')).toBe('true');
 		expect(currentTab('/', '/settings')).toBeUndefined();
 	});
 });
@@ -107,6 +113,11 @@ describe('which page is deeper', () => {
 		// The tab of another area is not the way back.
 		['/history/1', '/costs', 'across', 'across'],
 		['/add', '/', 'across', 'across'],
+		['/costs', '/costs/plans', 'in', 'in'],
+		['/costs/plans', '/costs', 'out', 'out'],
+		['/costs/plans', '/history/1', 'across', 'across'],
+		['/', '/inbox', 'in', 'in'],
+		['/more', '/inbox', 'in', 'in'],
 		['/more', '/settings', 'in', 'across'],
 		['/settings', '/settings/fields', 'in', 'across'],
 		['/settings/fields', '/settings', 'out', 'across'],

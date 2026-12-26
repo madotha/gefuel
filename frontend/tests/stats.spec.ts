@@ -66,12 +66,12 @@ test('the numbers of a vehicle per year', async ({ page }) => {
 	await expect(card).toContainText(/76[.,]85 CHF/);
 	// January to March, although nothing was paid in two of them.
 	await expect(card).toContainText(/Pro Monat im Schnitt\s*25[.,]62 CHF/);
-	await expect(main.getByText('Auch Service, Versicherung oder Reifen?')).toBeVisible();
+	await expect(main.getByText('Auch Service, Versicherung, Termine?')).toBeVisible();
 	await expectNoOverflow(page, 'the years');
 	await checkPage(page);
 
 	await main.getByRole('button', { name: 'Ausblenden' }).click();
-	await expect(main.getByText('Auch Service, Versicherung oder Reifen?')).toHaveCount(0);
+	await expect(main.getByText('Auch Service, Versicherung, Termine?')).toHaveCount(0);
 
 	// The months are read by touch, mouse and keyboard; what is still to come has nothing to read.
 	const months = main.getByRole('slider', { name: 'Pro Monat' });
@@ -117,7 +117,7 @@ test('the numbers of a vehicle per year', async ({ page }) => {
 		'aria-valuetext',
 		/^Februar 2026: 310[.,]00 CHF, Tanken 76[.,]85 · Kosten 233[.,]15$/
 	);
-	await expect(main.getByText('Auch Service, Versicherung oder Reifen?')).toHaveCount(0);
+	await expect(main.getByText('Auch Service, Versicherung, Termine?')).toHaveCount(0);
 	await expectNoOverflow(page, 'the costs');
 	await checkPage(page);
 

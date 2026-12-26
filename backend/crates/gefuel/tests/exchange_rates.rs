@@ -611,3 +611,36 @@ async fn an_import_fetches_its_rates_once(pool: PgPool) {
     let expected = expected.map(|(currency, rate)| (currency.to_owned(), rate.to_owned()));
     assert_eq!(rates, expected);
 }
+
+/// A payment the app enters by itself takes the rate of its day, like a cost someone types.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_payment_of_a_plan_gets_the_rate_of_its_day(pool: PgPool) {
+    let s = setup(pool, Some(unreachable())).await;
+    let vehicle = s.vehicle("CHF").await;
+    store(&s.pool, "2027-01-29", "CHF", "0.95").await;
+    store(&s.pool, "2027-02-01", "CHF", "0.90").await;
+    let plan = json!({
+        "kind": "task", "category": "finance", "due_date": "2027-01-31", "repeat_months": 1,
+        "amount": "200", "currency": "EUR", "auto_log": true
+    });
+    call(Method::POST, &format!("/api/v1/vehicles/{vehicle}/plans"))
+        .token(&s.token)
+        .json(&plan)
+        .send(&s.app)
+        .await
+        .assert(StatusCode::CREATED);
+    let now = time::macros::datetime!(2027-02-03 10:00 UTC);
+    let rates = Arc::new(Rates::with_source(unreachable()));
+    let done = gefuel::reminders::run(&s.pool, &rates, now).await.unwrap();
+    assert_eq!(done.unwrap().payments, 1);
+    let stored: (String, String, String) =
+        sqlx::query_as("SELECT amount_vehicle::text, fx_source, fx_rate_date::text FROM costs")
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+    let expected = ("190.000", "ecb", "2027-01-29");
+    assert_eq!(
+        (stored.0.as_str(), stored.1.as_str(), stored.2.as_str()),
+        expected
+    );
+}

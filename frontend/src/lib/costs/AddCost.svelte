@@ -8,17 +8,24 @@
 		failureOf,
 		redirectFor,
 		type Cost,
+		type Plan,
 		type Vehicle,
 		type VehicleSummary
 	} from '#lib/api/client.ts';
-	import { formatDate, formatWallTime } from '#lib/number.ts';
+	import { editableNumber, formatDate, formatWallTime } from '#lib/number.ts';
+	import { failureMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { pushState } from '#lib/step.ts';
 	import type { StopAnswer, StopProblem } from '#lib/stops/answers.ts';
 	import { costDraft } from '#lib/stops/draft.ts';
 	import { localDate, localTime, withOffset } from '#lib/stops/form.ts';
+	import { isGone } from '#lib/plans/answers.ts';
+	import { sharedNames } from '#lib/plans/done.ts';
+	import { planList } from '#lib/plans/plans.svelte.ts';
+	import { completable } from '#lib/plans/plans.ts';
+	import { namedText, nextText } from '#lib/plans/texts.ts';
 	import { toast } from '#lib/toast.svelte.ts';
-	import { Button, desktop, Notice, Sheet } from '#lib/ui/index.ts';
+	import { Button, Cell, desktop, ListGroup, Notice, Sheet, SwitchRow } from '#lib/ui/index.ts';
 	import { uuidv7 } from '#lib/uuid.ts';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
@@ -34,28 +41,51 @@
 	interface Props {
 		userId: string;
 		vehicle: Vehicle;
+		/** Opened from this plan: the form is filled in with what is known, and has a draft of its own. */
+		plan?: Plan;
 		/** The vehicle disappeared while the form was open, and no other one is chosen: nothing typed is dropped. */
 		gone?: boolean;
 		offline: boolean;
-		onsaved: (cost: Cost) => void | Promise<void>;
+		/** `completed`: the plan it completed. */
+		onsaved: (cost: Cost, completed: Plan | null) => void | Promise<void>;
 		/** Cancelled, and nothing is left behind. */
 		oncancel: () => void;
 		/** The form was left, and what is typed stays as a draft. */
 		onleft: () => void;
 	}
 
-	let { userId, vehicle, gone = false, offline, onsaved, oncancel, onleft }: Props = $props();
+	let { userId, vehicle, plan, gone = false, offline, onsaved, oncancel, onleft }: Props = $props();
+
+	/** Where the draft lies. */
+	const slot = (id: string) => (plan ? `${id}.${plan.id}` : id);
 
 	/** The form for one vehicle: empty, or its draft. */
 	function open(target: Vehicle) {
-		const start = emptyCost(target.currency, new Date());
-		const draft = costDraft.read(userId, target.id);
+		const start = {
+			...emptyCost(target.currency, new Date()),
+			...(plan ? valuesFromPlan(plan) : {})
+		};
+		const draft = costDraft.read(userId, slot(target.id));
 		return {
 			start,
 			values: draft ? costDraft.restore(start, draft) : { ...start },
 			id: draft?.id ?? uuidv7(),
 			sentAt: draft?.sentAt ?? null,
 			restored: draft
+		};
+	}
+
+	/** What a plan says about its cost. */
+	function valuesFromPlan(from: Plan): Partial<CostValues> {
+		const names = sharedNames(from);
+		return {
+			category: from.category,
+			title: names.title ?? '',
+			vendor: names.vendor ?? '',
+			...(from.amount && from.currency
+				? { amount: editableNumber(from.amount), currency: from.currency }
+				: {}),
+			completes: from.id
 		};
 	}
 
@@ -82,6 +112,9 @@
 	/** Another number draws the form anew. */
 	let round = $state(0);
 
+	const today = localDate(new Date());
+	const whenHint = (of: Plan) => nextText(of.next_if_done_today, today) || undefined;
+
 	const touched = $derived(isTouched(values, start));
 	const writable = $derived(!gone && canLog(vehicle));
 
@@ -102,7 +135,7 @@
 		const kept: Partial<CostValues> = { ...current };
 		// Unless it was changed or sent, a new cost is of today.
 		if (sent === null && current.date === start.date) delete kept.date;
-		return costDraft.write(userId, target, {
+		return costDraft.write(userId, slot(target), {
 			id,
 			values: kept,
 			sentAt: sent,
@@ -116,7 +149,7 @@
 		const [sent, target, unchanged] = [sentAt, vehicleId, fresh];
 		fresh = false;
 		if (done || unchanged) return;
-		if (!touched && sent === null) costDraft.drop(userId, target);
+		if (!touched && sent === null) costDraft.drop(userId, slot(target));
 		else drafted = keepDraft(target, current, sent);
 	});
 
@@ -130,6 +163,42 @@
 	}
 	onMount(() => void loadSummary(vehicleId));
 
+	// ---- The plan it completes ----
+
+	// A cost of the kind of an open plan may be what the plan is about: the form asks, and never assumes it.
+	$effect(() => {
+		const id = vehicleId;
+		untrack(() => void planList.load(id));
+	});
+	const known = $derived(planList.of(vehicleId) ?? (plan ? [plan] : []));
+	const candidates = $derived(completable(known, values.category, values.completes));
+
+	/** The plan is the owner's own, but everybody sees its cost. */
+	const hidden = $derived(
+		candidates.some(({ id, owner_only }) => owner_only && id === values.completes)
+	);
+
+	/** Chosen, and still there to be completed. */
+	const completed = (): Plan | null => candidates.find(({ id }) => id === values.completes) ?? null;
+
+	/** The plan was changed, done or deleted elsewhere: what is there now is offered again, and nothing is saved yet. */
+	async function planMoved(gone: boolean): Promise<StopAnswer> {
+		await planList.load(vehicleId);
+		// Not known without a connection: the choice stays as it is.
+		const unknown = planList.failure(vehicleId);
+		if (!gone && unknown) {
+			const message =
+				unknown.kind === 'network' ? m.cost_lost_connection() : failureMessage(unknown);
+			return { errors: {}, message, problem: null };
+		}
+		if (gone || completed() === null) values.completes = '';
+		return {
+			errors: {},
+			message: values.completes === '' ? m.plan_cost_without() : m.plan_cost_changed(),
+			problem: null
+		};
+	}
+
 	// Another vehicle was chosen: what is typed moves along, with its ID. If that vehicle has a draft of its own, that
 	// one opens and the typed values stay behind as the draft of the first.
 	$effect(() => {
@@ -140,6 +209,7 @@
 			vehicleId = next.id;
 			summary = null;
 			void loadSummary(next.id);
+			values.completes = '';
 			if (!touched || costDraft.read(userId, next.id)) {
 				restart();
 				return;
@@ -157,16 +227,27 @@
 	export const firstField = (): HTMLElement | null =>
 		!restored && writable ? (form?.first() ?? null) : null;
 
-	async function finish(cost: Cost) {
+	async function finish(cost: Cost, by: Plan | null = null) {
 		done = true;
-		costDraft.drop(userId, vehicleId);
+		costDraft.drop(userId, slot(vehicleId));
 		rememberKind(cost.category);
-		await onsaved(cost);
+		await onsaved(cost, by);
 	}
 
 	async function send(body: CostBody): Promise<StopAnswer | null> {
 		const sentBefore = sentAt;
 		problem = null;
+		const by = stored ? null : completed();
+		// The list may not be there (yet), or somebody else was faster: never saved without what was asked for.
+		// After an attempt without an answer the plan may be done by this very cost: the same is sent again, and the server
+		// knows it by its ID, whatever the version.
+		const again = !stored && by === null && values.completes !== '' && sentBefore !== null;
+		if (!stored && values.completes !== '' && by === null && !again) return planMoved(false);
+		const completes = by
+			? { plan_id: by.id, version: by.version }
+			: again
+				? { plan_id: values.completes, version: 1 }
+				: null;
 		sentAt = body.occurred_at;
 		try {
 			await finish(
@@ -176,11 +257,23 @@
 							id,
 							costEditBody(body, $state.snapshot(values), stored, vehicle.currency)
 						)
-					: await api.createCost(vehicleId, { id, ...body })
+					: await api.createCost(vehicleId, {
+							id,
+							...body,
+							...(completes ? { completes } : {})
+						}),
+				by
 			);
 			return null;
 		} catch (caught) {
 			const failure = failureOf(caught);
+			const gone = isGone(failure) && failure.kind === 'validation';
+			const moved =
+				failure.kind === 'problem' && ['plan_changed', 'nothing_due'].includes(failure.code);
+			if (gone || moved) {
+				sentAt = sentBefore;
+				return planMoved(gone);
+			}
 			const answer = readCostFailure(failure);
 			// A clear refusal stored nothing; an earlier attempt without an answer stays open.
 			if (answer.problem !== 'lost') sentAt = sentBefore;
@@ -242,13 +335,13 @@
 
 	function discard() {
 		done = true;
-		costDraft.drop(userId, vehicleId);
+		costDraft.drop(userId, slot(vehicleId));
 		addEventListener('popstate', () => setTimeout(oncancel), { once: true });
 		history.back();
 	}
 
 	async function startOver() {
-		costDraft.drop(userId, vehicleId);
+		costDraft.drop(userId, slot(vehicleId));
 		restart();
 		await tick();
 		form?.focus();
@@ -271,6 +364,23 @@
 		<Notice tone="warning">{gone ? m.stop_vehicle_gone() : m.cost_read_only()}</Notice>
 		<div class="row"><Button onclick={chooseVehicle}>{m.vehicle_choose()}</Button></div>
 	{/if}
+{/snippet}
+
+{#snippet completes()}
+	<ListGroup header={m.plan_completes()} footer={hidden ? m.plan_completes_hidden() : undefined}>
+		{#each candidates as candidate (candidate.id)}
+			<Cell>
+				<SwitchRow
+					label={namedText(candidate, planList.odometer(vehicleId), today)}
+					hint={whenHint(candidate)}
+					bind:checked={
+						() => values.completes === candidate.id,
+						(on) => (values.completes = on ? candidate.id : '')
+					}
+				/>
+			</Cell>
+		{/each}
+	</ListGroup>
 {/snippet}
 
 {#snippet choices(busy: boolean)}
@@ -312,6 +422,7 @@
 		onsend={send}
 		{before}
 		{choices}
+		extra={candidates.length > 0 ? completes : undefined}
 	/>
 {/key}
 

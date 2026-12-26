@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM inbox_entries\n         WHERE plan_id = $1 AND kind = 'plan_due' AND subject = $2 AND resolved_at IS NULL\n           AND (due_date IS DISTINCT FROM $3 OR due_km IS DISTINCT FROM $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Date",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "14ed83e64c85dd17b82d6292833541c9e6b1153239d91e61a5c3a26781eeded4"
+}

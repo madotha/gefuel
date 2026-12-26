@@ -22,6 +22,7 @@ use crate::{
     db::{
         costs::Cost,
         export::ExportStop,
+        plans::Plan,
         vehicles::{Plate, Vehicle},
     },
 };
@@ -473,6 +474,48 @@ struct BackupCost<'a> {
     warranty_km: Option<String>,
     tags: &'a [String],
     note: Option<&'a str>,
+    /// The plan it completed, only if that is in the backup, too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    automatic: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    updated_at: OffsetDateTime,
+}
+
+/// A plan of the backup, with every stored field. Not in it, like for all of the inbox: who has put it off
+/// and who was told.
+#[derive(Debug, Serialize)]
+struct BackupPlan<'a> {
+    id: Uuid,
+    kind: &'a str,
+    category: &'a str,
+    title: Option<&'a str>,
+    due_date: Option<String>,
+    due_day: Option<i16>,
+    due_km: Option<String>,
+    repeat_months: Option<i32>,
+    repeat_km: Option<String>,
+    repeat_from: &'a str,
+    lead_days: Option<i32>,
+    lead_km: Option<String>,
+    amount: Option<String>,
+    currency: Option<&'a str>,
+    auto_log: bool,
+    provider: Option<&'a str>,
+    contract_number: Option<&'a str>,
+    term_start: Option<String>,
+    term_end: Option<String>,
+    term_day: Option<i16>,
+    notice_months: Option<i32>,
+    renew_months: Option<i32>,
+    owner_only: bool,
+    last_done_date: Option<String>,
+    last_done_km: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    ended_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -512,8 +555,8 @@ pub fn backup_head(
 }
 
 /// The opening of one vehicle up to `"stops": [` (followed by [`backup_stop`]
-/// lines separated by commas, [`backup_costs_start`], [`backup_cost`] in the same way, then
-/// [`backup_vehicle_end`]). `first` is false
+/// lines separated by commas, [`backup_costs_start`], [`backup_cost`] in the same way,
+/// [`backup_plans_start`], [`backup_plan`], then [`backup_vehicle_end`]). `first` is false
 /// for every vehicle after the first.
 pub fn backup_vehicle_start(
     first: bool,
@@ -626,6 +669,8 @@ pub fn backup_cost(first: bool, cost: &Cost) -> Result<String, serde_json::Error
         warranty_km: cost.warranty_km.map(plain),
         tags: &cost.tags,
         note: cost.note.as_deref(),
+        plan_id: cost.plan_id,
+        automatic: cost.automatic,
         created_at: cost.created_at,
         updated_at: cost.updated_at,
     };
@@ -634,10 +679,57 @@ pub fn backup_cost(first: bool, cost: &Cost) -> Result<String, serde_json::Error
     Ok(text)
 }
 
+/// From the costs of a vehicle to its plans.
+#[must_use]
+pub fn backup_plans_start(has_costs: bool) -> &'static str {
+    if has_costs {
+        "\n],\n\"plans\": ["
+    } else {
+        "],\n\"plans\": ["
+    }
+}
+
+/// One plan; `first` is false for every plan after the first of its vehicle.
+pub fn backup_plan(first: bool, plan: &Plan) -> Result<String, serde_json::Error> {
+    let entry = BackupPlan {
+        id: plan.id,
+        kind: &plan.kind,
+        category: &plan.category,
+        title: plan.title.as_deref(),
+        due_date: plan.due_date.map(date_text),
+        due_day: plan.due_day,
+        due_km: plan.due_km.map(plain),
+        repeat_months: plan.repeat_months,
+        repeat_km: plan.repeat_km.map(plain),
+        repeat_from: &plan.repeat_from,
+        lead_days: plan.lead_days,
+        lead_km: plan.lead_km.map(plain),
+        amount: cost_money(plan.amount, plan.currency.as_deref()),
+        currency: plan.currency.as_deref(),
+        auto_log: plan.auto_log,
+        provider: plan.provider.as_deref(),
+        contract_number: plan.contract_number.as_deref(),
+        term_start: plan.term_start.map(date_text),
+        term_end: plan.term_end.map(date_text),
+        term_day: plan.term_day,
+        notice_months: plan.notice_months,
+        renew_months: plan.renew_months,
+        owner_only: plan.owner_only,
+        last_done_date: plan.last_done_date.map(date_text),
+        last_done_km: plan.last_done_km.map(plain),
+        ended_at: plan.ended_at,
+        created_at: plan.created_at,
+        updated_at: plan.updated_at,
+    };
+    let mut text = String::from(if first { "\n" } else { ",\n" });
+    text.push_str(&serde_json::to_string(&entry)?);
+    Ok(text)
+}
+
 /// The end of one vehicle.
 #[must_use]
-pub fn backup_vehicle_end(has_costs: bool) -> &'static str {
-    if has_costs { "\n]}" } else { "]}" }
+pub fn backup_vehicle_end(has_plans: bool) -> &'static str {
+    if has_plans { "\n]}" } else { "]}" }
 }
 
 /// The end of the file.

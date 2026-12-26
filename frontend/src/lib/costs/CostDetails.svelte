@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Cost, Vehicle } from '#lib/api/client.ts';
+	import { openPlan } from '#lib/plans/open.svelte.ts';
+	import { planTitle } from '#lib/plans/plans.ts';
 	import { formatDay, formatExact } from '#lib/history/stops.ts';
 	import { formatDate, formatNumber } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -11,7 +13,7 @@
 	/** A cost, read like a fuel stop: the amount on the card, the rest in groups. */
 	interface Props {
 		cost: Cost;
-		vehicle: Pick<Vehicle, 'name' | 'currency'>;
+		vehicle: Pick<Vehicle, 'id' | 'name' | 'currency'>;
 	}
 
 	let { cost, vehicle }: Props = $props();
@@ -51,6 +53,22 @@
 	{/if}
 	{#if warranty}<Cell label={m.cost_warranty()} value={warranty} />{/if}
 	{#if period}<Cell label={m.cost_period()} value={period} />{/if}
+	{#if cost.automatic}
+		<Cell
+			label={m.cost_automatic_label()}
+			hint={m.cost_automatic_hint()}
+			value={m.cost_automatic()}
+		/>
+	{/if}
+	{#if cost.plan}
+		{const plan = $derived(cost.plan)}
+		<Cell
+			label={m.cost_completed()}
+			value={planTitle(plan)}
+			popup
+			onclick={(event) => openPlan(vehicle.id, plan.id, event.currentTarget)}
+		/>
+	{/if}
 </ListGroup>
 
 {#if foreign && cost.fx_rate && cost.amount_vehicle}

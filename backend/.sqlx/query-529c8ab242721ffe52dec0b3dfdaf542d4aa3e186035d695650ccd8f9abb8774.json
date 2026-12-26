@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM plan_snoozes s USING plans p\n         WHERE p.id = s.plan_id AND p.vehicle_id = $1 AND ($2::uuid IS NULL OR p.id = $2)\n           AND NOT EXISTS (SELECT 1 FROM plan_access a WHERE a.plan_id = p.id AND a.user_id = s.user_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "529c8ab242721ffe52dec0b3dfdaf542d4aa3e186035d695650ccd8f9abb8774"
+}

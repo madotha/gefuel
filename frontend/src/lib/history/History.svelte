@@ -309,7 +309,9 @@
 				icon: categoryIcon(entry.category),
 				amount: entry.amount ? formatExact(entry.amount) : '',
 				currency: entry.amount ? (entry.currency ?? '') : m.cost_no_amount(),
-				detail: [entry.title, entry.vendor].filter(Boolean).join(' · ')
+				detail: [entry.title, entry.vendor, entry.automatic && m.cost_automatic()]
+					.filter(Boolean)
+					.join(' · ')
 			};
 		return {
 			icon: stopHistory.mixed ? ('fuel' as const) : undefined,

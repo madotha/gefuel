@@ -74,6 +74,29 @@ async fn seed_cost(pool: &PgPool, vehicle: Uuid, note: &str) -> Uuid {
     .unwrap()
 }
 
+/// A plan, and the note about the cost that completed it.
+async fn seed_plan(pool: &PgPool, vehicle: Uuid, done_with: Option<Uuid>) -> Uuid {
+    let plan = sqlx::query_scalar(
+        "INSERT INTO plans (vehicle_id, kind, category, due_date, due_day, repeat_from)
+         VALUES ($1, 'task', 'service', '2027-03-08', 8, 'done') RETURNING id",
+    )
+    .bind(vehicle)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    if let Some(cost) = done_with {
+        sqlx::query(
+            "INSERT INTO plan_completions (cost_id, plan_id, automatic, ended) VALUES ($1, $2, false, false)",
+        )
+        .bind(cost)
+        .bind(plan)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    plan
+}
+
 /// An import into these vehicles.
 async fn seed_import(pool: &PgPool, user: Uuid, vehicles: &[Uuid]) -> Uuid {
     let id = Uuid::now_v7();
@@ -122,6 +145,7 @@ async fn share(pool: &PgPool, vehicle: Uuid, owner: Uuid, member: Uuid) {
 async fn deleted_since(pool: &PgPool, table: &str, id: Uuid, age: &str) {
     let sql = match table {
         "vehicles" => "UPDATE vehicles SET deleted_at = now() - $2::interval WHERE id = $1",
+        "plans" => "UPDATE plans SET deleted_at = now() - $2::interval WHERE id = $1",
         "costs" => "UPDATE costs SET deleted_at = now() - $2::interval WHERE id = $1",
         _ => "UPDATE fuel_stops SET deleted_at = now() - $2::interval WHERE id = $1",
     };
@@ -215,6 +239,13 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
     seed_cost(&pool, over, "live cost in a purged vehicle").await;
     let old_cost_in_under = seed_cost(&pool, under, "deleted long ago").await;
 
+    // Plans, too. The cost that completed a purged one stays.
+    let done_cost = seed_cost(&pool, live, "completed a purged plan").await;
+    seed_plan(&pool, live, None).await;
+    let plan_over = seed_plan(&pool, live, Some(done_cost)).await;
+    let plan_under = seed_plan(&pool, live, None).await;
+    seed_plan(&pool, over, None).await;
+
     // Of someone else, shared with the member too, who has chosen it.
     let elses = seed_vehicle(&pool, other, "ELSE").await;
     seed_stop(&pool, elses, "someone else's").await;
@@ -263,6 +294,9 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
     ] {
         deleted_since(&pool, "costs", cost, age).await;
     }
+    for (plan, age) in [(plan_over, JUST_OVER), (plan_under, JUST_UNDER)] {
+        deleted_since(&pool, "plans", plan, age).await;
+    }
 
     let before = everything(&pool).await;
     let purged = purge(&pool).await.unwrap();
@@ -270,6 +304,7 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
         vehicles: 1,
         fuel_stops: 5,
         costs: 3,
+        plans: 2,
     };
     assert_eq!(purged, Some(expected));
     let after = everything(&pool).await;
@@ -284,7 +319,8 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
                 old_in_under,
                 import_over,
                 cost_over,
-                old_cost_in_under
+                old_cost_in_under,
+                plan_over
             ]
         )
     );
@@ -292,6 +328,8 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
         ("vehicles", 1),
         ("fuel_stops", 5),
         ("costs", 3),
+        ("plans", 2),
+        ("plan_completions", 1),
         ("vehicle_plates", 1),
         ("vehicle_members", 1),
         ("invitations", 1),
@@ -302,7 +340,7 @@ async fn only_what_was_deleted_long_enough_ago_goes(pool: PgPool) {
         assert_eq!(before[table].len() - after[table].len(), gone, "{table}");
     }
     // The log counts and names nothing.
-    let entry = json!({ "vehicles": 1, "fuel_stops": 5, "costs": 3, "named": false });
+    let entry = json!({ "vehicles": 1, "fuel_stops": 5, "costs": 3, "plans": 2, "named": false });
     assert_eq!(purge_entries(&pool).await, std::slice::from_ref(&entry));
 
     // A second run has nothing to do and says nothing.

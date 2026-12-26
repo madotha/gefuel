@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -19,9 +20,11 @@
 		defaultId: string | null | undefined;
 		/** Offers a second button for costs. */
 		costs: boolean;
+		/** The way to the inbox, beside the app's name. */
+		bell?: Snippet;
 	}
 
-	let { tabs, vehicles, defaultId, costs }: Props = $props();
+	let { tabs, vehicles, defaultId, costs, bell }: Props = $props();
 
 	const active = $derived(activeVehicle(vehicles, defaultId));
 
@@ -51,6 +54,7 @@
 <Sidebar
 	label={m.nav_label()}
 	appName={m.app_name()}
+	{bell}
 	{tabs}
 	vehicles={(vehicles ?? []).map((vehicle) => sidebarVehicle(vehicle, defaultId))}
 	activeId={active?.id ?? null}

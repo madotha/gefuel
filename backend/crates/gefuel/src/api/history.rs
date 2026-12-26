@@ -45,6 +45,8 @@ pub enum HistoryKind {
     Fuel,
     /// Only costs.
     Costs,
+    /// Only parts: costs of the categories `part` and `tyres`, and others with a warranty.
+    Parts,
 }
 
 impl HistoryKind {
@@ -53,7 +55,20 @@ impl HistoryKind {
             "all" => Ok(Self::All),
             "fuel" => Ok(Self::Fuel),
             "costs" => Ok(Self::Costs),
+            "parts" => Ok(Self::Parts),
             _ => Err("invalid"),
+        }
+    }
+
+    fn has_stops(self) -> bool {
+        matches!(self, Self::All | Self::Fuel)
+    }
+
+    fn has(self, cost: &CostEntry) -> bool {
+        match self {
+            Self::Fuel => false,
+            Self::All | Self::Costs => true,
+            Self::Parts => cost.is_part,
         }
     }
 }
@@ -228,10 +243,10 @@ impl Everything {
     }
 
     fn of(&self, kind: HistoryKind) -> impl Iterator<Item = Item<'_>> {
-        let stops = (kind != HistoryKind::Costs).then_some(&self.stops);
-        let costs = (kind != HistoryKind::Fuel).then_some(&self.costs);
+        let stops = kind.has_stops().then_some(&self.stops);
+        let costs = self.costs.iter().filter(move |cost| kind.has(cost));
         let stops = stops.into_iter().flatten().map(Item::Stop);
-        stops.chain(costs.into_iter().flatten().map(Item::Cost))
+        stops.chain(costs.map(Item::Cost))
     }
 
     /// The entries that match, in no particular order.
@@ -243,7 +258,7 @@ impl Everything {
         filter: &Filter,
     ) -> Result<Vec<Item<'_>>, ApiError> {
         let mut items: Vec<Item<'_>> = Vec::new();
-        if kind != HistoryKind::Costs {
+        if kind.has_stops() {
             let stops = filter.apply(&mut *conn, access, &self.stops).await?;
             items.extend(stops.into_iter().map(Item::Stop));
         }
@@ -258,6 +273,7 @@ impl Everything {
             let costs = self
                 .costs
                 .iter()
+                .filter(|cost| kind.has(cost))
                 .filter(|cost| {
                     filter
                         .year

@@ -138,6 +138,9 @@
 </section>
 
 <style>
+	section {
+		container-type: inline-size;
+	}
 	h2 {
 		margin-bottom: var(--space-2);
 		padding-inline: var(--space-1);
@@ -228,5 +231,29 @@
 	.note {
 		margin-top: var(--space-3);
 		font-size: var(--text-footnote);
+	}
+	/* Beside the dates: the numbers alone, the currency stands with the total. */
+	@container (max-width: 46rem) {
+		th,
+		td {
+			padding-inline: var(--space-2);
+		}
+		th:first-child {
+			padding-inline-start: var(--space-4);
+		}
+		td:last-child,
+		thead th:last-child {
+			padding-inline-end: var(--space-4);
+		}
+		td {
+			position: relative;
+		}
+		td .unit {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
 	}
 </style>

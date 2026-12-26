@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM reminders_sent r\n         WHERE r.plan_id = $1 AND r.subject = $2\n           AND (r.due_date IS DISTINCT FROM $3 OR r.due_km IS DISTINCT FROM $4)\n           AND NOT EXISTS (\n               SELECT 1 FROM inbox_entries e\n               WHERE e.plan_id = r.plan_id AND e.user_id = r.user_id AND e.subject = r.subject\n                 AND e.due_date IS NOT DISTINCT FROM r.due_date AND e.due_km IS NOT DISTINCT FROM r.due_km)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Date",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e5188a9f0febcedaa942fa3573446f8eb206ea21c83ec60d09c9428bdffd644"
+}

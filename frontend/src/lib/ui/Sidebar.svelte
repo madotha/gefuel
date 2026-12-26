@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { follow } from '#lib/motion/index.ts';
 	import { rail } from './desktop.svelte.ts';
 	import Icon from './Icon.svelte';
@@ -18,6 +19,8 @@
 		/** Accessible name of the navigation. */
 		label: string;
 		appName: string;
+		/** Beside the app's name, below it on the rail. */
+		bell?: Snippet;
 		tabs: Tab[];
 		/** Every vehicle the user sees: the list is the switcher. */
 		vehicles: SidebarVehicle[];
@@ -37,6 +40,7 @@
 	let {
 		label,
 		appName,
+		bell,
 		tabs,
 		vehicles,
 		activeId,
@@ -82,7 +86,10 @@
 	onfocusout={hideTip}
 >
 	<div class="items">
-		<div class="brand"><Logo size={32} /><span class="wide">{appName}</span></div>
+		<div class="brand">
+			<Logo size={32} /><span class="wide">{appName}</span>
+			{#if bell}<div class="bell">{@render bell()}</div>{/if}
+		</div>
 
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- the caller resolves them -->
 		<div class="places">
@@ -187,7 +194,11 @@
 		font-size: var(--text-title);
 		font-weight: 800;
 	}
-	.brand span {
+	.bell {
+		margin-inline-start: auto;
+		font-size: var(--text-body);
+	}
+	.brand > span {
 		min-width: 0;
 		color: var(--text);
 		overflow-wrap: anywhere;
@@ -438,7 +449,11 @@
 			padding: var(--space-4) 0.625rem var(--space-3);
 		}
 		.brand {
+			flex-direction: column;
 			padding: 0.125rem 0 0.625rem;
+		}
+		.bell {
+			margin: 0;
 		}
 		.wide,
 		.label,

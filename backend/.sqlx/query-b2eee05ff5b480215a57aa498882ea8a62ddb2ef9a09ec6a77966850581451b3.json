@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE plans p SET deleted_at = CASE WHEN $4 THEN now() END, updated_by = $3,\n                            version = version + 1\n         WHERE p.id = $1 AND p.vehicle_id = $2 AND (p.deleted_at IS NULL) = $4\n           AND EXISTS (SELECT 1 FROM plan_access a WHERE a.plan_id = p.id AND a.user_id = $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b2eee05ff5b480215a57aa498882ea8a62ddb2ef9a09ec6a77966850581451b3"
+}

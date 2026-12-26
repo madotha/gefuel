@@ -130,6 +130,43 @@
   switch under "Features" take away the switch, the second button and that line. What was logged stays in the history and in every total.
 - **Colours of the parts** are never alone: every part has its name and its number, the chosen month is underlined.
 
+## Dates, contracts and parts (0.12.0)
+
+- **Under "Costs"**, not in a tab of their own: "Dates" with the next three and "All", then the rows "Contracts" and "Parts and equipment" with their number,
+  each a page below (`/costs/plans`, `/costs/contracts`, `/costs/parts`). Without contracts or parts their row is not there. On the desktop money stands at the left and
+  the three as cards at the right, as long as an open sheet leaves room; "Date" and "Contract" are buttons in the title's line.
+- **The first one:** with other costs but no date yet, the card "Dates" says what it is for and has the two buttons. Whoever only logs fuel sees them in the one line at
+  the end of the page, which can be hidden; the way that then remains is "Dates" under "Reminders" in the settings.
+- **A row** says what, when ("6 Jan · every 2 years", "at 71,700 km · about 800 km left") and in a pill how long it still takes: red outline when late, amber when it is
+  before long, outlined when later. Whatever is an estimate says "about". Without an estimate the kilometres since the last reading are not known: "at most 1,200 km left".
+- **"Dates"** also holds a contract while its notice deadline or payment presses. *Why: that list answers what is to be done.*
+- **A plan opens as a sheet**, wherever it is tapped: what is known, then "Done, log the cost", "Done without a cost", "Remind me later", "Edit", "Delete". Every one of
+  them closes the sheet and says so in a message; done and deleted have an undo, and done says what comes next. A payment that Gefuel enters by itself has no "done" until that
+  failed. Read-only members only have "Remind me later".
+- **Done with a cost** opens the form for a cost with everything known filled in, on the plan's vehicle, whichever is shown. It has a draft of its own.
+- **A cost typed first** asks "Does this complete a date?" when an open plan has its kind. The switch starts off. *Why: a wrong guess would move the date unseen.*
+- **Remind me later** is for oneself: in a week, two weeks, a month, or a day. Until then the plan is not on that person's overview either; the lists say from when it is back.
+- **The form** asks few things first: kind, title, day or reading (one is enough), after how many months or kilometres it comes back. A contract: kind, title, provider, until when it
+  runs, notice period, renewal, payment. A field that needs another one appears with it; the footer works out until when notice can be given. Under "More details" the rest: amount,
+  whether Gefuel enters the payment, whether the next one counts from the day it was done or from its date (a fee starts with the date, a service with the day), lead time, and for
+  the owner "Only visible to me", which is on for a new contract.
+- **A plan for the owner only:** its cost is seen by everybody who sees the vehicle. So title and provider are not filled in, and the form says why.
+- **The overview** has a slim card above the tiles with at most two plans, only while one is late or inside its lead time, and a line when there are more.
+- **Costs that Gefuel entered** say "automatic", in the history and on their page. A cost that completed a plan names it as a button to its sheet.
+- **Costs switched off:** by the admin, what is there can be seen, changed and deleted, nothing new and nothing done. For oneself: the overview, the buttons and the reminders are gone,
+  the lists stay under "Costs".
+- **Handing a vehicle over** says before how many contracts and dates only the owner sees, and that the new owner sees them then and the old one does not.
+
+## Inbox (0.12.0)
+
+- **"Notifications"** holds what the app said to a person. Nothing is ticked off there: an entry leads to the plan, the cost or the vehicle.
+- **The bell** stands at the top right of the overview, on the desktop beside the app's name (on the rail below it). It has a number only while something is unread. On the phone "More"
+  has a row as well. There it is a page (`/inbox`), on the desktop a sheet at the right edge.
+- **Read by being seen:** what is new stands on top with a dot as long as the inbox is open. Leaving it, or the app, marks what was shown.
+- The words count from the day they are read: "in 11 days" is "due today" later. What was done meanwhile stands back and says when.
+- **Without a connection** the bell keeps its last number, and the page says that it needs one.
+- **Settings, "Reminders":** how early (empty: 30 days, 1,000 km) and the time zone, which is the device's and only shown. On a vehicle's page one switch for one's own reminders.
+
 ## Stops that are not synced yet
 
 - Dashboard, above the last stop: a light card with the crossed-out cloud, "2 fuel stops not synced yet" and "Sync now"; no card
@@ -231,7 +268,7 @@ From 0.8.0, for the line of the prices per litre on the dashboard, the only char
 For windows from 1100 px (0.6.0). Below that everything stays the phone layout, centred.
 
 - **Sidebar** at the left, always visible: the four places of the tab bar (dashboard, history, costs, more), below
-  them every vehicle, then the button for a new stop and one for costs. The vehicle list is the switcher: one click shows another
+  them every vehicle, then the button for a new stop and one for costs. The bell (0.12.0) stands beside the app's name. The vehicle list is the switcher: one click shows another
   vehicle; the chosen one is a teal card with a check mark, its fuel, role or "default", and its first plate. From 1100 to
   1279 px the sidebar is a rail of icons with their names as tooltips and for screen readers.
 - **History is a table**, and only a table: day, station, litres, price per litre, odometer, consumption, paid. Months are

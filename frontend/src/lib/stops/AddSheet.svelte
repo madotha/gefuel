@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { reloadEntries } from '#lib/history/remove.ts';
-	import type { Cost, FuelStop, Me, Vehicle } from '#lib/api/client.ts';
+	import type { Cost, FuelStop, Me, Plan, Vehicle } from '#lib/api/client.ts';
 	import AddCost from '#lib/costs/AddCost.svelte';
 	import { costSavedText } from '#lib/costs/answers.ts';
 	import { costsOffered } from '#lib/costs/offered.ts';
@@ -11,13 +11,22 @@
 	import type { OutboxEntry } from '#lib/offline/store.ts';
 	import { keptText } from '#lib/offline/texts.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { planTitle } from '#lib/plans/plans.ts';
+	import { plansChanged, sayDone } from '#lib/plans/done.ts';
 	import { toast, type ToastMessage } from '#lib/toast.svelte.ts';
 	import { Button, desktop, Notice, SegmentedControl, Sheet } from '#lib/ui/index.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { activeVehicle, canLog, fuelName } from '#lib/vehicles/vehicles.ts';
-	import { adding, addOpener, closeAdd, isAdding, type AddKind } from './adding.svelte.ts';
+	import {
+		adding,
+		addOpened,
+		addOpener,
+		closeAdd,
+		isAdding,
+		type AddKind
+	} from './adding.svelte.ts';
 	import AddStop from './AddStop.svelte';
 	import { savedText } from './answers.ts';
 
@@ -34,7 +43,12 @@
 	let { me, vehicles, offline }: Props = $props();
 
 	const open = $derived(isAdding());
-	const vehicle = $derived(activeVehicle(vehicles, me.default_vehicle_id));
+	$effect.pre(() => {
+		if (open) untrack(addOpened);
+	});
+	/** Opened from a plan: only its cost, on its vehicle. */
+	const completing = $derived(adding.completing);
+	const vehicle = $derived(activeVehicle(vehicles, completing?.vehicle ?? me.default_vehicle_id));
 
 	// The vehicle can disappear while the form is open (deleted, no longer shared): the form stays, with what is typed.
 	let last = $state.raw<Vehicle | null>(null);
@@ -44,8 +58,10 @@
 	const shown = $derived(vehicle ?? last);
 
 	/** The switch is there; without it the sheet is the form for a stop. */
-	const choice = $derived(costsOffered(me) && shown !== null && canLog(shown));
-	const kind = $derived(choice ? adding.kind : 'fuel');
+	const choice = $derived(
+		completing === null && costsOffered(me) && shown !== null && canLog(shown)
+	);
+	const kind = $derived(completing ? 'cost' : choice ? adding.kind : 'fuel');
 
 	let form = $state<AddStop | AddCost>();
 
@@ -99,7 +115,17 @@
 	const saved = (stop: FuelStop | null) =>
 		done({ text: stop ? savedText(stop) : m.sync_done_one() });
 	// The dashboard says nothing about a cost: the phone stays where it was, too.
-	const costSaved = (cost: Cost) => done({ text: costSavedText(cost) }, true);
+	async function costSaved(cost: Cost, plan: Plan | null) {
+		// With a plan done the message says what comes next, and its undo opens the plan again.
+		if (plan === null || !shown) {
+			await done({ text: costSavedText(cost) }, true);
+			return;
+		}
+		const on = shown.id;
+		await closeAdd();
+		sayDone(on, plan, cost);
+		await plansChanged();
+	}
 	const kept = (entry: OutboxEntry) => done({ text: keptText(entry), ms: 10_000 });
 </script>
 
@@ -114,10 +140,12 @@
 	over
 	tall
 	title={kind === 'cost' ? m.cost_add_title() : m.add_sheet_title()}
-	note={shown && desktop.current
-		? `${shown.name} · ${fuelName(shown.fuel_type, shown.fuel_type_other)}`
-		: undefined}
-	tools={vehicles?.length && !desktop.current ? switcher : undefined}
+	note={shown && completing
+		? `${shown.name} · ${planTitle(completing.plan)}`
+		: shown && desktop.current
+			? `${shown.name} · ${fuelName(shown.fuel_type, shown.fuel_type_other)}`
+			: undefined}
+	tools={vehicles?.length && !desktop.current && !completing ? switcher : undefined}
 	closeLabel={desktop.current ? m.action_close() : m.action_cancel()}
 	onclose={() => (form ? form.cancel() : void closeAdd())}
 	start={() => form?.firstField()}
@@ -142,6 +170,7 @@
 				bind:this={form}
 				userId={me.id}
 				vehicle={shown}
+				plan={completing?.plan}
 				gone={vehicle === null}
 				{offline}
 				onsaved={costSaved}

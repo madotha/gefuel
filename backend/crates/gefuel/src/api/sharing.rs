@@ -11,6 +11,8 @@
 //! - Adding someone, a new invitation and a transfer need the step-up: they give
 //!   someone a lasting right that a borrowed unlocked phone must not give away.
 //! - Audit entries hold IDs and roles only.
+//! - Whoever a change happened to finds it in the inbox (`db::inbox`), written in the same transaction; one's own
+//!   actions are not told.
 
 use axum::{
     Json,
@@ -34,7 +36,7 @@ use crate::{
         vehicles::VehicleResponse,
     },
     auth::session::Token,
-    db::{self, audit::Action, members::Member},
+    db::{self, audit::Action, inbox::SharingNews, members::Member},
     error::{ApiError, ProblemDoc},
     text,
     web::AppState,
@@ -445,6 +447,14 @@ pub async fn add_member(
         json!({ "user_id": body.user_id, "role": body.role }),
     )
     .await?;
+    let news = SharingNews {
+        user_id: body.user_id,
+        kind: "access_granted",
+        vehicle_id: access.vehicle_id(),
+        actor_id: access.user_id(),
+        role: Some(body.role.as_str()),
+    };
+    db::inbox::tell_sharing(&mut tx, news).await?;
     let member = db::members::get(&mut *tx, &access, body.user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
@@ -503,6 +513,14 @@ pub async fn set_member_role(
             json!({ "user_id": user_id, "from": member.role, "to": body.role }),
         )
         .await?;
+        let news = SharingNews {
+            user_id,
+            kind: "access_changed",
+            vehicle_id: access.vehicle_id(),
+            actor_id: access.user_id(),
+            role: Some(body.role.as_str()),
+        };
+        db::inbox::tell_sharing(&mut tx, news).await?;
         member.role = body.role;
     }
     tx.commit().await?;
@@ -546,6 +564,7 @@ pub async fn remove_member(
         json!({ "user_id": user_id, "role": role }),
     )
     .await?;
+    db::inbox::access_ended(&mut tx, access.vehicle_id(), &[user_id], true).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -588,6 +607,18 @@ pub async fn leave(
         json!({ "role": role }),
     )
     .await?;
+    let (vehicle_id, user_id) = (access.vehicle_id(), access.user_id());
+    db::inbox::access_ended(&mut tx, vehicle_id, &[user_id], false).await?;
+    if let Some(owner) = db::vehicles::owner(&mut *tx, &access).await? {
+        let news = SharingNews {
+            user_id: owner,
+            kind: "member_left",
+            vehicle_id,
+            actor_id: user_id,
+            role: None,
+        };
+        db::inbox::tell_sharing(&mut tx, news).await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -651,6 +682,17 @@ pub async fn transfer(
         }),
     )
     .await?;
+    let (vehicle_id, old_owner) = (access.vehicle_id(), access.user_id());
+    db::inbox::forget_hidden_plans(&mut tx, vehicle_id, None).await?;
+    db::inbox::forget_members(&mut *tx, vehicle_id, old_owner).await?;
+    let news = SharingNews {
+        user_id: body.user_id,
+        kind: "ownership_received",
+        vehicle_id,
+        actor_id: old_owner,
+        role: None,
+    };
+    db::inbox::tell_sharing(&mut tx, news).await?;
     let vehicle = db::vehicles::get(&mut *tx, &access)
         .await?
         .ok_or(ApiError::NotFound)?;

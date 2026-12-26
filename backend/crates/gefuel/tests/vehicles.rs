@@ -142,6 +142,39 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         "/api/v1/vehicles/{vehicle_id}/costs/years",
         Need::Read,
     ),
+    ("GET", "/api/v1/vehicles/{vehicle_id}/plans", Need::Read),
+    ("POST", "/api/v1/vehicles/{vehicle_id}/plans", Need::Write),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}",
+        Need::Read,
+    ),
+    (
+        "PUT",
+        "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}",
+        Need::Write,
+    ),
+    (
+        "DELETE",
+        "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}",
+        Need::Write,
+    ),
+    (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/restore",
+        Need::Write,
+    ),
+    (
+        "PUT",
+        "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/snooze",
+        Need::Read,
+    ),
+    (
+        "DELETE",
+        "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/snooze",
+        Need::Read,
+    ),
+    ("PUT", "/api/v1/vehicles/{vehicle_id}/reminders", Need::Read),
     ("GET", "/api/v1/vehicles/{vehicle_id}/history", Need::Read),
     (
         "GET",
@@ -223,6 +256,7 @@ struct Ids {
     plate: Uuid,
     stop: Uuid,
     cost: Uuid,
+    plan: Uuid,
     /// A member of the vehicle.
     member: Uuid,
     /// An account without access to it.
@@ -265,6 +299,17 @@ fn body_for(method: &str, path: &str, ids: &Ids) -> Option<Value> {
         ("POST", "/api/v1/vehicles/{vehicle_id}/costs") => Some(json!({
             "occurred_at": "2026-03-09T08:00:00+01:00", "category": "service", "amount": "80"
         })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/plans") => Some(json!({
+            "kind": "task", "category": "inspection", "due_date": "2027-03-08"
+        })),
+        ("PUT", "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}") => Some(json!({
+            "version": 1, "category": "inspection", "due_date": "2027-04-08"
+        })),
+        ("PUT", "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/snooze") => {
+            let until = time::OffsetDateTime::now_utc().date() + time::Duration::days(30);
+            Some(json!({ "until": until.to_string() }))
+        }
+        ("PUT", "/api/v1/vehicles/{vehicle_id}/reminders") => Some(json!({ "enabled": true })),
         ("PUT", "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}") => Some(json!({
             "version": 1, "occurred_at": "2026-03-09T08:00:00+01:00", "category": "repair",
             "amount": "81"
@@ -307,6 +352,7 @@ fn fill(template: &str, ids: &Ids) -> String {
         .replace("{plate_id}", &ids.plate.to_string())
         .replace("{stop_id}", &ids.stop.to_string())
         .replace("{cost_id}", &ids.cost.to_string())
+        .replace("{plan_id}", &ids.plan.to_string())
         .replace("{user_id}", &ids.member.to_string())
         .replace("{invitation_id}", &ids.invitation.to_string());
     assert!(!path.contains('{'), "an ID is missing: {path}");
@@ -400,6 +446,18 @@ async fn seed_cost(pool: &PgPool, vehicle: Uuid) -> Uuid {
              currency, fx_rate, fx_source, amount_vehicle)
          VALUES ($1, '2026-03-08T07:00Z', '2026-03-08', 60, 'service', 100, 'CHF', 1, 'same', 100)
          RETURNING id",
+    )
+    .bind(vehicle)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// An inspection due on 8 March 2027.
+async fn seed_plan(pool: &PgPool, vehicle: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO plans (vehicle_id, kind, category, due_date, due_day, repeat_from)
+         VALUES ($1, 'task', 'inspection', '2027-03-08', 8, 'done') RETURNING id",
     )
     .bind(vehicle)
     .fetch_one(pool)
@@ -534,6 +592,7 @@ async fn the_access_matrix(pool: PgPool) {
                 plate,
                 stop,
                 cost: seed_cost(&pool, vehicle).await,
+                plan: seed_plan(&pool, vehicle).await,
                 member,
                 candidate,
                 invitation: seed_invitation(&pool, vehicle, owner).await,
@@ -581,6 +640,7 @@ async fn the_access_matrix(pool: PgPool) {
                 plate: seed_plate(&pool, gone, "ZH 2", 0).await,
                 stop: seed_stop(&pool, gone).await,
                 cost: seed_cost(&pool, gone).await,
+                plan: seed_plan(&pool, gone).await,
                 member,
                 candidate,
                 invitation: seed_invitation(&pool, gone, owner).await,

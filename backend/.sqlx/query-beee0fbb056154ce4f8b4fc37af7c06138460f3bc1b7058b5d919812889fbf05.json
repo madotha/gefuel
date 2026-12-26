@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO vehicle_notifications (vehicle_id, user_id, enabled) VALUES ($1, $2, $3)\n         ON CONFLICT (vehicle_id, user_id) DO UPDATE SET enabled = EXCLUDED.enabled",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "beee0fbb056154ce4f8b4fc37af7c06138460f3bc1b7058b5d919812889fbf05"
+}

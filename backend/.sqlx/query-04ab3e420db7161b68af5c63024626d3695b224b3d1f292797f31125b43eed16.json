@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM reminders_sent r USING plans p\n         WHERE p.id = r.plan_id AND p.vehicle_id = $1 AND r.user_id = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "04ab3e420db7161b68af5c63024626d3695b224b3d1f292797f31125b43eed16"
+}

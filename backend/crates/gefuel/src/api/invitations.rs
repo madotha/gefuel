@@ -50,7 +50,7 @@ use crate::{
         username,
     },
     client_ip::ClientIp,
-    db::{self, audit::Action, invitations::Open},
+    db::{self, audit::Action, inbox::SharingNews, invitations::Open},
     error::{ApiError, FieldError, ProblemDoc},
     web::AppState,
 };
@@ -719,6 +719,15 @@ pub async fn join(
     )
     .await?;
     use_up(&mut tx, &open, user.id(), "signed_in").await?;
+    // The invitation of a vehicle is always its owner's: a transfer ends it.
+    let news = SharingNews {
+        user_id: open.created_by,
+        kind: "member_joined",
+        vehicle_id: vehicle.id,
+        actor_id: user.id(),
+        role: Some(vehicle.role.as_str()),
+    };
+    db::inbox::tell_sharing(&mut tx, news).await?;
     let joined = JoinedVehicle {
         vehicle_id: vehicle.id,
         role: vehicle.role.into(),

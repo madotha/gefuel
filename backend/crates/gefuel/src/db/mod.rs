@@ -76,6 +76,7 @@ pub enum JobLock {
     Purge = 1,
     ExchangeRates = 2,
     Stations = 3,
+    Reminders = 4,
 }
 
 /// First half of the advisory lock keys of the jobs ("GFUL"), apart from sqlx's own lock.
@@ -117,12 +118,14 @@ pub mod exchange_rates;
 pub mod export;
 pub mod fuel_stops;
 pub mod imports;
+pub mod inbox;
 pub mod instance;
 pub mod invitations;
 pub mod login_failures;
 pub mod map_stations;
 pub mod members;
 pub mod oidc;
+pub mod plans;
 pub mod purge;
 pub mod sessions;
 pub mod totp;

@@ -14,6 +14,11 @@
 - Costs (0.10.0) follow the roles of the fuel stops and are hidden from nobody who sees the vehicle: the totals are the same for everyone.
 - An instance admin can switch costs off for the instance: no new ones then, and the app does not offer them; those that are there stay, count
   and can be changed. Each user can hide them for themselves, which changes only what the app offers.
+- Plans (0.12.0) follow the same roles. The owner can keep a plan to themselves: nobody else learns that it exists, also not from a cost that completed it.
+  Contracts of the owner are like that unless the owner shares them. The payments themselves are ordinary costs that everyone sees.
+- Reminders are personal: on for the owner, off for everybody else until they switch them on, per vehicle. Everyone may put a plan off for themselves.
+- Each person has an inbox that nobody else reads, no admin either. It tells what the person may see at that moment. Someone who loses access keeps one entry with the vehicle's name.
+- With costs switched off there are no new plans, no payments by the app and no reminders; what is there stays.
 - **Instance admin** is a separate role: manages users and invitations, not automatically a member of every vehicle.
 
 ## Invitations and sign-up

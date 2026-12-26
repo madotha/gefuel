@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE plan_completions SET applied = false WHERE cost_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9440d2529db0b990fcf406836c43f8c4412c2cabd5d1f99be73ed1314dc89e02"
+}

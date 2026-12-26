@@ -270,9 +270,9 @@ identity gets a new account at its first sign-in, username suggested from `prefe
 | Rounding | Half away from zero ("commercial"), once, at the defined step | What receipts do |
 | Currency | ISO 4217 code; a table in code gives the number of decimals (default 2) | CHF/EUR have 2, others 0 or 3 |
 | Timestamps | `timestamptz` for instants. A fuel stop and a cost also store `local_date` and `utc_offset_minutes` as entered | "Monday's stop" stays on Monday for every viewer; periods and exchange rates use the local date |
-| IDs | UUIDv7 everywhere (`DEFAULT uuidv7()`). Fuel stops and costs accept a client-generated UUIDv7 | Sortable, no enumeration, idempotent offline creates |
-| Delete | Vehicles, fuel stops and costs are soft-deleted (`deleted_at`), purged after 30 days by a job. Everything else is deleted for real | Undo for irreplaceable data; no data kept longer than needed |
-| Concurrent edits | `version` column on vehicles, fuel stops and costs; an update sends the version it read, a mismatch returns 409 with the current row | Two people share a vehicle |
+| IDs | UUIDv7 everywhere (`DEFAULT uuidv7()`). Fuel stops, costs and plans accept a client-generated UUIDv7 | Sortable, no enumeration, idempotent offline creates |
+| Delete | Vehicles, fuel stops, costs and plans are soft-deleted (`deleted_at`), purged after 30 days by a job. Everything else is deleted for real | Undo for irreplaceable data; no data kept longer than needed |
+| Concurrent edits | `version` column on vehicles, fuel stops, costs and plans; an update sends the version it read, a mismatch returns 409 with the current row | Two people share a vehicle |
 | Derived values | Stored at write time by the server (`pump_total` or `pump_price_per_l`, `paid_total`, `paid_total_vehicle`); consumption is never stored, always computed from the ordered stops | Sums are simple; out-of-order edits need no repair |
 | Units | Stored in km and litres only; other units are converted at the edge later | One canonical form |
 
@@ -321,7 +321,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | Table | Columns (key ones) | Notes |
 |---|---|---|
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services), `costs_enabled` (0.10.0, default true: new costs can be logged), `station_finder` (0.11.0, default false: the page for finding stations), `map_picture` (`none` default, `own`, `osm`; section 10) | Typed columns, not key/value |
-| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `costs_hidden` (0.10.0, default false: the app does not offer costs), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
+| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `costs_hidden` (0.10.0, default false: the app does not offer costs), `time_zone` (0.12.0, IANA name, null: UTC), `lead_days`, `lead_km` (0.12.0, how early to remind, null: 30 and 1000), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
@@ -342,6 +342,13 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `vehicle_access` (view) | `vehicle_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `vehicles` plus `vehicle_members`, deleted vehicles left out. The one definition of who sees which vehicle; `VehicleAccess`, the vehicle list and the default vehicle read it |
 | `fuel_stops` | see below | |
 | `costs` (since 0.10.0) | `id`, `vehicle_id` FK cascade, `create_hash`, `occurred_at`, `local_date`, `utc_offset_minutes`, `category` (`CHECK`), `title`, `vendor`, `amount` NUMERIC(12,3) (>= 0), `currency`, `fx_rate`, `fx_source`, `fx_rate_date`, `amount_vehicle`, `odometer_km`, `period_from`, `period_until`, `warranty_until`, `warranty_km`, `tags`, `note`, `created_by`, `updated_by`, `version`, `deleted_at` | Amount, currency, rate and amount in the vehicle's currency: all or none (`CHECK`). See "Costs" below |
+| `plans` (since 0.12.0) | `id`, `vehicle_id` FK cascade, `create_hash`, `kind` (`task`, `contract`), `category` (as for costs), `title`, `due_date`, `due_day`, `due_km`, `repeat_months`, `repeat_km`, `repeat_from` (`done`, `schedule`), `lead_days`, `lead_km`, `amount`, `currency`, `auto_log`; contracts only: `provider`, `contract_number`, `term_start`, `term_end`, `term_day`, `notice_months`, `renew_months`; `owner_only`, `last_done_date`, `last_done_km`, `ended_at`, `dates_set_at`, `created_by`, `updated_by`, `version`, `deleted_at` | `due_day` and `term_day` keep the day that was typed, so the 31st comes back after a February. The notice deadline is computed, never stored. See "Plans, reminders and inbox" below |
+| `plan_access` (view, 0.12.0) | `plan_id`, `vehicle_id`, `user_id`, `role` | Who may know of a plan: `vehicle_access`, and of an `owner_only` plan the owner alone. The one place that decides it |
+| `plan_completions` (since 0.12.0) | `cost_id` PK FK cascade, `plan_id` FK cascade, `automatic`, `applied`, what was due before (`due_date`, `due_day`, `due_km`, `last_done_date`, `last_done_km`) and after (`next_date`, `next_km`, `ended`); unique (`plan_id`, `due_date`) where automatic | The cost that completed a plan, for the undo. *Why not columns of `costs`: the previous release keeps the table it knows, and the audit log must not hold dates of a plan* |
+| `plan_snoozes` (since 0.12.0) | PK (`plan_id`, `user_id`), `until` | "Remind me later", per person |
+| `vehicle_notifications` (since 0.12.0), `vehicle_reminders` (view) | PK (`vehicle_id`, `user_id`), `enabled`; the view adds the default | A row only where someone chose; else the owner gets the reminders and nobody else |
+| `reminders_sent` (since 0.12.0) | unique (`user_id`, `plan_id`, `subject`, `due_date`, `due_km`), nulls not distinct; `stage` (1 early, 2 due, 3 overdue), `sent_at` | One row per occurrence with the highest stage told: each stage once, never back |
+| `inbox_entries` (since 0.12.0), `inbox_readable` (view) | `id`, `user_id` FK cascade, `kind`, `vehicle_id` FK set null, `plan_id`, `cost_id` FK cascade, `subject`, `due_date`, `due_km`, `stage`, `actor_id`, `role`, `vehicle_name` (only `access_removed`), `version`, `created_at`, `updated_at`, `read_at`, `resolved_at` | IDs, not texts. The view leaves out what its person may not read now; list and count both use it |
 | `imports` (since 0.9.0) | `id` (UUIDv7 from the client, `CHECK`), `user_id` FK users (set null), `file_kind` (`csv`, `xlsx`, `ods`), `created_at` | One import. No file name and no text of the file |
 | `import_vehicles` (since 0.9.0) | `import_id` FK cascade, `vehicle_id` FK cascade, `position`, `fuel_stops` (how many were stored), `undone_at`; PK (`import_id`, `vehicle_id`) | Its part on each vehicle: undone one by one, because the owner of a vehicle may undo that part alone |
 | `exchange_rates` (since 0.4.0) | `rate_date` (from 1999-01-04), `currency` (never EUR), `eur_rate` NUMERIC(18,8) (> 0), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published. Public data, no reference to or from other tables |
@@ -460,10 +467,61 @@ is fetched later can change a saved stop.*
   has costs (soft, for 30 days); from 0.10.0 on a cost keeps such a vehicle.
 - **The history** has one order for all entries: `occurred_at`, at the same instant stops before costs, stops in their own order, costs by ID;
   the list is that, newest first. Paging goes by the place of the last entry, whose cursor names kind and ID (`cost.<id>`), so nothing comes
-  twice or is lost when the kinds are mixed or the entry is deleted meanwhile. Filters: `kind` (`all`, `fuel`, `costs`), `year`, `q` (for costs
+  twice or is lost when the kinds are mixed or the entry is deleted meanwhile. Filters: `kind` (`all`, `fuel`, `costs`, and since 0.12.0 `parts`: costs of the categories part and tyres, and any with a warranty), `year`, `q` (for costs
   the title, vendor, note and tags). `matching`, `years` and the months follow the filter as in the list of stops, which stays as it is
   for the released app.
-- Audit entries: `cost_created`, `_updated`, `_deleted`, `_restored`, with IDs and names of fields only.
+- Audit entries: `cost_created`, `_updated`, `_deleted`, `_restored`, with IDs and names of fields only. A payment the app writes has
+  no actor.
+
+**Plans, reminders and inbox** (0.12.0). A plan is something that comes due; a cost completes it.
+
+| Route | Needs | Does |
+|---|---|---|
+| `GET /plans` | read | All plans the user may know of, ended ones too, by the day they come due; and the odometer with its estimate. Not paged: at most 500 |
+| `POST /plans` | write | Create, repeatable with the client's ID (`plan_exists`, `plan_deleted`, `id_taken`) |
+| `GET`, `PUT`, `DELETE /plans/{plan_id}`, `POST /plans/{plan_id}/restore` | read; write | As for a cost. `kind` stays |
+| `PUT`, `DELETE /plans/{plan_id}/snooze` | read | "Remind me later" for oneself, up to a year |
+| `POST /costs` with `completes` (`plan_id`, `version`) | write | The cost and the plan that moves on, in one transaction. `amount` `null`: done without a cost |
+| `PUT /reminders` | read | One's own switch for the vehicle; the vehicle tells it as `reminders` |
+| `GET /inbox`, `GET /inbox/count`, `POST /inbox/seen` | signed in | One's own inbox; not below a vehicle |
+
+- **A plan for the owner only** does not exist for anybody else. Reading, editing, deleting, restoring and putting off answer `404 not_found`
+  as for an ID that was never given, `completes` answers `unknown`, a client ID it has taken `id_taken`. It is in no list and no backup of others.
+  Only the owner sets the mark (`owner_only`: `not_allowed`); without a word it is on for a contract the owner makes. The costs that completed it are
+  ordinary costs for the others: no `plan`, and `automatic` is false. A payment the app writes for it carries neither title nor vendor, because everyone sees the cost.
+- **`completes` names the plan's version.** *Why: two people who tick off the same service at once must move it on once.* The second gets `409
+  plan_changed`; an ended plan or one with nothing due `409 nothing_due`.
+- **Undo.** Deleting the cost moves the plan back, restoring it moves the plan on again, another date or odometer of the cost works out the next one
+  again. Each only while the plan stands where that cost put it: a later completion or an edit by hand wins. With several costs the order of the undos
+  does not matter once all are undone or back (`plans::settle`); with only the later one of two back, the plan stands where the earlier one found it. A payment the app wrote moves nothing back: it would write it again.
+- **"Remind me later"** holds every reminder of the plan until that day, but not a notice deadline that would be over by then. *Why: missed, it costs another term.*
+- **Editing** what is due ends everybody's "remind me later" and removes open entries about the old date. An ended plan opens again with another due date or term.
+- **Costs switched off** for the instance: no new plans and no completing (`403 costs_off`), the hourly job does nothing. Plans that are there can be read,
+  changed, deleted and restored; the inbox stays readable. Switched on again, the job catches up. Whoever has hidden costs for themselves gets no entries about plans and payments; the API answers the same.
+- **"Today"** is the day in the user's `time_zone` (`PATCH /me`), on the server. *Why not from the client as for the summary: the list, the reminders and the entries must agree.*
+
+**The hourly job** (`reminders::run`, first a minute after a start): one transaction per vehicle, with the vehicle locked as for every write.
+
+1. Writes the payments of `auto_log` plans that are due where the owner is, each on its day at noon (today: now), and moves the plan on; missed ones too, at
+   most 60 per plan and run. Without an exchange rate, or with 20 000 costs, the payment waits; two days later people are told that it is due.
+2. Moves `term_end` of a contract that renews itself on, or ends the contract, once no payment up to the end is open. The entries about its notice deadline are resolved. Payments after the end of one that does not renew are none.
+3. Tells everyone with reminders on, whose clock says 09:00 to 20:00, the highest stage each plan has reached (section 5, "Plans").
+
+- The mark in `reminders_sent` and the entry in the inbox are written by one statement. A crash leaves both or none; a run that was missed is caught up, because the job
+  looks at everything due up to now. Running twice, or two instances at once, does nothing more: the job's lock, the vehicle's lock, the mark and the unique key of a payment each see to it.
+- A stage that had passed for more than two days when a person last set the dates is not told. *Why: typing in old services must not start a burst.* The same goes for the entries about payments.
+- A vehicle that fails does not hold up the others; the job then runs again after 30 minutes. The log gets counts, nothing of a plan.
+
+**The inbox** holds what the app said to a person. Nothing is ticked off there.
+
+- `plan_due` (one entry per plan and occurrence: a later stage changes it and makes it unread again), `cost_logged`, and about sharing `access_granted`, `access_changed`,
+  `access_removed`, `ownership_received` (to the person it happened to), `member_joined` (by link), `member_left` (to the owner). One's own actions are not told. A second entry of the same kind about the same
+  vehicle and person replaces the first, so nobody can push everything else out of someone's inbox.
+- Rights are checked when it is read. Losing access deletes the person's entries of the vehicle and leaves `access_removed` with its name; so does deleting the vehicle for its members. A plan made `owner_only`, and a transfer, delete the entries of those who may not know of it any more.
+- Completing a plan resolves and reads its entries for everyone; undone they are open again, not unread.
+- `POST /inbox/seen` names each entry with its `version`. *Why not a time: the job may store an entry a moment after the list was read, with an earlier time; it would be read unseen.*
+- Kept 90 days after they last said something new, at most 200 per person; the purge removes the rest.
+- Audit entries: `plan_created`, `_updated`, `_deleted`, `_restored`, `_done`, with IDs and names of fields only. Reminders and the inbox are not audited.
 
 **Imports** (`/imports`, 0.9.0): many stops at once from a spreadsheet, which the browser reads. The server never gets the file.
 
@@ -495,12 +553,13 @@ is fetched later can change a saved stop.*
   `vehicle_deleted` as always. Neither it nor the log holds a text of the file.
 - When a vehicle is purged, its part of the import goes too; an import without parts is deleted by the purge. When an account is deleted, its imports stay for the owners of the vehicles.
 
-**The purge** (`jobs::purge`, decided 2026-12-22): the only code that removes vehicles, stops and costs for good.
+**The purge** (`jobs::purge`, decided 2026-12-22): the only code that removes vehicles, stops, costs and plans for good.
 
-- What goes: vehicles, stops and costs with `deleted_at` more than 30 days (720 hours) ago. The limit is computed once per run, by
-  the database's clock, which also wrote `deleted_at`. A stop or a cost has its own 30 days, whether its vehicle is deleted or not.
-  With a vehicle go, by foreign key, its plates, memberships, invitations and all its stops and costs, also those not deleted or
+- What goes: vehicles, stops, costs and plans with `deleted_at` more than 30 days (720 hours) ago. The limit is computed once per run, by
+  the database's clock, which also wrote `deleted_at`. A stop, a cost or a plan has its own 30 days, whether its vehicle is deleted or not.
+  With a vehicle go, by foreign key, its plates, memberships, invitations and all its stops, costs and plans, also those not deleted or
   deleted a day ago. *Why: without the vehicle nobody can see or restore them.*
+- The costs that completed a purged plan stay, as ordinary costs. Old entries of the inbox go in the same run, uncounted.
 - What stays: everything else, unchanged. Accounts are not touched: a deleted vehicle is nobody's default any more, and a
   member's default is settled by the rule below, which changes nothing here.
 - All in one transaction, vehicles before stops (the order of every write). Each `DELETE` checks `deleted_at` itself on the
@@ -511,7 +570,7 @@ is fetched later can change a saved stop.*
 - The first run after each start that got through writes one `info` line with the counts, also when nothing was deleted;
   later runs without anything to delete only a `debug` line and never an audit entry. *Why: a job that never says anything
   looks like one that does not run.*
-- The log and the audit log (`deleted_data_purged`, without actor and target) hold three counts, vehicles, stops and costs, and nothing
+- The log and the audit log (`deleted_data_purged`, without actor and target) hold four counts, vehicles, stops, costs and plans, and nothing
   else; the audit entry only when something was deleted. Older audit entries keep the IDs of what is gone; they never held contents.
 - It runs hourly, for the first time 15 minutes after a start. *Why: whoever sees after an update or a restored backup that
   something is wrong can still stop the app; and `./dev migrate-check` compares row counts right after a start.*
@@ -772,6 +831,21 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `CostPeriod` (server only, `costs.rs`) | stops and costs, one by one | their counts, litres, fuel and other costs, categories: the one rule for a month, a year and a filtered history |
 | `cost_per_km` (server only) | everything paid, kilometres or none | 2 decimals, or none |
 | `cost_years` (server only) | the vehicle's stops, its costs (`DatedCost`: `local_date`, `category`, `amount_vehicle` or none) | every year with a stop or a cost, newest first: its `CostPeriod`, those of its twelve months, cost per km, and the year of `year_summaries` unchanged |
+| `next_due`, `renewed_until`, `notice_deadline`, `add_months` (server only, `plans.rs`) | what is due, the interval, when and at which reading it was done; the term of a contract | what is due next, or nothing; the end of the running term; the last day to give notice |
+| `Odometer` (server only) | the readings of stops and costs, the day | the last reading, km per day, the estimate for a day and the day of a reading |
+| `due_stage`, `notice_stage`, `due_standing`, `notice_standing` (server only) | what is due or the deadline, the lead, the `Odometer`, the day | the stage a reminder is at and since when; how a list shows it |
+
+### Plans
+
+Rules of 0.12.0, tested as a table of cases in `calc/tests/plans.rs`.
+
+- **What comes next.** `repeat_from` `done`: the day it was done plus the interval; `schedule`: the last due date plus the interval, leaving out what has passed by then. Months keep the day that was typed (31 January, 28 February, 31 March).
+  By kilometres in the same way, from the reading typed with the cost, else from the estimate for that day. With a date and kilometres each moves by its own interval; the one without an interval goes. A task without anything left ends; a contract does not.
+- **Estimate.** Km per day between the first and the last reading of the last 90 days, at least 14 days apart; else the same over all readings; else none. A cost whose reading a fuel stop contradicts does not count.
+  An estimate may say "soon" and "due", never "overdue". Without one a plan by kilometres is told at each new reading inside the lead until it was told.
+- **Stages** per occurrence: early (the lead begins), due, overdue (7 days after the date or after the first real reading at the mark). Contracts: early 60 days (or the plan's own lead) and due 14 days before the notice deadline, nothing after it.
+- **Lead**: the plan's, else the person's, else 30 days and 1000 km. One that is not the plan's own is at most 7 days per month of the interval and a fifth of its kilometres. *Why: 30 days ahead of a monthly payment would be always.* A contract's own lead is for its notice deadline, not for its payments.
+- A list says "overdue" from the first day after the date, a reminder after a week.
 
 ### Summary and month totals (API)
 
@@ -1264,8 +1338,11 @@ edge cases; `testdata/calc/*.json` is the full list.
 
 | Action | Read-only | Member | Owner | Instance admin (not a member) |
 |---|---|---|---|---|
-| See the vehicle, its stops, costs, stations and statistics; export | yes | yes | yes | no |
+| See the vehicle, its stops, costs, plans (not `owner_only`), stations and statistics; export | yes | yes | yes | no |
 | Add, edit, delete, restore stops and costs (any of the vehicle, not only one's own) | no | yes | yes | no |
+| Add, edit, delete, restore plans (not `owner_only`); mark one done | no | yes | yes | no |
+| See and change `owner_only` plans; set the mark | no | no | yes | no |
+| Switch the vehicle's reminders on or off, put a plan off, each for oneself | yes | yes | yes | no |
 | Import fuel stops (0.9.0); undo one's own import | no | yes | yes | no |
 | Undo somebody else's import into the vehicle | no | no | yes | no |
 | Edit the vehicle, plates | no | no | yes | no |
@@ -1450,7 +1527,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### Routes
 
-`/` dashboard, `/add`, `/history`, `/history/[id]`, `/costs`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
+`/` dashboard, `/add`, `/history`, `/history/[id]`, `/costs`, `/costs/plans`, `/costs/contracts`, `/costs/parts`, `/inbox`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
 `/prices`, `/stations`, `/settings`, `/settings/fields`, `/settings/export`, `/install`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
 - `/costs` (0.10.0) is what `/stats` was up to 0.9.0; exactly `/stats` leads there for good. `/stats/<name>` is not used, so that full statistics
@@ -1458,6 +1535,18 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - `/history/[id]` is the page of a fuel stop and, with `cost-` before the ID, of a cost: one route, so on the desktop the sheet stays open from
   one kind to the other. `/add?kind=cost` opens the form for a cost.
 - The one place that asks whether costs are offered (`costs_enabled`, `costs_hidden`) is `src/lib/costs/offered.ts`.
+- **Plans (0.12.0)** (`src/lib/plans/`) open in one sheet in the root layout (`PlanSheet.svelte`, `page.state.plan`), over whatever page is shown; `openPlan` and `newPlan` are the only ways in.
+  The plan, "remind me later" and the form are steps in the browser's history. A form with something typed that "Back" has closed is put back and asks.
+  - `plans.svelte.ts` keeps the lists of the vehicles in memory, for the overview, "Costs", its pages and the form for a cost. Nothing of it is stored on the device.
+  - The server says what is due and since when (`state`, `due_state`, `notice_state`); the browser makes words of it and works out the notice deadline only while it is typed.
+  - *Done* sends the cost with the plan's version. "Without a cost" keeps its request until there is an answer, so a repeat is the same one. `plan_changed` and `nothing_due` load the plan
+    again and save nothing. A new plan has the ID of the app; after a lost answer and an edit, `plan_exists` becomes an update.
+  - The form for a cost opened from a plan (`adding.completing`) is on the plan's vehicle and has a draft per plan.
+- **The inbox (0.12.0)** (`src/lib/inbox/`): the count is asked for at the start, when the app comes back to the foreground and after what changes plans. The last one is kept in
+  `localStorage` with the account's ID, for a start without a connection, and goes at the sign-out. The entries are never stored. Seen entries are sent when the inbox is left or the app
+  goes to the background, with `keepalive`. If that fails they are new again.
+- **The time zone** (`src/lib/plans/zone.ts`) is sent quietly with `PATCH /me` once per start of the app when the account has none or another one. *Why no question: it follows the
+  person's device, and with devices in two zones the one started last is right.* What the server refuses is tried again at the next start.
 - The page of price links (`/prices`) is switched on or off for the instance by an admin (`instance_settings.fuel_price_links`,
   `PUT /admin/instance`, no step-up: it only hides links; signed-in users read it in `GET /me`, nothing public names it). The
   one place the app asks is `src/lib/prices/enabled.ts`; off, neither entry is shown and `/prices` leads back to "More".
@@ -1554,6 +1643,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 
 ### Dashboard
 
+- Plans that press (0.12.0) are loaded beside the summary, which waits for them up to 0.4 s the first time, so the tiles below do not move.
 - `src/lib/dashboard/`: `Dashboard.svelte` loads the summary, `view.ts` turns it into texts. The only thing calculated
   in the browser is the number of days since the last stop.
 - Loaded when the page opens, after every refresh of the app's data and when the app comes back to the foreground. A late
@@ -2011,7 +2101,7 @@ a test is made with `newDevice()`, so the same holds for it.
 
 A test that fails only sometimes is a bug: no automatic retries in CI. To find such tests before they fail by chance there is a slow
 mode (`E2E_SLOW=<number>`): every request of the app and every answer waits up to 0.4 s, each another time, and Chromium has a quarter
-of the processor. Up to four changed or new test files run that way in the short check, all of them weekly. What it found so far:
+of the processor. Up to two changed or new test files run that way in the short check (with more it takes too long: run them with `E2E_SLOW` while working), all of them weekly. What it found so far:
 
 - Something is read once before the page is there: wait for it (`expect(locator)`, `expect.poll`), and for something only the new page has. The same
   words may stand on both.
@@ -2032,7 +2122,8 @@ of the processor. Up to four changed or new test files run that way in the short
 - `frontend/tests/areas.txt` holds the core, the map from folders to test files, and the GitHub job of each file.
   Changes are compared with `origin/main`, uncommitted ones included. Changed texts count as changes of the files that
   use them. A path the map does not know (API client, migrations, `deploy/`, `dev`, dependencies) selects a fixed set:
-  with the core it covers every sign-in, access rights, data loss and updates. A change that selects more than a
+  with the core it covers every sign-in, access rights, data loss and updates (`history` and `vehicles` left this set on
+  2026-12-26: the short check took 28 minutes; they run when their folders or they themselves change). A change that selects more than a
   dozen files runs this set and the changed test files instead. The others run on GitHub, before any release.
 - Sign-in, sharing and invitation code also selects `oidc-invite`, `oidc-sharing`, `totp-recovery` and `totp-settings`.
 - Each run prints its times and the five slowest tests, and the short one what it left out and where that runs. It

@@ -7,6 +7,8 @@
 //! - The odometer is compared with fuel stops of other days when it is typed. Fuel stops never look
 //!   at costs, so a later one can contradict it: then `odometer_fits` is false, and nothing uses
 //!   the reading.
+//! - A cost can complete a plan ([`super::plans`]): then deleting, restoring and correcting it moves the
+//!   plan, too. What a plan for the owner only has to do with a cost is told to the owner alone.
 //! - The instance's switch (`costs_enabled`) only stops new costs: those that are there can still
 //!   be read, changed, deleted, restored and exported, and count.
 
@@ -35,6 +37,7 @@ use crate::{
             is_client_id, lock_for_write, money, number, parse_fx_rate, parse_name, parse_note,
             parse_occurred_at, parse_odometer, parse_tags, wrong_count,
         },
+        plans::{self, CompletesPlan},
         summary::YearResponse,
         vehicles::{date_text, decimal_text, earliest_date, parse_date},
     },
@@ -42,15 +45,12 @@ use crate::{
     db::{
         self,
         audit::Action,
-        costs::{Cost, CostEntry, CostFields, Paid},
+        costs::{COSTS_MAX, Cost, CostEntry, CostFields, Paid},
         fuel_stops::{Existing, TimelineStop},
     },
     error::{ApiError, ProblemDoc},
     web::AppState,
 };
-
-/// Most costs of one vehicle, deleted ones that can still come back included.
-pub const COSTS_MAX: i64 = 20_000;
 
 /// What a cost was for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -106,7 +106,7 @@ impl CostCategory {
     ];
 
     /// As stored (the `CHECK` of `costs.category`) and sent by the API.
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Service => "service",
             Self::Repair => "repair",
@@ -126,7 +126,7 @@ impl CostCategory {
     }
 
     /// One that this release does not know (written by a later one) is `other`.
-    fn stored(value: &str) -> Self {
+    pub(super) fn stored(value: &str) -> Self {
         Self::ALL
             .into_iter()
             .find(|category| category.as_str() == value)
@@ -146,6 +146,14 @@ impl CostCategory {
             Self::Other => CostGroup::Other,
         }
     }
+}
+
+/// The plan a cost completed.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CostPlan {
+    pub id: Uuid,
+    pub category: CostCategory,
+    pub title: Option<String>,
 }
 
 /// A cost. Decimals are strings: money with its currency's decimals, everything else without
@@ -190,6 +198,11 @@ pub struct CostResponse {
     pub warranty_km: Option<String>,
     pub tags: Vec<String>,
     pub note: Option<String>,
+    /// The app entered it by itself on the due date of a plan.
+    pub automatic: bool,
+    /// The plan it completed; `null` without one, when that is deleted, and when it is for the owner only
+    /// (`automatic` is then `false`, too).
+    pub plan: Option<CostPlan>,
     /// Send it back with an edit.
     pub version: i32,
     #[serde(with = "time::serde::rfc3339")]
@@ -232,6 +245,12 @@ impl CostResponse {
             warranty_km: cost.warranty_km.map(decimal_text),
             tags: cost.tags,
             note: cost.note,
+            automatic: cost.automatic,
+            plan: cost.plan_id.map(|id| CostPlan {
+                id,
+                category: CostCategory::stored(cost.plan_category.as_deref().unwrap_or_default()),
+                title: cost.plan_title,
+            }),
             version: cost.version,
             created_at: cost.created_at,
             updated_at: cost.updated_at,
@@ -331,6 +350,10 @@ pub struct CreateCost {
     /// Up to 1000 characters, line breaks allowed; empty means none.
     #[serde(default)]
     pub note: Option<String>,
+    /// The cost completes this plan, which moves on in the same step: "done". With `amount` `null` it is
+    /// done without a cost. An edit of the cost does not change which plan it completed.
+    #[serde(default)]
+    pub completes: Option<CompletesPlan>,
 }
 
 /// All fields of a cost, and the version they replace. Same rules as at creation; an optional field
@@ -466,7 +489,7 @@ struct Draft {
     note: Option<String>,
 }
 
-fn parse_amount(typed: &str, decimals: u32) -> Result<Decimal, &'static str> {
+pub(super) fn parse_amount(typed: &str, decimals: u32) -> Result<Decimal, &'static str> {
     let amount = number(typed)?;
     if amount < Decimal::ZERO {
         return Err("out_of_range");
@@ -477,7 +500,7 @@ fn parse_amount(typed: &str, decimals: u32) -> Result<Decimal, &'static str> {
     check_decimals(amount, decimals)
 }
 
-fn parse_day(typed: &str) -> Result<Date, &'static str> {
+pub(super) fn parse_day(typed: &str) -> Result<Date, &'static str> {
     let day = parse_date(typed).ok_or("invalid")?;
     if day < earliest_date() {
         return Err("out_of_range");
@@ -573,7 +596,7 @@ impl Draft {
     /// What the user typed, in one form, for recognising a repeated create: as for a fuel stop,
     /// without the server's own values and without empty fields. Do not rename or reorder what is
     /// here.
-    fn hash(&self) -> [u8; 32] {
+    fn hash(&self, completes: Option<CompletesPlan>) -> [u8; 32] {
         let mut parts: Vec<(&str, String)> = vec![
             (
                 "occurred_at",
@@ -606,6 +629,7 @@ impl Draft {
             add("tag", Some(tag.clone()));
         }
         add("note", self.note.clone());
+        add("completes", completes.map(|plan| plan.plan_id.to_string()));
         hash_of(&parts)
     }
 
@@ -654,7 +678,7 @@ impl Draft {
             occurred_at: self.occurred_at,
             local_date,
             utc_offset_minutes: self.occurred_at.offset().whole_minutes(),
-            category: self.category.as_str(),
+            category: self.category.as_str().to_owned(),
             title: self.title,
             vendor: self.vendor,
             paid,
@@ -794,8 +818,8 @@ async fn audit(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members add no costs; `costs_off`: an admin has switched costs off", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days)", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `body`: `invalid` (also an unknown category)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `completes`: `unknown` (no such plan for this user); `body`: `invalid` (also an unknown category)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn create(
@@ -808,6 +832,7 @@ pub async fn create(
         Some(id) if is_client_id(id) => id,
         Some(_) => return Err(ApiError::field("id", "invalid")),
     };
+    let completes = body.completes;
     let input = Typed::from(body);
     if let (Some(Some(_)), None, Some(currency)) = (&input.amount, &input.fx_rate, &input.currency)
     {
@@ -816,7 +841,7 @@ pub async fn create(
     let mut tx = state.pool.begin().await?;
     let vehicle_currency = lock_for_write(&mut tx, &access).await?;
     let draft = input.check(&vehicle_currency, OffsetDateTime::now_utc())?;
-    let hash = draft.hash();
+    let hash = draft.hash(completes);
     // Before everything that depends on other rows and settings: a repeat must succeed whatever
     // changed since.
     if let Some(existing) = db::costs::existing(&mut *tx, &access, cost_id).await? {
@@ -830,6 +855,10 @@ pub async fn create(
     if db::costs::count(&mut *tx, &access).await? >= COSTS_MAX {
         return Err(ApiError::Conflict("too_many_costs"));
     }
+    let plan = match completes {
+        None => None,
+        Some(completes) => Some(plans::completable(&mut tx, &access, completes).await?),
+    };
     let rates = draft.rates(&state, &mut tx, &vehicle_currency).await?;
     let fields = draft.finish(&vehicle_currency, None, &rates)?;
     check_odometer(&mut tx, &access, &fields).await?;
@@ -838,6 +867,10 @@ pub async fn create(
         return Err(ApiError::Conflict("id_taken"));
     }
     audit(&mut tx, &access, Action::CostCreated, cost_id, None).await?;
+    if let Some(plan) = plan {
+        let (date, km) = (fields.local_date, fields.odometer_km);
+        plans::complete(&mut tx, &access, &plan, cost_id, date, km).await?;
+    }
     let cost = load(&mut tx, &access, cost_id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(cost)))
@@ -945,6 +978,9 @@ pub async fn update(
         db::costs::update(&mut *tx, &access, cost_id, &fields).await?;
         let action = Action::CostUpdated;
         audit(&mut tx, &access, action, cost_id, Some(&changed)).await?;
+        if changed.contains(&"odometer_km") || before.local_date != fields.local_date {
+            plans::follow_cost(&mut tx, &access, cost_id, true).await?;
+        }
     }
     let cost = load(&mut tx, &access, cost_id).await?;
     tx.commit().await?;
@@ -959,7 +995,8 @@ async fn delete_cost(
 ) -> Result<bool, ApiError> {
     let done = db::costs::soft_delete(&mut *conn, access, cost_id).await?;
     if done {
-        audit(conn, access, Action::CostDeleted, cost_id, None).await?;
+        audit(&mut *conn, access, Action::CostDeleted, cost_id, None).await?;
+        plans::follow_cost(conn, access, cost_id, false).await?;
     }
     Ok(done)
 }
@@ -972,13 +1009,15 @@ async fn restore_cost(
 ) -> Result<bool, ApiError> {
     let done = db::costs::restore(&mut *conn, access, cost_id).await?;
     if done {
-        audit(conn, access, Action::CostRestored, cost_id, None).await?;
+        audit(&mut *conn, access, Action::CostRestored, cost_id, None).await?;
+        plans::follow_cost(conn, access, cost_id, false).await?;
     }
     Ok(done)
 }
 
 /// Deletes the cost (members and the owner, also costs others logged). It can be restored until it
-/// is purged after 30 days.
+/// is purged after 30 days. A plan it completed moves back, unless it was completed again or edited since; a
+/// cost the app entered by itself moves nothing (it would enter it again).
 #[utoipa::path(
     delete,
     path = "/vehicles/{vehicle_id}/costs/{cost_id}",

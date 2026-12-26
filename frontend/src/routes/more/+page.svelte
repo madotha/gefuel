@@ -6,6 +6,8 @@
 	import { install } from '#lib/pwa/install.svelte.ts';
 	import SignOut from '#lib/offline/SignOut.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { inbox } from '#lib/inbox/inbox.svelte.ts';
+	import { bellText } from '#lib/inbox/rules.ts';
 	import { finderEnabled } from '#lib/finder/enabled.ts';
 	import { countryNow } from '#lib/prices/choice.svelte.ts';
 	import { pricesEnabled } from '#lib/prices/enabled.ts';
@@ -50,6 +52,12 @@
 					href={resolve('/prices')}
 				/>
 			{/if}
+			<Cell
+				icon="bell"
+				label={m.inbox_title()}
+				value={bellText(inbox.unread) || undefined}
+				href={resolve('/inbox')}
+			/>
 			<Cell icon="settings" label={m.home_settings()} href={resolve('/settings')} />
 			{#if data.me.is_admin}
 				<Cell icon="shield" label={m.home_admin()} href={resolve('/admin')} />

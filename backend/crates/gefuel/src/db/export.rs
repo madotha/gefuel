@@ -126,11 +126,16 @@ pub fn costs<'e>(
         r#"SELECT c.id, c.occurred_at, c.local_date, c.utc_offset_minutes, c.category, c.title,
                   c.vendor, c.amount, c.currency, c.fx_rate, c.fx_source, c.fx_rate_date,
                   c.amount_vehicle, v.currency AS "vehicle_currency!", c.odometer_km, c.period_from,
-                  c.period_until, c.warranty_until, c.warranty_km, c.tags, c.note, c.version,
+                  c.period_until, c.warranty_until, c.warranty_km, c.tags, c.note,
+                  COALESCE(o.automatic AND pa.plan_id IS NOT NULL, false) AS "automatic!",
+                  p.id AS "plan_id?", p.category AS "plan_category?", p.title AS plan_title, c.version,
                   c.created_at, c.updated_at
            FROM costs c
            JOIN vehicles v ON v.id = c.vehicle_id
            JOIN vehicle_access a ON a.vehicle_id = c.vehicle_id AND a.user_id = $1
+           LEFT JOIN plan_completions o ON o.cost_id = c.id
+           LEFT JOIN plan_access pa ON pa.plan_id = o.plan_id AND pa.user_id = $1
+           LEFT JOIN plans p ON p.id = pa.plan_id AND p.deleted_at IS NULL
            WHERE c.vehicle_id = $2 AND c.deleted_at IS NULL
              AND ($3::uuid[] IS NULL OR c.id = ANY($3))
            ORDER BY c.occurred_at, c.id"#,

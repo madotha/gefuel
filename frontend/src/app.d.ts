@@ -10,6 +10,12 @@ declare global {
 			vehicleKinds?: boolean;
 			/** The form for a new stop is open in its sheet, over the page. */
 			addStop?: boolean;
+			/** The plan that is open in its sheet, over the page: to look at, to put off, or in its form (as above). */
+			plan?: import('#lib/plans/open.svelte.ts').PlanStep;
+			/** The question whether to discard what is typed in the form of a plan is open (as above). */
+			discardPlan?: boolean;
+			/** The inbox is open beside the page, on the desktop (as above). */
+			inbox?: boolean;
 			/** The search for a station on the map, by the ID of the field it belongs to (as above). */
 			stationMap?: string;
 			/** What is open on the page for finding stations: one of them, or on top of it the choice of a map app (as above). */

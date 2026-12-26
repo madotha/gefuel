@@ -77,6 +77,37 @@
 			await ontransferred();
 		});
 
+	/** What only the owner sees now and the new one then: null while nobody has asked, undefined when it cannot be told. */
+	let hidden = $state.raw<{ contracts: number; dates: number } | null | undefined>(null);
+	$effect(() => {
+		if (step !== 'transfer') return;
+		const on = vehicle;
+		hidden = null;
+		void api.plans(on).then(
+			({ plans }) => {
+				const own = plans.filter((plan) => plan.owner_only);
+				const contracts = own.filter((plan) => plan.kind === 'contract').length;
+				hidden = { contracts, dates: own.length - contracts };
+			},
+			() => (hidden = undefined)
+		);
+	});
+	const warning = $derived.by(() => {
+		if (hidden === null) return '';
+		if (hidden === undefined) return m.sharing_transfer_plans_unknown({ name });
+		const { contracts, dates } = hidden;
+		if (contracts + dates === 0) return '';
+		const what = [
+			contracts === 1
+				? m.contracts_one()
+				: contracts > 1
+					? m.contracts_count({ count: String(contracts) })
+					: '',
+			dates === 1 ? m.plans_one() : dates > 1 ? m.plans_count({ count: String(dates) }) : ''
+		].filter(Boolean);
+		return m.sharing_transfer_plans({ what: what.join(m.sharing_transfer_and()), name });
+	});
+
 	function go(to: MemberStep) {
 		action.reset();
 		saved = false;
@@ -99,8 +130,10 @@
 	<Button variant="tinted" size="large" onclick={() => go('edit')}>{m.action_cancel()}</Button>
 {:else if step === 'transfer'}
 	<p>{m.sharing_transfer_confirm({ name })}</p>
+	{#if warning}<Notice tone="warning">{warning}</Notice>{/if}
 	{#if action.message}<Notice>{action.message}</Notice>{/if}
-	<Button size="large" disabled={action.busy} onclick={transfer}>
+	<!-- Not before it is known what else goes along. -->
+	<Button size="large" disabled={action.busy || hidden === null} onclick={transfer}>
 		{m.sharing_transfer_submit()}
 	</Button>
 	<Button variant="tinted" size="large" onclick={() => go('edit')}>{m.action_cancel()}</Button>
