@@ -33,13 +33,13 @@
 	interface Props {
 		/** Another vehicle needs another instance ({#key}): numbers never stand under the wrong name. */
 		vehicle: Vehicle;
-		/** On the desktop: the row of the fuel prices, which stands with what belongs to the vehicle. */
-		prices?: Snippet;
+		/** On the desktop: the rows that lead to stations and prices, which stand with what belongs to the vehicle. */
+		around?: Snippet;
 		/** The vehicle has a stop. */
 		onstops?: () => void;
 	}
 
-	let { vehicle, prices, onstops }: Props = $props();
+	let { vehicle, around, onstops }: Props = $props();
 
 	let summary = $state.raw<VehicleSummary | null>(null);
 	let problem = $state('');
@@ -184,7 +184,7 @@
 {/if}
 
 {#if desktop.current}
-	<Beside {vehicle} empty={view === null} {prices} />
+	<Beside {vehicle} empty={view === null} {around} />
 {/if}
 
 {#snippet consumption()}

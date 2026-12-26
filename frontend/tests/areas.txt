@@ -15,6 +15,7 @@ test costs          browser-1  -
 test dashboard      browser-1  -
 test desktop        browser-3  *desktop
 test export         browser-1  -
+test finder         browser-1  -
 test flow           browser-2  phone-small desktop
 test flow-en        browser-3  -
 test history        browser-3  -
@@ -80,8 +81,11 @@ when backend/crates/gefuel/src/jobs.rs backend/crates/gefuel/src/db/purge.rs : h
 when backend/crates/gefuel/src/stations.rs backend/crates/gefuel/src/api/stations.rs : stations
 
 # The search for a station on the map, its fonts and symbols, and the server's part of it
-when frontend/src/lib/map/* frontend/static/map/* : map stations
+when frontend/src/lib/map/* frontend/static/map/* : map stations finder
 when backend/crates/gefuel/src/api/map.rs backend/crates/gefuel/src/api/map_stations.rs backend/crates/gefuel/src/maps.rs backend/crates/gefuel/src/map_download.rs backend/crates/gefuel/src/pmtiles.rs : map
+
+# The page for finding stations
+when frontend/src/lib/finder/* frontend/src/routes/stations/* : finder
 
 # Vehicles
 when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : vehicles shell sharing dashboard add-stop export

@@ -9274,6 +9274,7 @@
           "share_by_link",
           "fuel_price_links",
           "costs_enabled",
+          "station_finder",
           "map_picture",
           "map_picture_fixed"
         ],
@@ -9328,6 +9329,10 @@
           "share_from_list": {
             "type": "boolean",
             "description": "Owners may share a vehicle by picking a person from the accounts of this\ninstance."
+          },
+          "station_finder": {
+            "type": "boolean",
+            "description": "The page for finding fuel stations is on for everyone."
           }
         }
       },
@@ -9877,6 +9882,7 @@
           "share_by_link",
           "fuel_price_links",
           "costs_enabled",
+          "station_finder",
           "costs_hidden",
           "instance_currency",
           "news_releases",
@@ -9995,6 +10001,10 @@
           "source_url": {
             "type": "string",
             "description": "Where the source code of the running version is (`SOURCE_URL`; Gefuel's\nown repository unless set). Always `https://`."
+          },
+          "station_finder": {
+            "type": "boolean",
+            "description": "Whether the page for finding fuel stations is on (an admin's setting): the app shows\nno entry when it is off."
           },
           "username": {
             "type": "string"
@@ -10693,9 +10703,37 @@
         "required": [
           "name",
           "visits",
-          "last_visit"
+          "last_visit",
+          "last_price_per_l",
+          "last_currency"
         ],
         "properties": {
+          "last_currency": {
+            "type": "string",
+            "description": "ISO 4217 code of `last_price_per_l`: the currency of that stop."
+          },
+          "last_fuel_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FuelType",
+                "description": "The fuel of that stop, only when it was not the vehicle's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_fuel_type_other": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name, when `last_fuel_type` is `other`."
+          },
+          "last_price_per_l": {
+            "type": "string",
+            "description": "What a litre cost at the pump on the newest stop (`last_visit`), before any discount."
+          },
           "last_visit": {
             "type": "string",
             "format": "date",
@@ -11238,6 +11276,13 @@
               "null"
             ],
             "description": "Owners may share a vehicle by picking a person from the accounts of this\ninstance: every owner then sees the display names of all accounts. Left\nout: stays. A change needs the step-up."
+          },
+          "station_finder": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The page for finding fuel stations (`/stations`, with its entries in the app) is on for\neveryone. Left out: stays. No step-up: the endpoints it asks are there either way."
           }
         },
         "additionalProperties": false
@@ -11539,6 +11584,7 @@
           "version",
           "role",
           "owner_display_name",
+          "has_costs",
           "plates",
           "created_at",
           "updated_at"
@@ -11561,6 +11607,10 @@
               "null"
             ],
             "description": "The name of the fuel as typed (`E85`); only with `fuel_type` `other`."
+          },
+          "has_costs": {
+            "type": "boolean",
+            "description": "The vehicle has costs besides fuel that are not deleted, also while the instance or the user has costs\nswitched off: their CSV is worth offering."
           },
           "id": {
             "type": "string",

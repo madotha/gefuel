@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,\n                  u.costs_hidden,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
+  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,\n                  s.station_finder, u.costs_hidden,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
   "describe": {
     "columns": [
       {
@@ -149,6 +149,17 @@
       },
       {
         "ordinal": 14,
+        "name": "station_finder",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "station_finder"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
         "name": "costs_hidden",
         "type_info": "Bool",
         "origin": {
@@ -159,13 +170,13 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "default_vehicle_id",
         "type_info": "Uuid",
         "origin": "Expression"
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "default_currency",
         "type_info": "Bpchar",
         "origin": {
@@ -176,7 +187,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "instance_currency",
         "type_info": "Bpchar",
         "origin": {
@@ -187,7 +198,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "news_seen",
         "type_info": "Text",
         "origin": {
@@ -198,7 +209,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "install_hint_closed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -209,7 +220,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -220,7 +231,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "form_fields!",
         "type_info": "Text",
         "origin": "Expression"
@@ -247,6 +258,7 @@
       false,
       false,
       false,
+      false,
       null,
       true,
       false,
@@ -256,5 +268,5 @@
       null
     ]
   },
-  "hash": "206cb2cf5c46ab5f08b777b53f90da1e2ae138bae4e859a42fad1861719ef27e"
+  "hash": "2541deea64b8e5889d372491ccaa7b448237afbce0fd168d94777f53fb135efb"
 }

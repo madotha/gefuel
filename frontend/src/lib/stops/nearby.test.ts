@@ -16,7 +16,9 @@ const station = (name: string, lat: string | null, lon: string | null = '40'): S
 	lat,
 	lon: lat === null ? null : lon,
 	visits: 1,
-	last_visit: '2026-12-12'
+	last_visit: '2026-12-12',
+	last_price_per_l: '1.740',
+	last_currency: 'CHF'
 });
 const names = (stations: Station[], from = HERE) =>
 	nearest(stations, from).map(({ station: { name } }) => name);

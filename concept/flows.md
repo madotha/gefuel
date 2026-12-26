@@ -92,6 +92,12 @@
 - No connection: a cost cannot be saved. The form says so and keeps what was typed on the device, with the ID, so saving again never makes
   a second one.
 
+## Find a fuel station (0.11.0)
+
+- "Find fuel stations" on the dashboard or in "More". The list is there at once: the vehicle's own ones nearby with the last price, then all by distance.
+- For another place, search it: the same list around that place.
+- Tap a station, then "Open route" for the map app, or, standing there, "Log a fuel stop here".
+
 ## Missed stop
 
 - Add the stop and edit date and time.

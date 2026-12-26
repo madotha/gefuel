@@ -43,7 +43,7 @@
 		type StopBody,
 		type StopValues
 	} from './form.ts';
-	import { closeAdd } from './adding.svelte.ts';
+	import { adding, closeAdd } from './adding.svelte.ts';
 	import { Nearby } from './nearby.svelte.ts';
 	import StopChoices from './StopChoices.svelte';
 	import StopForm from './StopForm.svelte';
@@ -72,11 +72,15 @@
 
 	/** The form for one vehicle: empty, or its draft. */
 	function open(target: Vehicle) {
-		const start = emptyStop(target.currency, new Date());
+		// Opened from a station: it is there from the start, so nothing is typed yet. A draft gets it, too, unless that was
+		// sent already: then it has to stay what it is.
+		const at = adding.station;
+		const start = { ...emptyStop(target.currency, new Date()), ...at };
 		const draft = readDraft(userId, target.id);
+		const kept = draft ? restoreValues(start, draft) : { ...start };
 		return {
 			start,
-			values: draft ? restoreValues(start, draft) : { ...start },
+			values: draft && draft.sentAt === null ? { ...kept, ...at } : kept,
 			id: draft?.id ?? uuidv7(),
 			sentAt: draft?.sentAt ?? null,
 			restored: draft
@@ -170,6 +174,19 @@
 			})
 		);
 	}
+
+	// On the desktop the page stays usable beside the form: another station was chosen there.
+	let taken = untrack(() => adding.station);
+	$effect(() => {
+		const at = adding.station;
+		untrack(() => {
+			if (at === taken) return;
+			taken = at;
+			if (at === null || sentAt !== null || held || done) return;
+			nearby.forget();
+			Object.assign(values, at);
+		});
+	});
 
 	async function loadSummary(target: string) {
 		let found: VehicleSummary | null = null;

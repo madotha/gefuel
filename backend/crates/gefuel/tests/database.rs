@@ -800,7 +800,7 @@ async fn release_0_9_0_works_with_costs(pool: PgPool) {
         sqlx::query_scalar::<_, String>(
             "SELECT to_jsonb(v)::text FROM vehicles v
              UNION ALL SELECT (to_jsonb(u) - 'costs_hidden')::text FROM users u
-             UNION ALL SELECT (to_jsonb(i) - 'costs_enabled')::text FROM instance_settings i",
+             UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder')::text FROM instance_settings i",
         )
         .fetch_all(&pool)
     };

@@ -860,6 +860,32 @@ async fn the_history_merges_stops_and_costs_across_pages(pool: PgPool) {
     assert_eq!(rest, expected[3..]);
 }
 
+/// What the app offers the CSV of the costs by: also in the list, and also with costs switched off.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_vehicle_tells_whether_it_has_costs(pool: PgPool) {
+    async fn told(s: &Setup) -> (Value, Value) {
+        let one = get_as(&format!("/api/v1/vehicles/{}", s.vehicle), &s.token)
+            .send(&s.app)
+            .await;
+        let list = get_as("/api/v1/vehicles", &s.token).send(&s.app).await;
+        one.assert(StatusCode::OK);
+        list.assert(StatusCode::OK);
+        let listed = list.json.as_array().unwrap()[0]["has_costs"].clone();
+        (one.json["has_costs"].clone(), listed)
+    }
+    let s = setup(pool).await;
+    assert_eq!(told(&s).await, (json!(false), json!(false)));
+    let made = s.created("costs", &cost(8)).await;
+    assert_eq!(told(&s).await, (json!(true), json!(true)));
+    sqlx::query("UPDATE instance_settings SET costs_enabled = false")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    assert_eq!(told(&s).await, (json!(true), json!(true)));
+    s.delete(&made["id"]).await.assert(StatusCode::NO_CONTENT);
+    assert_eq!(told(&s).await, (json!(false), json!(false)));
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn the_history_is_filtered_and_the_sums_follow(pool: PgPool) {
     let s = setup(pool).await;

@@ -1,5 +1,6 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
+import type { StationValues } from './stations.ts';
 
 /**
  * The form for a new stop or cost: a sheet over whatever page is shown (AddSheet in the root layout). It is a step of its own in
@@ -12,12 +13,17 @@ let opener: HTMLElement | null = null;
 export type AddKind = 'fuel' | 'cost';
 
 let kind = $state<AddKind>('fuel');
+let station = $state.raw<StationValues | null>(null);
 export const adding = {
 	get kind(): AddKind {
 		return kind;
 	},
 	set kind(next: AddKind) {
 		kind = next;
+	},
+	/** Where the stop is, when the form was opened from a station. */
+	get station(): StationValues | null {
+		return station;
 	},
 	/** The open sheet changes to the other form, as with the switch above it. It sets this. */
 	choose: null as ((next: AddKind) => void) | null
@@ -54,7 +60,13 @@ export async function openAddOver(load: () => Promise<void>, wanted: AddKind): P
 export const addOpener = (): HTMLElement | null =>
 	opener?.isConnected ? opener : document.querySelector<HTMLElement>('nav a.add');
 
-export async function openAdd(from: HTMLElement | null, wanted: AddKind): Promise<void> {
+export async function openAdd(
+	from: HTMLElement | null,
+	wanted: AddKind,
+	at: StationValues | null = null
+): Promise<void> {
+	// Opened once more by something that knows no station: the form keeps the one it has.
+	if (at || !isAdding()) station = at;
 	if (isAdding()) {
 		adding.choose?.(wanted);
 		return;

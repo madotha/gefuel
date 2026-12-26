@@ -18,6 +18,14 @@
 		hint={m.admin_costs_hint()}
 	/>
 	<InstanceSwitch
+		setting="station_finder"
+		id="stations"
+		header={m.admin_finder_header()}
+		label={m.admin_finder_label()}
+		hint={m.admin_finder_hint()}
+		also={({ map_picture }) => (map_picture === 'osm' ? m.admin_finder_live() : null)}
+	/>
+	<InstanceSwitch
 		setting="fuel_price_links"
 		id="fuel-prices"
 		header={m.admin_prices_header()}

@@ -320,7 +320,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services), `costs_enabled` (0.10.0, default true: new costs can be logged), `map_picture` (`none` default, `own`, `osm`; section 10) | Typed columns, not key/value |
+| `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services), `costs_enabled` (0.10.0, default true: new costs can be logged), `station_finder` (0.11.0, default false: the page for finding stations), `map_picture` (`none` default, `own`, `osm`; section 10) | Typed columns, not key/value |
 | `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `costs_hidden` (0.10.0, default false: the app does not offer costs), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
@@ -807,7 +807,8 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
 no migration): the answer is made from the vehicle's stops that are not deleted and have a station name
 (`src/stations.rs`, plain code with unit tests, no floating point). Each entry: `name` (as written on the newest stop of
 the group), `lat` and `lon` (those of the newest stop of the group that has some, else `null`), `visits`,
-`last_visit` (the date as entered on the newest stop) and `osm_id` (0.8.0, `null` without one).
+`last_visit` (the date as entered on the newest stop), `osm_id` (0.8.0, `null` without one), and of the newest stop (0.11.0) `last_price_per_l` at the
+pump, `last_currency` and, only when it was not the vehicle's, `last_fuel_type` with `last_fuel_type_other`.
 
 - **The same OSM ID is the same station** (0.8.0), before every other rule and whatever the names and places: the user's name
   wins, and a new name for a station of the map is only the name on the stops. Two IDs are two stations, also with one name side
@@ -1450,7 +1451,7 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 ### Routes
 
 `/` dashboard, `/add`, `/history`, `/history/[id]`, `/costs`, `/more`, `/vehicles`, `/vehicles/new`, `/vehicles/[id]`,
-`/prices`, `/settings`, `/settings/fields`, `/settings/export`, `/install`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
+`/prices`, `/stations`, `/settings`, `/settings/fields`, `/settings/export`, `/install`, `/about`, `/admin`, `/login`, `/password` (forced password change), `/setup`, `/invite`.
 
 - `/costs` (0.10.0) is what `/stats` was up to 0.9.0; exactly `/stats` leads there for good. `/stats/<name>` is not used, so that full statistics
   can live there later. The year shown is in the address (`?year=2025`), without one the newest.
@@ -1460,6 +1461,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - The page of price links (`/prices`) is switched on or off for the instance by an admin (`instance_settings.fuel_price_links`,
   `PUT /admin/instance`, no step-up: it only hides links; signed-in users read it in `GET /me`, nothing public names it). The
   one place the app asks is `src/lib/prices/enabled.ts`; off, neither entry is shown and `/prices` leads back to "More".
+- The page for finding stations (`/stations`, 0.11.0) is switched the same way (`instance_settings.station_finder`, off by default,
+  `src/lib/finder/enabled.ts`). The switch hides the page and closes no endpoint: the dialog in the form asks the same ones.
 - The root layout loads `/api/v1/me`, `/api/v1/instance` and (signed in) `/api/v1/vehicles`, and redirects to `/login`
   or `/setup`. This is convenience only; the server decides. Vehicles that could not be loaded are `null`, which the
   pages show as an error, never as "no vehicle".
@@ -1467,12 +1470,12 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
   switcher. From 1100 px the sidebar takes the place of both (see "Desktop layout").
 - "More" leads to the vehicles, the settings, the administration (admins only), signing out, the appearance, the help and
   "About Gefuel", and the language.
-- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/prices`, `/settings`, `/install`, `/about`, `/admin`),
+- The navigation is shown on the tabs and the pages below them (`/vehicles`, `/vehicles/[id]`, `/prices`, `/stations`, `/settings`, `/install`, `/about`, `/admin`),
   on the form `/vehicles/new` only as the sidebar of the desktop, and not on the pages before the app starts (`/login`, `/setup`, `/password`,
   `/invite`). `src/lib/shell.ts` decides it in one place.
 - "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
-  `/prices`, `/settings`, `/install`, `/about` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`).
+  `/prices`, `/stations`, `/settings`, `/install`, `/about` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`).
   The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
   change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a new stop always
   leads to the dashboard on the phone (on the desktop whoever saves stays). A view inside a page (an opened list item, such as a user in the
@@ -2161,6 +2164,15 @@ of the processor. Up to four changed or new test files run that way in the short
   - *Own names.* Each station has `own`: with `same: true` the vehicle's station with this OSM ID, whose name is shown; with `same: false`
     a station of the vehicle without an ID within about 100 m, about which the app asks. Nothing old is rewritten by itself.
     *Why the vehicle is in the address: its stops hold the names, and its access rule is the right one.*
+- **The page for finding stations (0.11.0)** (`src/lib/finder/`) has no endpoint of its own. It shares the search, the rows, the question for the location and what is
+  known of the picture with the dialog in the form (`src/lib/map/`).
+  - *Asking.* `/map-stations` for 15 km to each side of the point, then 60 and 250 (at most the 6 degrees) while fewer than five stations come back. The middle
+    is the point with two decimals; what the map shows is asked for with its edges moved outwards to hundredths of a degree, because the map stands on the
+    location. What lies in the area the list has already is not asked for again.
+  - *Own stations* are marked by the server as before and sorted on the device, up to 100. `GET /vehicles/{id}/stations` and `own` tell the last pump price
+    (`last_price_per_l`, `last_currency`) and, when it was not the vehicle's, the fuel (`last_fuel_type`, `last_fuel_type_other`), all of the newest stop.
+  - *Links out* (`routes.ts`): Apple's older `daddr` form, which every iOS knows, Google's directions without a key, `geo:` on Android only.
+  - The station goes into the form in memory (`adding.svelte.ts`), so it stands in no address and not in the browser's history.
 - **The picture (0.8.0)**: `none` (default), `own` or `osm`, chosen by an admin (`PUT /admin/instance`, `map_picture`) or fixed by
   `MAP_PICTURE` (`map_picture_fixed`; another value is refused with `fixed`). `GET /map` tells signed-in users what to draw: the tiles'
   address, kind and deepest zoom, and the date of the station data.

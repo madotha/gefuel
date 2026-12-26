@@ -29,7 +29,8 @@
 
 	let { data } = $props();
 
-	const back = backTo('/more');
+	// Also from a station: its country is chosen then.
+	const back = backTo('/more', { from: ['/stations'] });
 
 	// Switched off: nothing to see here, the way back is "More".
 	$effect(() => {

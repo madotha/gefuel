@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE instance_settings\n           SET instance_name = $1, default_language = $2, default_currency = $3,\n               share_from_list = $4, share_by_link = $5, fuel_price_links = $6,\n               costs_enabled = $7, map_picture = COALESCE($8, map_picture)\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list, share_by_link,\n                     fuel_price_links, costs_enabled, map_picture, setup_completed_at",
+  "query": "UPDATE instance_settings\n           SET instance_name = $1, default_language = $2, default_currency = $3,\n               share_from_list = $4, share_by_link = $5, fuel_price_links = $6,\n               costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture)\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list, share_by_link,\n                     fuel_price_links, costs_enabled, station_finder, map_picture,\n                     setup_completed_at",
   "describe": {
     "columns": [
       {
@@ -104,6 +104,17 @@
       },
       {
         "ordinal": 9,
+        "name": "station_finder",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "station_finder"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "map_picture",
         "type_info": "Text",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -134,6 +145,7 @@
         "Bool",
         "Bool",
         "Bool",
+        "Bool",
         "Text"
       ]
     },
@@ -148,8 +160,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "6cf67af2849ccd9eb8e69fb82f1d4f04a93d711e1a1cf16d22cf3559e608b37a"
+  "hash": "fcf0a441c8c36fad9c883fe666a8f0d4b017531db8fbea743f67ccf56d947e70"
 }

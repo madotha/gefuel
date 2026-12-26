@@ -19,6 +19,7 @@ describe('navigation of the app shell', () => {
 			'/settings/export',
 			'/settings/fields',
 			'/prices',
+			'/stations',
 			'/about',
 			'/install',
 			'/admin',
@@ -69,7 +70,15 @@ describe('navigation of the app shell', () => {
 			'/admin/users'
 		])
 			expect(isSection(path), path).toBe(true);
-		for (const path of ['/', '/admin/unknown', '/vehicles/new', '/vehicles/0190f5d4', '/add'])
+		// The stations need the whole width for the map.
+		for (const path of [
+			'/',
+			'/stations',
+			'/admin/unknown',
+			'/vehicles/new',
+			'/vehicles/0190f5d4',
+			'/add'
+		])
 			expect(isSection(path), path).toBe(false);
 	});
 

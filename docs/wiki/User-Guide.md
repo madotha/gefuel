@@ -9,6 +9,7 @@ German version will follow.
 - [Coupons and other currencies](#coupons-and-other-currencies)
 - [Fuel stations and "Nearby"](#fuel-stations-and-nearby)
 - [A station on the map](#a-station-on-the-map)
+- [Find a fuel station](#find-a-fuel-station)
 - [Without a connection](#without-a-connection)
 - [Correct or delete a stop](#correct-or-delete-a-stop)
 - [On the computer](#on-the-computer)
@@ -140,6 +141,21 @@ stations" and opens the list, which can do the same.
 
 The map needs a connection. Without one you still have your own stations.
 
+## Find a fuel station
+
+"Find fuel stations" on the overview and under "More", if your admin has switched the page on.
+
+- It shows the stations around you: first those your vehicle was at, with the last price you paid at the pump, then all others by distance, as the crow flies. "Only
+  mine" leaves the others out.
+- For another place, type it into the search. "Back to me" returns.
+- Tap a station for its address and your visits. **Open route** hands it to your map app; the first time you choose which one, and each station lets you change
+  it. When you stand there, **Log a fuel stop here** comes first and fills in the station.
+- "List | Map" switches the view, if your admin has chosen a [picture of the map](Map.md). On the computer both stand side by side.
+- Something is wrong or closed? "Report it there" leads to OpenStreetMap, whose volunteers keep the map up to date. Gefuel gets the fix with a later update.
+
+The page shows no prices of today and does not know whether a station is open. It works without your location too: search for a place then. Your exact location
+stays on your device; your Gefuel server gets it rounded to about 1 km and does not keep it. Without a connection you see your own stations.
+
 ## Without a connection
 
 Log the stop as always. It is saved on this device, marked "Not synced yet", and sent by itself when the app is open and the server can be
@@ -225,7 +241,7 @@ table.
 
 ## Export
 
-- **One vehicle**: a CSV file for a spreadsheet with its fuel stops, and one with its other costs, on the vehicle's page or at the end of the settings.
+- **One vehicle**: a CSV file for a spreadsheet with its fuel stops, and, if it has any, one with its other costs, on the vehicle's page or at the end of the settings.
 - **Everything**: "All my data" in the settings, a JSON file with your vehicles, those shared with you, and all their stops and costs.
 
 In the app on the home screen, tap "Save or share" when the file is ready. In the CSV, a text that starts with `=`, `+`, `-` or `@` gets a `'` in

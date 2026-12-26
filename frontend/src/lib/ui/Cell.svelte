@@ -21,6 +21,8 @@
 		href?: string;
 		/** The link leaves the app, in a new tab: what a screen reader hears about that. */
 		external?: string;
+		/** That link was followed. */
+		onfollow?: () => void;
 		/** The whole row is a button: with its value in the accent colour, else with a chevron. */
 		onclick?: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
 		/** The button opens a dialog. */
@@ -38,6 +40,7 @@
 		slot = false,
 		href,
 		external,
+		onfollow,
 		onclick,
 		popup = false,
 		children
@@ -67,7 +70,7 @@
 <li {id}>
 	{#if href !== undefined && external !== undefined}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an address outside the app -->
-		<a class="row" {href} target="_blank" rel="noopener noreferrer">
+		<a class="row" {href} target="_blank" rel="noopener noreferrer" onclick={onfollow}>
 			{@render content()}
 			<!-- Read after the visible text, so the name still contains it. -->
 			<span class="visually-hidden">{external}</span>

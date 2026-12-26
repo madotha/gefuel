@@ -487,7 +487,8 @@ Chosen on 2026-12-22 from mock-ups.
 
 - "Export" at the end of the settings: "All my data" (the JSON backup) and, as a second list, every
   vehicle the user sees with its CSV. On a vehicle's page a list "Export" after "Shared with" has the CSV of that vehicle
-  (every role sees it). The footers say what the files hold and that text starting with `= + - @` gets a `'` in the CSV.
+  (every role sees it). A vehicle with costs besides fuel has a second CSV with those, in both places; without any it is not
+  offered, and with costs switched off it stays, so that what is recorded can be taken along (`has_costs` of the vehicle, 0.11.0). The footers say what the files hold and that text starting with `= + - @` gets a `'` in the CSV.
 - A tap starts the download: a progress bar and the bytes received while it runs; then "Saved: name (size)" with "Save
   again" in a browser, or, in the installed app, "Ready: name (size)" with the button "Save or share" (the share sheet).
   A failure is a red message under the row ("The export did not work." and the reason). The page never changes.
@@ -522,6 +523,33 @@ vehicle yet", from "New vehicle" and from an empty history: the import makes the
 - **Afterwards:** to the history, undo, and the offer to show fields that the import filled and that this person's form hides.
 - **Undo** asks with numbers: how many stops go, how many of them were changed since, which vehicle goes with them. No time limit.
 - **Waiting stops** of a chosen vehicle are sent before the check; as long as one waits, the import does. Without a connection the first three steps work.
+
+## Finding fuel stations (0.11.0)
+
+- **One page, "Fuel stations" (`/stations`), about one point:** where the device is, or a place that was searched. Nearby and somewhere else are the
+  same page with another point. It answers which stations are there, how far they are and which of them the vehicle knows. It calculates no route, shows no
+  prices of today, never says "open now" and does nothing while somebody drives: for that it hands over to the phone's map app.
+- **What only Gefuel knows stands first:** up to three of the vehicle's own stations nearby, with the last pump price, its currency and its date. Then all
+  stations by distance, the own ones among them with the same shapes as on the map. "Only mine" shows just the own ones, however far. The visits are
+  those of the vehicle that is chosen, whoever logged them.
+- **The list first, on the phone too.** "List | Map" switches, and the device remembers the last view. *Why not the map first as in the form's dialog:
+  there one looks for one known station, here the question is which ones and how far, which rows answer; and it needs no picture and no library.*
+  On the desktop the list stands at the left and the map at the right. Without a picture there is the list alone.
+- **The location** is asked for when the page opens, by the same rules as in the dialog. Refused or without an answer: a card says so, and the
+  vehicle's stations stand there by visits, without distances. It is not followed: "Update" asks again. When the device knows its place only to more than
+  1 km, the distances say "about".
+- **Search** as in the dialog: a place moves the point, a line says what the distances count from, and "Back to me" returns. All distances are as the crow
+  flies, and one line says so.
+- **A station** opens in a sheet, on the desktop in a panel on the map: names, address, distance, the visits with the vehicle, then the buttons. "Open
+  route" comes first; within 300 m, as far as the device knows that well enough, "Log a fuel stop here" does. That one opens the form with name, place and
+  OpenStreetMap ID filled in; a draft gets the station too. Whether an old station is the one of the map is still asked in the form's dialog only: this
+  page links and renames nothing. Further down: the price services of the station's country, the station in OpenStreetMap, and a note to its volunteers.
+- **"Open route"** asks once which map app: Apple Maps or Google Maps, on Android also whatever opens a `geo:` link. The device remembers it, and every station
+  offers to change it. Copying the coordinates is there as well and is not remembered.
+- **Without a connection** the vehicle's own stations with their distances. Where the data has no stations (it covers Europe) the page says so and offers
+  to search in the map app.
+- **Ways in:** a cell in "More" above the fuel prices and a row on the dashboard above theirs, of the same size and there from the first frame. No fifth
+  tab. An admin switches the page on; until then there is no entry, and `/stations` leads back to "More".
 
 ## Fuel price links
 

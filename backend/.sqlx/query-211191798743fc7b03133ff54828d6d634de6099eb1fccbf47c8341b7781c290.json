@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, station_name AS \"name!\", occurred_at, local_date, station_lat AS lat,\n                  station_lon AS lon, station_osm_id AS osm_id\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL",
+  "query": "SELECT id, station_name AS \"name!\", occurred_at, local_date, station_lat AS lat,\n                  station_lon AS lon, station_osm_id AS osm_id, pump_price_per_l, currency,\n                  fuel_type, fuel_type_other\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,50 @@
             "name": "station_osm_id"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "pump_price_per_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "pump_price_per_l"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "currency",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "fuel_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fuel_type"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "fuel_type_other",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fuel_type_other"
+          }
+        }
       }
     ],
     "parameters": {
@@ -93,8 +137,12 @@
       false,
       true,
       true,
+      true,
+      false,
+      false,
+      true,
       true
     ]
   },
-  "hash": "bc3124b6e318070e619ebfbb40a6a334b60081b417a37cc3a27c87c6b8972822"
+  "hash": "211191798743fc7b03133ff54828d6d634de6099eb1fccbf47c8341b7781c290"
 }

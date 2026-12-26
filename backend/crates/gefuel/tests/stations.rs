@@ -103,7 +103,9 @@ impl Setup {
 fn entry(name: &str, visits: u64, last: &str, pin: Option<(&str, &str)>) -> Value {
     json!({
         "name": name, "visits": visits, "last_visit": last,
-        "lat": pin.map(|p| p.0), "lon": pin.map(|p| p.1), "osm_id": null
+        "lat": pin.map(|p| p.0), "lon": pin.map(|p| p.1), "osm_id": null,
+        "last_price_per_l": "2.000", "last_currency": "CHF", "last_fuel_type": null,
+        "last_fuel_type_other": null
     })
 }
 

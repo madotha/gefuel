@@ -37,7 +37,11 @@ Requirements from the first line of code.
 ## Privacy
 
 - Only the locations of fuel stops are stored (needed for station prices and fuel-stop habits); no other location data.
-- The phone's location is asked for only on a tap, or when the map is opened; refused there, the map does not ask again by itself. In the form for a new stop it is compared with the vehicle's stations on
+- The page for finding stations (0.11.0, off until an admin switches it on) keeps the exact location in its own memory: not on the device, not on the server, gone when
+  it is left. The own server gets the point rounded to two decimals, about 1 km, as the middle of the area it is asked for, and every distance is worked out on the
+  device. What was searched or looked at is stored nowhere. The app logs no address of a request; a reverse proxy in front may log the rounded area.
+- From that page plain links lead to a map app and to openstreetmap.org. They carry the station's place and nothing about the user, and are followed only on a tap.
+- The phone's location is asked for only on a tap, or when the map or the page for finding stations is opened; refused there, the map does not ask again by itself. In the form for a new stop it is compared with the vehicle's stations on
   the phone; it leaves the phone only as the place of a stop that is saved, and is not logged or kept otherwise. On the map the own server is asked for the
   stations around it, without a log and without keeping it.
 - On the phone, for use without a connection, the app keeps the account's name, its vehicles, their newest stops, numbers and

@@ -2778,6 +2778,8 @@ export interface components {
              *     instance.
              */
             share_from_list: boolean;
+            /** @description The page for finding fuel stations is on for everyone. */
+            station_finder: boolean;
         };
         /** @description An open invitation in the list. */
         InvitationInfo: {
@@ -3064,6 +3066,11 @@ export interface components {
              *     own repository unless set). Always `https://`.
              */
             source_url: string;
+            /**
+             * @description Whether the page for finding fuel stations is on (an admin's setting): the app shows
+             *     no entry when it is off.
+             */
+            station_finder: boolean;
             username: string;
         };
         /** @description An account the vehicle can be shared with. */
@@ -3344,6 +3351,13 @@ export interface components {
         };
         /** @description A station of the vehicle. */
         StationResponse: {
+            /** @description ISO 4217 code of `last_price_per_l`: the currency of that stop. */
+            last_currency: string;
+            last_fuel_type?: components["schemas"]["FuelType"] | null;
+            /** @description Its name, when `last_fuel_type` is `other`. */
+            last_fuel_type_other?: string | null;
+            /** @description What a litre cost at the pump on the newest stop (`last_visit`), before any discount. */
+            last_price_per_l: string;
             /**
              * Format: date
              * @description The date as entered on the newest stop.
@@ -3557,6 +3571,11 @@ export interface components {
              *     out: stays. A change needs the step-up.
              */
             share_from_list?: boolean | null;
+            /**
+             * @description The page for finding fuel stations (`/stations`, with its entries in the app) is on for
+             *     everyone. Left out: stays. No step-up: the endpoints it asks are there either way.
+             */
+            station_finder?: boolean | null;
         };
         UpdateInviteNewUsers: {
             invite_new_users: components["schemas"]["InviteNewUsers"];
@@ -3670,6 +3689,11 @@ export interface components {
             fuel_type: components["schemas"]["FuelType"];
             /** @description The name of the fuel as typed (`E85`); only with `fuel_type` `other`. */
             fuel_type_other?: string | null;
+            /**
+             * @description The vehicle has costs besides fuel that are not deleted, also while the instance or the user has costs
+             *     switched off: their CSV is worth offering.
+             */
+            has_costs: boolean;
             /** Format: uuid */
             id: string;
             name: string;

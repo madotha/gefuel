@@ -14,6 +14,9 @@
 	}
 
 	let { vehicles, page = false }: Props = $props();
+
+	/** Also while costs are switched off: what is recorded can be taken along. */
+	const withCosts = $derived(vehicles?.filter((vehicle) => vehicle.has_costs) ?? []);
 </script>
 
 <ListGroup id="export-all" footer={m.export_footer()}>
@@ -36,8 +39,10 @@
 			/>
 		{/each}
 	</ListGroup>
+{/if}
+{#if withCosts.length > 0}
 	<ListGroup id="export-costs" header={m.export_costs_label()}>
-		{#each vehicles as vehicle (vehicle.id)}
+		{#each withCosts as vehicle (vehicle.id)}
 			<ExportRow
 				icon={page ? vehicleIcon(vehicle.vehicle_kind) : undefined}
 				label={vehicle.name}

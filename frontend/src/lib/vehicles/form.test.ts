@@ -136,6 +136,7 @@ describe('a stored vehicle', () => {
 		purchase_full_tank: false,
 		role: 'owner',
 		owner_display_name: 'Alex',
+		has_costs: false,
 		plates: [],
 		version: 1,
 		created_at: '2026-12-21T00:00:00Z',

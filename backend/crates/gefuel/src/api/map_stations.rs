@@ -18,7 +18,7 @@ use crate::{
     },
     error::{ApiError, FieldError, ProblemDoc},
     station_file::search_words,
-    stations::{Known, Station, known, narrowing, stations},
+    stations::{Known, Own, Station, narrowing, stations},
     web::AppState,
 };
 
@@ -70,17 +70,19 @@ fn degrees(micro: i32) -> String {
     super::vehicles::decimal_text(rust_decimal::Decimal::new(micro.into(), 6))
 }
 
-fn response(station: MapStation, own: &[Station]) -> MapStationResponse {
-    let own = known(own, &station.osm_id, (station.lat, station.lon)).map(|known| match known {
-        Known::Same(own) => OwnStation {
-            same: true,
-            station: own.into(),
-        },
-        Known::Maybe(own) => OwnStation {
-            same: false,
-            station: own.into(),
-        },
-    });
+fn response(station: MapStation, own: &Own) -> MapStationResponse {
+    let own = own
+        .known(&station.osm_id, (station.lat, station.lon))
+        .map(|known| match known {
+            Known::Same(own) => OwnStation {
+                same: true,
+                station: own.into(),
+            },
+            Known::Maybe(own) => OwnStation {
+                same: false,
+                station: own.into(),
+            },
+        });
     MapStationResponse {
         osm_id: station.osm_id,
         name: station.name,
@@ -214,6 +216,7 @@ pub async fn list(
     let more = found.len() > limit;
     found.truncate(limit);
     let own = own_stations(&state, &access).await?;
+    let own = Own::new(&own);
     Ok(Json(AreaStations {
         stations: found.into_iter().map(|one| response(one, &own)).collect(),
         more,
@@ -316,6 +319,7 @@ pub async fn search(
     let found =
         db::map_stations::search_stations(&state.pool, &words, near, SEARCH_STATIONS).await?;
     let own = own_stations(&state, &access).await?;
+    let own = Own::new(&own);
     Ok(Json(SearchResults {
         places: places
             .into_iter()

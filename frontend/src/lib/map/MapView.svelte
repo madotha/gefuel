@@ -28,14 +28,18 @@
 		here: Point | null;
 		/** The one that is spoken about: it is marked. */
 		chosen: Spot | null;
+		/** The middle of a place the distances count from: a ring. */
+		ring?: Point | null;
 		/** A new pin; it can be dragged. */
-		pin: Point | null;
+		pin?: Point | null;
 		start: { at: Point; zoom: number };
 		/** The map stands still. Null: the area is too large for single stations. */
 		onmoved: (area: MapArea | null, middle: Point) => void;
 		onchoose: (spot: Spot) => void;
-		/** A long press, a click with the right button, or the pin was dragged there. */
-		onpin: (at: Point) => void;
+		/** A long press, a click with the right button, or the pin was dragged there. Left out: there are no new pins. */
+		onpin?: (at: Point) => void;
+		/** What is told about the chosen one covers this part of the map. */
+		covered?: 'below' | 'right';
 		/**
 		 * There is no map (any more). `unsupported`: this device cannot draw one; `lost`: the system took it away; `blocked`:
 		 * the page still has the rules from before the live picture was switched on.
@@ -43,8 +47,23 @@
 		onfail: (why: 'unsupported' | 'lost' | 'blocked' | 'loading') => void;
 	}
 
-	let { tiles, spots, here, chosen, pin, start, onmoved, onchoose, onpin, onfail }: Props =
-		$props();
+	let {
+		tiles,
+		spots,
+		here,
+		chosen,
+		ring = null,
+		pin = null,
+		start,
+		onmoved,
+		onchoose,
+		onpin,
+		covered = 'below',
+		onfail
+	}: Props = $props();
+
+	/** About as wide as a panel at the right is, with its margin. */
+	const PANEL = 360;
 
 	let container: HTMLDivElement;
 	let pinElement: HTMLDivElement;
@@ -85,13 +104,16 @@
 		);
 	}
 
-	/** What is asked about it covers the lower half: up from there, and into view when it was chosen in the list. */
+	/** What is asked about it covers a part of the map: away from there, and into view when it was chosen in the list. */
 	function lift(at: Point) {
 		const place: [number, number] = [Number(at.lon), Number(at.lat)];
 		const { clientWidth: width, clientHeight: height } = container;
 		const now = map?.project(place);
-		if (map && now && (now.y > height * 0.4 || now.y < 40 || now.x < 0 || now.x > width))
-			map.easeTo({ center: place, offset: [0, -height * 0.25] });
+		if (!map || !now) return;
+		const right = covered === 'right';
+		const [across, down] = right ? [width - PANEL, height] : [width, height * 0.4];
+		if (now.y > down || now.y < 40 || now.x < 0 || now.x > across)
+			map.easeTo({ center: place, offset: right ? [-PANEL / 2, 0] : [0, -height * 0.25] });
 	}
 
 	/** What is under the finger, which is not as exact as a mouse. */
@@ -182,6 +204,7 @@
 			made.on('touchstart', () => (held = false));
 			made.on('mousedown', () => (held = false));
 			made.on('contextmenu', (event) => {
+				if (!onpin) return;
 				held = event.originalEvent.type === 'contextmenu' && !event.originalEvent.isTrusted;
 				onpin(pointOf(event.lngLat));
 			});
@@ -211,7 +234,7 @@
 
 			marker = new library.Marker({ element: pinElement, anchor: 'bottom', draggable: true });
 			marker.on('dragend', () => {
-				if (marker) onpin(pointOf(marker.getLngLat()));
+				if (marker) onpin?.(pointOf(marker.getLngLat()));
 			});
 			stop = () => {
 				document.removeEventListener('securitypolicyviolation', blocked);
@@ -243,9 +266,13 @@
 		const at = chosen?.at;
 		if (map && at) untrack(() => lift(at));
 	});
+	const bare = (key: string, at: Point | null): Spot[] =>
+		at ? [{ key, station: null, map: null, close: null, at }] : [];
 	$effect(() => {
-		if (ready)
-			data('here', here ? [{ key: 'here', station: null, map: null, close: null, at: here }] : []);
+		if (ready) data('here', bare('here', here));
+	});
+	$effect(() => {
+		if (ready) data('ring', bare('ring', ring));
 	});
 	$effect(() => {
 		const at = pin;
@@ -270,11 +297,11 @@
 			</svg>
 		</div>
 	</div>
-	{#if map && !pin && !chosen}
+	{#if map && onpin && !pin && !chosen}
 		<div class="cross" aria-hidden="true"></div>
 	{/if}
 	{#if map}
-		<div class="zoom">
+		<div class={['zoom', { aside: covered === 'right' }]}>
 			<button type="button" aria-label={m.map_zoom_in()} onclick={() => map?.zoomIn()}>
 				<Icon name="plus" size={20} weight={2.4} />
 			</button>
@@ -348,6 +375,9 @@
 		border-radius: var(--radius-control);
 		background: var(--surface);
 		box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+	}
+	.aside {
+		inset: var(--space-3) auto auto var(--space-3);
 	}
 	.zoom button {
 		display: grid;

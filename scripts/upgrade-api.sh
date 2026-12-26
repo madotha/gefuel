@@ -123,9 +123,13 @@ case "$mode" in
       expect "the vehicle's numbers with it" 200 user GET "/vehicles/$(get vehicle.id)/summary?today=2026-03-10" || true
       has "count what was paid" '"paid_total":"161.50"'
     fi
-    # A cost (0.10.0): the new release stores one; the previous one works on beside it.
+    # A cost (0.10.0): the new release stores one; the previous one works on beside it. From 0.10.0 on that one knows costs, too:
+    # the same request once more is a repeat and stores nothing.
     if [ -s "$state/vehicle.id" ] && [ "$(call user GET "/vehicles/$(get vehicle.id)/history")" = 200 ]; then
-      expect "a cost is stored" 201 user POST "/vehicles/$(get vehicle.id)/costs" \
+      stored=201
+      [ ! -e "$state/cost" ] || stored=200
+      : > "$state/cost"
+      expect "a cost is stored once ($stored)" "$stored" user POST "/vehicles/$(get vehicle.id)/costs" \
         '{"id":"0195f000-0000-7000-8000-000000000002","occurred_at":"2026-03-10T18:00:00+01:00","category":"service","amount":"120"}' || true
       if expect "the history holds it with the fuel stops" 200 user GET "/vehicles/$(get vehicle.id)/history"; then
         has "fuel and costs add up" '"fuel_total":"161.50","other_total":"120.00","total":"281.50"'

@@ -130,6 +130,8 @@ pub struct InstanceSettings {
     /// Costs other than fuel can be logged. Off: the app does not offer them and the API takes no
     /// new ones; those that are there stay, count and can be changed.
     pub costs_enabled: bool,
+    /// The page for finding fuel stations is on for everyone.
+    pub station_finder: bool,
     /// The picture behind the stations on the map, as it counts now.
     pub map_picture: MapPicture,
     /// It comes from the environment (`MAP_PICTURE`) and cannot be changed here.
@@ -152,6 +154,7 @@ impl InstanceSettings {
             share_by_link: settings.share_by_link,
             fuel_price_links: settings.fuel_price_links,
             costs_enabled: settings.costs_enabled,
+            station_finder: settings.station_finder,
             map_picture: state.map_picture.set(&settings.map_picture),
             map_picture_fixed: state.map_picture.fixed().is_some(),
             setup_completed_at: settings.setup_completed_at,
@@ -205,6 +208,10 @@ pub struct UpdateInstanceSettings {
     /// hidden.
     #[serde(default)]
     pub costs_enabled: Option<bool>,
+    /// The page for finding fuel stations (`/stations`, with its entries in the app) is on for
+    /// everyone. Left out: stays. No step-up: the endpoints it asks are there either way.
+    #[serde(default)]
+    pub station_finder: Option<bool>,
     /// The picture behind the stations on the map. Left out: stays. With `osm` every user's
     /// browser asks `OpenStreetMap`'s server for the picture: say so before.
     #[serde(default)]
@@ -287,6 +294,9 @@ pub async fn update_instance_settings(
             .fuel_price_links
             .unwrap_or(before_switches.fuel_price_links),
         costs_enabled: body.costs_enabled.unwrap_or(before_switches.costs_enabled),
+        station_finder: body
+            .station_finder
+            .unwrap_or(before_switches.station_finder),
     };
     let settings = db::instance::update_basics(
         &mut *tx,
@@ -312,6 +322,9 @@ pub async fn update_instance_settings(
     }
     if switches.costs_enabled != before_switches.costs_enabled {
         detail["costs_enabled"] = json!(switches.costs_enabled);
+    }
+    if switches.station_finder != before_switches.station_finder {
+        detail["station_finder"] = json!(switches.station_finder);
     }
     if let Some(picture) = picture {
         detail["map_picture"] = json!(picture);

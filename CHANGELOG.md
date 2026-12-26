@@ -8,6 +8,22 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.11.0] - 2026-12-26
+
+### Added
+
+- A page for finding fuel stations, around you or around a place you search: your vehicle's own stations first, with the last pump price and its date, then all by
+  distance, as a list or on the map. A station leads to the route in your map app, to a new fuel stop with the station filled in, to the fuel prices of its country
+  and to OpenStreetMap. Off until an admin switches it on under "Features". The exact location stays on the device; the server gets it rounded to about 1 km and
+  neither logs nor stores it.
+- API: `station_finder` in the settings of the instance and in `GET /me`; a vehicle's stations tell the last pump price, its currency and, when it was not the
+  vehicle's, the fuel.
+- API: `has_costs` on a vehicle.
+
+### Changed
+
+- The costs as a CSV file are offered only for a vehicle that has some, also while costs are switched off.
+
 ## [0.10.0] - 2026-12-26
 
 ### Added

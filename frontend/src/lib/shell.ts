@@ -12,6 +12,7 @@ const parents: Record<string, TabPath> = {
 	'/settings/export': '/more',
 	'/settings/fields': '/more',
 	'/prices': '/more',
+	'/stations': '/more',
 	'/about': '/more',
 	'/install': '/more',
 	'/admin': '/more'

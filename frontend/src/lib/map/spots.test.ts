@@ -20,6 +20,8 @@ const own = (values: Partial<Station>): Station => ({
 	visits: 1,
 	last_visit: '2026-01-01',
 	osm_id: null,
+	last_price_per_l: '1.740',
+	last_currency: 'CHF',
 	...values
 });
 const map = (values: Partial<MapStation>): MapStation => ({

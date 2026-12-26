@@ -114,11 +114,12 @@ export function lastPlace(own: readonly Station[]): Point | null {
 /** Degrees as the API takes them. */
 export const degrees = (value: number): string => String(Number(value.toFixed(6)));
 
-/** The square with this many kilometres to each side. */
+/** The square with this many kilometres to each side; to the east and west less when the server would not take it. */
 export function areaAround({ lat, lon }: Point, km: number): MapArea {
 	const [y, x] = [Number(lat), Number(lon)];
-	const up = km / 111.2;
-	const side = up / Math.max(0.1, Math.cos((y * Math.PI) / 180));
+	const most = AREA_DEGREES / 2 - 0.001;
+	const up = Math.min(most, km / 111.2);
+	const side = Math.min(most, up / Math.max(0.1, Math.cos((y * Math.PI) / 180)));
 	return areaOf(y - up, x - side, y + up, x + side) as MapArea;
 }
 

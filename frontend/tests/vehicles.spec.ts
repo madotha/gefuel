@@ -576,7 +576,10 @@ test('settings for new vehicles, choosing the default vehicle, deleting it', asy
 	await expect(pageTitle(page, 'Fahrzeuge')).toBeVisible();
 
 	// Deleted on another device while its form is open here.
+	// The page has everything first: a request still under way would find the vehicle gone, too.
+	const members = page.waitForResponse(/\/vehicles\/[\w-]+\/members$/);
 	await row(page, 'Zweitwagen').click();
+	expect((await members).status()).toBe(200);
 	await button(page, 'Angaben bearbeiten').click();
 	const gone = new URL(page.url()).pathname;
 	expect((await call(page, 'DELETE', gone)).status).toBe(204);
@@ -825,7 +828,6 @@ test('members and read-only members see a shared vehicle without the owner’s c
 			'Zurück',
 			'Fahrzeug verlassen',
 			/^\s*Tankstopps als CSV exportieren/,
-			/^\s*Kosten als CSV exportieren/,
 			'Als Standardfahrzeug verwenden'
 		]);
 		await checkPage(page);

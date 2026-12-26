@@ -279,12 +279,14 @@
 							path={csvPath(vehicle.id)}
 							fallbackName="gefuel-vehicle.csv"
 						/>
-						<ExportRow
-							label={m.export_costs_label()}
-							hint={m.export_costs_hint()}
-							path={costsCsvPath(vehicle.id)}
-							fallbackName="gefuel-costs.csv"
-						/>
+						{#if vehicle.has_costs}
+							<ExportRow
+								label={m.export_costs_label()}
+								hint={m.export_costs_hint()}
+								path={costsCsvPath(vehicle.id)}
+								fallbackName="gefuel-costs.csv"
+							/>
+						{/if}
 					</ListGroup>
 
 					<div class="end">

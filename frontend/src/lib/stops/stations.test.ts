@@ -9,6 +9,8 @@ const station = (overrides: Partial<Station> = {}): Station => ({
 	visits: 3,
 	last_visit: '2026-12-12',
 	osm_id: null,
+	last_price_per_l: '1.740',
+	last_currency: 'CHF',
 	...overrides
 });
 

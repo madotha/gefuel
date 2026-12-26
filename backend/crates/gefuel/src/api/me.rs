@@ -69,6 +69,9 @@ pub struct MeResponse {
     /// Whether costs other than fuel can be logged (an admin's setting). Off: the app does not offer
     /// them; costs that are there stay.
     pub costs_enabled: bool,
+    /// Whether the page for finding fuel stations is on (an admin's setting): the app shows
+    /// no entry when it is off.
+    pub station_finder: bool,
     /// The user logs fuel only: the app does not offer costs to them. The API answers the same
     /// either way.
     pub costs_hidden: bool,
@@ -126,6 +129,7 @@ impl MeResponse {
             share_by_link: profile.share_by_link,
             fuel_price_links: profile.fuel_price_links,
             costs_enabled: profile.costs_enabled,
+            station_finder: profile.station_finder,
             costs_hidden: profile.costs_hidden,
             default_vehicle_id: profile.default_vehicle_id,
             default_currency: profile.default_currency,

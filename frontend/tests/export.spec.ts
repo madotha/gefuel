@@ -74,6 +74,8 @@ test('the backup and the CSV download without leaving the page, and a failure is
 	// The CSV of the vehicle, from its own page.
 	await page.goto(`/vehicles/${vehicle}`);
 	await expect(page.getByRole('heading', { name: 'Exportieren', exact: true })).toBeVisible();
+	// Without costs there is no file of them to offer.
+	await expect(button(page, /Kosten als CSV exportieren/)).toHaveCount(0);
 	const csvDownload = page.waitForEvent('download');
 	await button(page, /Tankstopps als CSV exportieren/).click();
 	const csv = await csvDownload;
@@ -83,6 +85,21 @@ test('the backup and the CSV download without leaving the page, and a failure is
 	// A station that looks like a formula does not run as one.
 	expect(text).toContain(",'=SUM(1+1),");
 	await expect(page).toHaveURL(new RegExp(`/vehicles/${vehicle}$`));
+
+	// With a cost there is, also when costs are switched off afterwards.
+	const cost = await call(page, 'POST', `/vehicles/${vehicle}/costs`, {
+		occurred_at: '2026-03-09T18:00:00+01:00',
+		category: 'service',
+		amount: '100'
+	});
+	expect(cost.status).toBe(201);
+	expect((await call(page, 'PATCH', '/me', { costs_hidden: true })).status).toBe(200);
+	await page.reload();
+	const costsDownload = page.waitForEvent('download');
+	await button(page, /Kosten als CSV exportieren/).click();
+	expect((await costsDownload).suggestedFilename()).toMatch(
+		/^gefuel-kombi-costs-\d{4}-\d{2}-\d{2}\.csv$/
+	);
 
 	// A failed export says so and the page stays usable (the failed request is on purpose).
 	guard.allowFailedLoad(/\/export\.csv$/);

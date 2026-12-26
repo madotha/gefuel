@@ -55,6 +55,8 @@ pub struct Profile {
     pub fuel_price_links: bool,
     /// Costs other than fuel can be logged on this instance ...
     pub costs_enabled: bool,
+    /// The page for finding fuel stations is on.
+    pub station_finder: bool,
     /// ... but the user does not want to see them offered.
     pub costs_hidden: bool,
     /// The default vehicle, only while the user can see it.
@@ -83,7 +85,7 @@ pub async fn profile(
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
                   s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,
-                  u.costs_hidden,
+                  s.station_finder, u.costs_hidden,
                   (SELECT a.vehicle_id FROM vehicle_access a
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency, u.news_seen,

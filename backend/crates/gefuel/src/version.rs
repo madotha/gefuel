@@ -6,7 +6,8 @@ pub const FULL: &str = env!("CARGO_PKG_VERSION");
 /// The releases with a list of changes, newest first. The lists themselves are in the web app
 /// (`src/lib/news/news.ts`), in the same order and without these numbers: its files are public, and
 /// only signed-in users are told the version. `scripts/repo-check.sh` compares how many there are.
-pub const NEWS: [&str; 6] = [
+pub const NEWS: [&str; 7] = [
+    "0.11.0", // news
     "0.10.0", // news
     "0.9.0",  // news
     "0.7.0",  // news

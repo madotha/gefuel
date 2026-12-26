@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { adminSections } from '#lib/admin/sections.ts';
 	import { GUIDE } from '#lib/about/links.ts';
+	import { finderEnabled } from '#lib/finder/enabled.ts';
 	import type { Me, Vehicle } from '#lib/api/client.ts';
 	import ThemeSwitch from '#lib/appearance/ThemeSwitch.svelte';
 	import SignOut from '#lib/offline/SignOut.svelte';
@@ -84,6 +85,9 @@
 				undefined,
 				path === resolve('/more')
 			)}
+			{#if finderEnabled(me)}
+				{@render entry('fuel', m.finder_entry(), resolve('/stations'))}
+			{/if}
 			{#if pricesEnabled(me)}
 				{@render entry(
 					'pin',

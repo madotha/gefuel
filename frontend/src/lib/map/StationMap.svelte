@@ -7,7 +7,6 @@
 		api,
 		failureOf,
 		redirectFor,
-		type FoundOnMap,
 		type MapArea,
 		type MapInfo,
 		type MapPlace,
@@ -15,18 +14,24 @@
 		type Station
 	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
-	import { canLocate, locate, problemText } from '#lib/history/position.ts';
+	import { canLocate, problemText } from '#lib/history/position.ts';
 	import { feel, move } from '#lib/motion/index.ts';
 	import { stationsOf } from '#lib/offline/cache.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { COMPARED, distanceText } from '#lib/stops/nearby.ts';
-	import { nameKey, visitsText, type StationValues } from '#lib/stops/stations.ts';
+	import { visitsText, type StationValues } from '#lib/stops/stations.ts';
 	import { reloadFresh } from '#lib/pwa/shell.ts';
 	import { Button, Icon, Notice, SegmentedControl, TextField } from '#lib/ui/index.ts';
 	import { currentViewport, keyboardOpen } from '#lib/ui/keyboard.ts';
-	import { liveAgreed, agreeToLive, mayAsk, setAsking } from './asking.ts';
+	import { mayAsk } from './asking.ts';
+	import LiveQuestion from './LiveQuestion.svelte';
+	import { Locating } from './locating.svelte.ts';
 	import MapView from './MapView.svelte';
 	import { Newest } from './newest.ts';
+	import OsmCredit from './OsmCredit.svelte';
+	import { noMapText, Picture, type NoMap } from './picture.svelte.ts';
+	import { StationSearch } from './search.svelte.ts';
+	import SearchBox from './SearchBox.svelte';
 	import {
 		addressOf,
 		areaAround,
@@ -42,6 +47,7 @@
 		type Point,
 		type Spot
 	} from './spots.ts';
+	import StationRow from './StationRow.svelte';
 
 	/**
 	 * Finding a station one is not at: the vehicle's own ones and those of OpenStreetMap, on a map or in a list, by place, name
@@ -62,7 +68,6 @@
 	const AROUND_KM = 15;
 	const ROWS = 40;
 	const OWN_ROWS = 8;
-	const TYPING_MS = 250;
 	const MOVING_MS = 250;
 	/** Without a location and without a station so far: Europe. */
 	const EUROPE = { at: { lat: '49', lon: '10' }, zoom: 3.5 };
@@ -76,11 +81,12 @@
 	let around = $state.raw<MapStation[]>([]);
 	/** There are more in that part than can be shown, or it is too large to ask for any. */
 	let crowded = $state(false);
-	let found = $state.raw<FoundOnMap | null>(null);
-	let text = $state('');
-	/** The device's location; only here, and only as long as this is open. */
-	let here = $state.raw<Point | null>(null);
-	let locating = $state(false);
+	const search = new StationSearch((wanted, cancel) =>
+		api.searchMap(vehicleId, wanted, here ?? middle, cancel)
+	);
+	const found = $derived(search.found);
+	const locating = new Locating();
+	const here = $derived(locating.here);
 	/** Where the list is about: the location, the last station, or a place that was chosen. */
 	let middle = $state.raw<Point | null>(null);
 	let place = $state.raw<MapPlace | null>(null);
@@ -98,39 +104,28 @@
 
 	// ---- The map, when there is a picture for it ----
 
-	const searching = $derived(text.trim() !== '');
-	const live = $derived(info.picture === 'osm');
-	let agreed = $state(liveAgreed());
-	/** Why there is no map although there is a picture. */
-	let failed = $state<'unsupported' | 'lost' | 'blocked' | 'loading' | null>(null);
+	const picture = new Picture(() => info);
 	let view = $state<'map' | 'list'>('map');
 	let start = $state.raw<{ at: Point; zoom: number } | null>(null);
 	let map = $state<MapView>();
 	let pin = $state.raw<Point | null>(null);
-	const choice = $derived(info.tiles !== null && failed !== 'unsupported' && failed !== 'blocked');
 	/** It is there, maybe below the list. */
-	const mapped = $derived(choice && failed === null && (agreed || !live));
-	const listed = $derived(!choice || view === 'list' || searching);
-	const asksLive = $derived(choice && live && !agreed && view === 'map' && !searching);
+	const mapped = $derived(picture.ready);
+	const listed = $derived(!picture.choice || view === 'list' || search.searching);
 
 	function setView(next: string) {
 		view = next === 'list' ? 'list' : 'map';
-		// Taken away by the system, or not loaded: once more.
-		if (view === 'map' && (failed === 'lost' || failed === 'loading')) {
+		if (view === 'map' && picture.again()) {
 			start = middle ? { at: middle, zoom: ZOOM.last } : start;
-			failed = null;
 			message = '';
 		}
 	}
 
-	function noMap(why: NonNullable<typeof failed>) {
-		failed = why;
+	function noMap(why: NoMap) {
+		picture.failed = why;
 		view = 'list';
 		if (pin) void show(null);
-		if (why === 'unsupported') message = m.map_unsupported();
-		else if (why === 'lost') message = m.map_lost();
-		else if (why === 'loading') message = m.map_not_loaded();
-		else message = m.map_blocked();
+		message = noMapText(why);
 		// The list was about the part the map showed.
 		if (middle) void loadArea(areaAround(middle, AROUND_KM));
 	}
@@ -146,18 +141,10 @@
 	}
 
 	const areas = new Newest();
-	const searches = new Newest();
 	const details = new Newest();
 
 	const spots = $derived(merge(own, around));
-	const results = $derived.by(() => {
-		if (!found) return null;
-		const wanted = nameKey(text);
-		return merge(
-			own.filter(({ name }) => nameKey(name).includes(wanted)),
-			found.stations
-		);
-	});
+	const results = $derived(search.spots(own));
 	/** Nearest first where the distance is known, else as they come: the most visited first. */
 	const sorted = (list: Spot[]) => (here ? byDistance(list, here) : list);
 	const mine = $derived(
@@ -232,23 +219,17 @@
 
 	/** `asked`: on a tap. Else a refusal needs no words: the list is there without distances. */
 	async function findMe(asked: boolean) {
-		if (locating) return;
-		locating = true;
+		if (locating.busy) return;
 		message = '';
-		if (!asked) setAsking(false);
-		const answer = await locate();
-		locating = false;
-		if (typeof answer === 'string') {
-			setAsking(answer !== 'denied');
-			if (asked) message = problemText(answer);
+		const outcome = await locating.find(asked);
+		if (outcome !== 'found') {
+			if (asked) message = problemText(outcome);
 			return;
 		}
-		setAsking(true);
-		here = { lat: answer.lat, lon: answer.lon };
 		// Meanwhile a place was chosen: the location only adds the distances.
 		if (!asked && place) return;
 		place = null;
-		lookAt(here, ZOOM.here);
+		if (here) lookAt(here, ZOOM.here);
 	}
 
 	onMount(() => {
@@ -266,42 +247,27 @@
 		if (canLocate() && mayAsk()) void findMe(false);
 	});
 	onDestroy(() => {
-		for (const requests of [areas, searches, details]) requests.stop();
+		for (const requests of [areas, search, details]) requests.stop();
 	});
 
-	async function search(wait: number) {
+	async function look(wait: number) {
 		message = '';
-		if (!searching) {
-			searches.stop();
-			found = null;
-			return;
-		}
-		const wanted = text.trim();
 		try {
-			const answer = await searches.ask(
-				(cancel) => api.searchMap(vehicleId, wanted, here ?? middle, cancel),
-				wait
-			);
-			if (!answer) return;
-			found = answer;
+			if (!(await search.run(wait))) return;
 			await tick();
-			const stations = mine.length + others.length;
+			const [stations, places] = [mine.length + others.length, found?.places.length ?? 0];
 			announced =
-				stations + answer.places.length === 0
+				stations + places === 0
 					? m.map_found_none()
-					: m.map_found({ stations: String(stations), places: String(answer.places.length) });
+					: m.map_found({ stations: String(stations), places: String(places) });
 		} catch (caught) {
 			await refused(caught);
 		}
 	}
 
-	function clearSearch() {
-		text = '';
-		void search(0);
-	}
-
 	function goTo(chosen: MapPlace) {
-		clearSearch();
+		message = '';
+		search.clear();
 		place = chosen;
 		lookAt({ lat: chosen.lat, lon: chosen.lon }, ZOOM[chosen.kind]);
 		title.focus();
@@ -383,25 +349,17 @@
 </script>
 
 {#snippet row(spot: Spot)}
-	<li>
-		<button type="button" class="row" onclick={() => void choose(spot)}>
-			<span class={['shape', { own: spot.station }]}>
-				<Icon name={spot.station ? 'check' : 'fuel'} size={16} weight={spot.station ? 3 : 2} />
-			</span>
-			<span class="words">
-				<span class="name">{spotName(spot)}</span>
-				<span class="meta">
-					{meta(spot) || (spot.station ? visitsText(spot.station) : '')}
-				</span>
-			</span>
-			<Icon name="right" size={16} weight={2.4} />
-		</button>
-	</li>
+	<StationRow
+		kind={spot.station ? 'own' : 'other'}
+		name={spotName(spot)}
+		lines={[meta(spot) || (spot.station ? visitsText(spot.station) : '')]}
+		onclick={() => void choose(spot)}
+	/>
 {/snippet}
 
 {#snippet list()}
 	{#if message}<Notice>{message}</Notice>{/if}
-	{#if failed === 'blocked'}
+	{#if picture.failed === 'blocked'}
 		<Button variant="tinted" onclick={() => void reloadFresh()}>{m.map_reload()}</Button>
 	{/if}
 	{#if !found && canLocate()}<div class="tools">{@render myLocation()}</div>{/if}
@@ -412,16 +370,7 @@
 		<h3 class="group">{m.map_places()}</h3>
 		<ul class="card">
 			{#each found.places as one (`${one.name}|${one.lat}|${one.lon}`)}
-				<li>
-					<button type="button" class="row" onclick={() => goTo(one)}>
-						<Icon name="pin" size={22} />
-						<span class="words">
-							<span class="name">{one.name}</span>
-							<span class="meta">{one.country}</span>
-						</span>
-						<Icon name="right" size={16} weight={2.4} />
-					</button>
-				</li>
+				<StationRow kind="place" name={one.name} lines={[one.country]} onclick={() => goTo(one)} />
 			{/each}
 		</ul>
 	{/if}
@@ -447,15 +396,15 @@
 	{:else if !found}
 		{#if mapped && crowded}<p class="text">{m.map_zoom()}</p>
 		{:else if loaded}<p class="text">{m.map_others_none()}</p>
-		{:else if !middle && !locating}<p class="text">{m.map_start_hint()}</p>{/if}
+		{:else if !middle && !locating.busy}<p class="text">{m.map_start_hint()}</p>{/if}
 	{/if}
 	<p class="text">{mapped ? m.map_missing_map() : m.map_missing()}</p>
 {/snippet}
 
 {#snippet myLocation()}
-	<Button variant="tinted" disabled={locating} onclick={() => void findMe(true)}>
+	<Button variant="tinted" disabled={locating.busy} onclick={() => void findMe(true)}>
 		<Icon name="target" size={20} />
-		{locating ? m.location_searching() : m.map_my_location()}
+		{locating.busy ? m.location_searching() : m.map_my_location()}
 	</Button>
 {/snippet}
 
@@ -495,29 +444,20 @@
 		<h3 id="{id}-step" tabindex="-1">{m.map_ask_title()}</h3>
 		<p class="meta">{m.map_ask_own()}</p>
 		<ul class="card">
-			<li>
-				<button type="button" class="row" onclick={() => take(spot, spot.close?.name)}>
-					<span class="shape own"><Icon name="check" size={16} weight={3} /></span>
-					<span class="words">
-						<span class="name">{spot.close.name}</span>
-						<span class="meta">{m.map_ask_own_yes()}</span>
-					</span>
-				</button>
-			</li>
-			<li>
-				<button
-					type="button"
-					class="row"
-					onclick={() => take(spot, spot.map ? mapName(spot.map) : undefined)}
-				>
-					<span class="shape"><Icon name="fuel" size={16} /></span>
-					<span class="words">
-						<span class="name">{spot.map ? mapName(spot.map) : ''}</span>
-						<span class="meta">{m.map_ask_own_no()}</span>
-						{#if addressOf(spot.map)}<span class="meta">{addressOf(spot.map)}</span>{/if}
-					</span>
-				</button>
-			</li>
+			<StationRow
+				kind="own"
+				answer
+				name={spot.close.name}
+				lines={[m.map_ask_own_yes()]}
+				onclick={() => take(spot, spot.close?.name)}
+			/>
+			<StationRow
+				kind="other"
+				answer
+				name={spot.map ? mapName(spot.map) : ''}
+				lines={[m.map_ask_own_no(), addressOf(spot.map)]}
+				onclick={() => take(spot, spot.map ? mapName(spot.map) : undefined)}
+			/>
 		</ul>
 		<div class="buttons">
 			<Button variant="tinted" onclick={() => void show(null)}>{m.action_cancel()}</Button>
@@ -602,26 +542,8 @@
 				<Icon name="close" size={20} weight={2.6} />
 			</button>
 		</div>
-		<div class="search">
-			<Icon name="search" size={20} />
-			<input
-				type="search"
-				aria-label={m.map_search()}
-				placeholder={m.map_search()}
-				maxlength={100}
-				autocomplete="off"
-				enterkeyhint="search"
-				bind:value={text}
-				oninput={() => void search(TYPING_MS)}
-				onkeydown={(event) => {
-					if (event.key !== 'Enter' || event.isComposing) return;
-					void search(0);
-					// The keyboard goes, the results can be seen.
-					event.currentTarget.blur();
-				}}
-			/>
-		</div>
-		{#if choice}
+		<SearchBox bind:text={search.text} onsearch={(wait) => void look(wait)} />
+		{#if picture.choice}
 			<SegmentedControl
 				label={m.map_view()}
 				quiet
@@ -672,23 +594,9 @@
 		{/if}
 		{#if listed}
 			<div class="list" inert={step !== null}>{@render list()}</div>
-		{:else if asksLive}
+		{:else if picture.asks}
 			<div class="list">
-				<div class="live">
-					<h3>{m.map_live_title()}</h3>
-					<p>{m.map_live_text()}</p>
-					<div class="buttons">
-						<Button
-							onclick={() => {
-								agreeToLive();
-								agreed = true;
-							}}
-						>
-							{m.map_live_yes()}
-						</Button>
-						<Button variant="tinted" onclick={() => setView('list')}>{m.map_live_no()}</Button>
-					</div>
-				</div>
+				<LiveQuestion onagree={() => picture.agree()} onlist={() => setView('list')} />
 			</div>
 		{/if}
 		{#if step}
@@ -702,11 +610,8 @@
 		{/if}
 	</div>
 	<p class="credit">
-		{#if live && mapped && !listed}<span>{m.map_live_line()}</span>{/if}
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an address outside the app -->
-		<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-			{m.map_credit()}<span class="visually-hidden">, {m.map_credit_hint()}</span>
-		</a>
+		{#if picture.live && mapped && !listed}<span>{m.map_live_line()}</span>{/if}
+		<OsmCredit />
 	</p>
 	<p class="visually-hidden" role="status">{announced}</p>
 </dialog>
@@ -774,35 +679,6 @@
 		background: var(--card-sheet);
 		cursor: pointer;
 	}
-	.search {
-		position: relative;
-		color: var(--text-secondary);
-	}
-	.search > :global(svg) {
-		position: absolute;
-		inset: calc(50% - 10px) auto auto var(--space-3);
-		pointer-events: none;
-	}
-	input[type='search'] {
-		appearance: none;
-		width: 100%;
-		min-height: var(--tap);
-		padding: 0 var(--space-3) 0 2.5rem;
-		border: 1px solid var(--field-border);
-		border-radius: var(--radius-field);
-		background: var(--field-bg);
-		color: var(--text);
-		font-size: var(--input-size);
-	}
-	input[type='search']::placeholder {
-		color: var(--text-secondary);
-		opacity: 1;
-	}
-	input[type='search']:focus-visible {
-		border-color: var(--focus);
-		outline-width: 2px;
-		outline-offset: 0;
-	}
 	.body {
 		position: relative;
 		flex: 1;
@@ -845,13 +721,6 @@
 		flex-wrap: wrap;
 		gap: var(--space-2);
 	}
-	.live {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-		max-width: 32rem;
-		margin: var(--space-4) auto;
-	}
 	.list {
 		position: absolute;
 		inset: 0;
@@ -879,67 +748,10 @@
 		list-style: none;
 		background: var(--card-sheet);
 	}
-	li + li {
-		border-top: 0.5px solid var(--separator);
-	}
-	.row {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		width: 100%;
-		min-height: 3.5rem;
-		padding: var(--space-2) var(--space-3);
-		border: 0;
-		background: none;
-		text-align: start;
-		cursor: pointer;
-		-webkit-tap-highlight-color: transparent;
-	}
-	.row:active {
-		background: var(--tint);
-	}
-	.row:focus-visible {
-		outline-offset: -3px;
-	}
-	.row > :global(svg) {
-		flex: none;
-		color: var(--text-secondary);
-	}
-	.words {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-	.name {
-		font-weight: 600;
-	}
 	.meta {
 		font-size: var(--text-footnote);
 		color: var(--text-secondary);
 		overflow-wrap: anywhere;
-	}
-	/* The vehicle's own ones have the form of a drop, the others that of a sign: not the colour alone. */
-	.shape {
-		display: grid;
-		flex: none;
-		place-items: center;
-		width: 1.75rem;
-		height: 1.75rem;
-		border: 2px solid var(--text);
-		border-radius: 0.375rem;
-		background: var(--surface);
-	}
-	.shape.own {
-		border-color: var(--accent);
-		border-radius: 50% 50% 50% 0;
-		background: var(--accent);
-		color: var(--on-accent);
-		transform: rotate(-45deg);
-	}
-	.shape.own > :global(svg) {
-		transform: rotate(45deg);
 	}
 	.panel {
 		position: absolute;
@@ -979,12 +791,6 @@
 			max(var(--space-4), var(--safe-left));
 		border-top: 1px solid var(--separator);
 		font-size: var(--text-caption);
-	}
-	.credit a {
-		display: inline-flex;
-		align-items: center;
-		min-height: var(--tap);
-		color: var(--text-secondary);
 	}
 	/* The keyboard is open: the room is for the list. */
 	:global(dialog.typing) .credit {

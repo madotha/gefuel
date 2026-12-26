@@ -6,6 +6,7 @@
 	import { install } from '#lib/pwa/install.svelte.ts';
 	import SignOut from '#lib/offline/SignOut.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { finderEnabled } from '#lib/finder/enabled.ts';
 	import { countryNow } from '#lib/prices/choice.svelte.ts';
 	import { pricesEnabled } from '#lib/prices/enabled.ts';
 	import { countryName } from '#lib/prices/texts.ts';
@@ -33,6 +34,14 @@
 
 		<ListGroup>
 			<Cell icon="vehicle" label={m.vehicles_title()} href={resolve('/vehicles')} />
+			{#if finderEnabled(data.me)}
+				<Cell
+					icon="fuel"
+					label={m.finder_entry()}
+					hint={m.finder_entry_hint()}
+					href={resolve('/stations')}
+				/>
+			{/if}
 			{#if pricesEnabled(data.me)}
 				<Cell
 					icon="pin"

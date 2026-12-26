@@ -5,6 +5,8 @@
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
+	import { finderEnabled } from '#lib/finder/enabled.ts';
+	import FinderRow from '#lib/finder/FinderRow.svelte';
 	import PricesRow from '#lib/prices/PricesRow.svelte';
 	import WaitingCard from '#lib/offline/WaitingCard.svelte';
 	import { pricesEnabled } from '#lib/prices/enabled.ts';
@@ -19,15 +21,19 @@
 	const notice = vehicleNotice.take();
 	const vehicle = $derived(activeVehicle(data.vehicles, data.me?.default_vehicle_id));
 	const priced = $derived(data.vehicles !== null && data.me !== null && pricesEnabled(data.me));
+	const finder = $derived(data.vehicles !== null && finderEnabled(data.me));
 	/** Seen on one of the vehicles since the page opened. */
 	let hasStop = $state(false);
-	// On the desktop the prices stand beside the last stops, with what belongs to the vehicle.
-	const pricesInside = $derived(desktop.current && vehicle !== null);
+	// On the desktop the rows that lead to stations and prices stand beside the last stops, with what belongs to the vehicle.
+	const inside = $derived(desktop.current && vehicle !== null);
 </script>
 
 <!-- Without an account (server not reachable) the layout says what is wrong. -->
 {#if data.me}
-	{#snippet prices()}<PricesRow currency={vehicle?.currency} />{/snippet}
+	{#snippet around()}
+		{#if finder}<FinderRow />{/if}
+		{#if priced}<PricesRow currency={vehicle?.currency} />{/if}
+	{/snippet}
 	<main class="page wide">
 		<TopBar title={m.home_title()}>
 			{#snippet leading()}
@@ -66,11 +72,11 @@
 				{#key vehicle.id}<Dashboard
 						{vehicle}
 						onstops={() => (hasStop = true)}
-						prices={priced && pricesInside ? prices : undefined}
+						around={(priced || finder) && inside ? around : undefined}
 					/>{/key}
 			{/if}
 			<!-- Under every state, also without a vehicle or a stop: it needs neither, and it is there from the first frame. -->
-			{#if priced && !pricesInside}{@render prices()}{/if}
+			{#if !inside}{@render around()}{/if}
 			<!-- Last, so nothing moves when it comes. -->
 			<Extras
 				me={data.me}

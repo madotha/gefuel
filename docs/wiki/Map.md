@@ -18,7 +18,8 @@ refuse an instance that causes a lot of traffic.
 `MAP_PICTURE` in `.env` (`none`, `own`, `osm`) fixes the choice; the app then only shows it.
 
 The app reloads once after switching to or from the live picture. Everybody else gets it with the next start of the app, or is told to reload.
-What users see is described in the [user guide](User-Guide.md#a-station-on-the-map).
+What users see is described in the [user guide](User-Guide.md#a-station-on-the-map), also the page for
+[finding a station](User-Guide.md#find-a-fuel-station), which an admin switches on under "Features".
 
 ## Own map
 
@@ -54,3 +55,6 @@ there afterwards. If the address stops working, name another one here: `{date}` 
 
 Gefuel does not log which tiles are asked for, because they tell roughly where someone looks. The access log of your proxy may:
 leave out paths that begin with `/api/v1/map/`.
+
+The page for finding stations asks for an area around the user, rounded to about 1 km, and for the words that were searched. The app does not log them either; your
+proxy may: leave out the query of `/api/v1/vehicles/*/map-stations`, too.

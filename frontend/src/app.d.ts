@@ -12,6 +12,8 @@ declare global {
 			addStop?: boolean;
 			/** The search for a station on the map, by the ID of the field it belongs to (as above). */
 			stationMap?: string;
+			/** What is open on the page for finding stations: one of them, or on top of it the choice of a map app (as above). */
+			finder?: 'station' | 'apps';
 			/** The question whether to discard an unsaved stop is open (shallow routing, as above). */
 			discardStop?: boolean;
 			/** The question whether to discard a stop that waits to be sent is open (shallow routing, as above). */

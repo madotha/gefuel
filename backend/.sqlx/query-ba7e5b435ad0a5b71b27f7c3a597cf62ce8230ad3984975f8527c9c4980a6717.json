@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH c AS (\n               INSERT INTO vehicles (owner_id, name, vehicle_type, vehicle_kind, fuel_type,\n                                     fuel_type_other, tank_capacity_l, currency, purchase_date,\n                                     purchase_odometer_km, purchase_full_tank, id, import_id)\n               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, uuidv7()), $13)\n               ON CONFLICT (id) DO NOTHING\n               RETURNING *)\n           SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS \"vehicle_kind!\",\n                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS \"currency!\",\n                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS \"role!\",\n                  o.display_name AS owner_display_name, c.created_at, c.updated_at\n           FROM c JOIN users o ON o.id = c.owner_id",
+  "query": "WITH c AS (\n               INSERT INTO vehicles (owner_id, name, vehicle_type, vehicle_kind, fuel_type,\n                                     fuel_type_other, tank_capacity_l, currency, purchase_date,\n                                     purchase_odometer_km, purchase_full_tank, id, import_id)\n               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, uuidv7()), $13)\n               ON CONFLICT (id) DO NOTHING\n               RETURNING *)\n           SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS \"vehicle_kind!\",\n                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS \"currency!\",\n                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS \"role!\",\n                  o.display_name AS owner_display_name, false AS \"has_costs!\", c.created_at, c.updated_at\n           FROM c JOIN users o ON o.id = c.owner_id",
   "describe": {
     "columns": [
       {
@@ -138,6 +138,12 @@
       },
       {
         "ordinal": 13,
+        "name": "has_costs!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -148,7 +154,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -190,9 +196,10 @@
       false,
       null,
       false,
+      null,
       false,
       false
     ]
   },
-  "hash": "f408e465985b0f79bfeb2e4cb6e0573671eea25543144430e3e8666cdfec64cd"
+  "hash": "ba7e5b435ad0a5b71b27f7c3a597cf62ce8230ad3984975f8527c9c4980a6717"
 }

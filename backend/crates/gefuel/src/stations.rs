@@ -43,6 +43,12 @@ pub struct StationStop {
     pub lat: Option<Decimal>,
     pub lon: Option<Decimal>,
     pub osm_id: Option<String>,
+    /// In `currency`.
+    pub pump_price_per_l: Decimal,
+    pub currency: String,
+    /// Only when it was not the vehicle's.
+    pub fuel_type: Option<String>,
+    pub fuel_type_other: Option<String>,
 }
 
 /// One station of the vehicle.
@@ -57,6 +63,12 @@ pub struct Station {
     pub last_visit: Date,
     /// When its stops were taken over from the map.
     pub osm_id: Option<String>,
+    /// What a litre cost at the pump on the newest stop, in `last_currency`.
+    pub last_price: Decimal,
+    pub last_currency: String,
+    /// The fuel of that stop, only when it was not the vehicle's.
+    pub last_fuel: Option<String>,
+    pub last_fuel_other: Option<String>,
 }
 
 /// The name without case and without repeated or surrounding spaces.
@@ -228,6 +240,10 @@ pub fn stations(stops: Vec<StationStop>, query: &str, limit: usize) -> Vec<Stati
                 osm_id: members
                     .iter()
                     .find_map(|index| stops[*index].osm_id.clone()),
+                last_price: newest.pump_price_per_l,
+                last_currency: newest.currency.clone(),
+                last_fuel: newest.fuel_type.clone(),
+                last_fuel_other: newest.fuel_type_other.clone(),
             },
         ));
     }
@@ -254,22 +270,46 @@ pub enum Known<'a> {
     Maybe(&'a Station),
 }
 
-/// Looks for a station of the map among the vehicle's `own` ones; its place in millionths
-/// of a degree.
-#[must_use]
-pub fn known<'a>(own: &'a [Station], osm_id: &str, at: (i32, i32)) -> Option<Known<'a>> {
-    if let Some(same) = own.iter().find(|own| own.osm_id.as_deref() == Some(osm_id)) {
-        return Some(Known::Same(same));
+/// The vehicle's stations, made ready once for looking up many stations of the map.
+#[derive(Debug)]
+pub struct Own<'a> {
+    by_id: BTreeMap<&'a str, &'a Station>,
+    /// Those without an ID, with their place in millionths of a degree.
+    without_id: Vec<((i64, i64), &'a Station)>,
+}
+
+impl<'a> Own<'a> {
+    #[must_use]
+    pub fn new(own: &'a [Station]) -> Self {
+        Self {
+            by_id: own
+                .iter()
+                .filter_map(|own| Some((own.osm_id.as_deref()?, own)))
+                .collect(),
+            without_id: own
+                .iter()
+                .filter(|own| own.osm_id.is_none())
+                .filter_map(|own| {
+                    let (lat, lon) = own.position?;
+                    Some(((micro(lat)?, micro(lon)?), own))
+                })
+                .collect(),
+        }
     }
-    let at = (i64::from(at.0), i64::from(at.1));
-    own.iter()
-        .filter(|own| own.osm_id.is_none())
-        .filter_map(|own| {
-            let (lat, lon) = own.position?;
-            Some((near(at, (micro(lat)?, micro(lon)?), MAYBE_SAME_M)?, own))
-        })
-        .min_by_key(|(away, _)| *away)
-        .map(|(_, own)| Known::Maybe(own))
+
+    /// Looks for a station of the map; its place in millionths of a degree.
+    #[must_use]
+    pub fn known(&self, osm_id: &str, at: (i32, i32)) -> Option<Known<'a>> {
+        if let Some(same) = self.by_id.get(osm_id) {
+            return Some(Known::Same(same));
+        }
+        let at = (i64::from(at.0), i64::from(at.1));
+        self.without_id
+            .iter()
+            .filter_map(|(place, own)| Some((near(at, *place, MAYBE_SAME_M)?, *own)))
+            .min_by_key(|(away, _)| *away)
+            .map(|(_, own)| Known::Maybe(own))
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +328,10 @@ mod tests {
             lat: pin.map(|(lat, _)| lat.parse().unwrap()),
             lon: pin.map(|(_, lon)| lon.parse().unwrap()),
             osm_id: None,
+            pump_price_per_l: Decimal::new(1_700 + i64::from(day), 3),
+            currency: "CHF".to_owned(),
+            fuel_type: None,
+            fuel_type_other: None,
         }
     }
 
@@ -328,6 +372,29 @@ mod tests {
         assert_eq!(names(&found), [("ALPHA FUEL", 3)]);
         assert_eq!(found[0].last_visit.day(), 3);
         assert_eq!(found[0].position, None);
+    }
+
+    #[test]
+    fn the_last_price_is_that_of_the_newest_stop_with_its_currency_and_fuel() {
+        let abroad = StationStop {
+            currency: "EUR".to_owned(),
+            fuel_type: Some("lpg".to_owned()),
+            ..stop(3, "Alpha", 9, None)
+        };
+        let found = stations(
+            vec![
+                abroad,
+                stop(1, "Alpha", 1, Some(A)),
+                stop(2, "Alpha", 4, Some(A)),
+            ],
+            "",
+            5,
+        );
+        // The stop without a place joined the station, and it is the newest.
+        assert_eq!(names(&found), [("Alpha", 3)]);
+        assert_eq!(found[0].last_price.to_string(), "1.709");
+        assert_eq!(found[0].last_currency, "EUR");
+        assert_eq!(found[0].last_fuel.as_deref(), Some("lpg"));
     }
 
     #[test]
@@ -533,25 +600,26 @@ mod tests {
             "",
             5,
         );
+        let own = Own::new(&own);
         let name = |found: Option<Known>| match found {
             Some(Known::Same(own)) => format!("same {}", own.name),
             Some(Known::Maybe(own)) => format!("maybe {}", own.name),
             None => "unknown".to_owned(),
         };
         // The ID counts wherever the stop was logged.
-        assert_eq!(name(known(&own, "node/1", (10_000_000, 0))), "same Mine");
+        assert_eq!(name(own.known("node/1", (10_000_000, 0))), "same Mine");
         // About 89 m and 111 m from the old pump.
         assert_eq!(
-            name(known(&own, "node/2", (47_010_800, 8_000_000))),
+            name(own.known("node/2", (47_010_800, 8_000_000))),
             "maybe Old pump"
         );
         assert_eq!(
-            name(known(&own, "node/2", (47_011_000, 8_000_000))),
+            name(own.known("node/2", (47_011_000, 8_000_000))),
             "unknown"
         );
         // Side by side with a station that has another ID.
         assert_eq!(
-            name(known(&own, "node/2", (47_000_000, 8_000_000))),
+            name(own.known("node/2", (47_000_000, 8_000_000))),
             "unknown"
         );
     }

@@ -23,6 +23,7 @@ export { default as PictureChoice } from './PictureChoice.svelte';
 export { default as PlateBadge, type PlateSummary } from './PlateBadge.svelte';
 export { default as PriceChart } from './PriceChart.svelte';
 export { default as Report } from './Report.svelte';
+export { default as RowCard } from './RowCard.svelte';
 export { default as SegmentedControl } from './SegmentedControl.svelte';
 export { default as SelectField } from './SelectField.svelte';
 export { desktop } from './desktop.svelte.ts';

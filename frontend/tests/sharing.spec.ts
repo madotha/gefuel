@@ -404,8 +404,7 @@ test('a read-only member is offered nothing that writes', async ({ page }) => {
 		'Zurück',
 		'Fahrzeug verlassen',
 		// Reads only: every role may export.
-		/^\s*Tankstopps als CSV exportieren/,
-		/^\s*Kosten als CSV exportieren/
+		/^\s*Tankstopps als CSV exportieren/
 	]);
 	await checkPage(page);
 

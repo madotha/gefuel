@@ -13,6 +13,8 @@
 		size?: 'normal' | 'large';
 		/** Renders a link that looks like the button. The caller passes a resolved address. */
 		href?: string;
+		/** The link leaves the app, in a new tab: what a screen reader hears about that. */
+		external?: string;
 		children: Snippet;
 	}
 
@@ -21,12 +23,20 @@
 		size = 'normal',
 		type = 'button',
 		href,
+		external,
 		children,
 		...rest
 	}: Props = $props();
 </script>
 
-{#if href !== undefined}
+{#if href !== undefined && external !== undefined}
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an address outside the app -->
+	<a class={['give', variant, size]} {href} target="_blank" rel="noopener noreferrer">
+		{@render children()}
+		<!-- Read after the visible text, so the name still contains it. -->
+		<span class="visually-hidden">{external}</span>
+	</a>
+{:else if href !== undefined}
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
 	<a class={['give', variant, size]} {href}>{@render children()}</a>
 {:else}

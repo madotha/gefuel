@@ -17,11 +17,11 @@
 		vehicle: Vehicle;
 		/** No stops yet: only what belongs to the vehicle is shown. */
 		empty: boolean;
-		/** The row of the fuel prices, when it is on. */
-		prices?: Snippet;
+		/** The rows that lead to stations and prices, when one is on. */
+		around?: Snippet;
 	}
 
-	let { vehicle, empty, prices }: Props = $props();
+	let { vehicle, empty, around }: Props = $props();
 
 	const SHOWN = 3;
 	let stops = $state.raw<FuelStop[]>([]);
@@ -95,7 +95,7 @@
 			</ul>
 		{/if}
 	</section>
-	{#if !unknown || prices}
+	{#if !unknown || around}
 		<section aria-labelledby="around">
 			<div class="line"><h2 id="around">{m.home_around()}</h2></div>
 			<div class="stack">
@@ -130,7 +130,7 @@
 						<Icon name="right" size={16} weight={2.4} />
 					</a>
 				{/if}
-				{@render prices?.()}
+				{@render around?.()}
 			</div>
 		</section>
 	{/if}

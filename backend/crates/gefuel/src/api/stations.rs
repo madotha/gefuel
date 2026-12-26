@@ -13,7 +13,7 @@ use crate::{
     access::vehicle::{Read, VehicleAccess},
     api::{
         fuel_stops::STATION_NAME_MAX,
-        vehicles::{date_text, decimal_text},
+        vehicles::{FuelType, date_text, decimal_text},
     },
     db,
     error::{ApiError, ProblemDoc},
@@ -52,6 +52,14 @@ pub struct StationResponse {
     pub last_visit: String,
     /// When stops were taken over from the map: the station of OpenStreetMap, e.g. `node/123`.
     pub osm_id: Option<String>,
+    /// What a litre cost at the pump on the newest stop (`last_visit`), before any discount.
+    pub last_price_per_l: String,
+    /// ISO 4217 code of `last_price_per_l`: the currency of that stop.
+    pub last_currency: String,
+    /// The fuel of that stop, only when it was not the vehicle's.
+    pub last_fuel_type: Option<FuelType>,
+    /// Its name, when `last_fuel_type` is `other`.
+    pub last_fuel_type_other: Option<String>,
 }
 
 impl From<&Station> for StationResponse {
@@ -63,6 +71,10 @@ impl From<&Station> for StationResponse {
             visits: station.visits,
             last_visit: date_text(station.last_visit),
             osm_id: station.osm_id.clone(),
+            last_price_per_l: station.last_price.to_string(),
+            last_currency: station.last_currency.clone(),
+            last_fuel_type: station.last_fuel.as_deref().map(FuelType::parse),
+            last_fuel_type_other: station.last_fuel_other.clone(),
         }
     }
 }

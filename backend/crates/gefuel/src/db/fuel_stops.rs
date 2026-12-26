@@ -186,7 +186,8 @@ pub async fn station_stops<R: Requirement>(
     sqlx::query_as!(
         StationStop,
         r#"SELECT id, station_name AS "name!", occurred_at, local_date, station_lat AS lat,
-                  station_lon AS lon, station_osm_id AS osm_id
+                  station_lon AS lon, station_osm_id AS osm_id, pump_price_per_l, currency,
+                  fuel_type, fuel_type_other
            FROM fuel_stops
            WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL"#,
         access.vehicle_id(),

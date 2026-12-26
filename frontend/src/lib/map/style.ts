@@ -117,6 +117,7 @@ const none = { type: 'FeatureCollection' as const, features: [] };
 export function pinSources(): StyleSpecification['sources'] {
 	return {
 		here: { type: 'geojson', data: none },
+		ring: { type: 'geojson', data: none },
 		chosen: { type: 'geojson', data: none },
 		others: { type: 'geojson', data: none, cluster: true, clusterRadius: 36, clusterMaxZoom: 13 },
 		own: { type: 'geojson', data: none }
@@ -146,6 +147,17 @@ export function pinLayers(look: Look, accent: string): LayerSpecification[] {
 		paint: { 'text-color': ink, 'text-halo-color': paper, 'text-halo-width': 1.5 }
 	});
 	return [
+		{
+			id: 'ring',
+			type: 'circle',
+			source: 'ring',
+			paint: {
+				'circle-radius': 11,
+				'circle-opacity': 0,
+				'circle-stroke-color': accent,
+				'circle-stroke-width': 4
+			}
+		},
 		{
 			id: 'here',
 			type: 'circle',

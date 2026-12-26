@@ -34,6 +34,8 @@ Under "More", "Administration":
 - switch the two ways to share a vehicle on or off: by link (on at first) and from the list of all users (off at first, because every user
   then sees the names of all others)
 - switch costs other than fuel on or off: off, nobody can log new ones; those that are there stay visible and count
+- switch the page for finding fuel stations on (off at first). People's devices then ask for the location; your server gets it rounded to about 1 km and
+  neither logs nor stores it
 - switch the page with links to fuel prices on or off
 - choose the [picture of the map](Map.md) of fuel stations and download maps of countries
 - with single sign-on: limit the [password form](Single-Sign-On.md#password-form-for-admins-only) to admins

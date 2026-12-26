@@ -290,6 +290,9 @@ pub struct VehicleResponse {
     /// The signed-in user's role for this vehicle.
     pub role: VehicleRole,
     pub owner_display_name: String,
+    /// The vehicle has costs besides fuel that are not deleted, also while the instance or the user has costs
+    /// switched off: their CSV is worth offering.
+    pub has_costs: bool,
     /// In `position` order.
     pub plates: Vec<PlateResponse>,
     #[serde(with = "time::serde::rfc3339")]
@@ -319,6 +322,7 @@ impl VehicleResponse {
             version: vehicle.version,
             role,
             owner_display_name: vehicle.owner_display_name,
+            has_costs: vehicle.has_costs,
             plates: plates.into_iter().map(PlateResponse::from).collect(),
             created_at: vehicle.created_at,
             updated_at: vehicle.updated_at,

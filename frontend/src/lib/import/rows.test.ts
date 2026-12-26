@@ -324,7 +324,9 @@ describe('from the columns to the amounts', () => {
 			lon: '8.1',
 			osm_id: 'node/1',
 			visits: 1,
-			last_visit: '2026-01-01'
+			last_visit: '2026-01-01',
+			last_price_per_l: '1.740',
+			last_currency: 'CHF'
 		};
 		const read = (stations: Target['stations']) =>
 			check(
