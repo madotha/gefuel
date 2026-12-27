@@ -104,6 +104,9 @@ export type UpdatePlan = Schemas['UpdatePlan'];
 /** What the app said to this person. */
 export type Inbox = Schemas['InboxResponse'];
 export type InboxEntry = Schemas['InboxEntry'];
+/** Push messages: the person's devices, and what a browser needs to subscribe. */
+export type PushSettings = Schemas['PushSettings'];
+export type PushDevice = Schemas['PushDevice'];
 /** Which entries the history shows. */
 export type HistoryKind = 'all' | 'fuel' | 'costs';
 /** A year of the fuel stops. */
@@ -433,6 +436,17 @@ export const api = {
 	/** How early to remind; `null`: the app's default. */
 	setLead: (body: Pick<UpdateProfile, 'lead_days' | 'lead_km'>) =>
 		request<Me>('PATCH', '/api/v1/me', body),
+	/** What a push message says on the lock screen. */
+	setNotifyDetail: (notify_detail: 'hint' | 'detail') =>
+		request<Me>('PATCH', '/api/v1/me', { notify_detail }),
+	/** The devices with push messages, and the key a browser needs to subscribe. */
+	push: () => request<PushSettings>('GET', '/api/v1/me/push'),
+	/** Switches push messages on for this browser, or confirms them: a repeat changes nothing. */
+	addPushDevice: (body: Schemas['NewPushDevice']) =>
+		request<PushDevice>('POST', '/api/v1/me/push/devices', body),
+	removePushDevice: (id: string) => request<void>('DELETE', `/api/v1/me/push/devices/${id}`),
+	testPushDevice: (id: string) =>
+		request<Schemas['PushTest']>('POST', `/api/v1/me/push/devices/${id}/test`),
 	/** The vehicles the user can see (own and shared), by name. */
 	vehicles: (fetchFn?: Fetch) =>
 		request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn, START_TIMEOUT_MS),

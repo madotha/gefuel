@@ -46,6 +46,8 @@ pub enum InboxKind {
     MemberJoined,
     /// `person` left the vehicle.
     MemberLeft,
+    /// Push messages to `device` ended: it is not subscribed any more, or its push service refused them.
+    ChannelStopped,
 }
 
 impl InboxKind {
@@ -59,6 +61,7 @@ impl InboxKind {
             "ownership_received" => Self::OwnershipReceived,
             "member_joined" => Self::MemberJoined,
             "member_left" => Self::MemberLeft,
+            "channel_stopped" => Self::ChannelStopped,
             _ => return None,
         })
     }
@@ -138,6 +141,8 @@ pub struct InboxEntry {
     /// The display name of who did it; `null` when the account is gone.
     pub person: Option<String>,
     pub role: Option<MemberRole>,
+    /// `channel_stopped`: the user agent of that browser, as in the list of sessions.
+    pub device: Option<String>,
 }
 
 impl InboxEntry {
@@ -187,6 +192,7 @@ impl InboxEntry {
             }),
             person: entry.actor_name,
             role: entry.role.as_deref().and_then(MemberRole::parse),
+            device: entry.device_name,
         })
     }
 }

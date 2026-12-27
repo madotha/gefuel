@@ -9,6 +9,7 @@
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { resume } from '#lib/sso/resume.ts';
 	import { dropDrafts } from '#lib/stops/draft.ts';
+	import { endHere } from '#lib/push/push.svelte.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { Button, Icon, Sheet } from '#lib/ui/index.ts';
 	import { clearCache } from './cache.ts';
@@ -44,6 +45,7 @@
 		busy = true;
 		// Even if the server cannot be reached, leave: the login page says what is wrong.
 		await api.logout().catch(() => undefined);
+		await endHere();
 		dropDrafts();
 		await clearCache();
 		pendingInvitation.drop();

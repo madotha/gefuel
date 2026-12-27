@@ -10,7 +10,7 @@
 
 - Nightly database dump, kept 30 days plus 12 monthly ones.
 - The dump leaves out the stations and places of OpenStreetMap (the app loads them again from its image), and `maps/` needs no backup.
-- `secrets/` is backed up together with the dumps (without `SECRET_KEY` the second factors in a dump are lost).
+- `secrets/` is backed up together with the dumps (without `SECRET_KEY` the second factors in a dump are lost, and push messages have to be switched on again on every device).
 - A dump is restored into an emptied database, never over a filled one. *Why: tables of a newer version would stay and stop the migrations of the restored state.* The steps are in the wiki (`docs/wiki/Backups.md`).
 - Export in the app (settings): a JSON backup of one user's data and a CSV per vehicle (see [data-model.md](data-model.md)). It is a personal copy, not a replacement for the dumps: it holds no other users' data, no accounts and no settings.
 
@@ -37,6 +37,14 @@ the new version:
 
 The instance is not touched. The dump is mounted read-only into a container without network; the restored data is
 deleted at the end, and nothing prints row contents (error messages leave values out).
+
+### Try push messages on real devices
+
+No test can: the browser tests use a stand-in. After a change of `src/push/`, `src/lib/push/` or the service worker, on an iPhone (app on the home screen) and on Android:
+
+1. Switch it on, send a test message, lock the device: it shows. A tap opens the app.
+2. With a plan due today: one message within about an hour, between 9:00 and 21:00; a tap opens the inbox.
+3. Sign out: a new due date sends nothing to the device.
 
 ## Releases
 

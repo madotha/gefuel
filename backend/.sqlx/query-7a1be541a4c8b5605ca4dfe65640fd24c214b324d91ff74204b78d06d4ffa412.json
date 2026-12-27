@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH devices AS (DELETE FROM push_devices WHERE user_id = $1)\n         DELETE FROM sessions WHERE user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a1be541a4c8b5605ca4dfe65640fd24c214b324d91ff74204b78d06d4ffa412"
+}

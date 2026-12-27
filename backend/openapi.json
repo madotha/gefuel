@@ -2329,7 +2329,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app, where the fields of the forms stand, whether costs are offered, the time zone and how early\nto remind; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
+        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app, where the fields of the forms stand, whether costs are offered, the time zone, how early\nto remind and what a push message says; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -2373,7 +2373,7 @@
             }
           },
           "422": {
-            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`",
+            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2747,6 +2747,237 @@
           },
           "503": {
             "description": "`busy`: too many password checks at once; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/push": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "The user's devices with push messages, and what a browser needs to subscribe.",
+        "operationId": "show_push",
+        "responses": {
+          "200": {
+            "description": "The devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/push/devices": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Switches push messages on for this browser, or confirms them: the same subscription again changes its\nsession and language and ends a pause. One that belonged to another account changes hands.",
+        "operationId": "add_push_device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPushDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "It was there; confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushDevice"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushDevice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`push_off`: switched off by an admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_devices`: the user has 20",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`endpoint`: `invalid`, `unsupported` (no known push service); `keys`: `invalid`; `language`: `unsupported`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/push/devices/{device_id}": {
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Ends the push messages to one of the user's devices.",
+        "operationId": "remove_push_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "ID from the list",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/push/devices/{device_id}/test": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Sends a test message to one of the user's devices, at any hour.",
+        "operationId": "test_push_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "ID from the list",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the push service said",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`push_off`: switched off by an admin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: 5 an hour",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10290,6 +10521,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`channel_stopped`: the user agent of that browser, as in the list of sessions."
+          },
           "due_date": {
             "type": [
               "string",
@@ -10404,7 +10642,8 @@
           "access_removed",
           "ownership_received",
           "member_joined",
-          "member_left"
+          "member_left",
+          "channel_stopped"
         ]
       },
       "InboxPlan": {
@@ -10555,6 +10794,7 @@
           "fuel_price_links",
           "costs_enabled",
           "station_finder",
+          "push_enabled",
           "map_picture",
           "map_picture_fixed"
         ],
@@ -10593,6 +10833,10 @@
           "password_login": {
             "type": "string",
             "description": "`all`, or `break_glass` (only admins may use the password form)."
+          },
+          "push_enabled": {
+            "type": "boolean",
+            "description": "Everyone can switch on push messages for their devices. Off: none are sent."
           },
           "setup_completed_at": {
             "type": [
@@ -11163,7 +11407,9 @@
           "fuel_price_links",
           "costs_enabled",
           "station_finder",
+          "push_enabled",
           "costs_hidden",
+          "notify_detail",
           "instance_currency",
           "news_releases",
           "created_at",
@@ -11280,6 +11526,14 @@
               "null"
             ],
             "description": "The newest release (`X.Y.Z`) whose list of changes the user has closed; the app\nshows a newer list once. New accounts start with the running release.\n`None`: none closed yet."
+          },
+          "notify_detail": {
+            "type": "string",
+            "description": "What a push message says on the lock screen: `hint` (only that something is due) or `detail`\n(vehicle, plan and day)."
+          },
+          "push_enabled": {
+            "type": "boolean",
+            "description": "Whether push messages can be switched on (an admin's setting): the app does not offer them\nwhen it is off."
           },
           "setup_pending": {
             "type": "boolean",
@@ -11409,6 +11663,30 @@
             "format": "int64"
           }
         }
+      },
+      "NewPushDevice": {
+        "type": "object",
+        "description": "The browser's subscription (`PushSubscription.toJSON()`), and the language of the app there.",
+        "required": [
+          "endpoint",
+          "keys",
+          "language"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "`https`, at one of the push services of Apple, Google, Mozilla and Microsoft.",
+            "maxLength": 1024
+          },
+          "keys": {
+            "$ref": "#/components/schemas/PushKeys"
+          },
+          "language": {
+            "type": "string",
+            "description": "`de` or `en`: the language of the messages."
+          }
+        },
+        "additionalProperties": false
       },
       "NextDue": {
         "type": "object",
@@ -12062,6 +12340,111 @@
             "description": "Only for `import_refused`: what is wrong, as in the answer to `check`."
           }
         }
+      },
+      "PushDevice": {
+        "type": "object",
+        "required": [
+          "id",
+          "current",
+          "created_at",
+          "paused"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "It was switched on or confirmed with this session."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last reminder its push service took."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Its push service refused several messages in a row: nothing is sent until it is switched on again."
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The browser, shortened, as in the list of sessions."
+          }
+        }
+      },
+      "PushKeys": {
+        "type": "object",
+        "required": [
+          "p256dh",
+          "auth"
+        ],
+        "properties": {
+          "auth": {
+            "type": "string",
+            "description": "base64url, 16 bytes."
+          },
+          "p256dh": {
+            "type": "string",
+            "description": "base64url, 65 bytes."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PushSettings": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "public_key",
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushDevice"
+            },
+            "description": "The newest first; at most 20."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "An admin's setting. Off: nothing is sent and no device can be added."
+          },
+          "public_key": {
+            "type": "string",
+            "description": "`applicationServerKey` for `PushManager.subscribe` (base64url). A subscription with another key gets\nnothing."
+          }
+        }
+      },
+      "PushTest": {
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/PushTestResult"
+          }
+        }
+      },
+      "PushTestResult": {
+        "type": "string",
+        "enum": [
+          "sent",
+          "gone",
+          "refused",
+          "unreachable"
+        ]
       },
       "RateResponse": {
         "type": "object",
@@ -12943,6 +13326,13 @@
               }
             ]
           },
+          "push_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "People can switch on push messages for their devices. Off: none are sent; the devices stay\nstored. Left out: stays. No step-up."
+          },
           "share_by_link": {
             "type": [
               "boolean",
@@ -13238,6 +13628,13 @@
               "null"
             ],
             "description": "The user closed the list of changes of this release (`X.Y.Z`, at most the\nrunning one). An older one than the stored one changes nothing."
+          },
+          "notify_detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`hint` or `detail`."
           },
           "time_zone": {
             "type": [

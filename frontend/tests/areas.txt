@@ -35,6 +35,7 @@ test oidc           browser-1  phone-small
 test oidc-invite    browser-3  -
 test oidc-sharing   browser-2  -
 test prices         browser-2  -
+test push           browser-2  -
 test pwa            browser-3  phone-small desktop
 test sharing        browser-2  phone-small
 test shell          browser-1  -
@@ -79,6 +80,9 @@ when backend/crates/gefuel/src/api/plans.rs backend/crates/gefuel/src/db/plans.r
 when backend/crates/gefuel/src/api/costs.rs backend/crates/gefuel/src/db/costs.rs backend/crates/gefuel/src/api/history.rs : costs stats history history-table
 when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop missing-stop stop-fields offline stations history dashboard sharing history-table history-select
 when backend/crates/gefuel/src/api/summary.rs : dashboard stats
+# Push messages: sending has its own API tests.
+when frontend/src/lib/push/* backend/crates/gefuel/src/push/* backend/crates/gefuel/src/api/push.rs backend/crates/gefuel/src/db/push.rs : push
+when frontend/src/service-worker.ts : pwa push offline
 # Exchange rates and the background jobs: files and rules have their own API tests.
 when backend/crates/gefuel/src/api/exchange_rates.rs backend/crates/gefuel/src/db/exchange_rates.rs backend/crates/gefuel/src/rates.rs backend/crates/gefuel/src/ecb.rs : add-stop history
 when backend/crates/gefuel/src/jobs.rs backend/crates/gefuel/src/db/purge.rs : history

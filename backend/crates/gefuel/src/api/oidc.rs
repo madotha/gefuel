@@ -537,7 +537,7 @@ async fn sign_in(
     let mut tx = state.pool.begin().await?;
     // A new session ID at every login (no session fixation).
     if let Some(previous) = state.auth.cookie.read(headers) {
-        db::sessions::delete_by_token(&mut *tx, &previous.hash()).await?;
+        db::sessions::replace_by_token(&mut *tx, &previous.hash(), linked.user_id).await?;
     }
     db::sessions::purge_expired_of_user(&mut *tx, linked.user_id).await?;
     db::oidc::touch_identity(&mut *tx, linked.identity_id, verified.label.as_deref()).await?;
@@ -714,7 +714,7 @@ async fn new_oidc_session(
 ) -> Result<Token, ApiError> {
     let token = Token::generate();
     if let Some(previous) = state.auth.cookie.read(headers) {
-        db::sessions::delete_by_token(&mut *tx, &previous.hash()).await?;
+        db::sessions::replace_by_token(&mut *tx, &previous.hash(), user_id).await?;
     }
     db::login_failures::remember_network(&mut *tx, user_id, client.network()).await?;
     db::oidc::touch_identity_of(&mut *tx, user_id).await?;
@@ -793,7 +793,6 @@ async fn link(
     }
     let Principal::Session(session) = principal;
     let token = Token::generate();
-    db::sessions::delete(&mut *tx, session.session_id).await?;
     let session_id = db::sessions::create(
         &mut *tx,
         &token.hash(),
@@ -803,6 +802,8 @@ async fn link(
         short_user_agent(headers).as_deref(),
     )
     .await?;
+    db::push::follow_session(&mut *tx, session.session_id, session_id).await?;
+    db::sessions::delete(&mut *tx, session.session_id).await?;
     // Linking is no step-up: the new session keeps the old one's time.
     db::sessions::set_authenticated_at(&mut *tx, &token.hash(), session.authenticated_at).await?;
     db::audit::record(

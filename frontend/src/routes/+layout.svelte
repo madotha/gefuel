@@ -30,6 +30,7 @@
 	import { planList } from '#lib/plans/plans.svelte.ts';
 	import PlanSheet from '#lib/plans/PlanSheet.svelte';
 	import { tellTimeZone } from '#lib/plans/zone.ts';
+	import { checkPush, hearWorker } from '#lib/push/push.svelte.ts';
 	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
 	import { movePages } from '#lib/nav.ts';
 	import { currentTab, hasNavigation, isSection, type TabPath } from '#lib/shell.ts';
@@ -144,6 +145,19 @@
 		const me = data.me;
 		if (me && ready && !data.offline) untrack(() => tellTimeZone(me));
 	});
+
+	// Push messages: whether they are still for this person, and what the service worker says while the app is open.
+	$effect(() => {
+		const user = ready && !data.offline ? userId : undefined;
+		if (user !== undefined) untrack(() => void checkPush(user));
+	});
+	$effect(() =>
+		hearWorker((news) => {
+			if (news.type === 'PUSHED') return inbox.changed();
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- the address of the message
+			leaveThen(() => void goto(news.path));
+		})
+	);
 
 	// The copies for the next pump without reception.
 	$effect(() => {

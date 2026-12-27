@@ -48,7 +48,7 @@ Requirements from the first line of code.
   stations, and the last exchange rates (not encrypted, like everything a browser stores). Signing out, a session the
   server has ended, or another account signing in deletes all of it. Only stops that are not synced yet stay, for their
   owner alone; the app says so before signing out. The service worker's cache never holds data of an account.
-- The server asks other servers for three things only: single sign-on at the configured provider, exchange rates at the
+- The server asks other servers for four things only: push messages at the services of Apple, Google, Mozilla and Microsoft (0.13.0, see below), single sign-on at the configured provider, exchange rates at the
   ECB (fixed addresses, no user data in the request, `FX_PROVIDER=none` switches it off), and the map of a country when an
   admin fetches one (the source learns the server's address and the country).
 - Searching stations and places asks nobody else. The map's picture is off by default; with maps on the own server nobody else learns
@@ -57,6 +57,9 @@ Requirements from the first line of code.
 - Which area someone looks at on the map is not logged, and the tiles of the own map are not kept in the browser.
 - Plans (0.12.0): title, provider, contract number and dates are in no log and no audit entry, only IDs and names of fields. A plan for the owner only answers everybody else
   like one that does not exist.
+- Push messages (0.13.0) are off until a person switches them on, per device; an admin can switch them off for all. The push service of the browser's maker sees when a message goes to which device, the address of
+  the server and `PUBLIC_URL`, but not the text: it is encrypted for the device. The text says only that something is due unless the person chooses details.
+- The address of a device is as good as a key: it is stored encrypted, given out nowhere and in no log. Signing out ends the messages.
 - The inbox stores who was told what and when: IDs, dates and a stage, no texts; the vehicle's name only for someone who lost access to it. Provider and contract number are in no
   entry. It goes after 90 days and with the account. The person's time zone is stored for it.
 - Deleted vehicles, fuel stops, costs and plans are deleted for good after 30 days.

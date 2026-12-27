@@ -15,6 +15,7 @@
 		TopBar
 	} from '#lib/ui/index.ts';
 	import ReminderDefaults from '#lib/plans/ReminderDefaults.svelte';
+	import PushSettings from '#lib/push/PushSettings.svelte';
 	import { vehicleNotice } from './notice.ts';
 	import NoVehicle from './NoVehicle.svelte';
 	import VehicleDefaults from './VehicleDefaults.svelte';
@@ -105,6 +106,7 @@
 		<!-- On the phone they are in the settings. -->
 		<VehicleDefaults {me} {vehicles} title={m.defaults_title()} />
 		<ReminderDefaults {me} />
+		<PushSettings {me} />
 	{/if}
 </main>
 

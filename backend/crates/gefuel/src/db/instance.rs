@@ -37,6 +37,8 @@ pub struct Settings {
     pub costs_enabled: bool,
     /// The page for finding fuel stations is on.
     pub station_finder: bool,
+    /// Push messages can be switched on and are sent.
+    pub push_enabled: bool,
     /// `none`, `own` or `osm`; `MAP_PICTURE` goes before it.
     pub map_picture: String,
     pub setup_completed_at: Option<OffsetDateTime>,
@@ -47,7 +49,7 @@ pub async fn settings(executor: impl PgExecutor<'_>) -> Result<Settings, sqlx::E
         Settings,
         r#"SELECT instance_name, default_language, default_currency AS "default_currency!",
                   password_login, invite_new_users, share_from_list,
-                  share_by_link, fuel_price_links, costs_enabled, station_finder, map_picture,
+                  share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
                   setup_completed_at
            FROM instance_settings"#
     )
@@ -98,6 +100,7 @@ pub async fn sharing_for_update(executor: impl PgExecutor<'_>) -> Result<Sharing
 
 /// Parts of the app an admin switches on and off for everyone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent switches
 pub struct Switches {
     /// The page with links to fuel price services.
     pub fuel_price_links: bool,
@@ -105,13 +108,15 @@ pub struct Switches {
     pub costs_enabled: bool,
     /// The page for finding fuel stations.
     pub station_finder: bool,
+    /// Push messages to people's devices.
+    pub push_enabled: bool,
 }
 
 /// The switches, with the settings row locked: read inside the transaction that may change them.
 pub async fn switches_for_update(executor: impl PgExecutor<'_>) -> Result<Switches, sqlx::Error> {
     sqlx::query_as!(
         Switches,
-        "SELECT fuel_price_links, costs_enabled, station_finder FROM instance_settings FOR UPDATE"
+        "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled FROM instance_settings FOR UPDATE"
     )
     .fetch_one(executor)
     .await
@@ -120,6 +125,13 @@ pub async fn switches_for_update(executor: impl PgExecutor<'_>) -> Result<Switch
 /// Whether costs can be logged.
 pub async fn costs_enabled(executor: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!("SELECT costs_enabled FROM instance_settings")
+        .fetch_one(executor)
+        .await
+}
+
+/// Whether push messages are sent.
+pub async fn push_enabled(executor: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!("SELECT push_enabled FROM instance_settings")
         .fetch_one(executor)
         .await
 }
@@ -146,10 +158,11 @@ pub async fn update_basics(
         r#"UPDATE instance_settings
            SET instance_name = $1, default_language = $2, default_currency = $3,
                share_from_list = $4, share_by_link = $5, fuel_price_links = $6,
-               costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture)
+               costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture),
+               push_enabled = $10
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list, share_by_link,
-                     fuel_price_links, costs_enabled, station_finder, map_picture,
+                     fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
                      setup_completed_at"#,
         instance_name,
         default_language,
@@ -160,6 +173,7 @@ pub async fn update_basics(
         switches.costs_enabled,
         switches.station_finder,
         map_picture,
+        switches.push_enabled,
     )
     .fetch_one(executor)
     .await
@@ -209,7 +223,7 @@ pub async fn set_password_login(
         r#"UPDATE instance_settings SET password_login = $1
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
-                     share_by_link, fuel_price_links, costs_enabled, station_finder, map_picture,
+                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
                   setup_completed_at"#,
         mode,
     )
@@ -238,7 +252,7 @@ pub async fn set_invite_new_users(
         r#"UPDATE instance_settings SET invite_new_users = $1
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
-                     share_by_link, fuel_price_links, costs_enabled, station_finder, map_picture,
+                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
                   setup_completed_at"#,
         value,
     )

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE instance_settings SET password_login = $1\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list,\n                     share_by_link, fuel_price_links, costs_enabled, station_finder, map_picture,\n                  setup_completed_at",
+  "query": "SELECT instance_name, default_language, default_currency AS \"default_currency!\",\n                  password_login, invite_new_users, share_from_list,\n                  share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,\n                  setup_completed_at\n           FROM instance_settings",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,17 @@
       },
       {
         "ordinal": 10,
+        "name": "push_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "push_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "map_picture",
         "type_info": "Text",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -137,11 +148,10 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -156,5 +166,5 @@
       true
     ]
   },
-  "hash": "ad52669c403bb2f339e5d5fd6e18ec2d871d71f388f72e9e16e1aae8eb89095d"
+  "hash": "cf26ddbc249ab0b0fd1340ade7d446444bfa5f64c76e1f8f0643ca0d544f3440"
 }

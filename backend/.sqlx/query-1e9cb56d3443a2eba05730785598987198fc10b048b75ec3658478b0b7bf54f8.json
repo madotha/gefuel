@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,\n                  s.station_finder, u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
+  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,\n                  s.station_finder, s.push_enabled, u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,\n                  u.notify_detail,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
   "describe": {
     "columns": [
       {
@@ -160,6 +160,17 @@
       },
       {
         "ordinal": 15,
+        "name": "push_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "push_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
         "name": "costs_hidden",
         "type_info": "Bool",
         "origin": {
@@ -170,7 +181,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "time_zone",
         "type_info": "Text",
         "origin": {
@@ -181,7 +192,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "lead_days",
         "type_info": "Int4",
         "origin": {
@@ -192,7 +203,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "lead_km",
         "type_info": "Numeric",
         "origin": {
@@ -203,13 +214,24 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
+        "name": "notify_detail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "notify_detail"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
         "name": "default_vehicle_id",
         "type_info": "Uuid",
         "origin": "Expression"
       },
       {
-        "ordinal": 20,
+        "ordinal": 22,
         "name": "default_currency",
         "type_info": "Bpchar",
         "origin": {
@@ -220,7 +242,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 23,
         "name": "instance_currency",
         "type_info": "Bpchar",
         "origin": {
@@ -231,7 +253,7 @@
         }
       },
       {
-        "ordinal": 22,
+        "ordinal": 24,
         "name": "news_seen",
         "type_info": "Text",
         "origin": {
@@ -242,7 +264,7 @@
         }
       },
       {
-        "ordinal": 23,
+        "ordinal": 25,
         "name": "install_hint_closed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -253,7 +275,7 @@
         }
       },
       {
-        "ordinal": 24,
+        "ordinal": 26,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -264,7 +286,7 @@
         }
       },
       {
-        "ordinal": 25,
+        "ordinal": 27,
         "name": "form_fields!",
         "type_info": "Text",
         "origin": "Expression"
@@ -292,9 +314,11 @@
       false,
       false,
       false,
+      false,
       true,
       true,
       true,
+      false,
       null,
       true,
       false,
@@ -304,5 +328,5 @@
       null
     ]
   },
-  "hash": "d3a43a573d064995713f637e51ca1269c4e9fc2003cd586168b7bcbc7d610c3a"
+  "hash": "1e9cb56d3443a2eba05730785598987198fc10b048b75ec3658478b0b7bf54f8"
 }

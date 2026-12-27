@@ -22,6 +22,7 @@ use crate::{
     first_run,
     jobs::Jobs,
     maps::{ChosenPicture, Maps},
+    push::Push,
     rates::Rates,
     security::{self, AppCsp, SecurityPolicy},
     static_app::{self, StaticApp},
@@ -52,6 +53,8 @@ pub struct AppState {
     /// The maps of countries on this server.
     pub maps: Arc<Maps>,
     pub map_picture: Arc<ChosenPicture>,
+    /// Push messages to people's devices.
+    pub push: Arc<Push>,
 }
 
 impl AppState {
@@ -68,6 +71,7 @@ impl AppState {
         let rates = Arc::new(Rates::new(config.fx_provider));
         let maps = Maps::new(config.map_dir.clone(), config.map_source.clone());
         let map_picture = ChosenPicture::new(config.map_picture);
+        let push = Arc::new(Push::new(&config));
         Self {
             config: Arc::new(config),
             pool,
@@ -77,6 +81,7 @@ impl AppState {
             rates,
             maps: Arc::new(maps),
             map_picture: Arc::new(map_picture),
+            push,
         }
     }
 }

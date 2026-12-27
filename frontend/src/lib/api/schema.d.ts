@@ -778,8 +778,8 @@ export interface paths {
         /**
          * Changes the signed-in user's display name (the username stays), default
          *     vehicle, default currency, theme, the list of changes they have seen, the closed hint to
-         *     install the app, where the fields of the forms stand, whether costs are offered, the time zone and how early
-         *     to remind; fields left out stay. Needs no step-up:
+         *     install the app, where the fields of the forms stand, whether costs are offered, the time zone, how early
+         *     to remind and what a push message says; fields left out stay. Needs no step-up:
          *     it only changes how the name is shown and how the app looks and what it opens
          *     with. Not audited: it is a display preference.
          */
@@ -914,6 +914,77 @@ export interface paths {
          *     step (`new_username`); for other users that field is refused.
          */
         post: operations["change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The user's devices with push messages, and what a browser needs to subscribe. */
+        get: operations["show_push"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/push/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switches push messages on for this browser, or confirms them: the same subscription again changes its
+         *     session and language and ends a pause. One that belonged to another account changes hands.
+         */
+        post: operations["add_push_device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/push/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Ends the push messages to one of the user's devices. */
+        delete: operations["remove_push_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/push/devices/{device_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sends a test message to one of the user's devices, at any hour. */
+        post: operations["test_push_device"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2993,6 +3064,8 @@ export interface components {
             cost?: components["schemas"]["InboxCost"] | null;
             /** Format: date-time */
             created_at: string;
+            /** @description `channel_stopped`: the user agent of that browser, as in the list of sessions. */
+            device?: string | null;
             /**
              * Format: date
              * @description `plan_due`: what was or is due; `cost_logged`: the day of the payment.
@@ -3027,7 +3100,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left";
+        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left" | "channel_stopped";
         InboxPlan: {
             category: components["schemas"]["CostCategory"];
             /**
@@ -3110,6 +3183,8 @@ export interface components {
             map_picture_fixed: boolean;
             /** @description `all`, or `break_glass` (only admins may use the password form). */
             password_login: string;
+            /** @description Everyone can switch on push messages for their devices. Off: none are sent. */
+            push_enabled: boolean;
             /**
              * Format: date-time
              * @description When the first-run setup was finished; `null` while it is not.
@@ -3402,6 +3477,16 @@ export interface components {
              */
             news_seen?: string | null;
             /**
+             * @description What a push message says on the lock screen: `hint` (only that something is due) or `detail`
+             *     (vehicle, plan and day).
+             */
+            notify_detail: string;
+            /**
+             * @description Whether push messages can be switched on (an admin's setting): the app does not offer them
+             *     when it is off.
+             */
+            push_enabled: boolean;
+            /**
              * @description An instance admin, and the first-run setup is not finished: the app
              *     shows the setup wizard.
              */
@@ -3471,6 +3556,14 @@ export interface components {
             paid_total: string;
             /** Format: int64 */
             stop_count: number;
+        };
+        /** @description The browser's subscription (`PushSubscription.toJSON()`), and the language of the app there. */
+        NewPushDevice: {
+            /** @description `https`, at one of the push services of Apple, Google, Mozilla and Microsoft. */
+            endpoint: string;
+            keys: components["schemas"]["PushKeys"];
+            /** @description `de` or `en`: the language of the messages. */
+            language: string;
         };
         /** @description What would be due after the plan is done. */
         NextDue: {
@@ -3738,6 +3831,45 @@ export interface components {
             /** @description Only for `import_refused`: what is wrong, as in the answer to `check`. */
             vehicles?: components["schemas"]["ImportFindings"][] | null;
         };
+        PushDevice: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description It was switched on or confirmed with this session. */
+            current: boolean;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description The last reminder its push service took.
+             */
+            last_sent_at?: string | null;
+            /** @description Its push service refused several messages in a row: nothing is sent until it is switched on again. */
+            paused: boolean;
+            /** @description The browser, shortened, as in the list of sessions. */
+            user_agent?: string | null;
+        };
+        PushKeys: {
+            /** @description base64url, 16 bytes. */
+            auth: string;
+            /** @description base64url, 65 bytes. */
+            p256dh: string;
+        };
+        PushSettings: {
+            /** @description The newest first; at most 20. */
+            devices: components["schemas"]["PushDevice"][];
+            /** @description An admin's setting. Off: nothing is sent and no device can be added. */
+            enabled: boolean;
+            /**
+             * @description `applicationServerKey` for `PushManager.subscribe` (base64url). A subscription with another key gets
+             *     nothing.
+             */
+            public_key: string;
+        };
+        PushTest: {
+            result: components["schemas"]["PushTestResult"];
+        };
+        /** @enum {string} */
+        PushTestResult: "sent" | "gone" | "refused" | "unreachable";
         /** @description The automatic rate for a stop, or why there is none. */
         RateResponse: {
             /** @description Units of `to` for 1 unit of `from`; `null`: it has to be typed. */
@@ -4063,6 +4195,11 @@ export interface components {
             instance_name: string;
             map_picture?: components["schemas"]["MapPicture"] | null;
             /**
+             * @description People can switch on push messages for their devices. Off: none are sent; the devices stay
+             *     stored. Left out: stays. No step-up.
+             */
+            push_enabled?: boolean | null;
+            /**
              * @description Owners may share a vehicle with a link. Switched off, the open links to
              *     vehicles end for good. Left out: stays. A change needs the step-up.
              */
@@ -4176,6 +4313,8 @@ export interface components {
              *     running one). An older one than the stored one changes nothing.
              */
             news_seen?: string | null;
+            /** @description `hint` or `detail`. */
+            notify_detail?: string | null;
             /** @description IANA name, as the browser tells it. */
             time_zone?: string | null;
         };
@@ -6314,7 +6453,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals` */
+            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6645,6 +6784,202 @@ export interface operations {
             };
             /** @description `busy`: too many password checks at once; see `Retry-After` */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show_push: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSettings"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_push_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPushDevice"];
+            };
+        };
+        responses: {
+            /** @description It was there; confirmed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushDevice"];
+                };
+            };
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushDevice"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `push_off`: switched off by an admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_devices`: the user has 20 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `endpoint`: `invalid`, `unsupported` (no known push service); `keys`: `invalid`; `language`: `unsupported` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_push_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID from the list */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    test_push_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID from the list */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the push service said */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTest"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `push_off`: switched off by an admin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: 5 an hour */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

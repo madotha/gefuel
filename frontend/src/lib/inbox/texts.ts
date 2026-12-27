@@ -7,6 +7,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { daysUntil } from '#lib/plans/dates.ts';
 import { planTitle } from '#lib/plans/plans.ts';
 import { dayText } from '#lib/plans/texts.ts';
+import { deviceName } from '#lib/push/rules.ts';
 import type { IconName } from '#lib/ui/icons.ts';
 
 /** Where a tap on an entry leads. */
@@ -96,6 +97,12 @@ export function entryText(entry: InboxEntry, today: string): EntryText {
 			);
 		case 'member_left':
 			return text('users', m.inbox_left({ name: person }), [vehicle], page);
+		case 'channel_stopped':
+			return text(
+				'bell',
+				m.inbox_push_stopped({ device: deviceName(entry.device) ?? m.push_device_unknown() }),
+				[m.inbox_push_stopped_text()]
+			);
 		default:
 			// A later server says something this app does not know yet.
 			return text('info', m.inbox_other(), [vehicle], page);

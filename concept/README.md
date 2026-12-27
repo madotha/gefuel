@@ -39,6 +39,7 @@ Newest first.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-26 | Push messages (0.13.0): each person switches them on per device; a message says only that something is due unless the person wants details; only the push services of the four browser makers; the key for them is derived from `SECRET_KEY` (see [architecture.md](architecture.md) "Push messages") | A lock screen is read by others; nothing more to set up or back up |
 | 2026-12-26 | When a vehicle is handed over, contracts and dates that only the owner saw go along to the new owner; the app says so before | They belong to the vehicle; whoever wants to keep one private deletes it first |
 | 2026-12-26 | Dates, contracts and the inbox (0.12.0): one kind of thing, the plan, that a cost completes; contracts are visible to the owner alone unless shared; one switch per vehicle for reminders, on for the owner; the inbox is read by being seen and nothing is ticked off there; the app enters repeating payments where asked and marks them; with costs switched off plans rest, too (see [architecture.md](architecture.md) "Plans, reminders and inbox") | Two lists of open things would disagree; nothing the app says gets lost, also without push |
 | 2026-12-26 | Costs start quietly: the form for a fuel stop stays one tap away and unchanged, the history offers its filter only once the vehicle has a cost, an admin can switch costs off and each person can hide them (see [ux.md](ux.md) "Costs") | Whoever only logs fuel must not pay for it with a tap |

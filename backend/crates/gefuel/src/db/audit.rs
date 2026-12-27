@@ -148,6 +148,10 @@ pub enum Action {
     PlanRestored,
     /// A user completed a plan with a cost (target: the plan; detail: the IDs of the vehicle and the cost).
     PlanDone,
+    /// Push messages were switched on for a browser (detail: nothing of its address).
+    PushDeviceAdded,
+    /// A user removed a device from their push messages.
+    PushDeviceRemoved,
     /// A user stored an import (target: the import; detail: per vehicle its ID and how many stops).
     /// There is no entry per stop.
     ImportStored,
@@ -232,6 +236,8 @@ impl Action {
             Self::PlanDeleted => "plan_deleted",
             Self::PlanRestored => "plan_restored",
             Self::PlanDone => "plan_done",
+            Self::PushDeviceAdded => "push_device_added",
+            Self::PushDeviceRemoved => "push_device_removed",
             Self::ImportStored => "import_stored",
             Self::ImportUndone => "import_undone",
             Self::DeletedDataPurged => "deleted_data_purged",

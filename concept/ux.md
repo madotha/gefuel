@@ -167,6 +167,14 @@
 - **Without a connection** the bell keeps its last number, and the page says that it needs one.
 - **Settings, "Reminders":** how early (empty: 30 days, 1,000 km) and the time zone, which is the device's and only shown. On a vehicle's page one switch for one's own reminders.
 
+## Push messages (0.13.0)
+
+- **Settings, below "Reminders":** a switch for this device, "Show details", a button for a test message, and the other devices with "Remove". Each counts at once.
+- The browser's question comes only after the tap on the switch. If it is refused, the text says where to allow it.
+- **On the iPhone and iPad** the switch is there only in the installed app; in the browser a row leads to the page for installing.
+- **On the lock screen:** "Something is due." With details the vehicle's name, the title and the date or odometer; for several plans up to three titles. Never amounts, providers, contract numbers, licence plates or names of people.
+- A tap opens the inbox. When messages to a device end by themselves, the inbox says which device and what to do.
+
 ## Stops that are not synced yet
 
 - Dashboard, above the last stop: a light card with the crossed-out cloud, "2 fuel stops not synced yet" and "Sync now"; no card

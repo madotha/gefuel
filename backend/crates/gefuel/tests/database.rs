@@ -33,6 +33,8 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "plan_completions",
             "plan_snoozes",
             "plans",
+            "push_devices",
+            "push_outbox",
             "reminders_sent",
             "sessions",
             "station_data",
@@ -242,7 +244,7 @@ async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT (to_jsonb(t) - 'default_vehicle_id' - 'vehicle_id' - 'news_seen'
            - 'install_hint_closed_at' - 'form_fields' - 'costs_hidden' - 'time_zone' - 'lead_days'
-           - 'lead_km')::text FROM {table} t ORDER BY id"
+           - 'lead_km' - 'notify_detail')::text FROM {table} t ORDER BY id"
     )))
     .fetch_all(pool)
     .await
@@ -806,8 +808,9 @@ async fn release_0_9_0_works_with_costs(pool: PgPool) {
     let rows = || {
         sqlx::query_scalar::<_, String>(
             "SELECT to_jsonb(v)::text FROM vehicles v
-             UNION ALL SELECT (to_jsonb(u) - 'costs_hidden' - 'time_zone' - 'lead_days' - 'lead_km')::text FROM users u
-             UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder')::text FROM instance_settings i",
+             UNION ALL SELECT (to_jsonb(u) - 'costs_hidden' - 'time_zone' - 'lead_days' - 'lead_km'
+                                - 'notify_detail')::text FROM users u
+             UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder' - 'push_enabled')::text FROM instance_settings i",
         )
         .fetch_all(&pool)
     };
@@ -910,6 +913,51 @@ async fn release_0_11_0_works_with_plans(pool: PgPool) {
     let left: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM plans) + (SELECT count(*) FROM plan_completions)
               + (SELECT count(*) FROM plan_snoozes) + (SELECT count(*) FROM reminders_sent)
+              + (SELECT count(*) FROM inbox_entries)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Release 0.12.0 started again on the schema of 0.13.0: signing out (which ends the device, too), a change of
+/// an entry, its clean-up and the purge work with devices, waiting messages and an entry of a kind it does
+/// not know.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn release_0_12_0_works_with_push_messages(pool: PgPool) {
+    for sql in [
+        "INSERT INTO users (username, display_name) VALUES ('owner', 'owner')",
+        "INSERT INTO sessions (token_hash, user_id, state, auth_method, authenticated_at, last_seen_at,
+                               idle_expires_at, absolute_expires_at)
+         SELECT sha256('session'), id, 'active', 'password', now(), now(), now() + interval '1 day',
+                now() + interval '1 day' FROM users",
+        "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+         SELECT id, 'Vehicle', 'petrol', 'CHF' FROM users",
+        "INSERT INTO plans (vehicle_id, kind, category, due_date, due_day, repeat_from)
+         SELECT id, 'task', 'service', '2027-03-08', 8, 'done' FROM vehicles",
+        "INSERT INTO inbox_entries (user_id, kind, vehicle_id, plan_id, subject, due_date, stage,
+             created_at, updated_at)
+         SELECT u.id, 'plan_due', p.vehicle_id, p.id, 'due', p.due_date, 1, now(), now()
+         FROM plans p, users u",
+        "INSERT INTO push_devices (user_id, session_id, endpoint_hash, sealed, language)
+         SELECT user_id, id, sha256('address'), 'sealed', 'de' FROM sessions",
+        "INSERT INTO push_outbox (device_id, entry_id, created_at)
+         SELECT d.id, e.id, now() FROM push_devices d, inbox_entries e",
+        "INSERT INTO inbox_entries (user_id, kind, device_name, created_at, updated_at)
+         SELECT id, 'channel_stopped', 'Browser', now(), now() FROM users",
+        // Its own statements.
+        "DELETE FROM sessions",
+        "UPDATE inbox_entries SET stage = 2, version = version + 1 WHERE kind = 'plan_due'",
+        "DELETE FROM inbox_entries WHERE vehicle_id IS NULL AND kind <> 'access_removed'",
+        "UPDATE vehicles SET deleted_at = now() - interval '31 days'",
+        "DELETE FROM vehicles WHERE deleted_at < now() - interval '30 days'",
+    ] {
+        let done = sqlx::query(sql).execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), 1, "{sql}");
+    }
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM push_devices) + (SELECT count(*) FROM push_outbox)
               + (SELECT count(*) FROM inbox_entries)",
     )
     .fetch_one(&pool)

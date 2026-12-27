@@ -58,6 +58,8 @@ pub struct Profile {
     pub costs_enabled: bool,
     /// The page for finding fuel stations is on.
     pub station_finder: bool,
+    /// Push messages can be switched on.
+    pub push_enabled: bool,
     /// ... but the user does not want to see them offered.
     pub costs_hidden: bool,
     /// IANA name; `None`: not told yet (UTC).
@@ -65,6 +67,8 @@ pub struct Profile {
     /// How early to remind of plans without their own lead; `None`: the app's default.
     pub lead_days: Option<i32>,
     pub lead_km: Option<Decimal>,
+    /// What a push message says: `hint` or `detail`.
+    pub notify_detail: String,
     /// The default vehicle, only while the user can see it.
     pub default_vehicle_id: Option<Uuid>,
     /// The user's own default currency; `None`: the instance's.
@@ -91,7 +95,8 @@ pub async fn profile(
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
                   s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,
-                  s.station_finder, u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,
+                  s.station_finder, s.push_enabled, u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,
+                  u.notify_detail,
                   (SELECT a.vehicle_id FROM vehicle_access a
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency, u.news_seen,
@@ -448,6 +453,22 @@ pub async fn set_lead_km(
     sqlx::query!("UPDATE users SET lead_km = $2 WHERE id = $1", id, km)
         .execute(executor)
         .await?;
+    Ok(())
+}
+
+/// `hint` or `detail` (the database checks it).
+pub async fn set_notify_detail(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    detail: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET notify_detail = $2 WHERE id = $1",
+        id,
+        detail
+    )
+    .execute(executor)
+    .await?;
     Ok(())
 }
 

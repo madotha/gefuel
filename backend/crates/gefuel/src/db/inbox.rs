@@ -27,7 +27,8 @@ pub struct Reminder {
 }
 
 /// Marks what was told and writes the inbox, in one statement: whoever was told this stage or a later one
-/// of the same occurrence gets nothing. Returns how many people were told something.
+/// of the same occurrence gets nothing. For each device of theirs with push messages the entry waits in the
+/// outbox ([`crate::push`]). Returns how many were told something.
 pub async fn tell(
     executor: impl PgExecutor<'_>,
     vehicle_id: Uuid,
@@ -40,8 +41,8 @@ pub async fn tell(
     let dates: Vec<Option<Date>> = reminders.iter().map(|one| one.due_date).collect();
     let kms: Vec<Option<Decimal>> = reminders.iter().map(|one| one.due_km).collect();
     let stages: Vec<i16> = reminders.iter().map(|one| one.stage).collect();
-    let done = sqlx::query!(
-        "WITH marked AS (
+    let told = sqlx::query_scalar!(
+        r#"WITH marked AS (
              INSERT INTO reminders_sent AS r (user_id, plan_id, subject, due_date, due_km, stage, sent_at)
              SELECT f.user_id, f.plan_id, f.subject, f.due_date, f.due_km, f.stage, $8
              FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::date[], $5::numeric[], $6::smallint[])
@@ -49,14 +50,23 @@ pub async fn tell(
              ON CONFLICT ON CONSTRAINT reminders_sent_key DO UPDATE
                  SET stage = EXCLUDED.stage, sent_at = EXCLUDED.sent_at
                  WHERE r.stage < EXCLUDED.stage
-             RETURNING r.user_id, r.plan_id, r.subject, r.due_date, r.due_km, r.stage)
-         INSERT INTO inbox_entries AS e (user_id, kind, vehicle_id, plan_id, subject, due_date, due_km,
+             RETURNING r.user_id, r.plan_id, r.subject, r.due_date, r.due_km, r.stage),
+         told AS (INSERT INTO inbox_entries AS e (user_id, kind, vehicle_id, plan_id, subject, due_date, due_km,
                                          stage, created_at, updated_at)
          SELECT m.user_id, 'plan_due', $7, m.plan_id, m.subject, m.due_date, m.due_km, m.stage, $8, $8
          FROM marked m
          ON CONFLICT (user_id, plan_id, subject, due_date, due_km) WHERE plan_id IS NOT NULL DO UPDATE
              SET stage = EXCLUDED.stage, updated_at = EXCLUDED.updated_at, read_at = NULL,
-                 resolved_at = NULL, version = e.version + 1",
+                 resolved_at = NULL, version = e.version + 1
+         RETURNING e.id, e.user_id),
+         queued AS (
+             INSERT INTO push_outbox (device_id, entry_id, created_at)
+             SELECT d.id, t.id, $8 FROM told t JOIN push_devices d ON d.user_id = t.user_id
+             WHERE d.paused_at IS NULL AND (SELECT push_enabled FROM instance_settings)
+             -- One that is just being removed is left out, instead of failing the whole run.
+             FOR KEY SHARE OF d
+             ON CONFLICT (device_id, entry_id) DO UPDATE SET created_at = EXCLUDED.created_at)
+         SELECT count(*) AS "count!" FROM told"#,
         &users,
         &plans,
         &subjects,
@@ -66,9 +76,9 @@ pub async fn tell(
         vehicle_id,
         now,
     )
-    .execute(executor)
+    .fetch_one(executor)
     .await?;
-    Ok(done.rows_affected())
+    Ok(u64::try_from(told).unwrap_or_default())
 }
 
 /// The app wrote a payment: tells these people.
@@ -132,6 +142,25 @@ pub async fn resolve_notice(
         "UPDATE inbox_entries SET resolved_at = now(), read_at = COALESCE(read_at, now())
          WHERE plan_id = $1 AND kind = 'plan_due' AND subject = 'notice' AND resolved_at IS NULL",
         plan_id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Push messages to a device have ended by themselves. `device`: its user agent.
+pub async fn tell_stopped(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+    device: Option<&str>,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO inbox_entries (user_id, kind, device_name, created_at, updated_at)
+         VALUES ($1, 'channel_stopped', $2, $3, $3)",
+        user_id,
+        device,
+        now,
     )
     .execute(executor)
     .await?;
@@ -363,6 +392,8 @@ pub struct Entry {
     pub cost_id: Option<Uuid>,
     pub cost_amount: Option<Decimal>,
     pub cost_currency: Option<String>,
+    /// Of `channel_stopped`: the device's user agent.
+    pub device_name: Option<String>,
 }
 
 /// What the user may read now, the newest first.
@@ -377,7 +408,8 @@ pub async fn list(executor: impl PgExecutor<'_>, user_id: Uuid) -> Result<Vec<En
                   u.display_name AS "actor_name?",
                   CASE WHEN p.deleted_at IS NULL THEN p.id END AS plan_id,
                   p.kind AS "plan_kind?", p.category AS "plan_category?", p.title AS plan_title,
-                  c.id AS "cost_id?", c.amount AS cost_amount, c.currency AS cost_currency
+                  c.id AS "cost_id?", c.amount AS cost_amount, c.currency AS cost_currency,
+                  e.device_name
            FROM inbox_readable e
            LEFT JOIN vehicles v ON v.id = e.vehicle_id
            LEFT JOIN users u ON u.id = e.actor_id
@@ -436,7 +468,7 @@ pub async fn clean(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
                         row_number() OVER (PARTITION BY user_id ORDER BY updated_at DESC, id DESC) AS place
                  FROM inbox_entries) e
              WHERE e.updated_at < now() - make_interval(hours => 90 * 24) OR e.place > $1
-                OR (e.vehicle_id IS NULL AND e.kind <> 'access_removed'))",
+                OR (e.vehicle_id IS NULL AND e.kind NOT IN ('access_removed', 'channel_stopped')))",
         ENTRIES_MAX,
     )
     .execute(conn)

@@ -348,7 +348,9 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `plan_snoozes` (since 0.12.0) | PK (`plan_id`, `user_id`), `until` | "Remind me later", per person |
 | `vehicle_notifications` (since 0.12.0), `vehicle_reminders` (view) | PK (`vehicle_id`, `user_id`), `enabled`; the view adds the default | A row only where someone chose; else the owner gets the reminders and nobody else |
 | `reminders_sent` (since 0.12.0) | unique (`user_id`, `plan_id`, `subject`, `due_date`, `due_km`), nulls not distinct; `stage` (1 early, 2 due, 3 overdue), `sent_at` | One row per occurrence with the highest stage told: each stage once, never back |
-| `inbox_entries` (since 0.12.0), `inbox_readable` (view) | `id`, `user_id` FK cascade, `kind`, `vehicle_id` FK set null, `plan_id`, `cost_id` FK cascade, `subject`, `due_date`, `due_km`, `stage`, `actor_id`, `role`, `vehicle_name` (only `access_removed`), `version`, `created_at`, `updated_at`, `read_at`, `resolved_at` | IDs, not texts. The view leaves out what its person may not read now; list and count both use it |
+| `inbox_entries` (since 0.12.0), `inbox_readable` (view) | `id`, `user_id` FK cascade, `kind`, `vehicle_id` FK set null, `plan_id`, `cost_id` FK cascade, `subject`, `due_date`, `due_km`, `stage`, `actor_id`, `role`, `vehicle_name` (only `access_removed`), `device_name` (only `channel_stopped`, 0.13.0), `version`, `created_at`, `updated_at`, `read_at`, `resolved_at` | IDs, not texts. The view leaves out what its person may not read now; list and count both use it |
+| `push_devices` (since 0.13.0) | `id`, `user_id` FK cascade, `session_id` FK cascade, `endpoint_hash` (SHA-256, unique), `sealed`, `user_agent`, `language`, `last_sent_at`, `attempts`, `refusals`, `next_attempt_at`, `paused_at` | A browser with push messages. `sealed`: address and keys, encrypted with `SECRET_KEY`, bound to the person and the address |
+| `push_outbox` (since 0.13.0) | PK (`device_id`, `entry_id`), both FK cascade; `created_at` | What a device has not been told yet; no texts |
 | `imports` (since 0.9.0) | `id` (UUIDv7 from the client, `CHECK`), `user_id` FK users (set null), `file_kind` (`csv`, `xlsx`, `ods`), `created_at` | One import. No file name and no text of the file |
 | `import_vehicles` (since 0.9.0) | `import_id` FK cascade, `vehicle_id` FK cascade, `position`, `fuel_stops` (how many were stored), `undone_at`; PK (`import_id`, `vehicle_id`) | Its part on each vehicle: undone one by one, because the owner of a vehicle may undo that part alone |
 | `exchange_rates` (since 0.4.0) | `rate_date` (from 1999-01-04), `currency` (never EUR), `eur_rate` NUMERIC(18,8) (> 0), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published. Public data, no reference to or from other tables |
@@ -522,6 +524,32 @@ is fetched later can change a saved stop.*
 - `POST /inbox/seen` names each entry with its `version`. *Why not a time: the job may store an entry a moment after the list was read, with an earlier time; it would be read unseen.*
 - Kept 90 days after they last said something new, at most 200 per person; the purge removes the rest.
 - Audit entries: `plan_created`, `_updated`, `_deleted`, `_restored`, `_done`, with IDs and names of fields only. Reminders and the inbox are not audited.
+
+**Push messages** (0.13.0, `src/push/`) are copies of what the hourly job says; the inbox stays the record.
+
+| Route | Does |
+|---|---|
+| `GET /me/push` | One's own devices, the public key for the browser, whether push is on for the instance |
+| `POST /me/push/devices` | Switches it on for this browser or confirms it (session, language, end of a pause). At most 20 per person |
+| `DELETE /me/push/devices/{device_id}` | Ends it |
+| `POST /me/push/devices/{device_id}/test` | Sends a test message at once and answers `sent`, `gone`, `refused` or `unreachable`; 5 an hour |
+
+- **Queue.** The statement that writes the entry of a reminder also writes a row per device into `push_outbox`. A job looks every minute, takes the devices something waits for
+  (`SKIP LOCKED`), sets their next attempt five minutes ahead and only then sends: two instances send nothing twice, and after a crash it goes on. A message can then come twice; it has the
+  same `tag`, so the second takes the place of the first.
+- **The message is made when it is sent**, from what its person may read at that moment (`inbox_readable`). What was read, done or taken away meanwhile is left out; everything of one run is one
+  message. Only `plan_due` is sent: payments the app entered and changes of sharing are in the inbox alone.
+- **Hours:** 09:00 to 21:00 of the person's day. What could not be sent for 48 hours is dropped.
+- **Failures.** 404 and 410: the device is removed. Another refusal: again after 1, 5, 30 and 120 minutes, and after the fifth the device is paused until it is switched on again. Both
+  leave `channel_stopped` in the inbox. No connection, 429 and 5xx count for neither. *Why: a server without internet for a morning must not switch off everybody's reminders.*
+- **Addresses** come from the browser, so from a user. Only `https` on the standard port at the services of Apple, Google, Mozilla and Microsoft (`push/service.rs`), checked when it is stored and before
+  each request, and no redirect is followed. *Why: otherwise a user could make the server ask addresses inside its network.*
+- **Encryption** by RFC 8291, signature by RFC 8292 (`push/crypto.rs`, tested against the example of the standard). The key of the instance is derived from `SECRET_KEY` (HKDF, `gefuel-vapid-v1`). *Why not a
+  file of its own: nothing more to keep; and with another `SECRET_KEY` the stored addresses cannot be read anyway.* The signature names `PUBLIC_URL` as whom to turn to, as the standard wants.
+- **Who gets it.** A device belongs to the session that switched it on. Signing out, ending the session, a new password (the other devices), a reset, a disabled account, and someone else who signs in
+  over the session delete it, by the foreign key: also if the previous release runs again. A session that runs out does not (`db/sessions.rs` takes the device off it before): the reminder is then needed most. The app links the device again after the next sign-in. A browser that another account
+  switches on changes hands.
+- Audit entries: `push_device_added`, `push_device_removed`. The log gets counts, and for a refusal the name of the service and the status.
 
 **Imports** (`/imports`, 0.9.0): many stops at once from a spreadsheet, which the browser reads. The server never gets the file.
 
@@ -1545,6 +1573,10 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - **The inbox (0.12.0)** (`src/lib/inbox/`): the count is asked for at the start, when the app comes back to the foreground and after what changes plans. The last one is kept in
   `localStorage` with the account's ID, for a start without a connection, and goes at the sign-out. The entries are never stored. Seen entries are sent when the inbox is left or the app
   goes to the background, with `keepalive`. If that fails they are new again.
+- **Push messages (0.13.0)** (`src/lib/push/`, `service-worker.ts`): the message has the declarative format (`web_push` 8030), which newer systems show by themselves; the service worker reads the same
+  fields for the others. It always shows something, or the browser would end the subscription. A tap opens the inbox; an open app goes there itself, so that a form that is not saved asks first.
+  `localStorage` keeps for whom and which device this browser is. At the start the app compares that with the server and the browser (`rules.ts`): it ends the subscription for another person or a device that was
+  removed, and renews it after a new sign-in or address. It never asks for the permission by itself.
 - **The time zone** (`src/lib/plans/zone.ts`) is sent quietly with `PATCH /me` once per start of the app when the account has none or another one. *Why no question: it follows the
   person's device, and with devices in two zones the one started last is right.* What the server refuses is tried again at the next start.
 - The page of price links (`/prices`) is switched on or off for the instance by an admin (`instance_settings.fuel_price_links`,

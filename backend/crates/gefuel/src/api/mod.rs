@@ -40,6 +40,7 @@ mod map_stations;
 pub mod me;
 mod oidc;
 mod plans;
+mod push;
 mod sharing;
 mod stations;
 mod summary;
@@ -108,6 +109,10 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(me::sessions))
         .routes(routes!(me::revoke_session))
         .routes(routes!(me::reauthenticate))
+        .routes(routes!(push::show))
+        .routes(routes!(push::add))
+        .routes(routes!(push::remove))
+        .routes(routes!(push::test))
         .routes(routes!(totp::status))
         .routes(routes!(totp::setup))
         .routes(routes!(totp::confirm))

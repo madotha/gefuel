@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT fuel_price_links, costs_enabled, station_finder FROM instance_settings FOR UPDATE",
+  "query": "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled FROM instance_settings FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "station_finder"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "push_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "push_enabled"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "69c61b13a24f13e606e63689760ce87fb5a5159aeba57ed28dcf4b7ef955c02f"
+  "hash": "f31745db54833e4c065450b91cbe0be9fb92780c2caabb26085d4b7597b67aee"
 }

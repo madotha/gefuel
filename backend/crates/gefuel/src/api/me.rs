@@ -76,6 +76,9 @@ pub struct MeResponse {
     /// Whether the page for finding fuel stations is on (an admin's setting): the app shows
     /// no entry when it is off.
     pub station_finder: bool,
+    /// Whether push messages can be switched on (an admin's setting): the app does not offer them
+    /// when it is off.
+    pub push_enabled: bool,
     /// The user logs fuel only: the app does not offer costs to them. The API answers the same
     /// either way.
     pub costs_hidden: bool,
@@ -87,6 +90,9 @@ pub struct MeResponse {
     pub lead_days: Option<i32>,
     /// How many kilometres before; decimal string. `None`: 1000. At most a fifth of the interval.
     pub lead_km: Option<String>,
+    /// What a push message says on the lock screen: `hint` (only that something is due) or `detail`
+    /// (vehicle, plan and day).
+    pub notify_detail: String,
     /// The vehicle the app opens with: any vehicle the user can see (owned or
     /// shared). `None`: no vehicle, or several and none chosen. Kept by the
     /// server: when the default vehicle is deleted, left or no longer shared with
@@ -142,10 +148,12 @@ impl MeResponse {
             fuel_price_links: profile.fuel_price_links,
             costs_enabled: profile.costs_enabled,
             station_finder: profile.station_finder,
+            push_enabled: profile.push_enabled,
             costs_hidden: profile.costs_hidden,
             time_zone: profile.time_zone,
             lead_days: profile.lead_days,
             lead_km: profile.lead_km.map(decimal_text),
+            notify_detail: profile.notify_detail,
             default_vehicle_id: profile.default_vehicle_id,
             default_currency: profile.default_currency,
             instance_currency: profile.instance_currency,
@@ -237,6 +245,9 @@ pub struct UpdateProfile {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     pub lead_km: Option<Option<String>>,
+    /// `hint` or `detail`.
+    #[serde(default)]
+    pub notify_detail: Option<String>,
 }
 
 /// The release in `news_seen`: not newer than this server, or a list the user has never
@@ -258,6 +269,7 @@ struct Reminding {
     time_zone: Option<String>,
     lead_days: Option<Option<i32>>,
     lead_km: Option<Option<Decimal>>,
+    notify_detail: Option<String>,
 }
 
 impl Reminding {
@@ -285,7 +297,13 @@ impl Reminding {
                 None
             })
         });
+        if let Some(detail) = &body.notify_detail
+            && !NOTIFY_DETAILS.contains(&detail.as_str())
+        {
+            errors.push(FieldError::new("notify_detail", "unknown"));
+        }
         Ok(Self {
+            notify_detail: body.notify_detail.clone(),
             time_zone: body.time_zone.clone(),
             lead_days,
             lead_km,
@@ -302,17 +320,22 @@ impl Reminding {
         if let Some(km) = self.lead_km {
             db::users::set_lead_km(&mut *conn, user_id, km).await?;
         }
+        if let Some(detail) = &self.notify_detail {
+            db::users::set_notify_detail(&mut *conn, user_id, detail).await?;
+        }
         Ok(())
     }
 }
 
 /// The values `color_mode` takes (also the database's `CHECK`).
 const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
+/// The values `notify_detail` takes.
+const NOTIFY_DETAILS: [&str; 2] = ["hint", "detail"];
 
 /// Changes the signed-in user's display name (the username stays), default
 /// vehicle, default currency, theme, the list of changes they have seen, the closed hint to
-/// install the app, where the fields of the forms stand, whether costs are offered, the time zone and how early
-/// to remind; fields left out stay. Needs no step-up:
+/// install the app, where the fields of the forms stand, whether costs are offered, the time zone, how early
+/// to remind and what a push message says; fields left out stay. Needs no step-up:
 /// it only changes how the name is shown and how the app looks and what it opens
 /// with. Not audited: it is a display preference.
 #[utoipa::path(
@@ -325,7 +348,7 @@ const COLOR_MODES: [&str; 3] = ["system", "light", "dark"];
         (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -537,7 +560,12 @@ pub async fn change_password(
         .await?;
     }
     db::users::set_password(&mut *tx, user.id(), &hash).await?;
-    db::sessions::delete_all_of_user(&mut *tx, user.id()).await?;
+    // Every other device signs in again; this one gets a new session and keeps its push messages.
+    let replaced = user.0.session_id();
+    match replaced {
+        Some(id) => db::sessions::delete_others_of_user(&mut *tx, user.id(), id).await?,
+        None => db::sessions::delete_all_of_user(&mut *tx, user.id()).await?,
+    };
     let session_id = db::sessions::create(
         &mut *tx,
         &token.hash(),
@@ -547,6 +575,10 @@ pub async fn change_password(
         short_user_agent(&headers).as_deref(),
     )
     .await?;
+    if let Some(old) = replaced {
+        db::push::follow_session(&mut *tx, old, session_id).await?;
+        db::sessions::delete(&mut *tx, old).await?;
+    }
     db::audit::record(
         &mut *tx,
         Some(user.id()),

@@ -574,7 +574,7 @@ pub async fn accept(
     };
     use_up(&mut tx, &invitation, user_id, "password").await?;
     if let Some(previous) = state.auth.cookie.read(&headers) {
-        db::sessions::delete_by_token(&mut *tx, &previous.hash()).await?;
+        db::sessions::replace_by_token(&mut *tx, &previous.hash(), user_id).await?;
     }
     db::login_failures::remember_network(&mut tx, user_id, client.network()).await?;
     let me = open_session(

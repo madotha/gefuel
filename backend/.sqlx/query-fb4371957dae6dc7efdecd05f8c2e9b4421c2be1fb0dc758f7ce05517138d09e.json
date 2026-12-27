@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH kept AS (\n             UPDATE push_devices d SET session_id = NULL FROM sessions s\n             WHERE s.user_id = $1 AND d.session_id = s.id\n               AND (s.idle_expires_at <= now() OR s.absolute_expires_at <= now()))\n         DELETE FROM sessions\n         WHERE user_id = $1\n           AND (idle_expires_at <= now() OR absolute_expires_at <= now()\n                OR (state = 'totp_pending' AND created_at <= now() - interval '5 minutes'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb4371957dae6dc7efdecd05f8c2e9b4421c2be1fb0dc758f7ce05517138d09e"
+}

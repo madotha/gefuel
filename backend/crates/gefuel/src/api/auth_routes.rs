@@ -140,7 +140,7 @@ pub async fn login(
     // (signed in, or waiting for its code) is ended, so a planted or old
     // session cannot carry over.
     if let Some(previous) = state.auth.cookie.read(&headers) {
-        db::sessions::delete_by_token(&mut *tx, &previous.hash()).await?;
+        db::sessions::replace_by_token(&mut *tx, &previous.hash(), user.id).await?;
     }
     db::sessions::purge_expired_of_user(&mut *tx, user.id).await?;
 

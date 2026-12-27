@@ -153,17 +153,27 @@ pub async fn set_authenticated_at(
     Ok(())
 }
 
-/// Deletes the session with this token hash, whatever its state.
-pub async fn delete_by_token(
+/// Ends the session with this token hash, whatever its state: `next` signs in with the same browser. Push
+/// messages to it go on if it is the same person, and end if it was someone else's.
+pub async fn replace_by_token(
     executor: impl PgExecutor<'_>,
     token_hash: &[u8],
+    next: Uuid,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!("DELETE FROM sessions WHERE token_hash = $1", token_hash)
-        .execute(executor)
-        .await?;
+    sqlx::query!(
+        "WITH kept AS (
+             UPDATE push_devices d SET session_id = NULL FROM sessions s
+             WHERE s.token_hash = $1 AND d.session_id = s.id AND d.user_id = $2)
+         DELETE FROM sessions WHERE token_hash = $1",
+        token_hash,
+        next,
+    )
+    .execute(executor)
+    .await?;
     Ok(())
 }
 
+/// Ends a session, and the push messages to its browser.
 pub async fn delete(executor: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM sessions WHERE id = $1", id)
         .execute(executor)
@@ -171,7 +181,7 @@ pub async fn delete(executor: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx:
     Ok(())
 }
 
-/// Deletes a session of `user_id`; false when there is no such session of theirs.
+/// Ends a session of `user_id`, with the push messages to its browser; false when there is no such session of theirs.
 pub async fn delete_own(
     executor: impl PgExecutor<'_>,
     id: Uuid,
@@ -187,27 +197,32 @@ pub async fn delete_own(
     Ok(result.rows_affected() == 1)
 }
 
-/// Ends every session of a user (password change, before the new one is made;
-/// password reset). Returns how many there were.
+/// Ends every session of a user (password reset, account disabled), and push messages to every device.
+/// Returns how many sessions there were.
 pub async fn delete_all_of_user(
     executor: impl PgExecutor<'_>,
     user_id: Uuid,
 ) -> Result<u64, sqlx::Error> {
-    let done = sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user_id)
-        .execute(executor)
-        .await?;
+    let done = sqlx::query!(
+        "WITH devices AS (DELETE FROM push_devices WHERE user_id = $1)
+         DELETE FROM sessions WHERE user_id = $1",
+        user_id
+    )
+    .execute(executor)
+    .await?;
     Ok(done.rows_affected())
 }
 
 /// Ends every session of a user but `keep` (the second factor changed: other
-/// devices must sign in again). Returns how many were ended.
+/// devices must sign in again), with the push messages to them. Returns how many were ended.
 pub async fn delete_others_of_user(
     executor: impl PgExecutor<'_>,
     user_id: Uuid,
     keep: Uuid,
 ) -> Result<u64, sqlx::Error> {
     let done = sqlx::query!(
-        "DELETE FROM sessions WHERE user_id = $1 AND id <> $2",
+        "WITH devices AS (DELETE FROM push_devices WHERE user_id = $1 AND session_id IS DISTINCT FROM $2)
+         DELETE FROM sessions WHERE user_id = $1 AND id <> $2",
         user_id,
         keep
     )
@@ -216,14 +231,18 @@ pub async fn delete_others_of_user(
     Ok(done.rows_affected())
 }
 
-/// Removes a user's expired sessions (they no longer work anyway), including
-/// password steps whose 5 minutes for the second factor are over.
+/// Removes a user's expired sessions (they no longer work anyway; push messages to their browsers go on:
+/// nobody signed out), including password steps whose 5 minutes for the second factor are over.
 pub async fn purge_expired_of_user(
     executor: impl PgExecutor<'_>,
     user_id: Uuid,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "DELETE FROM sessions
+        "WITH kept AS (
+             UPDATE push_devices d SET session_id = NULL FROM sessions s
+             WHERE s.user_id = $1 AND d.session_id = s.id
+               AND (s.idle_expires_at <= now() OR s.absolute_expires_at <= now()))
+         DELETE FROM sessions
          WHERE user_id = $1
            AND (idle_expires_at <= now() OR absolute_expires_at <= now()
                 OR (state = 'totp_pending' AND created_at <= now() - interval '5 minutes'))",

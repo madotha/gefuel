@@ -21,6 +21,7 @@ use tokio::{sync::watch, task::JoinSet, time::sleep};
 
 use crate::{
     db::{self, JobLock, audit::Action},
+    push::{self, Push, Pushed},
     rates::Rates,
     reminders::{self, Reminded},
     station_file,
@@ -38,6 +39,9 @@ const STATIONS_EVERY: Duration = Duration::from_hours(24);
 /// What has come due. Soon after a start, for what a stopped app missed.
 const REMINDERS_AFTER_START: Duration = Duration::from_mins(1);
 const REMINDERS_EVERY: Duration = Duration::from_hours(1);
+/// Looks whether a push message waits; after the first run of the reminders.
+const PUSH_AFTER_START: Duration = Duration::from_secs(90);
+const PUSH_EVERY: Duration = Duration::from_mins(1);
 /// After a failure.
 const TRY_AGAIN: Duration = Duration::from_mins(30);
 /// How long the shutdown waits for the jobs to end.
@@ -104,6 +108,11 @@ impl Jobs {
         jobs.add("reminders", first, REMINDERS_EVERY, move || {
             let (pool, rates) = (pool.clone(), rates.clone());
             async move { remind(&pool, &rates).await }
+        });
+        let (pool, push) = (state.pool.clone(), state.push.clone());
+        jobs.add("push", PUSH_AFTER_START, PUSH_EVERY, move || {
+            let (pool, push) = (pool.clone(), push.clone());
+            async move { send_waiting(&pool, &push).await }
         });
         if state.rates.is_on() {
             let (pool, rates) = (state.pool.clone(), state.rates.clone());
@@ -213,6 +222,22 @@ impl Purged {
             tracing::debug!(vehicles, fuel_stops, costs, plans, "{message}");
         }
     }
+}
+
+/// Sends the push messages that wait.
+async fn send_waiting(pool: &PgPool, push: &Push) -> Result<(), String> {
+    let done = push::run(pool, push, OffsetDateTime::now_utc())
+        .await
+        .map_err(|error| db::error_for_log(&error))?;
+    if done != Pushed::default() {
+        let Pushed {
+            sent,
+            failed,
+            stopped,
+        } = done;
+        tracing::info!(sent, failed, stopped, "push messages done");
+    }
+    Ok(())
 }
 
 /// One run of the reminders, now. Fails when a vehicle failed, so that the next run comes sooner.

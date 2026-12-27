@@ -127,6 +127,7 @@ pub mod members;
 pub mod oidc;
 pub mod plans;
 pub mod purge;
+pub mod push;
 pub mod sessions;
 pub mod totp;
 pub mod users;

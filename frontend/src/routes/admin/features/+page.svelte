@@ -18,6 +18,13 @@
 		hint={m.admin_costs_hint()}
 	/>
 	<InstanceSwitch
+		setting="push_enabled"
+		id="push"
+		header={m.push_title()}
+		label={m.admin_push_label()}
+		hint={m.admin_push_hint()}
+	/>
+	<InstanceSwitch
 		setting="station_finder"
 		id="stations"
 		header={m.admin_finder_header()}

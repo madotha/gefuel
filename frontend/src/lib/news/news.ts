@@ -25,6 +25,10 @@ export interface Release {
  */
 export const lists: NewsLine[][] = [
 	[
+		{ title: m.news_0130_push, text: m.news_0130_push_text },
+		{ title: m.news_0130_detail, text: m.news_0130_detail_text }
+	],
+	[
 		{ title: m.news_0120_dates, text: m.news_0120_dates_text },
 		{ title: m.news_0120_contracts, text: m.news_0120_contracts_text },
 		{ title: m.news_0120_inbox, text: m.news_0120_inbox_text }

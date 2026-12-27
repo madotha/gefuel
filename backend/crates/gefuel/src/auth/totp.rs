@@ -16,19 +16,15 @@
 
 use std::fmt::Write as _;
 
-use chacha20poly1305::{
-    XChaCha20Poly1305, XNonce,
-    aead::{Aead, KeyInit, Payload},
-};
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use qrcodegen::{QrCode, QrCodeEcc};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use totp_rs::{Algorithm, Builder, Totp};
 use uuid::Uuid;
 
-use crate::secret::Secret;
+use crate::{sealed, secret::Secret};
 
 /// Length of a TOTP secret (160 bits, as RFC 4226 recommends).
 pub const SECRET_BYTES: usize = 20;
@@ -47,9 +43,6 @@ pub const RECOVERY_CODE_CHARS: usize = 12;
 /// or a reset (admin or `gefuel admin reset-totp`) opens it again.
 pub const LOCK_AFTER_FAILED_CODES: i32 = 100;
 
-const NONCE_BYTES: usize = 24;
-/// The first byte of a stored secret: XChaCha20-Poly1305 with `SECRET_KEY`.
-const FORMAT_V1: u8 = 1;
 /// HKDF info for the recovery code key.
 const RECOVERY_KEY_INFO: &[u8] = b"gefuel-recovery-v1";
 /// Crockford's base 32 alphabet in lower case: no i, l, o, u, so codes read
@@ -67,47 +60,14 @@ pub fn new_secret() -> Secret<Vec<u8>> {
 /// Encrypts a secret for storage: format version, nonce, ciphertext and tag.
 #[must_use]
 pub fn encrypt(key: &[u8; 32], user_id: Uuid, secret: &Secret<Vec<u8>>) -> Vec<u8> {
-    let cipher = XChaCha20Poly1305::new_from_slice(key).expect("32-byte key");
-    let mut nonce = [0u8; NONCE_BYTES];
-    rand::fill(&mut nonce);
-    let sealed = cipher
-        .encrypt(
-            &XNonce::from(nonce),
-            Payload {
-                msg: secret.expose(),
-                aad: user_id.as_bytes(),
-            },
-        )
-        .expect("encryption with a valid key does not fail");
-    let mut stored = vec![FORMAT_V1];
-    stored.extend_from_slice(&nonce);
-    stored.extend_from_slice(&sealed);
-    stored
+    sealed::seal(key, user_id.as_bytes(), secret.expose())
 }
 
 /// Decrypts a stored secret. `None`: wrong key (`SECRET_KEY` was changed),
 /// another user's row, an unknown format, or damaged data.
 #[must_use]
 pub fn decrypt(key: &[u8; 32], user_id: Uuid, stored: &[u8]) -> Option<Secret<Vec<u8>>> {
-    let (&FORMAT_V1, rest) = stored.split_first()? else {
-        return None;
-    };
-    if rest.len() <= NONCE_BYTES {
-        return None;
-    }
-    let (nonce, sealed) = rest.split_at(NONCE_BYTES);
-    let nonce: [u8; NONCE_BYTES] = nonce.try_into().ok()?;
-    let cipher = XChaCha20Poly1305::new_from_slice(key).ok()?;
-    cipher
-        .decrypt(
-            &XNonce::from(nonce),
-            Payload {
-                msg: sealed,
-                aad: user_id.as_bytes(),
-            },
-        )
-        .ok()
-        .map(Secret::new)
+    sealed::open(key, user_id.as_bytes(), stored).map(Secret::new)
 }
 
 fn totp(secret: &[u8]) -> Totp {

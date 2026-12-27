@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM sessions WHERE user_id = $1",
+  "query": "DELETE FROM push_outbox WHERE device_id = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -10,5 +10,5 @@
     },
     "nullable": []
   },
-  "hash": "e9ee477fc969775d4a868a773162a3d14a8bdb38cbdad2069ecea6b100bee629"
+  "hash": "27bd89834f0379c08691f0125be0ced17ef29fe465a0681fe09cdbf40e6d625c"
 }

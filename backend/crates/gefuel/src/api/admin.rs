@@ -132,6 +132,8 @@ pub struct InstanceSettings {
     pub costs_enabled: bool,
     /// The page for finding fuel stations is on for everyone.
     pub station_finder: bool,
+    /// Everyone can switch on push messages for their devices. Off: none are sent.
+    pub push_enabled: bool,
     /// The picture behind the stations on the map, as it counts now.
     pub map_picture: MapPicture,
     /// It comes from the environment (`MAP_PICTURE`) and cannot be changed here.
@@ -155,6 +157,7 @@ impl InstanceSettings {
             fuel_price_links: settings.fuel_price_links,
             costs_enabled: settings.costs_enabled,
             station_finder: settings.station_finder,
+            push_enabled: settings.push_enabled,
             map_picture: state.map_picture.set(&settings.map_picture),
             map_picture_fixed: state.map_picture.fixed().is_some(),
             setup_completed_at: settings.setup_completed_at,
@@ -212,6 +215,10 @@ pub struct UpdateInstanceSettings {
     /// everyone. Left out: stays. No step-up: the endpoints it asks are there either way.
     #[serde(default)]
     pub station_finder: Option<bool>,
+    /// People can switch on push messages for their devices. Off: none are sent; the devices stay
+    /// stored. Left out: stays. No step-up.
+    #[serde(default)]
+    pub push_enabled: Option<bool>,
     /// The picture behind the stations on the map. Left out: stays. With `osm` every user's
     /// browser asks `OpenStreetMap`'s server for the picture: say so before.
     #[serde(default)]
@@ -297,6 +304,7 @@ pub async fn update_instance_settings(
         station_finder: body
             .station_finder
             .unwrap_or(before_switches.station_finder),
+        push_enabled: body.push_enabled.unwrap_or(before_switches.push_enabled),
     };
     let settings = db::instance::update_basics(
         &mut *tx,
@@ -325,6 +333,9 @@ pub async fn update_instance_settings(
     }
     if switches.station_finder != before_switches.station_finder {
         detail["station_finder"] = json!(switches.station_finder);
+    }
+    if switches.push_enabled != before_switches.push_enabled {
+        detail["push_enabled"] = json!(switches.push_enabled);
     }
     if let Some(picture) = picture {
         detail["map_picture"] = json!(picture);

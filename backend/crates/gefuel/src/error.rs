@@ -128,6 +128,9 @@ pub enum ApiError {
     /// An admin has switched costs off: no new ones.
     #[error("costs are off")]
     CostsOff,
+    /// An admin has switched push messages off.
+    #[error("push messages are off")]
+    PushOff,
     #[error("method not allowed")]
     MethodNotAllowed,
     #[error("payload too large")]
@@ -187,6 +190,7 @@ impl ApiError {
             | Self::PasswordLoginDisabled
             | Self::SharingOff(_)
             | Self::CostsOff
+            | Self::PushOff
             | Self::CrossSite
             | Self::PasswordChangeRequired
             | Self::ReauthenticationRequired => StatusCode::FORBIDDEN,
@@ -221,6 +225,7 @@ impl ApiError {
             Self::ReauthenticationRequired => "reauthentication_required",
             Self::Conflict(code) | Self::SignInAgain(code) | Self::SharingOff(code) => code,
             Self::CostsOff => "costs_off",
+            Self::PushOff => "push_off",
             Self::VersionConflict(_) => "version_conflict",
             Self::OdometerOutOfOrder(_) => "odometer_out_of_order",
             Self::ConsumptionGap(_) | Self::ConsumptionGaps(_) => "consumption_gap",
@@ -395,6 +400,7 @@ mod tests {
             ApiError::InvitationInvalid,
             ApiError::SharingOff("sharing_by_link_off"),
             ApiError::CostsOff,
+            ApiError::PushOff,
             ApiError::MethodNotAllowed,
             ApiError::PayloadTooLarge,
             ApiError::UnsupportedMediaType,
@@ -433,6 +439,7 @@ mod tests {
                 "invitation_invalid",
                 "sharing_by_link_off",
                 "costs_off",
+                "push_off",
                 "method_not_allowed",
                 "payload_too_large",
                 "unsupported_media_type",

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM push_outbox o USING unnest($2::uuid[], $3::timestamptz[]) AS d(entry_id, created_at)\n         WHERE o.device_id = $1 AND o.entry_id = d.entry_id AND o.created_at = d.created_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1616aed9c14d8644048d863dbf327b38640a77a46af647e3c22c898c0b07283"
+}

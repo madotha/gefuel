@@ -8,6 +8,20 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.13.0] - 2026-12-27
+
+### Added
+
+- Push messages: Gefuel reminds on the lock screen of dates and deadlines, on every device where it is switched on (settings, "Reminders"). On the iPhone and iPad that needs Gefuel on the home screen.
+  By default a message only says that something is due; with details it names the vehicle, the title and the date, never amounts, providers or contract numbers. A button sends a test message.
+- The inbox says when push messages to a device have ended.
+- Administration, "Features": a switch for push messages. The server sends them encrypted through the push services of Apple, Google, Mozilla and Microsoft; it has to reach them.
+- API: `/me/push` with the devices of the signed-in user; `notify_detail` in `/me`.
+
+### Security
+
+- Signing out, ending a session, a new password or a reset also ends push messages to the devices concerned. The addresses of the devices are stored encrypted with `SECRET_KEY`.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added

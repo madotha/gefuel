@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO inbox_entries (user_id, kind, device_name, created_at, updated_at)\n         VALUES ($1, 'channel_stopped', $2, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "35f4a453d9bb96acb93ca027c9d9159a52beecfa8484cd58831befe7d349d51b"
+}

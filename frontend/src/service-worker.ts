@@ -98,6 +98,65 @@ worker.addEventListener('message', (event) => {
 		event.waitUntil(renewShell().then(() => event.ports[0]?.postMessage('done')));
 });
 
+/** The part of a message that is shown: the declarative format, which newer systems read by themselves (push/message.rs). */
+interface Shown {
+	title?: unknown;
+	body?: unknown;
+	lang?: unknown;
+	tag?: unknown;
+	navigate?: unknown;
+}
+
+/** A path of this app; anything else leads to its start. */
+function ownPath(address: unknown): string {
+	if (typeof address !== 'string') return '/';
+	try {
+		const url = new URL(address, worker.location.origin);
+		return url.origin === worker.location.origin ? url.pathname + url.search : '/';
+	} catch {
+		return '/';
+	}
+}
+
+const windows = () => worker.clients.matchAll({ type: 'window', includeUncontrolled: true });
+
+worker.addEventListener('push', (event) => {
+	let shown: Shown = {};
+	try {
+		shown = (event.data?.json() as { notification?: Shown } | null)?.notification ?? {};
+	} catch {
+		// Not ours. Something has to be shown all the same, or the browser ends the subscription.
+	}
+	const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+	event.waitUntil(
+		Promise.all([
+			worker.registration.showNotification(text(shown.title) ?? 'Gefuel', {
+				body: text(shown.body),
+				lang: text(shown.lang),
+				tag: text(shown.tag),
+				icon: '/icon-192.png',
+				data: ownPath(shown.navigate)
+			}),
+			// The number on the bell of an open app.
+			windows().then((open) => open.forEach((client) => client.postMessage({ type: 'PUSHED' })))
+		])
+	);
+});
+
+worker.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+	const path = ownPath(event.notification.data);
+	event.waitUntil(
+		(async () => {
+			const [client] = await windows();
+			if (!client) return void (await worker.clients.openWindow(path));
+			// The open app goes there itself: a form that is not saved asks first.
+			await client.focus().catch(() => undefined);
+			client.postMessage({ type: 'OPEN', path });
+		})()
+	);
+});
+
 worker.addEventListener('fetch', (event) => {
 	const { request } = event;
 	if (request.method !== 'GET') return;

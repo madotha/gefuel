@@ -59,6 +59,8 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'instance_invitation') return m.error_instance_invitation();
 			if (failure.code === 'map_folder_missing') return m.map_folder_missing();
 			if (failure.code === 'map_folder_read_only') return m.map_folder_read_only();
+			if (failure.code === 'too_many_devices') return m.push_too_many();
+			if (failure.code === 'push_off') return m.push_off();
 			if (failure.code === 'not_found') return m.error_not_found();
 			return failure.requestId === null
 				? m.error_unexpected()

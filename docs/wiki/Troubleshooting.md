@@ -37,6 +37,15 @@ the app after a minute to get a new one, or see [Locked out](Users-and-Administr
 The app cannot tell people apart because it sees only the proxy's address. The proxy must send `X-Forwarded-For`, and `TRUSTED_PROXIES` must
 hold the address the proxy comes from. See [Reverse proxy](Installation.md#reverse-proxy).
 
+## Push messages do not arrive
+
+Send a test message in the settings.
+
+- **"The server cannot reach the push service":** the app's container needs a way out to `web.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com` or `*.notify.windows.com` (port 443).
+- **"Sent", but nothing shows:** look at the device's own settings for notifications, and whether a focus or "do not disturb" is on.
+- **"The push service did not accept the message":** the log names the service and the status. Services refuse messages of an instance whose clock is wrong.
+- After `SECRET_KEY` was changed, everybody switches push messages on again.
+
 ## Single sign-on fails
 
 - The provider reports a wrong redirect URL: it must be `PUBLIC_URL` + `/api/v1/auth/oidc/callback`, character by character.

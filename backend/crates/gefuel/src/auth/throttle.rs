@@ -8,6 +8,7 @@
 //! | Per account and client network | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes |
 //! | Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks the account logged in from in the last 90 days (no exception for TOTP and recovery codes) |
 //! | Every API request, per client network, before the session lookup | 600 per minute |
+//! | Test messages to one's own devices, per user | 5 per hour |
 //! | Everything else, per session (or network without one) | 300 per minute |
 //!
 //! Pauses are never permanent, and neither pause stops a correct login from a
@@ -43,6 +44,7 @@ const STRICT_GLOBAL_PER_MINUTE: u32 = 60;
 const NETWORK_PER_MINUTE: u32 = 600;
 const GENERAL_PER_MINUTE: u32 = 300;
 const SEARCH_PER_MINUTE: u32 = 60;
+const PUSH_TESTS_PER_HOUR: NonZeroU32 = NonZeroU32::new(5).expect("non-zero");
 /// A phone shows about ten tiles at once, a wide screen thirty, and moving the map asks for more.
 const TILES_PER_MINUTE: u32 = 1200;
 const TILES_NETWORK_PER_MINUTE: u32 = 2400;
@@ -137,6 +139,7 @@ pub struct Limiters {
     general: KeyedLimiter<Requester>,
     tiles: KeyedLimiter<Requester>,
     tiles_network: KeyedLimiter<IpNet>,
+    push_tests: KeyedLimiter<Uuid>,
     /// At most one audit entry per (action, key) and minute, so refused
     /// requests cannot flood the audit log.
     search: KeyedLimiter<Uuid>,
@@ -172,6 +175,7 @@ impl Limiters {
             general: keyed(per_minute(GENERAL_PER_MINUTE), clock),
             tiles: keyed(per_minute(TILES_PER_MINUTE), clock),
             tiles_network: keyed(per_minute(TILES_NETWORK_PER_MINUTE), clock),
+            push_tests: keyed(Quota::per_hour(PUSH_TESTS_PER_HOUR), clock),
             search: keyed(per_minute(SEARCH_PER_MINUTE), clock),
             audit: keyed(Quota::per_minute(NonZeroU32::MIN), clock),
         }
@@ -217,6 +221,11 @@ impl Limiters {
     /// minute per user, enough to search while typing.
     pub fn check_search(&self, user_id: Uuid) -> Result<(), ApiError> {
         check(&self.search, &user_id)
+    }
+
+    /// Test messages to one's own devices: 5 per hour per user.
+    pub fn check_push_test(&self, user_id: Uuid) -> Result<(), ApiError> {
+        check(&self.push_tests, &user_id)
     }
 
     /// Whether an audit entry for `action` and `key` may be written now.

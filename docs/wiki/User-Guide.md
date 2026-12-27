@@ -85,7 +85,14 @@ looked, it is gone. Notifications stay for 90 days.
 
 - Reminders come between 9:00 and 20:00, in the time zone of your device. How early, you set under "Reminders" in the settings (on the computer under "Vehicles").
 - Every vehicle has a switch for your reminders on its page. It is on for your own vehicles and off for those shared with you.
-- Gefuel sends nothing to your phone yet: look at the bell.
+
+### Push messages
+
+Gefuel can remind you on the lock screen. Switch it on for each device, below "Reminders" in the settings (on the computer under "Vehicles"), and allow notifications when the device asks. "Send a test message" shows whether it works.
+
+- **iPhone and iPad:** only with Gefuel on the home screen (iOS 16.4 or later). Install it first, then open it from there.
+- A message only says that something is due. With "Show details" it names the vehicle, the title and the date. Amounts and contract numbers are never in it.
+- Signing out ends the messages on that device.
 
 ## When a fuel stop was forgotten
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH kept AS (\n             UPDATE push_devices d SET session_id = NULL FROM sessions s\n             WHERE s.token_hash = $1 AND d.session_id = s.id AND d.user_id = $2)\n         DELETE FROM sessions WHERE token_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "706b53e0bb561d405c18d653e9000535b917a3d93633267668d730ec8869d4d1"
+}
