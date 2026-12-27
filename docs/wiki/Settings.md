@@ -85,6 +85,27 @@ Details: [Exchange rates](Exchange-Rates.md).
 
 Details: [Fuel stations and the map](Map.md).
 
+## Reminders by mail and Telegram
+
+Dates and deadlines are always in the app's inbox. With these settings people can also get them by mail or Telegram.
+An admin then switches each way on under "Administration". Discord needs no setting, only the switch.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `SMTP_HOST` | off | The mail server that takes the mails: name or IP address, without port |
+| `MAIL_FROM` | off | The sender: `gefuel@example.com` or `Gefuel <gefuel@example.com>`. Needed with `SMTP_HOST` |
+| `SMTP_SECURITY` | `starttls` | `starttls` or `tls`. `none` is unencrypted and allowed only with `localhost` or a private IP address as `SMTP_HOST` |
+| `SMTP_PORT` | `587` | With `tls` the default is `465`, with `none` it is `25` |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | none | Both or neither |
+| `TELEGRAM_BOT_TOKEN` | off | The token of a bot of your own, from [@BotFather](https://t.me/BotFather). Use the bot for nothing else |
+
+- The server needs a way out to the mail server, to `api.telegram.org` and to `discord.com`.
+- The mail server's certificate must come from a public authority. One of your own is not accepted.
+- At most 10 mails a minute leave the instance; the rest waits.
+- `SMTP_SECURITY=none` together with a password sends it unencrypted; the app says so in the log at every start.
+- After `SECRET_KEY` was changed, these ways rest, and the log says so. With the old key they work again; else everybody removes them and sets them up again.
+- Resetting a person's password also ends their reminders by mail, Telegram and Discord.
+
 ## Image and logs
 
 | Setting | Default | What it does |

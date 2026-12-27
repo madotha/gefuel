@@ -25,6 +25,27 @@
 		hint={m.admin_push_hint()}
 	/>
 	<InstanceSwitch
+		setting="mail_reminders"
+		id="mail"
+		header={m.admin_channels_header()}
+		label={m.admin_mail_label()}
+		hint={m.admin_mail_hint()}
+		also={({ mail_configured }) => (mail_configured ? null : m.admin_mail_missing())}
+	/>
+	<InstanceSwitch
+		setting="telegram_reminders"
+		id="telegram"
+		label={m.admin_telegram_label()}
+		hint={m.admin_telegram_hint()}
+		also={({ telegram_configured }) => (telegram_configured ? null : m.admin_telegram_missing())}
+	/>
+	<InstanceSwitch
+		setting="discord_reminders"
+		id="discord"
+		label={m.admin_discord_label()}
+		hint={m.admin_discord_hint()}
+	/>
+	<InstanceSwitch
 		setting="station_finder"
 		id="stations"
 		header={m.admin_finder_header()}

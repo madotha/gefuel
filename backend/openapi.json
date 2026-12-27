@@ -1232,6 +1232,41 @@
         }
       }
     },
+    "/api/v1/channels/unsubscribe/{token}": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Ends the mails of one channel, without signing in: the one click of a mail program (RFC 8058) and the\napp's page `/unsubscribe`. The token is in every mail. The answer is the same for every token; any body is\nignored. Only `POST`: programs that look at the links of a mail must not end anything.",
+        "operationId": "unsubscribe_channel",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "From the mail",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No more mails come there, if the token was one"
+          },
+          "429": {
+            "description": "`too_many_requests`: 30 a minute per network",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/exchange-rates": {
       "get": {
         "tags": [
@@ -2374,6 +2409,366 @@
           },
           "422": {
             "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/channels": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "The ways for the user's reminders besides the app and push messages.",
+        "operationId": "show_channels",
+        "responses": {
+          "200": {
+            "description": "One entry per kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderChannels"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/channels/{kind}": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Sets up a channel. `mail`: sends a code to the address, to be typed within 30 minutes\n(`POST /me/channels/mail/confirm`). `telegram`: answers a link to the bot. `discord`: sends a first message\nto the webhook; when it arrives the channel is confirmed. One that still waits for its code is replaced. A new\nchannel is told to the user: in the inbox (`channel_added`), by their other channels and by push messages.",
+        "operationId": "add_channel",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`mail`, `telegram` or `discord`",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ChannelKind"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewReminderChannel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added; `mail` and `telegram` wait for their code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedReminderChannel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`channel_off`: switched off by an admin, or not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such kind",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`channel_exists`: remove the confirmed one first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`address`: `required`, `not_allowed`, `invalid`, `refused` (by the mail server); `webhook`: `required`, `not_allowed`, `invalid`, `unsupported` (none of Discord), `gone`, `refused`; `language`: `unsupported`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: 3 codes an hour and 3 a day to one address, 5 links to Telegram an hour, 5 messages an hour to Discord, 10 mails a minute for the instance",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`channel_unreachable`: the server did not reach the mail server, Telegram or Discord; nothing is stored",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Removes a channel, confirmed or not. Also while its kind is switched off.",
+        "operationId": "remove_channel",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`mail`, `telegram` or `discord`",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ChannelKind"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/channels/{kind}/confirm": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Confirms the mail address with the code from the mail. Five attempts, then another code is needed.\nTelegram confirms itself.",
+        "operationId": "confirm_channel",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`mail`",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ChannelKind"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed: reminders go there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderChannel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`channel_off`: switched off by an admin, or not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: this kind has no code to type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`code_expired`: no code is open, or it was typed wrong five times: ask for another one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`code`: `invalid` (not six digits; does not count as an attempt), `wrong`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: 10 wrong codes a day, also for the right one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/channels/{kind}/test": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Sends a test message to the user's own channel, at any hour. When it arrives, a pause ends.",
+        "operationId": "test_channel",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`mail`, `telegram` or `discord`",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ChannelKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What became of it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelTest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`channel_off`: switched off by an admin, or not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no confirmed channel of this kind",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: 5 an hour for each kind, 10 mails a minute for the instance",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7901,6 +8296,24 @@
         },
         "additionalProperties": false
       },
+      "AddedReminderChannel": {
+        "type": "object",
+        "required": [
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ReminderChannel"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Telegram only: opens the bot with a one-time code, once and for 10 minutes. The channel is confirmed\nwhen the person presses \"Start\" there: ask `GET /me/channels` until it is."
+          }
+        }
+      },
       "AdminUserInfo": {
         "type": "object",
         "description": "An account as admins see it. Never the contents of anyone's vehicles.",
@@ -8362,6 +8775,55 @@
           }
         },
         "additionalProperties": false
+      },
+      "ChannelCode": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The six digits from the mail; spaces do not count."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChannelKind": {
+        "type": "string",
+        "enum": [
+          "mail",
+          "telegram",
+          "discord"
+        ]
+      },
+      "ChannelState": {
+        "type": "string",
+        "enum": [
+          "none",
+          "pending",
+          "confirmed"
+        ]
+      },
+      "ChannelTest": {
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/ChannelTestResult"
+          }
+        }
+      },
+      "ChannelTestResult": {
+        "type": "string",
+        "enum": [
+          "sent",
+          "gone",
+          "refused",
+          "unreachable"
+        ]
       },
       "CompletesPlan": {
         "type": "object",
@@ -10506,6 +10968,17 @@
           "updated_at"
         ],
         "properties": {
+          "channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChannelKind",
+                "description": "`channel_added`; `channel_stopped`: which of the other channels, `null` for push messages."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cost": {
             "oneOf": [
               {
@@ -10643,7 +11116,8 @@
           "ownership_received",
           "member_joined",
           "member_left",
-          "channel_stopped"
+          "channel_stopped",
+          "channel_added"
         ]
       },
       "InboxPlan": {
@@ -10795,6 +11269,12 @@
           "costs_enabled",
           "station_finder",
           "push_enabled",
+          "mail_reminders",
+          "mail_configured",
+          "telegram_reminders",
+          "telegram_configured",
+          "discord_reminders",
+          "discord_configured",
           "map_picture",
           "map_picture_fixed"
         ],
@@ -10811,6 +11291,13 @@
             "type": "string",
             "description": "Language for people who have not picked one (`de` or `en`)."
           },
+          "discord_configured": {
+            "type": "boolean",
+            "description": "Always true: Discord needs no settings."
+          },
+          "discord_reminders": {
+            "type": "boolean"
+          },
           "fuel_price_links": {
             "type": "boolean",
             "description": "The page with links to fuel price services is on for everyone."
@@ -10821,6 +11308,14 @@
           "invite_new_users": {
             "type": "string",
             "description": "`admins` or `everyone`: who may invite people without an account."
+          },
+          "mail_configured": {
+            "type": "boolean",
+            "description": "The settings of the mail server are there (`SMTP_HOST` and more)."
+          },
+          "mail_reminders": {
+            "type": "boolean",
+            "description": "People can get their reminders by mail, too. It works once `mail_configured` is true."
           },
           "map_picture": {
             "$ref": "#/components/schemas/MapPicture",
@@ -10857,6 +11352,13 @@
           "station_finder": {
             "type": "boolean",
             "description": "The page for finding fuel stations is on for everyone."
+          },
+          "telegram_configured": {
+            "type": "boolean",
+            "description": "The bot is there (`TELEGRAM_BOT_TOKEN`)."
+          },
+          "telegram_reminders": {
+            "type": "boolean"
           }
         }
       },
@@ -11684,6 +12186,35 @@
           "language": {
             "type": "string",
             "description": "`de` or `en`: the language of the messages."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewReminderChannel": {
+        "type": "object",
+        "description": "What a new channel needs: `mail` an `address`, `discord` a `webhook`, `telegram` neither.",
+        "required": [
+          "language"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 254
+          },
+          "language": {
+            "type": "string",
+            "description": "`de` or `en`: the language of the messages."
+          },
+          "webhook": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://discord.com/api/webhooks/…`, as Discord shows it.",
+            "maxLength": 300
           }
         },
         "additionalProperties": false
@@ -12549,6 +13080,69 @@
           }
         }
       },
+      "ReminderChannel": {
+        "type": "object",
+        "description": "One way for the user's reminders. Which it is and whether the instance has it is always told.",
+        "required": [
+          "kind",
+          "offered",
+          "state",
+          "paused"
+        ],
+        "properties": {
+          "code_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChannelKind"
+          },
+          "last_sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last reminder that was taken there."
+          },
+          "offered": {
+            "type": "boolean",
+            "description": "An admin has switched this kind on and the server has the settings for it. Otherwise nothing is sent\nand nothing can be added; a channel that is there stays and can be removed."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Refused several times in a row: nothing is sent until a test message arrives."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ChannelState"
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its owner knows it by. Mail: `a…@example.org`. Telegram: the first name in the chat. Discord: the\nname of the webhook. `null` when none is known; not when it is `none`."
+          }
+        }
+      },
+      "ReminderChannels": {
+        "type": "object",
+        "required": [
+          "channels"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReminderChannel"
+            },
+            "description": "Mail, Telegram, Discord, in this order."
+          }
+        }
+      },
       "RepeatFromKind": {
         "type": "string",
         "description": "Where the interval to the next due date starts.",
@@ -13304,6 +13898,12 @@
             "type": "string",
             "description": "One of the languages in `GET /instance` (`de`, `en`)."
           },
+          "discord_reminders": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "fuel_price_links": {
             "type": [
               "boolean",
@@ -13314,6 +13914,13 @@
           "instance_name": {
             "type": "string",
             "description": "1 to 100 characters (surrounding spaces are removed), no control characters."
+          },
+          "mail_reminders": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "People can get their reminders by mail, Telegram or Discord. Off: none are sent and none can\nbe added; the channels stay stored. Left out: stays. No step-up."
           },
           "map_picture": {
             "oneOf": [
@@ -13353,6 +13960,12 @@
               "null"
             ],
             "description": "The page for finding fuel stations (`/stations`, with its entries in the app) is on for\neveryone. Left out: stays. No step-up: the endpoints it asks are there either way."
+          },
+          "telegram_reminders": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "additionalProperties": false

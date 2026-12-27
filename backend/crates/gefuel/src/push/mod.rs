@@ -37,19 +37,19 @@ use service::{Endpoint, Https, Outcome, Request, Transport};
 
 /// The hours of a person's day in which a message goes out: those of the reminders, and one more for the
 /// last run.
-const HOURS: std::ops::Range<i32> = 9..21;
+pub(crate) const HOURS: std::ops::Range<i32> = 9..21;
 /// What was queued this recently may be joined by more of the same run.
-const SETTLE: Duration = Duration::seconds(20);
+pub(crate) const SETTLE: Duration = Duration::seconds(20);
 /// A message on its way counts as lost after this.
-const CLAIMED: Duration = Duration::minutes(5);
-const KEEP: Duration = Duration::hours(48);
+pub(crate) const CLAIMED: Duration = Duration::minutes(5);
+pub(crate) const KEEP: Duration = Duration::hours(48);
 /// Refusals of the push service before a device is paused.
 pub const REFUSALS_MAX: i32 = 5;
 /// Messages on their way at once.
 const AT_ONCE: i64 = 20;
 
 /// The wait after this many failed attempts.
-fn wait(attempts: i32) -> Duration {
+pub(crate) fn wait(attempts: i32) -> Duration {
     Duration::minutes(match attempts {
         ..=1 => 1,
         2 => 5,
@@ -164,6 +164,28 @@ impl Push {
         outcome
     }
 
+    /// Tells every device of the user this, now, once: whatever becomes of it, the inbox says the same.
+    /// `text` makes it in the device's language.
+    pub async fn announce(
+        &self,
+        pool: &PgPool,
+        user_id: Uuid,
+        text: impl Fn(Language) -> String,
+    ) -> Result<(), sqlx::Error> {
+        if !db::instance::push_enabled(pool).await? {
+            return Ok(());
+        }
+        let now = OffsetDateTime::now_utc();
+        let targets = db::push::targets(pool, user_id).await?;
+        join_all(targets.iter().map(|target| {
+            let language = Language::new(&target.language);
+            let message = message::notice(language, text(language), &self.public_url);
+            async move { self.send(target, &message, now).await }
+        }))
+        .await;
+        Ok(())
+    }
+
     /// Sends a test message, now. A subscription that is gone is removed.
     pub async fn test(&self, pool: &PgPool, target: &Target) -> Result<Outcome, sqlx::Error> {
         let text = message::test(Language::new(&target.language), &self.public_url);
@@ -175,7 +197,7 @@ impl Push {
     }
 }
 
-/// What a run did, in devices.
+/// What a run did, in devices (or in other channels, see [`crate::channels`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Pushed {
     pub sent: u64,
@@ -257,7 +279,14 @@ async fn stopped(
     target: &Target,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    db::inbox::tell_stopped(conn, target.user_id, target.user_agent.as_deref(), now).await
+    db::inbox::tell_stopped(
+        conn,
+        target.user_id,
+        target.user_agent.as_deref(),
+        None,
+        now,
+    )
+    .await
 }
 
 #[cfg(test)]

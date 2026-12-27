@@ -9,6 +9,7 @@ export function failureMessage(failure: Failure): string {
 	switch (failure.kind) {
 		case 'retry':
 			if (failure.code === 'oidc_unavailable') return m.error_oidc_unavailable();
+			if (failure.code === 'channel_unreachable') return m.channel_unreachable();
 			if (failure.status === 429) {
 				return failure.seconds === null
 					? m.error_too_many_requests()
@@ -62,6 +63,9 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'map_folder_read_only') return m.map_folder_read_only();
 			if (failure.code === 'too_many_devices') return m.push_too_many();
 			if (failure.code === 'push_off') return m.push_off();
+			if (failure.code === 'channel_off') return m.channel_off();
+			if (failure.code === 'channel_exists') return m.channel_exists();
+			if (failure.code === 'code_expired') return m.channel_code_expired();
 			if (failure.code === 'not_found') return m.error_not_found();
 			return failure.requestId === null
 				? m.error_unexpected()
@@ -107,6 +111,21 @@ export function fieldMessage(field: string, code: string): string {
 			return m.field_password_incorrect();
 		case 'code:incorrect':
 			return m.field_code_incorrect();
+		case 'code:wrong':
+		case 'code:invalid':
+			return m.channel_code_wrong();
+		case 'address:not_allowed':
+		case 'address:invalid':
+			return m.channel_address_invalid();
+		case 'address:refused':
+			return m.channel_address_refused();
+		case 'webhook:not_allowed':
+		case 'webhook:invalid':
+		case 'webhook:unsupported':
+			return m.channel_webhook_invalid();
+		case 'webhook:gone':
+		case 'webhook:refused':
+			return m.channel_webhook_refused();
 		case 'code:locked':
 			return m.field_code_locked();
 		case 'new_password:unchanged':

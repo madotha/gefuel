@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail_code_limits WHERE NOT EXISTS (SELECT 1 FROM unnest(times) t WHERE t > $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8806e9952f11874e45acc057395eb564ef6edf32a08acf82ca864816c9bc6e8"
+}

@@ -106,6 +106,9 @@ export type Inbox = Schemas['InboxResponse'];
 export type InboxEntry = Schemas['InboxEntry'];
 /** Push messages: the person's devices, and what a browser needs to subscribe. */
 export type PushSettings = Schemas['PushSettings'];
+/** One way for reminders besides push: mail, Telegram or Discord. */
+export type ReminderChannel = Schemas['ReminderChannel'];
+export type ChannelKind = Schemas['ChannelKind'];
 export type PushDevice = Schemas['PushDevice'];
 /** Which entries the history shows. */
 export type HistoryKind = 'all' | 'fuel' | 'costs';
@@ -447,6 +450,19 @@ export const api = {
 	removePushDevice: (id: string) => request<void>('DELETE', `/api/v1/me/push/devices/${id}`),
 	testPushDevice: (id: string) =>
 		request<Schemas['PushTest']>('POST', `/api/v1/me/push/devices/${id}/test`),
+	/** Mail, Telegram and Discord for this person's reminders: which there are, and how far each is. */
+	channels: () => request<Schemas['ReminderChannels']>('GET', '/api/v1/me/channels'),
+	/** Sets one up. Mail: a code is sent; Telegram: the answer has the link to the bot; Discord counts at once. */
+	addChannel: (kind: ChannelKind, body: Schemas['NewReminderChannel']) =>
+		request<Schemas['AddedReminderChannel']>('POST', `/api/v1/me/channels/${kind}`, body),
+	confirmMail: (code: string) =>
+		request<ReminderChannel>('POST', '/api/v1/me/channels/mail/confirm', { code }),
+	testChannel: (kind: ChannelKind) =>
+		request<Schemas['ChannelTest']>('POST', `/api/v1/me/channels/${kind}/test`),
+	removeChannel: (kind: ChannelKind) => request<void>('DELETE', `/api/v1/me/channels/${kind}`),
+	/** No reminders by mail any more, by the link in one; the answer is the same for every token. */
+	unsubscribe: (token: string) =>
+		request<void>('POST', `/api/v1/channels/unsubscribe/${encodeURIComponent(token)}`),
 	/** The vehicles the user can see (own and shared), by name. */
 	vehicles: (fetchFn?: Fetch) =>
 		request<Vehicle[]>('GET', '/api/v1/vehicles', undefined, fetchFn, START_TIMEOUT_MS),

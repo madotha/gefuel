@@ -22,6 +22,7 @@ use crate::{
         plans::PlanKind,
         vehicles::{date_text, decimal_text},
     },
+    channels::ChannelKind,
     db::{self, inbox::Entry},
     error::{ApiError, ProblemDoc},
     web::AppState,
@@ -46,8 +47,12 @@ pub enum InboxKind {
     MemberJoined,
     /// `person` left the vehicle.
     MemberLeft,
-    /// Push messages to `device` ended: it is not subscribed any more, or its push service refused them.
+    /// Push messages to `device` ended: it is not subscribed any more, or its push service refused them. Or,
+    /// with `channel`, the reminders there: refused too often, gone, or ended by the link in a mail.
     ChannelStopped,
+    /// Reminders go to a new `channel` of the user from now on. If that was not them, someone else uses their
+    /// account.
+    ChannelAdded,
 }
 
 impl InboxKind {
@@ -62,6 +67,7 @@ impl InboxKind {
             "member_joined" => Self::MemberJoined,
             "member_left" => Self::MemberLeft,
             "channel_stopped" => Self::ChannelStopped,
+            "channel_added" => Self::ChannelAdded,
             _ => return None,
         })
     }
@@ -143,6 +149,8 @@ pub struct InboxEntry {
     pub role: Option<MemberRole>,
     /// `channel_stopped`: the user agent of that browser, as in the list of sessions.
     pub device: Option<String>,
+    /// `channel_added`; `channel_stopped`: which of the other channels, `null` for push messages.
+    pub channel: Option<ChannelKind>,
 }
 
 impl InboxEntry {
@@ -193,6 +201,7 @@ impl InboxEntry {
             person: entry.actor_name,
             role: entry.role.as_deref().and_then(MemberRole::parse),
             device: entry.device_name,
+            channel: entry.channel.as_deref().and_then(ChannelKind::stored),
         })
     }
 }

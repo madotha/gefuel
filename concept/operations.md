@@ -46,6 +46,11 @@ No test can: the browser tests use a stand-in. After a change of `src/push/`, `s
 2. With a plan due today: one message within about an hour, between 9:00 and 21:00; a tap opens the inbox.
 3. Sign out: a new due date sends nothing to the device.
 
+### Try mail, Telegram and Discord with the real services
+
+No test reaches them: the backend's tests use stand-ins. After a change of `src/channels/`: set each one up, send a test message, get a real reminder, block the bot or delete the webhook (the channel goes and the inbox says
+so), and end the mails with the button of a mail program and with the link in the text.
+
 ## Releases
 
 - SemVer; changelog in Keep a Changelog format, written per change.

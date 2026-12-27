@@ -16,6 +16,7 @@
 	} from '#lib/ui/index.ts';
 	import ReminderDefaults from '#lib/plans/ReminderDefaults.svelte';
 	import PushSettings from '#lib/push/PushSettings.svelte';
+	import ChannelSettings from '#lib/channels/ChannelSettings.svelte';
 	import { vehicleNotice } from './notice.ts';
 	import NoVehicle from './NoVehicle.svelte';
 	import VehicleDefaults from './VehicleDefaults.svelte';
@@ -107,6 +108,7 @@
 		<VehicleDefaults {me} {vehicles} title={m.defaults_title()} />
 		<ReminderDefaults {me} />
 		<PushSettings {me} />
+		<ChannelSettings {me} />
 	{/if}
 </main>
 

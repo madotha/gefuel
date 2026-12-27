@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE instance_settings SET invite_new_users = $1\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list,\n                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,\n                  setup_completed_at",
+  "query": "SELECT instance_name, default_language, default_currency AS \"default_currency!\",\n                  password_login, invite_new_users, share_from_list,\n                  share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,\n                  telegram_reminders, discord_reminders, map_picture,\n                  setup_completed_at\n           FROM instance_settings",
   "describe": {
     "columns": [
       {
@@ -126,6 +126,39 @@
       },
       {
         "ordinal": 11,
+        "name": "mail_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "mail_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "telegram_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "telegram_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "discord_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "discord_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
         "name": "map_picture",
         "type_info": "Text",
         "origin": {
@@ -136,7 +169,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 15,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -148,11 +181,12 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -168,5 +202,5 @@
       true
     ]
   },
-  "hash": "fcf9fe3c1eca63df3d12c80223bd3df252f6c36f4e6372b689c5db0781bcc59b"
+  "hash": "d89056ddfa29f69f4f6c1b92065dc7afb2fbc1938f57582e4ebd2c5291108636"
 }

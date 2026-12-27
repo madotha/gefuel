@@ -67,7 +67,7 @@ fn address(number: u8) -> String {
     format!("https://fcm.googleapis.com/fcm/send/browser-{number}")
 }
 
-fn subscription(number: u8) -> Value {
+pub(crate) fn subscription(number: u8) -> Value {
     let (key, auth) = browser(number);
     json!({
         "endpoint": address(number),
@@ -80,7 +80,7 @@ fn subscription(number: u8) -> Value {
 }
 
 /// What the browser reads (RFC 8291, the other way round).
-fn read(number: u8, body: &[u8]) -> Value {
+pub(crate) fn read(number: u8, body: &[u8]) -> Value {
     let (key, auth) = browser(number);
     let (salt, rest) = body.split_at(16);
     let (server, sealed) = rest[5..].split_at(65);

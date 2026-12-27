@@ -31,6 +31,7 @@ use crate::{
         PasswordLogin, password,
         throttle::{user_hash, username_hash},
     },
+    channels,
     db::{self, audit::Action, users::Target},
     error::{ApiError, ProblemDoc},
     secret::Secret,
@@ -228,6 +229,7 @@ pub async fn set_disabled(
         let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, id).await?;
         // For good: enabling the account again does not bring them back.
         let invitations_revoked = db::invitations::revoke_all_of(&mut *tx, id).await?;
+        db::channels::rest(&mut tx, id).await?;
         db::audit::record(
             &mut *tx,
             Some(admin_id),
@@ -379,6 +381,9 @@ pub async fn reset_password(
     db::users::reset_password(&mut *tx, id, &hash).await?;
     let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, id).await?;
     let invitations_revoked = db::invitations::revoke_all_of(&mut *tx, id).await?;
+    // Whoever knew the old password may have set one up for themselves.
+    let now = OffsetDateTime::now_utc();
+    channels::end_all(&mut tx, id, Some(admin_id), now).await?;
     db::login_failures::forget(&mut *tx, &[username_hash(&target.username), user_hash(id)]).await?;
     db::audit::record(
         &mut *tx,

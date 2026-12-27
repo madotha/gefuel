@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notify_channels WHERE confirmed_at IS NULL AND code_expires_at <= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8df312e58c362dc0bc44761c705bc86fa828f9ae511f1ea8a2acbebc47e1872"
+}

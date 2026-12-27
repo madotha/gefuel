@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM channel_outbox o USING unnest($2::uuid[], $3::timestamptz[]) AS d(entry_id, created_at)\n         WHERE o.channel_id = $1 AND o.entry_id = d.entry_id AND o.created_at = d.created_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c05b92c2345df3169ef8d955388fd974f62db95c77960504dc1ecc8463603c3c"
+}

@@ -83,6 +83,7 @@ Something that comes due: a service, an inspection, a tax, seasonal work, a repe
 - Per person: time zone, lead, one switch per vehicle (on for the owner, off for others), "remind me later" per plan.
 - The inbox holds what the app said: a plan has come due, the app has entered a payment, something about sharing. Kept 90 days, at most 200 entries. In no export.
 - Push messages (0.13.0): devices per person, and what a message shows (`notify_detail`: `hint` or `detail`). In no export.
+- Mail, Telegram, Discord (0.14.0): at most one channel of each kind per person, with where it leads and what its owner knows it by (both encrypted), language and whether it is confirmed. The texts follow `notify_detail`, too. In no export.
 
 ## Stations of a vehicle
 

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/calc", "crates/gefuel"]
 
 [workspace.package]
-version = "0.13.2"
+version = "0.14.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 rust-version = "1.100"
@@ -37,6 +37,9 @@ openidconnect = { version = "4.1.0", default-features = false, features = ["reqw
 # The station file and the map tiles are gzip.
 flate2 = "1.1"
 ipnet = "2.12.3"
+# Sends the mails (SMTP). Without its `builder`, which brings a crate under a licence that deny.toml does not
+# list: the few headers are written in channels/mail.rs.
+lettre = { version = "0.11.27", default-features = false, features = ["smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
 p256 = { version = "0.14.0", default-features = false, features = ["std", "ecdh", "ecdsa"] }
 qrcodegen = "1.8.0"
 # The files of the ECB with the exchange rates.

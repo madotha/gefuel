@@ -94,6 +94,17 @@ Gefuel can remind you on the lock screen. Switch it on for each device, below "R
 - A message only says that something is due. With "Show details" it names the vehicle, the title and the date. Amounts and contract numbers are never in it.
 - Signing out ends the messages on that device.
 
+### Mail, Telegram and Discord
+
+If your instance offers them, "Other ways" stands below "Push messages". The same reminders then go there, too.
+
+- **Mail:** enter your address and then the 6-digit code you get there. Every reminder has a link to end them.
+- **Telegram:** tap "Set up", open the bot and tap "Start". Then come back to Gefuel.
+- **Discord:** create a webhook in a channel of your own server (edit the channel, "Integrations", "Webhooks") and paste its address. Everyone in that channel can read along.
+
+"Show details" counts for all of them. Mail providers, Telegram and Discord can read the messages; push messages are encrypted for your device. When a new way is added, the
+inbox tells you: if that was not you, remove it and change your password.
+
 ## When a fuel stop was forgotten
 
 Without a trip meter Gefuel compares with what is usual for the vehicle, once it has measured five stretches between two full tanks. It asks

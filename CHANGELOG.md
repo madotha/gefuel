@@ -8,6 +8,21 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.14.0] - 2026-12-27
+
+### Added
+
+- Reminders also by mail, Telegram or Discord, in addition to the inbox and push messages. Each person sets them up in the settings under "Other ways": mail with a code sent to the address, Telegram through this instance's bot, Discord with the
+  webhook of a channel. As with push, a message only says that something is due unless details are switched on, and never names amounts, providers or contract numbers.
+- Administration, "Features": a switch for each, all off at first. Mail needs a mail server (`SMTP_HOST`, `MAIL_FROM` and more), Telegram a bot (`TELEGRAM_BOT_TOKEN`), see the settings in the wiki.
+- Every mail with a reminder has a link that ends them, also with one click in mail programs that offer it.
+- The inbox and the ways already set up say when another one is added.
+- API: `/me/channels`; `mail_reminders`, `telegram_reminders` and `discord_reminders` in the instance settings.
+
+### Security
+
+- A password reset by an admin or on the command line also ends mail, Telegram and Discord reminders of that person. Addresses, chats and webhooks are stored encrypted with `SECRET_KEY`.
+
 ## [0.13.2] - 2026-12-27
 
 ### Added

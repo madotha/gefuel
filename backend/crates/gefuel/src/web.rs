@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     api::{self, imports::RunningImports},
     auth::{Auth, oidc::Oidc},
+    channels::Channels,
     config::Config,
     db,
     error::{ApiError, REQUEST_ID},
@@ -55,6 +56,8 @@ pub struct AppState {
     pub map_picture: Arc<ChosenPicture>,
     /// Push messages to people's devices.
     pub push: Arc<Push>,
+    /// Reminders by mail, Telegram and Discord.
+    pub channels: Arc<Channels>,
 }
 
 impl AppState {
@@ -72,6 +75,7 @@ impl AppState {
         let maps = Maps::new(config.map_dir.clone(), config.map_source.clone());
         let map_picture = ChosenPicture::new(config.map_picture);
         let push = Arc::new(Push::new(&config));
+        let channels = Arc::new(Channels::new(&config));
         Self {
             config: Arc::new(config),
             pool,
@@ -82,6 +86,7 @@ impl AppState {
             maps: Arc::new(maps),
             map_picture: Arc::new(map_picture),
             push,
+            channels,
         }
     }
 }

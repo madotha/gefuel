@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail_code_limits AS l (what, key, times) VALUES ($1, $2, ARRAY[$5::timestamptz])\n         ON CONFLICT (what, key) DO UPDATE\n             SET times = ARRAY(SELECT t FROM unnest(l.times) t WHERE t > $4 ORDER BY t) || $5::timestamptz\n             WHERE (SELECT count(*) FROM unnest(l.times) t WHERE t > $4) < $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bytea",
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d9b40f22536c50f3f4295b6754f4b9bf8cb36caba71bff14c7843023d841e47"
+}

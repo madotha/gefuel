@@ -152,6 +152,12 @@ pub enum Action {
     PushDeviceAdded,
     /// A user removed a device from their push messages.
     PushDeviceRemoved,
+    /// A user set up reminders by mail, Telegram or Discord (target: the channel; nothing about where it leads).
+    ChannelAdded,
+    /// The code for a channel came back, or a Discord webhook worked.
+    ChannelConfirmed,
+    /// A user removed a channel; without an actor: by the link in a mail.
+    ChannelRemoved,
     /// A user stored an import (target: the import; detail: per vehicle its ID and how many stops).
     /// There is no entry per stop.
     ImportStored,
@@ -238,6 +244,9 @@ impl Action {
             Self::PlanDone => "plan_done",
             Self::PushDeviceAdded => "push_device_added",
             Self::PushDeviceRemoved => "push_device_removed",
+            Self::ChannelAdded => "channel_added",
+            Self::ChannelConfirmed => "channel_confirmed",
+            Self::ChannelRemoved => "channel_removed",
             Self::ImportStored => "import_stored",
             Self::ImportUndone => "import_undone",
             Self::DeletedDataPurged => "deleted_data_purged",

@@ -20,6 +20,7 @@ use time::OffsetDateTime;
 use tokio::{sync::watch, task::JoinSet, time::sleep};
 
 use crate::{
+    channels::{self, ChannelKind, Channels},
     db::{self, JobLock, audit::Action},
     push::{self, Push, Pushed},
     rates::Rates,
@@ -42,6 +43,10 @@ const REMINDERS_EVERY: Duration = Duration::from_hours(1);
 /// Looks whether a push message waits; after the first run of the reminders.
 const PUSH_AFTER_START: Duration = Duration::from_secs(90);
 const PUSH_EVERY: Duration = Duration::from_mins(1);
+/// Looks whether a reminder waits for a mail, Telegram or Discord.
+const CHANNELS_AFTER_START: Duration = Duration::from_secs(95);
+/// Looks whether someone is linking a Telegram chat, and then listens until it is done.
+const TELEGRAM_EVERY: Duration = Duration::from_secs(3);
 /// After a failure.
 const TRY_AGAIN: Duration = Duration::from_mins(30);
 /// How long the shutdown waits for the jobs to end.
@@ -114,6 +119,22 @@ impl Jobs {
             let (pool, push) = (pool.clone(), push.clone());
             async move { send_waiting(&pool, &push).await }
         });
+        let (pool, channels) = (state.pool.clone(), state.channels.clone());
+        jobs.add("channels", CHANNELS_AFTER_START, PUSH_EVERY, move || {
+            let (pool, channels) = (pool.clone(), channels.clone());
+            async move { tell_channels(&pool, &channels).await }
+        });
+        if state.channels.is_configured(ChannelKind::Telegram) {
+            let (pool, channels) = (state.pool.clone(), state.channels.clone());
+            let push = state.push.clone();
+            jobs.add("telegram", TELEGRAM_EVERY, TELEGRAM_EVERY, move || {
+                let (pool, channels, push) = (pool.clone(), channels.clone(), push.clone());
+                async move {
+                    let done = channels::telegram::listen(&pool, &channels, &push).await;
+                    done.map(|_| ()).map_err(|error| db::error_for_log(&error))
+                }
+            });
+        }
         if state.rates.is_on() {
             let (pool, rates) = (state.pool.clone(), state.rates.clone());
             jobs.add("exchange_rates", Duration::ZERO, RATES_EVERY, move || {
@@ -236,6 +257,22 @@ async fn send_waiting(pool: &PgPool, push: &Push) -> Result<(), String> {
             stopped,
         } = done;
         tracing::info!(sent, failed, stopped, "push messages done");
+    }
+    Ok(())
+}
+
+/// Sends the reminders that wait for a mail, Telegram or Discord.
+async fn tell_channels(pool: &PgPool, channels: &Channels) -> Result<(), String> {
+    let done = channels::run(pool, channels, OffsetDateTime::now_utc())
+        .await
+        .map_err(|error| db::error_for_log(&error))?;
+    if done != Pushed::default() {
+        let Pushed {
+            sent,
+            failed,
+            stopped,
+        } = done;
+        tracing::info!(sent, failed, stopped, "reminders to other channels done");
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { goto, refreshAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
 		api,
@@ -16,6 +16,7 @@
 	import { onPullRefresh } from '#lib/pwa/refresh.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Button, Cell, ListGroup, Notice, SwitchRow } from '#lib/ui/index.ts';
+	import NotifyDetail from './NotifyDetail.svelte';
 	import { checkPush, deviceHere, pushAbility, switchOff, switchOn } from './push.svelte.ts';
 	import { deviceName } from './rules.ts';
 
@@ -27,7 +28,6 @@
 	let here = $state(untrack(() => deviceHere(me.id)));
 	/** As tapped, until it is done. */
 	let ahead = $state<boolean | null>(null);
-	let detailAhead = $state<boolean | null>(null);
 	let busy = $state(false);
 	let message = $state('');
 	let notice = $state('');
@@ -36,7 +36,6 @@
 	const mine = $derived(settings?.devices.find(({ id }) => id === here) ?? null);
 	const others = $derived((settings?.devices ?? []).filter((device) => device !== mine));
 	const on = $derived(ahead ?? (mine !== null && !mine.paused));
-	const detail = $derived(detailAhead ?? me.notify_detail === 'detail');
 	const hint = $derived(
 		able === 'denied'
 			? m.push_denied()
@@ -74,7 +73,7 @@
 			message = failureMessage(failure);
 		} finally {
 			able = pushAbility();
-			ahead = detailAhead = null;
+			ahead = null;
 			busy = false;
 		}
 	}
@@ -104,13 +103,6 @@
 				if (!done) notice = m.push_not_allowed();
 			} else if (here) await switchOff(here);
 			await load();
-		});
-
-	const chooseDetail = (next: boolean) =>
-		act(async () => {
-			detailAhead = next;
-			await api.setNotifyDetail(next ? 'detail' : 'hint');
-			await refreshAll();
 		});
 
 	const test = () =>
@@ -144,14 +136,7 @@
 				/>
 			</Cell>
 		{/if}
-		<Cell>
-			<SwitchRow
-				label={m.push_detail()}
-				hint={detail ? m.push_detail_on() : m.push_detail_off()}
-				disabled={busy}
-				bind:checked={() => detail, (next) => void chooseDetail(next)}
-			/>
-		</Cell>
+		<NotifyDetail {me} />
 	</ListGroup>
 	{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 	{#if message}<Notice>{message}</Notice>{/if}

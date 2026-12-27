@@ -39,6 +39,10 @@ pub struct Settings {
     pub station_finder: bool,
     /// Push messages can be switched on and are sent.
     pub push_enabled: bool,
+    /// Reminders go by these ways, too.
+    pub mail_reminders: bool,
+    pub telegram_reminders: bool,
+    pub discord_reminders: bool,
     /// `none`, `own` or `osm`; `MAP_PICTURE` goes before it.
     pub map_picture: String,
     pub setup_completed_at: Option<OffsetDateTime>,
@@ -49,7 +53,8 @@ pub async fn settings(executor: impl PgExecutor<'_>) -> Result<Settings, sqlx::E
         Settings,
         r#"SELECT instance_name, default_language, default_currency AS "default_currency!",
                   password_login, invite_new_users, share_from_list,
-                  share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
+                  share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
+                  telegram_reminders, discord_reminders, map_picture,
                   setup_completed_at
            FROM instance_settings"#
     )
@@ -110,13 +115,19 @@ pub struct Switches {
     pub station_finder: bool,
     /// Push messages to people's devices.
     pub push_enabled: bool,
+    /// Reminders by mail, Telegram and Discord.
+    pub mail_reminders: bool,
+    pub telegram_reminders: bool,
+    pub discord_reminders: bool,
 }
 
 /// The switches, with the settings row locked: read inside the transaction that may change them.
 pub async fn switches_for_update(executor: impl PgExecutor<'_>) -> Result<Switches, sqlx::Error> {
     sqlx::query_as!(
         Switches,
-        "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled FROM instance_settings FOR UPDATE"
+        "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders, telegram_reminders,
+                discord_reminders
+         FROM instance_settings FOR UPDATE"
     )
     .fetch_one(executor)
     .await
@@ -159,10 +170,11 @@ pub async fn update_basics(
            SET instance_name = $1, default_language = $2, default_currency = $3,
                share_from_list = $4, share_by_link = $5, fuel_price_links = $6,
                costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture),
-               push_enabled = $10
+               push_enabled = $10, mail_reminders = $11, telegram_reminders = $12, discord_reminders = $13
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list, share_by_link,
-                     fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
+                     fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
+                  telegram_reminders, discord_reminders, map_picture,
                      setup_completed_at"#,
         instance_name,
         default_language,
@@ -174,6 +186,9 @@ pub async fn update_basics(
         switches.station_finder,
         map_picture,
         switches.push_enabled,
+        switches.mail_reminders,
+        switches.telegram_reminders,
+        switches.discord_reminders,
     )
     .fetch_one(executor)
     .await
@@ -223,7 +238,8 @@ pub async fn set_password_login(
         r#"UPDATE instance_settings SET password_login = $1
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
-                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
+                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
+                  telegram_reminders, discord_reminders, map_picture,
                   setup_completed_at"#,
         mode,
     )
@@ -252,7 +268,8 @@ pub async fn set_invite_new_users(
         r#"UPDATE instance_settings SET invite_new_users = $1
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
-                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
+                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
+                  telegram_reminders, discord_reminders, map_picture,
                   setup_completed_at"#,
         value,
     )

@@ -12,6 +12,8 @@ const PUBLIC = new Set(['/invite']);
  */
 export function gate(path: string, me: Me | null, failure: Failure | null): Gate | null {
 	let target: Gate | null = null;
+	// The link in a mail works for everybody, in whatever state their account is.
+	if (path === '/unsubscribe') return null;
 	if (me) {
 		if (me.must_change_password) target = '/password';
 		else if (me.setup_pending) target = path === '/setup' ? null : '/setup';

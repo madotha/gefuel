@@ -163,6 +163,23 @@ pub async fn target(
     .await
 }
 
+/// All devices of a user that are not paused.
+pub async fn targets(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+) -> Result<Vec<Target>, sqlx::Error> {
+    sqlx::query_as!(
+        Target,
+        "SELECT d.id, d.user_id, d.endpoint_hash, d.sealed, d.language, d.user_agent, u.notify_detail,
+                d.attempts
+         FROM push_devices d JOIN users u ON u.id = d.user_id
+         WHERE d.user_id = $1 AND d.paused_at IS NULL AND u.disabled_at IS NULL",
+        user_id,
+    )
+    .fetch_all(executor)
+    .await
+}
+
 /// Drops what nobody wants to hear of any more.
 pub async fn drop_older(
     executor: impl PgExecutor<'_>,

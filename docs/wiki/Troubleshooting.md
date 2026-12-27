@@ -47,6 +47,15 @@ Send a test message in the settings.
 - **"The push service did not accept the message":** the log names the service and the status. Services refuse messages of an instance whose clock is wrong.
 - After `SECRET_KEY` was changed, everybody switches push messages on again.
 
+## Reminders by mail, Telegram or Discord do not arrive
+
+Send a test message in the settings. The container needs a way out to your mail server, to `api.telegram.org` or to `discord.com` (port 443).
+
+- **It is not in the settings at all:** an admin has to switch it on under "Features", and mail and Telegram need their [settings](Settings.md).
+- **No code by mail:** look in the spam folder. The log has a line `a mail was not sent` with the step and the status of the mail server.
+- **Telegram waits for ever:** another program must not use the same bot. Set it up again; a link is valid for 10 minutes.
+- **"Paused":** messages were refused several times. A test message that arrives switches it on again.
+
 ## Single sign-on fails
 
 - The provider reports a wrong redirect URL: it must be `PUBLIC_URL` + `/api/v1/auth/oidc/callback`, character by character.

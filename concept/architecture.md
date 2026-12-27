@@ -217,6 +217,7 @@ workspace (the Gefuel version).
 | QR code of the TOTP set-up (modules only; the page draws them) | `qrcodegen` | 1.8.0 |
 | OIDC | `openidconnect` | 4.1.0 |
 | Outbound HTTP | the `reqwest` 0.12 that `openidconnect` uses (rustls) | *Why: one HTTP client, not two versions* |
+| Mail (SMTP) | `lettre` (rustls, without `builder`) | 0.11.27 |
 | Hashing, key derivation, random | `sha2`, `hmac`, `hkdf`, `rand`, `subtle` | 0.11.3, 0.13.0, 0.13.0, 0.10.5, 2.6.1 |
 | Rate limiting | `governor` in our own small middleware | 0.10.4 |
 | Proxy ranges | `ipnet` | 2.12.3 |
@@ -257,6 +258,7 @@ none), `SECRET_KEY` (32 random bytes, base64; required unless `SECRETS_DIR` is s
 `INITIAL_ADMIN_PASSWORD` (optional), `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NAME`,
 `OIDC_SIGNUP` (`invited` default: only an invitation creates an account through the provider; `open`: an unknown
 identity gets a new account at its first sign-in, username suggested from `preferred_username` or `email`), `FX_PROVIDER` (`ecb` default, `none`), `MAP_PICTURE`, `MAP_DIR`, `MAP_SOURCE`, `STATIONS_FILE` (section 10),
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`, `TELEGRAM_BOT_TOKEN` (section 4, "Mail, Telegram and Discord"),
 `SOURCE_URL` (section 8, "Source code"), `LOG_LEVEL`, `LOG_FORMAT`,
 `STATIC_DIR`. The compose file adds `GEFUEL_VERSION`, `GEFUEL_IMAGE`, `DB_PASSWORD`, `GEFUEL_BIND`, `GEFUEL_PORT`,
 `GEFUEL_SUBNET`, `GEFUEL_INTERNAL_SUBNET`, `POSTGRES_PATH`, `MAP_PATH`, `BACKUP_PATH`, `BACKUP_HOUR`, `BACKUP_KEEP_DAILY` and `BACKUP_KEEP_MONTHLY` (in
@@ -350,9 +352,11 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `plan_snoozes` (since 0.12.0) | PK (`plan_id`, `user_id`), `until` | "Remind me later", per person |
 | `vehicle_notifications` (since 0.12.0), `vehicle_reminders` (view) | PK (`vehicle_id`, `user_id`), `enabled`; the view adds the default | A row only where someone chose; else the owner gets the reminders and nobody else |
 | `reminders_sent` (since 0.12.0) | unique (`user_id`, `plan_id`, `subject`, `due_date`, `due_km`), nulls not distinct; `stage` (1 early, 2 due, 3 overdue), `sent_at` | One row per occurrence with the highest stage told: each stage once, never back |
-| `inbox_entries` (since 0.12.0), `inbox_readable` (view) | `id`, `user_id` FK cascade, `kind`, `vehicle_id` FK set null, `plan_id`, `cost_id` FK cascade, `subject`, `due_date`, `due_km`, `stage`, `actor_id`, `role`, `vehicle_name` (only `access_removed`), `device_name` (only `channel_stopped`, 0.13.0), `version`, `created_at`, `updated_at`, `read_at`, `resolved_at` | IDs, not texts. The view leaves out what its person may not read now; list and count both use it |
+| `inbox_entries` (since 0.12.0), `inbox_readable` (view) | `id`, `user_id` FK cascade, `kind`, `vehicle_id` FK set null, `plan_id`, `cost_id` FK cascade, `subject`, `due_date`, `due_km`, `stage`, `actor_id`, `role`, `vehicle_name` (only `access_removed`), `device_name` (only `channel_stopped`, 0.13.0), `channel` (which one was added or has ended, 0.14.0; null: push messages), `version`, `created_at`, `updated_at`, `read_at`, `resolved_at` | IDs, not texts. The view leaves out what its person may not read now; list and count both use it |
 | `push_devices` (since 0.13.0) | `id`, `user_id` FK cascade, `session_id` FK cascade, `endpoint_hash` (SHA-256, unique), `sealed`, `user_agent`, `language`, `last_sent_at`, `attempts`, `refusals`, `next_attempt_at`, `paused_at` | A browser with push messages. `sealed`: address and keys, encrypted with `SECRET_KEY`, bound to the person and the address |
 | `push_outbox` (since 0.13.0) | PK (`device_id`, `entry_id`), both FK cascade; `created_at` | What a device has not been told yet; no texts |
+| `notify_channels` (since 0.14.0) | `id`, `user_id` FK cascade, `kind` (`mail`, `telegram`, `discord`), unique (`user_id`, `kind`); `sealed`, `sealed_name`, `language`, `confirmed_at`, `code_hash`, `code_expires_at`, `code_attempts`, and `last_sent_at`, `attempts`, `refusals`, `next_attempt_at`, `paused_at` as for devices | Reminders by mail, Telegram, Discord. `sealed`: address, chat ID or webhook, encrypted with `SECRET_KEY`, bound to the person and the kind; `sealed_name`: what its owner knows it by, likewise. Either confirmed or waiting for a code (`CHECK`) |
+| `channel_outbox` (since 0.14.0) | PK (`channel_id`, `entry_id`), both FK cascade; `created_at` | As `push_outbox` |
 | `imports` (since 0.9.0) | `id` (UUIDv7 from the client, `CHECK`), `user_id` FK users (set null), `file_kind` (`csv`, `xlsx`, `ods`), `created_at` | One import. No file name and no text of the file |
 | `import_vehicles` (since 0.9.0) | `import_id` FK cascade, `vehicle_id` FK cascade, `position`, `fuel_stops` (how many were stored), `undone_at`; PK (`import_id`, `vehicle_id`) | Its part on each vehicle: undone one by one, because the owner of a vehicle may undo that part alone |
 | `exchange_rates` (since 0.4.0) | `rate_date` (from 1999-01-04), `currency` (never EUR), `eur_rate` NUMERIC(18,8) (> 0), `fetched_at`; PK (`rate_date`, `currency`) | Units of the currency per 1 EUR, as published. Public data, no reference to or from other tables |
@@ -519,7 +523,7 @@ is fetched later can change a saved stop.*
 **The inbox** holds what the app said to a person. Nothing is ticked off there.
 
 - `plan_due` (one entry per plan and occurrence: a later stage changes it and makes it unread again), `cost_logged`, and about sharing `access_granted`, `access_changed`,
-  `access_removed`, `ownership_received` (to the person it happened to), `member_joined` (by link), `member_left` (to the owner). One's own actions are not told. A second entry of the same kind about the same
+  `access_removed`, `ownership_received` (to the person it happened to), `member_joined` (by link), `member_left` (to the owner); `channel_stopped` and `channel_added` about the ways of reminders (below). One's own actions are not told. A second entry of the same kind about the same
   vehicle and person replaces the first, so nobody can push everything else out of someone's inbox.
 - Rights are checked when it is read. Losing access deletes the person's entries of the vehicle and leaves `access_removed` with its name; so does deleting the vehicle for its members. A plan made `owner_only`, and a transfer, delete the entries of those who may not know of it any more.
 - Completing a plan resolves and reads its entries for everyone; undone they are open again, not unread.
@@ -552,6 +556,41 @@ is fetched later can change a saved stop.*
   over the session delete it, by the foreign key: also if the previous release runs again. A session that runs out does not (`db/sessions.rs` takes the device off it before): the reminder is then needed most. The app links the device again after the next sign-in. A browser that another account
   switches on changes hands.
 - Audit entries: `push_device_added`, `push_device_removed`. The log gets counts, and for a refusal the name of the service and the status.
+
+**Mail, Telegram and Discord** (0.14.0, `src/channels/`) are further copies of the same reminders, one channel of each kind per person. Queue, hours, waits, pause and the
+message made at sending time are those of push messages; the constants are shared, the tables are not. *Why tables of their own: a device belongs to a session and there are many, a channel belongs to the person; and push stays as released.*
+
+| Route | Does |
+|---|---|
+| `GET /me/channels` | One entry per kind: `offered`, `state` (`none`, `pending`, `confirmed`), `target` (what its owner knows it by: `a…@example.org`, the first name in the chat, the name of the webhook), `paused` |
+| `POST /me/channels/{kind}` | Sets it up. `mail`: sends a code. `telegram`: answers a link to the bot. `discord`: sends a first message to the webhook; when it arrives the channel counts. A confirmed one must be removed first (`409 channel_exists`), one that waits is replaced |
+| `POST /me/channels/mail/confirm` | The code from the mail. `code`: `wrong`; after five `409 code_expired` |
+| `DELETE /me/channels/{kind}` | Ends it, also while the kind is switched off |
+| `POST /me/channels/{kind}/test` | A test message at once: `sent`, `gone`, `refused`, `unreachable`; 5 an hour for each kind. One that arrives ends a pause |
+| `POST /channels/unsubscribe/{token}` | Ends the mails without signing in (below) |
+
+- **Offered** is a kind when its switch is on (`mail_reminders`, `telegram_reminders`, `discord_reminders`, all off at first) and its settings are there. Otherwise nothing is
+  sent and nothing can be added; channels stay.
+- **Text**: that of push messages, with a line per plan when the person wants details, and a link to the inbox. Mails are plain text. Foreign text cannot format, mention or link in Discord
+  (every sign escaped, `allowed_mentions` empty), nor become a header of a mail (encoded words).
+- **Mail** goes out by SMTP (`lettre`, rustls; without its `builder`, whose dependency has a licence that `deny.toml` does not list, so `channels/mail.rs` writes the few headers). STARTTLS is required, never tried. An address
+  is confirmed by a six-digit code that is typed into the settings. *Why not a link: on an iPhone it would open Safari and not the installed app.* The code counts 30 minutes and five attempts, counted before
+  they are compared; stored is a keyed hash. 10 wrong codes a day end it for a person, over all their codes. 3 codes an hour per person, and 3 a day to one mailbox whoever asks (`mail_code_limits`, under a keyed hash; without what stands after a plus sign). *Why: nobody
+  fills a stranger's mailbox with several accounts.* At most 10 mails in any minute for the instance, of which reminders leave 2 to people who wait for a code. The mail with the code holds nothing that anybody typed. The row is stored before the mail goes out and removed when it did not.
+- **Unsubscribing** (RFC 8058): the token is the channel's ID and an HMAC of it with a key derived from `SECRET_KEY` (HKDF, `gefuel-unsubscribe-v1`); nothing is stored. Another address is another channel, so
+  an old mail cannot end the new one. Mail providers call the route without cookie, `Origin` or JSON, so it is public and the one exception to the cross-site check (`csrf.rs`). It answers `204` for every token, 30 a minute per network, and only `POST` counts: programs that open the links of a mail
+  end nothing. The person's inbox says so. The text of the mail links to the app's page `/unsubscribe#<token>`.
+- **Telegram**: the link `https://t.me/<bot>?start=<code>` holds a one-time code (128 bits, 10 minutes, stored as a hash). While one is open, one instance asks the bot for messages, else nobody does. It holds a lease of 90 seconds that it renews (`job_leases`). *Why no job lock: it would keep a transaction open for minutes.* 5 links an hour per person. Only a private chat is linked; kept are its ID and the first name, to show it. The first message names the Gefuel account. *Why: a stranger who was sent the link learns what it is and can block the bot.*
+  *Why no webhook of our own: the instance need not be reachable from the internet.*
+- **Discord**: only `https://discord.com/api/webhooks/<digits>/<secret>`, taken apart and written anew, checked again before each message; no redirect is followed. The address is never shown again; the name of the webhook is asked for once and shown.
+- **Failures.** Gone, so removed: Telegram 403 (blocked), Discord 401 and 404. A refusal counts against the channel only when its owner can help it. For a mail that is a refusal of the recipient (at `RCPT TO`), or an answer to the whole mail with 5.1.x or 5.2.x; never one at the sign-in, of the sender (5.1.7, 5.1.8) or by policy (5.7.x). *Why: otherwise one wrong password would pause everybody.* The app goes through SMTP step by step, because the errors of `lettre`'s transport do not tell the step. A wrong bot token is
+  "no connection", too. `channel_stopped` in the inbox names the channel.
+- **Secrets in addresses.** Telegram has the bot's token in the address of a request, Discord the webhook's secret. Errors are logged without the address, answers of a server never; a test reads everything the libraries say at the level `trace`.
+- **Another `SECRET_KEY`.** A target that cannot be read is neither removed nor counted as failed: it is looked at again every two hours, with one warning in the log per run. With the old key it works again.
+- **A new channel is told**: `channel_added` in the inbox, and a short message to the person's channels that were there before and to their devices with push messages. *Why: whoever gets into an account could otherwise read along unseen. Why not the password again: the notice reaches the person also when the password is known.* Sent once, beside the answer; a mail only within the 10 a minute.
+- **Who loses channels.** A password reset by an admin or `gefuel admin reset-password` removes all of the person's channels and open codes, with `channel_stopped` in the inbox. One's own new password and signing out keep them: a channel belongs to the person, not to a device.
+  Disabling an account drops what waits and open codes; the channels stay for when it is enabled again.
+- Audit entries: `channel_added`, `channel_confirmed`, `channel_removed` (without an actor: by the link in a mail, on the server, or because it is gone), with the channel's ID only.
 
 **Imports** (`/imports`, 0.9.0): many stops at once from a spreadsheet, which the browser reads. The server never gets the file.
 
@@ -1161,6 +1200,7 @@ edge cases; `testdata/calc/*.json` is the full list.
   or, if that header is missing, an `Origin` equal to `PUBLIC_URL`. Otherwise 403.
 - Bodies must be `application/json`; no CORS headers are ever sent; `GET` never changes anything.
 - Requests with a bearer token and no cookie are exempt. *Why: no browser adds a bearer token by itself.*
+- `POST /channels/unsubscribe/{token}` is exempt (0.14.0): a mail provider sends a form there, without a cookie. The route does not look at who is signed in.
 - No CSRF tokens. *Why: the checks above cover it without state in the page.*
 
 ### TOTP
@@ -1331,6 +1371,13 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Wrong TOTP codes per account since the last accepted one | 100, then only recovery codes (or a reset) | Database |
 | Every API request, before the session is looked up | 600 per minute per client network | Memory |
 | Tiles of the map (0.8.0), instead of the line above and the one below | 2400 per minute per client network, 1200 per session | Memory |
+| Codes for a mail address (0.14.0) | 3 per hour per user | Memory |
+| Mails (0.14.0) | 10 in any minute for the instance | Memory |
+| Codes to one address (0.14.0) | 3 per day, whoever asks | Database |
+| Wrong codes for a mail address (0.14.0) | 5 per code, 10 per day per user | Database |
+| Links to the Telegram bot (0.14.0) | 5 per hour per user | Memory |
+| Test messages (0.13.0, 0.14.0) | 5 per hour per user, for push and for each other channel | Memory |
+| Ending mails by the link in them (0.14.0) | 30 per minute per client network | Memory |
 | Everything else | 300 requests per minute per session or client network | Memory |
 
 - Pauses, never permanent locks (the one exception: TOTP codes after 100 wrong ones, with recovery codes and

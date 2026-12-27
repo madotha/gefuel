@@ -3,6 +3,7 @@ import { localDate } from '#lib/dashboard/view.ts';
 import { categoryIcon } from '#lib/costs/categories.ts';
 import { formatExact } from '#lib/history/stops.ts';
 import { formatNumber } from '#lib/number.ts';
+import { channelName } from '#lib/channels/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { daysUntil } from '#lib/plans/dates.ts';
 import { planTitle } from '#lib/plans/plans.ts';
@@ -97,7 +98,17 @@ export function entryText(entry: InboxEntry, today: string): EntryText {
 			);
 		case 'member_left':
 			return text('users', m.inbox_left({ name: person }), [vehicle], page);
+		case 'channel_added':
+			return text(
+				'bell',
+				m.inbox_channel_added({ channel: entry.channel ? channelName(entry.channel) : '' }),
+				[m.inbox_channel_added_text()]
+			);
 		case 'channel_stopped':
+			if (entry.channel)
+				return text('bell', m.inbox_channel_stopped({ channel: channelName(entry.channel) }), [
+					m.inbox_channel_stopped_text()
+				]);
 			return text(
 				'bell',
 				m.inbox_push_stopped({ device: deviceName(entry.device) ?? m.push_device_unknown() }),

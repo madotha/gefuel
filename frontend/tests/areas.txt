@@ -11,6 +11,7 @@
 test about          browser-1  -
 test admin          browser-2  -
 test add-stop       browser-2  -
+test channels       browser-1  -
 test costs          browser-1  -
 test dashboard      browser-1  -
 test dates          browser-1  -
@@ -83,6 +84,7 @@ when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/c
 when backend/crates/gefuel/src/api/summary.rs : dashboard stats
 # Push messages: sending has its own API tests.
 when frontend/src/lib/push/* backend/crates/gefuel/src/push/* backend/crates/gefuel/src/api/push.rs backend/crates/gefuel/src/db/push.rs : push
+when frontend/src/lib/channels/* frontend/src/routes/unsubscribe/* backend/crates/gefuel/src/channels/* backend/crates/gefuel/src/api/channels.rs backend/crates/gefuel/src/db/channels.rs : channels push
 when frontend/src/service-worker.ts : pwa push offline
 # Exchange rates and the background jobs: files and rules have their own API tests.
 when backend/crates/gefuel/src/api/exchange_rates.rs backend/crates/gefuel/src/db/exchange_rates.rs backend/crates/gefuel/src/rates.rs backend/crates/gefuel/src/ecb.rs : add-stop history

@@ -135,6 +135,15 @@ services:
       MAP_PICTURE: ${MAP_PICTURE:-}
       MAP_SOURCE: ${MAP_SOURCE:-}
       MAP_DIR: /maps
+      # Reminders by mail (off unless SMTP_HOST and MAIL_FROM are set) and by Telegram; an admin
+      # also switches them on in the app. See .env.example.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       # Only for a modified version: the address of its source code; see .env.example.
       SOURCE_URL: ${SOURCE_URL:-}
     volumes:

@@ -14,6 +14,7 @@ use sqlx::{
     PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
+use time::OffsetDateTime;
 
 use crate::{
     auth::{
@@ -22,6 +23,7 @@ use crate::{
         throttle::{totp_hash, user_hash, username_hash},
         username,
     },
+    channels,
     db::{self, audit::Action},
     error::ApiError,
     secret::Secret,
@@ -117,7 +119,7 @@ pub struct Reset {
 }
 
 /// `reset-password`: sets `new` (or a generated password), requires a change
-/// at the next login, ends every session, removes the user's login failures
+/// at the next login, ends every session and every channel for reminders, removes the user's login failures
 /// (pauses) and writes the audit log, all in one transaction.
 pub async fn reset_password(
     pool: &PgPool,
@@ -142,6 +144,7 @@ pub async fn reset_password(
     let mut tx = pool.begin().await?;
     db::users::reset_password(&mut *tx, user.id, &hash).await?;
     let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, user.id).await?;
+    channels::end_all(&mut tx, user.id, None, OffsetDateTime::now_utc()).await?;
     db::login_failures::forget(&mut *tx, &[username_hash(&name), user_hash(user.id)]).await?;
     db::audit::record(
         &mut *tx,

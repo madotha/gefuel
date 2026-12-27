@@ -37,6 +37,7 @@ Under "More", "Administration":
 - switch the page for finding fuel stations on (off at first). People's devices then ask for the location; your server gets it rounded to about 1 km and
   neither logs nor stores it
 - switch push messages off or on (on at first; everybody switches them on for their own devices). The server sends them encrypted through the services of Apple, Google, Mozilla and Microsoft
+- allow reminders by mail, Telegram and Discord, each with a switch of its own (all off at first). Mail and Telegram also need [settings on the server](Settings.md); a password reset ends these channels of that person
 - switch the page with links to fuel prices on or off
 - choose the [picture of the map](Map.md) of fuel stations and download maps of countries
 - with single sign-on: limit the [password form](Single-Sign-On.md#password-form-for-admins-only) to admins

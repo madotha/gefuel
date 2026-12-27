@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE instance_settings SET password_login = $1\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list,\n                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,\n                  setup_completed_at",
+  "query": "UPDATE instance_settings SET password_login = $1\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list,\n                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,\n                  telegram_reminders, discord_reminders, map_picture,\n                  setup_completed_at",
   "describe": {
     "columns": [
       {
@@ -126,6 +126,39 @@
       },
       {
         "ordinal": 11,
+        "name": "mail_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "mail_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "telegram_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "telegram_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "discord_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "discord_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
         "name": "map_picture",
         "type_info": "Text",
         "origin": {
@@ -136,7 +169,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 15,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -165,8 +198,11 @@
       false,
       false,
       false,
+      false,
+      false,
+      false,
       true
     ]
   },
-  "hash": "6098de5a21ef20f048994de23fc8d60d5d1394ef702ac7eba9ddf239ac54f653"
+  "hash": "caafdffb416d833b1d71881dc4600298cc2dd356c4a2a27c1ecc0bb606dec83d"
 }

@@ -19,6 +19,7 @@ use tracing::level_filters::LevelFilter;
 
 use crate::{
     auth::password::{self, Rejected},
+    channels::{mail::MailSettings, service::is_bot_token},
     first_run,
     maps::MapPicture,
     secret::Secret,
@@ -86,6 +87,10 @@ pub struct Config {
     pub map_dir: Option<PathBuf>,
     /// Where they are cut out from (`MAP_SOURCE`), with `{date}` for the day of a build.
     pub map_source: String,
+    /// The mail server for reminders (`SMTP_HOST` and more); `None`: no mail.
+    pub mail: Option<MailSettings>,
+    /// The bot for reminders by Telegram (`TELEGRAM_BOT_TOKEN`); `None`: no Telegram.
+    pub telegram_bot_token: Option<Secret<String>>,
     /// Where the source code of a modified version is (`SOURCE_URL`); `None`: this
     /// is Gefuel as published, at [`DEFAULT_SOURCE_URL`].
     pub source_url: Option<String>,
@@ -396,6 +401,21 @@ impl Config {
         };
 
         let oidc = read_oidc(&get, public_url.as_deref(), &mut fail).ok();
+        let mail = MailSettings::read(&get, &mut fail).ok();
+        // Never echoed.
+        let telegram_bot_token = match get("TELEGRAM_BOT_TOKEN") {
+            None => Some(None),
+            Some(value) if is_bot_token(value.trim()) => {
+                Some(Some(Secret::new(value.trim().to_owned())))
+            }
+            Some(_) => {
+                fail(
+                    "TELEGRAM_BOT_TOKEN",
+                    "must be the token BotFather gave: digits, a colon, letters and digits",
+                );
+                None
+            }
+        };
         // Without HTTPS browsers talk to the app directly. Docker can show them all with its own address, which `TRUSTED_PROXIES`
         // covers by default: then anybody could name any address in `X-Forwarded-For` and get around the limits on signing in.
         let trusted_proxies = trusted_proxies.map(|nets| {
@@ -421,6 +441,8 @@ impl Config {
             map_picture,
             map_source,
             source_url,
+            mail,
+            telegram_bot_token,
         ) {
             (
                 Some(public_url),
@@ -437,6 +459,8 @@ impl Config {
                 Some(map_picture),
                 Some(map_source),
                 Some(source_url),
+                Some(mail),
+                Some(telegram_bot_token),
             ) => Ok(Self {
                 public_url,
                 database_url,
@@ -453,6 +477,8 @@ impl Config {
                 map_picture,
                 map_dir,
                 map_source,
+                mail,
+                telegram_bot_token,
                 source_url,
                 sources: Sources {
                     secret_key: secret_key_source,
@@ -488,6 +514,16 @@ impl Config {
                 "PUBLIC_URL is http:// at a private address: passwords and everything else cross the network \
                  unencrypted, and browsers allow no offline use, no location and no push messages. For \
                  everyday use put a reverse proxy with HTTPS in front"
+            );
+        }
+        if self
+            .mail
+            .as_ref()
+            .is_some_and(MailSettings::sends_password_open)
+        {
+            tracing::warn!(
+                "SMTP_SECURITY is none and SMTP_PASSWORD is set: the password and all mails cross the network \
+                 to SMTP_HOST unencrypted"
             );
         }
         match &sources.secret_key {
@@ -901,6 +937,34 @@ mod tests {
         assert_eq!(provider(""), Ok(FxProvider::Ecb));
         let error = provider("https://example.org").unwrap_err();
         assert_eq!(error.0[0].variable, "FX_PROVIDER");
+    }
+
+    #[test]
+    fn mail_and_telegram_are_off_until_they_are_set() {
+        let config = Config::from_lookup(lookup(&VALID)).unwrap();
+        assert!(config.mail.is_none() && config.telegram_bot_token.is_none());
+        let mut pairs = VALID.to_vec();
+        pairs.extend([
+            ("SMTP_HOST", "mail.example.org"),
+            ("SMTP_PASSWORD", "hush hush"),
+            ("TELEGRAM_BOT_TOKEN", "hush/hush"),
+        ]);
+        let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+        let variables: Vec<_> = error.0.iter().map(|p| p.variable).collect();
+        assert_eq!(
+            variables,
+            ["SMTP_USERNAME", "MAIL_FROM", "TELEGRAM_BOT_TOKEN"]
+        );
+        assert!(!error.to_string().contains("hush"));
+        let mut pairs = VALID.to_vec();
+        pairs.push((
+            "TELEGRAM_BOT_TOKEN",
+            " 123456:TEST-not-a-real-token-at-all\n",
+        )); // repo-check: allow (test value)
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert!(!format!("{config:?}").contains("not-a-real"));
+        let token = config.telegram_bot_token.unwrap();
+        assert_eq!(token.expose(), "123456:TEST-not-a-real-token-at-all"); // repo-check: allow (test value)
     }
 
     #[test]

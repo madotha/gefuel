@@ -34,6 +34,9 @@ const PUBLIC: &[(&str, &str)] = &[
     ("POST", "/api/v1/invitations/check"),
     ("POST", "/api/v1/invitations/accept"),
     ("POST", "/api/v1/invitations/accept/oidc"),
+    // One click in a mail program: the token in the path is the credential (rate
+    // limited, one answer for every token).
+    ("POST", "/api/v1/channels/unsubscribe/{token}"),
 ];
 
 /// What a session waiting for its TOTP code may call besides the public list.

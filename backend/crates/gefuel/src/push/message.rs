@@ -31,7 +31,7 @@ impl Language {
         }
     }
 
-    fn pick(self, german: &'static str, english: &'static str) -> &'static str {
+    pub(crate) fn pick(self, german: &'static str, english: &'static str) -> &'static str {
         match self {
             Self::German => german,
             Self::English => english,
@@ -39,7 +39,7 @@ impl Language {
     }
 }
 
-fn shortened(text: &str) -> String {
+pub(crate) fn shortened(text: &str) -> String {
     if text.chars().count() <= NAME_MAX {
         return text.to_owned();
     }
@@ -98,7 +98,7 @@ fn kilometres(km: Decimal) -> String {
 }
 
 /// "Reifen: fällig am 31.3.2028". Days, not "tomorrow": a message can lie there for a while.
-fn line(language: Language, due: &Due) -> String {
+pub(crate) fn line(language: Language, due: &Due) -> String {
     let what = name(language, due);
     if due.subject == "notice"
         && let Some(day) = due.due_date
@@ -125,7 +125,7 @@ fn line(language: Language, due: &Due) -> String {
 }
 
 /// Title and text.
-fn texts(language: Language, detail: bool, dues: &[Due]) -> (String, String) {
+pub(crate) fn texts(language: Language, detail: bool, dues: &[Due]) -> (String, String) {
     let count = dues.len();
     let hint = if count == 1 {
         language
@@ -197,6 +197,13 @@ pub fn reminder(language: Language, detail: bool, dues: &[Due], public_url: &str
     // Always the inbox: from there a tap opens the plan, and it is read by being seen.
     let navigate = format!("{public_url}/inbox");
     declarative(language, texts(language, detail, dues), &navigate, &tag)
+}
+
+/// Something about the account; a tap opens the settings.
+#[must_use]
+pub fn notice(language: Language, text: String, public_url: &str) -> Vec<u8> {
+    let navigate = format!("{public_url}/settings");
+    declarative(language, ("Gefuel".to_owned(), text), &navigate, "account")
 }
 
 /// The message of the button "Test".

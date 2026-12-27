@@ -24,6 +24,7 @@ use crate::{
 
 mod admin;
 mod auth_routes;
+mod channels;
 mod costs;
 mod exchange_rates;
 mod export;
@@ -98,6 +99,9 @@ fn public() -> OpenApiRouter<AppState> {
         .routes(routes!(invitations::check))
         .routes(routes!(invitations::accept))
         .routes(routes!(invitations::accept_with_provider))
+        // One click in a mail program: the token in the path is the credential. The
+        // same answer for every token.
+        .routes(routes!(channels::unsubscribe))
 }
 
 /// Routes for any signed-in user.
@@ -113,6 +117,10 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(push::add))
         .routes(routes!(push::remove))
         .routes(routes!(push::test))
+        .routes(routes!(channels::list))
+        .routes(routes!(channels::add, channels::remove))
+        .routes(routes!(channels::confirm))
+        .routes(routes!(channels::test))
         .routes(routes!(totp::status))
         .routes(routes!(totp::setup))
         .routes(routes!(totp::confirm))

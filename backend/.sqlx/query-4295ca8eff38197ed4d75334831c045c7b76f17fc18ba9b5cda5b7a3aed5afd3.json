@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notify_channels WHERE user_id = $1 AND kind = $2 AND confirmed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4295ca8eff38197ed4d75334831c045c7b76f17fc18ba9b5cda5b7a3aed5afd3"
+}

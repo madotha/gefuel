@@ -19,6 +19,7 @@ use crate::{
         instance::LANGUAGES,
     },
     auth::{PasswordLogin, throttle::totp_hash},
+    channels::ChannelKind,
     currency,
     db::{
         self,
@@ -134,6 +135,16 @@ pub struct InstanceSettings {
     pub station_finder: bool,
     /// Everyone can switch on push messages for their devices. Off: none are sent.
     pub push_enabled: bool,
+    /// People can get their reminders by mail, too. It works once `mail_configured` is true.
+    pub mail_reminders: bool,
+    /// The settings of the mail server are there (`SMTP_HOST` and more).
+    pub mail_configured: bool,
+    pub telegram_reminders: bool,
+    /// The bot is there (`TELEGRAM_BOT_TOKEN`).
+    pub telegram_configured: bool,
+    pub discord_reminders: bool,
+    /// Always true: Discord needs no settings.
+    pub discord_configured: bool,
     /// The picture behind the stations on the map, as it counts now.
     pub map_picture: MapPicture,
     /// It comes from the environment (`MAP_PICTURE`) and cannot be changed here.
@@ -158,6 +169,12 @@ impl InstanceSettings {
             costs_enabled: settings.costs_enabled,
             station_finder: settings.station_finder,
             push_enabled: settings.push_enabled,
+            mail_reminders: settings.mail_reminders,
+            mail_configured: state.channels.is_configured(ChannelKind::Mail),
+            telegram_reminders: settings.telegram_reminders,
+            telegram_configured: state.channels.is_configured(ChannelKind::Telegram),
+            discord_reminders: settings.discord_reminders,
+            discord_configured: state.channels.is_configured(ChannelKind::Discord),
             map_picture: state.map_picture.set(&settings.map_picture),
             map_picture_fixed: state.map_picture.fixed().is_some(),
             setup_completed_at: settings.setup_completed_at,
@@ -219,6 +236,14 @@ pub struct UpdateInstanceSettings {
     /// stored. Left out: stays. No step-up.
     #[serde(default)]
     pub push_enabled: Option<bool>,
+    /// People can get their reminders by mail, Telegram or Discord. Off: none are sent and none can
+    /// be added; the channels stay stored. Left out: stays. No step-up.
+    #[serde(default)]
+    pub mail_reminders: Option<bool>,
+    #[serde(default)]
+    pub telegram_reminders: Option<bool>,
+    #[serde(default)]
+    pub discord_reminders: Option<bool>,
     /// The picture behind the stations on the map. Left out: stays. With `osm` every user's
     /// browser asks `OpenStreetMap`'s server for the picture: say so before.
     #[serde(default)]
@@ -254,6 +279,19 @@ impl UpdateInstanceSettings {
             ))
         } else {
             Err(ApiError::Validation(errors))
+        }
+    }
+
+    /// The switches as they shall be: what is left out stays.
+    fn switches(&self, before: Switches) -> Switches {
+        Switches {
+            fuel_price_links: self.fuel_price_links.unwrap_or(before.fuel_price_links),
+            costs_enabled: self.costs_enabled.unwrap_or(before.costs_enabled),
+            station_finder: self.station_finder.unwrap_or(before.station_finder),
+            push_enabled: self.push_enabled.unwrap_or(before.push_enabled),
+            mail_reminders: self.mail_reminders.unwrap_or(before.mail_reminders),
+            telegram_reminders: self.telegram_reminders.unwrap_or(before.telegram_reminders),
+            discord_reminders: self.discord_reminders.unwrap_or(before.discord_reminders),
         }
     }
 }
@@ -296,16 +334,7 @@ pub async fn update_instance_settings(
     if sharing != before && !admin.0.0.recently_authenticated() {
         return Err(ApiError::ReauthenticationRequired);
     }
-    let switches = Switches {
-        fuel_price_links: body
-            .fuel_price_links
-            .unwrap_or(before_switches.fuel_price_links),
-        costs_enabled: body.costs_enabled.unwrap_or(before_switches.costs_enabled),
-        station_finder: body
-            .station_finder
-            .unwrap_or(before_switches.station_finder),
-        push_enabled: body.push_enabled.unwrap_or(before_switches.push_enabled),
-    };
+    let switches = body.switches(before_switches);
     let settings = db::instance::update_basics(
         &mut *tx,
         &name,
@@ -336,6 +365,27 @@ pub async fn update_instance_settings(
     }
     if switches.push_enabled != before_switches.push_enabled {
         detail["push_enabled"] = json!(switches.push_enabled);
+    }
+    for (name, before, now) in [
+        (
+            "mail_reminders",
+            before_switches.mail_reminders,
+            switches.mail_reminders,
+        ),
+        (
+            "telegram_reminders",
+            before_switches.telegram_reminders,
+            switches.telegram_reminders,
+        ),
+        (
+            "discord_reminders",
+            before_switches.discord_reminders,
+            switches.discord_reminders,
+        ),
+    ] {
+        if now != before {
+            detail[name] = json!(now);
+        }
     }
     if let Some(picture) = picture {
         detail["map_picture"] = json!(picture);

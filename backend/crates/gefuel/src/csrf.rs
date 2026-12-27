@@ -11,17 +11,28 @@
 //!   cross-site `fetch` with it needs a CORS preflight, which never succeeds:
 //!   no CORS headers are ever sent.
 //! - No CSRF tokens: the checks above need no state in the page.
+//! - One route is exempt, [`UNSUBSCRIBE_ROUTE`]: a mail provider calls it for a person (RFC 8058), without a
+//!   cookie and with a form as body. It never looks at who is signed in; the token in its path is all that
+//!   counts.
 //! - Requests with a bearer token and no cookie will be exempt (API tokens, M3):
 //!   no browser adds a bearer token by itself.
 
 use axum::{
-    extract::{Request, State},
+    extract::{MatchedPath, Request, State},
     http::{HeaderMap, HeaderValue, Method, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 
 use crate::{error::ApiError, web::AppState};
+
+/// Ends the mails of one channel with one click in a mail program.
+pub const UNSUBSCRIBE_ROUTE: &str = "/api/v1/channels/unsubscribe/{token}";
+
+/// Whether these checks do not apply to the route.
+fn is_exempt(method: &Method, route: Option<&str>) -> bool {
+    *method == Method::POST && route == Some(UNSUBSCRIBE_ROUTE)
+}
 
 /// Why a request was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +87,10 @@ fn check_body_type(headers: &HeaderMap) -> Result<(), Refusal> {
 
 /// Middleware on the whole API.
 pub async fn middleware(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let route = request.extensions().get::<MatchedPath>();
+    if is_exempt(request.method(), route.map(MatchedPath::as_str)) {
+        return next.run(request).await;
+    }
     let has_cookie = state.auth.cookie.present(request.headers());
     match check(
         request.method(),
@@ -117,6 +132,21 @@ mod tests {
         ]);
         assert_eq!(check(&Method::GET, &cross, URL, true), Ok(()));
         assert_eq!(check(&Method::HEAD, &cross, URL, true), Ok(()));
+    }
+
+    #[test]
+    fn one_route_is_exempt_and_only_its_post() {
+        assert!(is_exempt(&Method::POST, Some(UNSUBSCRIBE_ROUTE)));
+        for (method, route) in [
+            (Method::GET, Some(UNSUBSCRIBE_ROUTE)),
+            (Method::DELETE, Some(UNSUBSCRIBE_ROUTE)),
+            (Method::POST, Some("/api/v1/channels/unsubscribe")),
+            (Method::POST, Some("/api/v1/me/channels/{kind}")),
+            (Method::POST, Some("/api/v1/auth/login")),
+            (Method::POST, None),
+        ] {
+            assert!(!is_exempt(&method, route), "{method} {route:?}");
+        }
     }
 
     #[test]

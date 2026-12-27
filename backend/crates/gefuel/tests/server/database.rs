@@ -18,6 +18,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
         [
             "audit_log",
             "auth_identities",
+            "channel_outbox",
             "costs",
             "exchange_rates",
             "fuel_stops",
@@ -26,9 +27,12 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "inbox_entries",
             "instance_settings",
             "invitations",
+            "job_leases",
             "login_failures",
             "login_flows",
             "login_known_networks",
+            "mail_code_limits",
+            "notify_channels",
             "places",
             "plan_completions",
             "plan_snoozes",
@@ -810,7 +814,9 @@ async fn release_0_9_0_works_with_costs(pool: PgPool) {
             "SELECT to_jsonb(v)::text FROM vehicles v
              UNION ALL SELECT (to_jsonb(u) - 'costs_hidden' - 'time_zone' - 'lead_days' - 'lead_km'
                                 - 'notify_detail')::text FROM users u
-             UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder' - 'push_enabled')::text FROM instance_settings i",
+             UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder' - 'push_enabled'
+                                - 'mail_reminders' - 'telegram_reminders' - 'discord_reminders')::text
+                       FROM instance_settings i",
         )
         .fetch_all(&pool)
     };
@@ -964,6 +970,194 @@ async fn release_0_12_0_works_with_push_messages(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(left, 0);
+}
+
+/// Release 0.13.2 started again on the schema of 0.14.0, with a channel, a waiting message and entries it does
+/// not know. The statements are those of the tag `v0.13.2`, word for word (without the names sqlx takes from
+/// `AS "count!"`).
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+#[allow(clippy::too_many_lines)] // one statement after the other
+async fn release_0_13_2_works_with_channels(pool: PgPool) {
+    // `db::inbox::tell`
+    const TELL: &str = "WITH marked AS (
+             INSERT INTO reminders_sent AS r (user_id, plan_id, subject, due_date, due_km, stage, sent_at)
+             SELECT f.user_id, f.plan_id, f.subject, f.due_date, f.due_km, f.stage, $8
+             FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::date[], $5::numeric[], $6::smallint[])
+                  AS f(user_id, plan_id, subject, due_date, due_km, stage)
+             ON CONFLICT ON CONSTRAINT reminders_sent_key DO UPDATE
+                 SET stage = EXCLUDED.stage, sent_at = EXCLUDED.sent_at
+                 WHERE r.stage < EXCLUDED.stage
+             RETURNING r.user_id, r.plan_id, r.subject, r.due_date, r.due_km, r.stage),
+         told AS (INSERT INTO inbox_entries AS e (user_id, kind, vehicle_id, plan_id, subject, due_date, due_km,
+                                         stage, created_at, updated_at)
+         SELECT m.user_id, 'plan_due', $7, m.plan_id, m.subject, m.due_date, m.due_km, m.stage, $8, $8
+         FROM marked m
+         ON CONFLICT (user_id, plan_id, subject, due_date, due_km) WHERE plan_id IS NOT NULL DO UPDATE
+             SET stage = EXCLUDED.stage, updated_at = EXCLUDED.updated_at, read_at = NULL,
+                 resolved_at = NULL, version = e.version + 1
+         RETURNING e.id, e.user_id),
+         queued AS (
+             INSERT INTO push_outbox (device_id, entry_id, created_at)
+             SELECT d.id, t.id, $8 FROM told t JOIN push_devices d ON d.user_id = t.user_id
+             WHERE d.paused_at IS NULL AND (SELECT push_enabled FROM instance_settings)
+             -- One that is just being removed is left out, instead of failing the whole run.
+             FOR KEY SHARE OF d
+             ON CONFLICT (device_id, entry_id) DO UPDATE SET created_at = EXCLUDED.created_at)
+         SELECT count(*) FROM told";
+    // `db::inbox::tell_stopped`
+    const TELL_STOPPED: &str =
+        "INSERT INTO inbox_entries (user_id, kind, device_name, created_at, updated_at)
+         VALUES ($1, 'channel_stopped', $2, $3, $3)";
+    // `db::inbox::unread`
+    const UNREAD: &str =
+        "SELECT count(*) FROM inbox_readable WHERE user_id = $1 AND read_at IS NULL";
+    // `db::inbox::seen`
+    const SEEN: &str = "UPDATE inbox_entries SET read_at = now()
+         WHERE id IN (
+             SELECT e.id FROM inbox_entries e
+             JOIN unnest($2::uuid[], $3::integer[]) AS s(id, version) ON e.id = s.id AND e.version = s.version
+             WHERE e.user_id = $1 AND e.read_at IS NULL
+             FOR UPDATE OF e SKIP LOCKED)";
+    // `db::inbox::clean`
+    const CLEAN: &str = "DELETE FROM inbox_entries WHERE id IN (
+             SELECT id FROM (
+                 SELECT id, updated_at, kind, vehicle_id,
+                        row_number() OVER (PARTITION BY user_id ORDER BY updated_at DESC, id DESC) AS place
+                 FROM inbox_entries) e
+             WHERE e.updated_at < now() - make_interval(hours => 90 * 24) OR e.place > $1
+                OR (e.vehicle_id IS NULL AND e.kind NOT IN ('access_removed', 'channel_stopped')))";
+    // `db::instance::update_basics`
+    const UPDATE_BASICS: &str = "UPDATE instance_settings
+           SET instance_name = $1, default_language = $2, default_currency = $3,
+               share_from_list = $4, share_by_link = $5, fuel_price_links = $6,
+               costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture),
+               push_enabled = $10
+           RETURNING instance_name, default_language, default_currency,
+                     password_login, invite_new_users, share_from_list, share_by_link,
+                     fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,
+                     setup_completed_at";
+    // `db::purge::vehicles`
+    const PURGE_VEHICLES: &str = "DELETE FROM vehicles WHERE id = ANY($1) AND deleted_at < $2";
+    // `db::sessions::delete_all_of_user`
+    const DELETE_SESSIONS: &str = "WITH devices AS (DELETE FROM push_devices WHERE user_id = $1)
+         DELETE FROM sessions WHERE user_id = $1";
+
+    // As 0.14.0 left it.
+    for sql in [
+        "INSERT INTO users (username, display_name) VALUES ('owner', 'owner')",
+        "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+         SELECT id, 'Vehicle', 'petrol', 'CHF' FROM users",
+        "INSERT INTO plans (vehicle_id, kind, category, due_date, due_day, repeat_from)
+         SELECT id, 'task', 'service', '2027-03-08', 8, 'done' FROM vehicles",
+        "INSERT INTO push_devices (user_id, endpoint_hash, sealed, language)
+         SELECT id, sha256('address'), 'sealed', 'de' FROM users",
+        "INSERT INTO notify_channels (user_id, kind, sealed, language, confirmed_at)
+         SELECT id, 'mail', 'sealed', 'de', now() FROM users",
+        "UPDATE instance_settings SET mail_reminders = true",
+        "INSERT INTO inbox_entries (user_id, kind, channel, created_at, updated_at)
+         SELECT id, 'channel_stopped', 'discord', now(), now() FROM users",
+        "INSERT INTO inbox_entries (user_id, kind, channel, created_at, updated_at)
+         SELECT id, 'channel_added', 'mail', now(), now() FROM users",
+    ] {
+        let done = sqlx::query(sql).execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), 1, "{sql}");
+    }
+    let id = async |sql: &'static str| {
+        let found = sqlx::query_scalar::<_, uuid::Uuid>(sql).fetch_one(&pool);
+        found.await.unwrap()
+    };
+    let count = async |sql: &'static str| {
+        let found = sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool);
+        found.await.unwrap()
+    };
+    let user = id("SELECT id FROM users").await;
+    let vehicle = id("SELECT id FROM vehicles").await;
+    let plan = id("SELECT id FROM plans").await;
+    let due = time::macros::date!(2027 - 03 - 08);
+    let now = time::OffsetDateTime::now_utc();
+
+    // An admin saves the settings; the switches it does not know stay.
+    sqlx::query(UPDATE_BASICS)
+        .bind("Other")
+        .bind("de")
+        .bind("CHF")
+        .bind(false)
+        .bind(true)
+        .bind(true)
+        .bind(true)
+        .bind(false)
+        .bind(None::<String>)
+        .bind(true)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let kept =
+        "SELECT count(*) FROM instance_settings WHERE mail_reminders AND instance_name = 'Other'";
+    assert_eq!(count(kept).await, 1);
+
+    // The hourly job tells two stages, for the device alone; an entry that waits for a channel can stay.
+    for stage in [1_i16, 2] {
+        let told: i64 = sqlx::query_scalar(TELL)
+            .bind(vec![user])
+            .bind(vec![plan])
+            .bind(vec!["due".to_owned()])
+            .bind(vec![Some(due)])
+            .bind(vec![None::<rust_decimal::Decimal>])
+            .bind(vec![stage])
+            .bind(vehicle)
+            .bind(now)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(told, 1);
+        let waits = "INSERT INTO channel_outbox (channel_id, entry_id, created_at)
+                     SELECT c.id, e.id, now() FROM notify_channels c, inbox_entries e
+                     WHERE e.kind = 'plan_due' ON CONFLICT DO NOTHING";
+        sqlx::query(waits).execute(&pool).await.unwrap();
+    }
+    assert_eq!(count("SELECT count(*) FROM push_outbox").await, 1);
+    assert_eq!(count("SELECT count(*) FROM channel_outbox").await, 1);
+    sqlx::query(TELL_STOPPED)
+        .bind(user)
+        .bind("Browser")
+        .bind(now)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // It counts the entry it does not know, too, until its clean-up removes it, and only that one.
+    let unread = async || {
+        let found = sqlx::query_scalar::<_, i64>(UNREAD).bind(user);
+        found.fetch_one(&pool).await.unwrap()
+    };
+    assert_eq!(unread().await, 4);
+    let done = sqlx::query(CLEAN).bind(200_i64).execute(&pool).await;
+    assert_eq!(done.unwrap().rows_affected(), 1);
+    assert_eq!(unread().await, 3);
+    let entry = id("SELECT id FROM inbox_entries WHERE kind = 'plan_due'").await;
+    let done = sqlx::query(SEEN)
+        .bind(user)
+        .bind(vec![entry])
+        .bind(vec![2_i32])
+        .execute(&pool)
+        .await;
+    assert_eq!(done.unwrap().rows_affected(), 1);
+
+    // A reset, and the purge of a vehicle with a message that waits.
+    let done = sqlx::query(DELETE_SESSIONS).bind(user).execute(&pool).await;
+    done.unwrap();
+    assert_eq!(count("SELECT count(*) FROM push_devices").await, 0);
+    sqlx::query("UPDATE vehicles SET deleted_at = now() - interval '31 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let done = sqlx::query(PURGE_VEHICLES)
+        .bind(vec![vehicle])
+        .bind(now - time::Duration::days(30))
+        .execute(&pool)
+        .await;
+    assert_eq!(done.unwrap().rows_affected(), 1);
+    assert_eq!(count("SELECT count(*) FROM channel_outbox").await, 0);
+    assert_eq!(count("SELECT count(*) FROM notify_channels").await, 1);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

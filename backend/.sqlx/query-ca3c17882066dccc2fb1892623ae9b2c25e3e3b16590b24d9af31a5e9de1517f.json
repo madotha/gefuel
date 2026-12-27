@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO job_leases AS l (job, holder, expires_at)\n         VALUES ($1, $2, now() + make_interval(secs => $3::integer))\n         ON CONFLICT (job) DO UPDATE SET holder = EXCLUDED.holder, expires_at = EXCLUDED.expires_at\n             WHERE l.holder = EXCLUDED.holder OR l.expires_at <= now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca3c17882066dccc2fb1892623ae9b2c25e3e3b16590b24d9af31a5e9de1517f"
+}

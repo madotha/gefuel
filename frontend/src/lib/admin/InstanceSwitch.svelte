@@ -8,10 +8,18 @@
 
 	/** One part of the app, on or off for the whole instance. Like the switches for sharing it counts at once. */
 	interface Props {
-		setting: 'fuel_price_links' | 'costs_enabled' | 'push_enabled' | 'station_finder';
+		setting:
+			| 'fuel_price_links'
+			| 'costs_enabled'
+			| 'push_enabled'
+			| 'station_finder'
+			| 'mail_reminders'
+			| 'telegram_reminders'
+			| 'discord_reminders';
 		/** Stable: an address can point to it. */
 		id: string;
-		header: string;
+		/** None: it belongs to the one before it. */
+		header?: string;
 		label: string;
 		hint: string;
 		/** What is true besides with the settings as they are now. */

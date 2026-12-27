@@ -9,6 +9,10 @@
 //! | Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks the account logged in from in the last 90 days (no exception for TOTP and recovery codes) |
 //! | Every API request, per client network, before the session lookup | 600 per minute |
 //! | Test messages to one's own devices, per user | 5 per hour |
+//! | Codes for a mail address, per user | 3 per hour |
+//! | Links to the Telegram bot, per user | 5 per hour |
+//! | Test messages to one's own mail, Telegram or Discord, per user and kind | 5 per hour |
+//! | Ending mails by the link in them, per client network | 30 per minute |
 //! | Everything else, per session (or network without one) | 300 per minute |
 //!
 //! Pauses are never permanent, and neither pause stops a correct login from a
@@ -36,7 +40,7 @@ use sha2::{Digest, Sha256};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::error::ApiError;
+use crate::{channels::ChannelKind, error::ApiError};
 
 const STRICT_PER_MINUTE: u32 = 10;
 const STRICT_PER_V6_48_PER_MINUTE: u32 = 30;
@@ -45,6 +49,9 @@ const NETWORK_PER_MINUTE: u32 = 600;
 const GENERAL_PER_MINUTE: u32 = 300;
 const SEARCH_PER_MINUTE: u32 = 60;
 const PUSH_TESTS_PER_HOUR: NonZeroU32 = NonZeroU32::new(5).expect("non-zero");
+const CHANNEL_CODES_PER_HOUR: NonZeroU32 = NonZeroU32::new(3).expect("non-zero");
+const CHANNEL_LINKS_PER_HOUR: NonZeroU32 = NonZeroU32::new(5).expect("non-zero");
+const UNSUBSCRIBE_PER_MINUTE: u32 = 30;
 /// A phone shows about ten tiles at once, a wide screen thirty, and moving the map asks for more.
 const TILES_PER_MINUTE: u32 = 1200;
 const TILES_NETWORK_PER_MINUTE: u32 = 2400;
@@ -140,6 +147,10 @@ pub struct Limiters {
     tiles: KeyedLimiter<Requester>,
     tiles_network: KeyedLimiter<IpNet>,
     push_tests: KeyedLimiter<Uuid>,
+    channel_codes: KeyedLimiter<Uuid>,
+    channel_links: KeyedLimiter<Uuid>,
+    channel_tests: KeyedLimiter<(Uuid, ChannelKind)>,
+    unsubscribe: KeyedLimiter<IpNet>,
     /// At most one audit entry per (action, key) and minute, so refused
     /// requests cannot flood the audit log.
     search: KeyedLimiter<Uuid>,
@@ -176,6 +187,10 @@ impl Limiters {
             tiles: keyed(per_minute(TILES_PER_MINUTE), clock),
             tiles_network: keyed(per_minute(TILES_NETWORK_PER_MINUTE), clock),
             push_tests: keyed(Quota::per_hour(PUSH_TESTS_PER_HOUR), clock),
+            channel_codes: keyed(Quota::per_hour(CHANNEL_CODES_PER_HOUR), clock),
+            channel_links: keyed(Quota::per_hour(CHANNEL_LINKS_PER_HOUR), clock),
+            channel_tests: keyed(Quota::per_hour(PUSH_TESTS_PER_HOUR), clock),
+            unsubscribe: keyed(per_minute(UNSUBSCRIBE_PER_MINUTE), clock),
             search: keyed(per_minute(SEARCH_PER_MINUTE), clock),
             audit: keyed(Quota::per_minute(NonZeroU32::MIN), clock),
         }
@@ -226,6 +241,27 @@ impl Limiters {
     /// Test messages to one's own devices: 5 per hour per user.
     pub fn check_push_test(&self, user_id: Uuid) -> Result<(), ApiError> {
         check(&self.push_tests, &user_id)
+    }
+
+    /// Mails with a code: 3 per hour per user. They go to an address nobody has confirmed.
+    pub fn check_channel_code(&self, user_id: Uuid) -> Result<(), ApiError> {
+        check(&self.channel_codes, &user_id)
+    }
+
+    /// Links to the Telegram bot: 5 per hour per user. Each makes the server ask Telegram for ten minutes.
+    pub fn check_channel_link(&self, user_id: Uuid) -> Result<(), ApiError> {
+        check(&self.channel_links, &user_id)
+    }
+
+    /// Test messages to one's own channel: 5 per hour per user and kind.
+    pub fn check_channel_test(&self, user_id: Uuid, kind: ChannelKind) -> Result<(), ApiError> {
+        check(&self.channel_tests, &(user_id, kind))
+    }
+
+    /// Ending mails without signing in. Apart from [`Self::check_strict`]: it must not use up the sign-ins
+    /// of the instance.
+    pub fn check_unsubscribe(&self, network: IpNet) -> Result<(), ApiError> {
+        check(&self.unsubscribe, &network)
     }
 
     /// Whether an audit entry for `action` and `key` may be written now.

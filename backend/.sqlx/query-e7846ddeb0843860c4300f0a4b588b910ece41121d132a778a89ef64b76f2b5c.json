@@ -1,0 +1,113 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, kind, sealed, sealed_name, confirmed_at, code_expires_at, last_sent_at, paused_at\n         FROM notify_channels\n         WHERE user_id = $1 AND (confirmed_at IS NOT NULL OR code_expires_at > $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sealed",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "sealed"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "sealed_name",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "sealed_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "confirmed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "confirmed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "code_expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "code_expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "last_sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "last_sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "paused_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "paused_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "e7846ddeb0843860c4300f0a4b588b910ece41121d132a778a89ef64b76f2b5c"
+}

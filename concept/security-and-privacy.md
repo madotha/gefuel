@@ -54,7 +54,7 @@ Requirements from the first line of code.
   stations, and the last exchange rates (not encrypted, like everything a browser stores). Signing out, a session the
   server has ended, or another account signing in deletes all of it. Only stops that are not synced yet stay, for their
   owner alone; the app says so before signing out. The service worker's cache never holds data of an account.
-- The server asks other servers for four things only: push messages at the services of Apple, Google, Mozilla and Microsoft (0.13.0, see below), single sign-on at the configured provider, exchange rates at the
+- The server asks other servers for five things only: reminders by the configured mail server, Telegram and Discord (0.14.0, see below), push messages at the services of Apple, Google, Mozilla and Microsoft (0.13.0, see below), single sign-on at the configured provider, exchange rates at the
   ECB (fixed addresses, no user data in the request, `FX_PROVIDER=none` switches it off), and the map of a country when an
   admin fetches one (the source learns the server's address and the country).
 - Searching stations and places asks nobody else. The map's picture is off by default; with maps on the own server nobody else learns
@@ -66,6 +66,13 @@ Requirements from the first line of code.
 - Push messages (0.13.0) are off until a person switches them on, per device; an admin can switch them off for all. The push service of the browser's maker sees when a message goes to which device, the address of
   the server and `PUBLIC_URL`, but not the text: it is encrypted for the device. The text says only that something is due unless the person chooses details.
 - The address of a device is as good as a key: it is stored encrypted, given out nowhere and in no log. Signing out ends the messages.
+- Mail, Telegram and Discord (0.14.0) are off until an admin switches them on, and then until a person sets one up for themselves. Unlike push messages their providers can read the text: it says only that something is due unless the
+  person chooses details, and never amounts, providers, contract numbers, plates or names of people. A request holds nothing about anybody else.
+- Where a channel leads is stored encrypted, bound to its person, and is in no log and no audit entry. To its owner the app shows the first letter and the domain of a mail address, the first name in the chat (as Telegram tells it) or the name of the webhook. An address nobody confirmed is deleted when its code runs out, after 30 minutes.
+- The server writes to an address only when its owner has typed the code from there; the mail with the code can reach a stranger, so it holds nothing personal, and one address gets at most 3 a day, whoever asks. For that a keyed hash of the address is kept for a day. Every reminder by mail can be ended with one click, without signing in.
+- Setting up a channel is told in the inbox, by the person's other channels and their push messages; a password reset by an admin or on the server ends all of them. So nobody who got into an account reads along unseen, or after the reset.
+- A Telegram chat is told which Gefuel account it is linked to: the user name goes to whoever opened the link with the one-time code.
+- The passwords of the mail server and the bot's token live in the environment, never in the database or a log.
 - The inbox stores who was told what and when: IDs, dates and a stage, no texts; the vehicle's name only for someone who lost access to it. Provider and contract number are in no
   entry. It goes after 90 days and with the account. The person's time zone is stored for it.
 - Deleted vehicles, fuel stops, costs and plans are deleted for good after 30 days.

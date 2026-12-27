@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM job_leases WHERE job = $1 AND holder = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "073aa2f22274023d208ae327616892a7b2f9af4c890f62ea64a81b5176cb2f00"
+}

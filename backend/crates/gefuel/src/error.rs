@@ -131,6 +131,12 @@ pub enum ApiError {
     /// An admin has switched push messages off.
     #[error("push messages are off")]
     PushOff,
+    /// This kind of channel is switched off, or not configured.
+    #[error("the channel is off")]
+    ChannelOff,
+    /// The mail server, Telegram or Discord cannot be reached.
+    #[error("the channel cannot be reached")]
+    ChannelUnreachable,
     #[error("method not allowed")]
     MethodNotAllowed,
     #[error("payload too large")]
@@ -191,6 +197,7 @@ impl ApiError {
             | Self::SharingOff(_)
             | Self::CostsOff
             | Self::PushOff
+            | Self::ChannelOff
             | Self::CrossSite
             | Self::PasswordChangeRequired
             | Self::ReauthenticationRequired => StatusCode::FORBIDDEN,
@@ -205,9 +212,10 @@ impl ApiError {
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
-            Self::Unavailable | Self::OidcUnavailable | Self::Busy { .. } => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            Self::Unavailable
+            | Self::OidcUnavailable
+            | Self::ChannelUnreachable
+            | Self::Busy { .. } => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -226,6 +234,8 @@ impl ApiError {
             Self::Conflict(code) | Self::SignInAgain(code) | Self::SharingOff(code) => code,
             Self::CostsOff => "costs_off",
             Self::PushOff => "push_off",
+            Self::ChannelOff => "channel_off",
+            Self::ChannelUnreachable => "channel_unreachable",
             Self::VersionConflict(_) => "version_conflict",
             Self::OdometerOutOfOrder(_) => "odometer_out_of_order",
             Self::ConsumptionGap(_) | Self::ConsumptionGaps(_) => "consumption_gap",
@@ -401,6 +411,8 @@ mod tests {
             ApiError::SharingOff("sharing_by_link_off"),
             ApiError::CostsOff,
             ApiError::PushOff,
+            ApiError::ChannelOff,
+            ApiError::ChannelUnreachable,
             ApiError::MethodNotAllowed,
             ApiError::PayloadTooLarge,
             ApiError::UnsupportedMediaType,
@@ -440,6 +452,8 @@ mod tests {
                 "sharing_by_link_off",
                 "costs_off",
                 "push_off",
+                "channel_off",
+                "channel_unreachable",
                 "method_not_allowed",
                 "payload_too_large",
                 "unsupported_media_type",

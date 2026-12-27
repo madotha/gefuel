@@ -1,49 +1,38 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled FROM instance_settings FOR UPDATE",
+  "query": "SELECT mail_reminders AS mail, telegram_reminders AS telegram, discord_reminders AS discord\n         FROM instance_settings",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "fuel_price_links",
+        "name": "mail",
         "type_info": "Bool",
         "origin": {
           "Table": {
             "table": "instance_settings",
-            "name": "fuel_price_links"
+            "name": "mail_reminders"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "costs_enabled",
+        "name": "telegram",
         "type_info": "Bool",
         "origin": {
           "Table": {
             "table": "instance_settings",
-            "name": "costs_enabled"
+            "name": "telegram_reminders"
           }
         }
       },
       {
         "ordinal": 2,
-        "name": "station_finder",
+        "name": "discord",
         "type_info": "Bool",
         "origin": {
           "Table": {
             "table": "instance_settings",
-            "name": "station_finder"
-          }
-        }
-      },
-      {
-        "ordinal": 3,
-        "name": "push_enabled",
-        "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "instance_settings",
-            "name": "push_enabled"
+            "name": "discord_reminders"
           }
         }
       }
@@ -54,9 +43,8 @@
     "nullable": [
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "f31745db54833e4c065450b91cbe0be9fb92780c2caabb26085d4b7597b67aee"
+  "hash": "cf04da9667d47dc2cf20cd11f34b4c30e7960e74925b6d045d336689b8379cc2"
 }

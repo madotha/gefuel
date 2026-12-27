@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notify_channels SET attempts = 0, refusals = 0, next_attempt_at = NULL, paused_at = NULL\n         WHERE id = $1 AND paused_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "59c66c6dbf7d1cc216a9f3d485ec098cfdc2ac66b4538b131dba4164aec9f3f4"
+}

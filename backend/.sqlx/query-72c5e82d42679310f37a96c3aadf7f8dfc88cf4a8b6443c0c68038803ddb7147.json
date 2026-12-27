@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notify_channels (id, user_id, kind, sealed, language, code_hash, code_expires_at,\n                                      created_at, confirmed_at, sealed_name)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6::bytea IS NULL THEN $8::timestamptz END, $9)\n         ON CONFLICT (user_id, kind) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Bytea",
+        "Text",
+        "Bytea",
+        "Timestamptz",
+        "Timestamptz",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72c5e82d42679310f37a96c3aadf7f8dfc88cf4a8b6443c0c68038803ddb7147"
+}

@@ -27,8 +27,9 @@ pub struct Reminder {
 }
 
 /// Marks what was told and writes the inbox, in one statement: whoever was told this stage or a later one
-/// of the same occurrence gets nothing. For each device of theirs with push messages the entry waits in the
-/// outbox ([`crate::push`]). Returns how many were told something.
+/// of the same occurrence gets nothing. For each device of theirs with push messages, and each other channel
+/// of theirs that is confirmed and switched on, the entry waits in an outbox ([`crate::push`],
+/// [`crate::channels`]). Returns how many were told something.
 pub async fn tell(
     executor: impl PgExecutor<'_>,
     vehicle_id: Uuid,
@@ -65,7 +66,16 @@ pub async fn tell(
              WHERE d.paused_at IS NULL AND (SELECT push_enabled FROM instance_settings)
              -- One that is just being removed is left out, instead of failing the whole run.
              FOR KEY SHARE OF d
-             ON CONFLICT (device_id, entry_id) DO UPDATE SET created_at = EXCLUDED.created_at)
+             ON CONFLICT (device_id, entry_id) DO UPDATE SET created_at = EXCLUDED.created_at),
+         elsewhere AS (
+             INSERT INTO channel_outbox (channel_id, entry_id, created_at)
+             SELECT c.id, t.id, $8
+             FROM told t JOIN notify_channels c ON c.user_id = t.user_id CROSS JOIN instance_settings s
+             WHERE c.confirmed_at IS NOT NULL AND c.paused_at IS NULL
+               AND CASE c.kind WHEN 'mail' THEN s.mail_reminders WHEN 'telegram' THEN s.telegram_reminders
+                               WHEN 'discord' THEN s.discord_reminders ELSE false END
+             FOR KEY SHARE OF c
+             ON CONFLICT (channel_id, entry_id) DO UPDATE SET created_at = EXCLUDED.created_at)
          SELECT count(*) AS "count!" FROM told"#,
         &users,
         &plans,
@@ -148,18 +158,40 @@ pub async fn resolve_notice(
     Ok(())
 }
 
-/// Push messages to a device have ended by themselves. `device`: its user agent.
+/// A channel has ended by itself: push messages to a device (its user agent), or `channel` (`mail`,
+/// `telegram`, `discord`).
 pub async fn tell_stopped(
     executor: impl PgExecutor<'_>,
     user_id: Uuid,
     device: Option<&str>,
+    channel: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "INSERT INTO inbox_entries (user_id, kind, device_name, created_at, updated_at)
-         VALUES ($1, 'channel_stopped', $2, $3, $3)",
+        "INSERT INTO inbox_entries (user_id, kind, device_name, channel, created_at, updated_at)
+         VALUES ($1, 'channel_stopped', $2, $3, $4, $4)",
         user_id,
         device,
+        channel,
+        now,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Reminders go to a new channel of this person from now on.
+pub async fn tell_added(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+    channel: &str,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO inbox_entries (user_id, kind, channel, created_at, updated_at)
+         VALUES ($1, 'channel_added', $2, $3, $3)",
+        user_id,
+        channel,
         now,
     )
     .execute(executor)
@@ -392,8 +424,10 @@ pub struct Entry {
     pub cost_id: Option<Uuid>,
     pub cost_amount: Option<Decimal>,
     pub cost_currency: Option<String>,
-    /// Of `channel_stopped`: the device's user agent.
+    /// Of `channel_stopped`: the device's user agent ...
     pub device_name: Option<String>,
+    /// ... or, as of `channel_added`, the channel that is none of push messages.
+    pub channel: Option<String>,
 }
 
 /// What the user may read now, the newest first.
@@ -409,7 +443,7 @@ pub async fn list(executor: impl PgExecutor<'_>, user_id: Uuid) -> Result<Vec<En
                   CASE WHEN p.deleted_at IS NULL THEN p.id END AS plan_id,
                   p.kind AS "plan_kind?", p.category AS "plan_category?", p.title AS plan_title,
                   c.id AS "cost_id?", c.amount AS cost_amount, c.currency AS cost_currency,
-                  e.device_name
+                  e.device_name, e.channel
            FROM inbox_readable e
            LEFT JOIN vehicles v ON v.id = e.vehicle_id
            LEFT JOIN users u ON u.id = e.actor_id
@@ -468,7 +502,7 @@ pub async fn clean(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
                         row_number() OVER (PARTITION BY user_id ORDER BY updated_at DESC, id DESC) AS place
                  FROM inbox_entries) e
              WHERE e.updated_at < now() - make_interval(hours => 90 * 24) OR e.place > $1
-                OR (e.vehicle_id IS NULL AND e.kind NOT IN ('access_removed', 'channel_stopped')))",
+                OR (e.vehicle_id IS NULL AND e.kind NOT IN ('access_removed', 'channel_stopped', 'channel_added')))",
         ENTRIES_MAX,
     )
     .execute(conn)

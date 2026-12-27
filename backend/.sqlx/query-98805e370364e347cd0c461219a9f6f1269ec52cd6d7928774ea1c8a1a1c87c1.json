@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail_code_limits SET times = array_remove(times, $3) WHERE what = $1 AND key = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bytea",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "98805e370364e347cd0c461219a9f6f1269ec52cd6d7928774ea1c8a1a1c87c1"
+}

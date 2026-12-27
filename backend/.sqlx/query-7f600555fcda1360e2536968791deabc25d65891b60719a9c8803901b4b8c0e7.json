@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notify_channels\n           SET attempts = attempts + 1, refusals = refusals + $2::integer, next_attempt_at = $4,\n               paused_at = CASE WHEN refusals + $2::integer >= $3 THEN $5::timestamptz END\n           WHERE id = $1 AND paused_at IS NULL\n           RETURNING paused_at IS NOT NULL AS \"paused!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "paused!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7f600555fcda1360e2536968791deabc25d65891b60719a9c8803901b4b8c0e7"
+}

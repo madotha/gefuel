@@ -403,6 +403,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/unsubscribe/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ends the mails of one channel, without signing in: the one click of a mail program (RFC 8058) and the
+         *     app's page `/unsubscribe`. The token is in every mail. The answer is the same for every token; any body is
+         *     ignored. Only `POST`: programs that look at the links of a mail must not end anything.
+         */
+        post: operations["unsubscribe_channel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exchange-rates": {
         parameters: {
             query?: never;
@@ -784,6 +805,83 @@ export interface paths {
          *     with. Not audited: it is a display preference.
          */
         patch: operations["update_me"];
+        trace?: never;
+    };
+    "/api/v1/me/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ways for the user's reminders besides the app and push messages. */
+        get: operations["show_channels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/channels/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sets up a channel. `mail`: sends a code to the address, to be typed within 30 minutes
+         *     (`POST /me/channels/mail/confirm`). `telegram`: answers a link to the bot. `discord`: sends a first message
+         *     to the webhook; when it arrives the channel is confirmed. One that still waits for its code is replaced. A new
+         *     channel is told to the user: in the inbox (`channel_added`), by their other channels and by push messages.
+         */
+        post: operations["add_channel"];
+        /** Removes a channel, confirmed or not. Also while its kind is switched off. */
+        delete: operations["remove_channel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/channels/{kind}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirms the mail address with the code from the mail. Five attempts, then another code is needed.
+         *     Telegram confirms itself.
+         */
+        post: operations["confirm_channel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/channels/{kind}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sends a test message to the user's own channel, at any hour. When it arrives, a pause ends. */
+        post: operations["test_channel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/me/export.json": {
@@ -2022,6 +2120,14 @@ export interface components {
              */
             user_id: string;
         };
+        AddedReminderChannel: {
+            channel: components["schemas"]["ReminderChannel"];
+            /**
+             * @description Telegram only: opens the bot with a one-time code, once and for 10 minutes. The channel is confirmed
+             *     when the person presses "Start" there: ask `GET /me/channels` until it is.
+             */
+            link?: string | null;
+        };
         /** @description An account as admins see it. Never the contents of anyone's vehicles. */
         AdminUserInfo: {
             /** Format: date-time */
@@ -2196,6 +2302,19 @@ export interface components {
              */
             new_username?: string | null;
         };
+        ChannelCode: {
+            /** @description The six digits from the mail; spaces do not count. */
+            code: string;
+        };
+        /** @enum {string} */
+        ChannelKind: "mail" | "telegram" | "discord";
+        /** @enum {string} */
+        ChannelState: "none" | "pending" | "confirmed";
+        ChannelTest: {
+            result: components["schemas"]["ChannelTestResult"];
+        };
+        /** @enum {string} */
+        ChannelTestResult: "sent" | "gone" | "refused" | "unreachable";
         /** @description The plan a new cost completes, as the client saw it. */
         CompletesPlan: {
             /** Format: uuid */
@@ -3061,6 +3180,7 @@ export interface components {
             unread: number;
         };
         InboxEntry: {
+            channel?: components["schemas"]["ChannelKind"] | null;
             cost?: components["schemas"]["InboxCost"] | null;
             /** Format: date-time */
             created_at: string;
@@ -3100,7 +3220,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left" | "channel_stopped";
+        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left" | "channel_stopped" | "channel_added";
         InboxPlan: {
             category: components["schemas"]["CostCategory"];
             /**
@@ -3172,11 +3292,18 @@ export interface components {
             default_currency: string;
             /** @description Language for people who have not picked one (`de` or `en`). */
             default_language: string;
+            /** @description Always true: Discord needs no settings. */
+            discord_configured: boolean;
+            discord_reminders: boolean;
             /** @description The page with links to fuel price services is on for everyone. */
             fuel_price_links: boolean;
             instance_name: string;
             /** @description `admins` or `everyone`: who may invite people without an account. */
             invite_new_users: string;
+            /** @description The settings of the mail server are there (`SMTP_HOST` and more). */
+            mail_configured: boolean;
+            /** @description People can get their reminders by mail, too. It works once `mail_configured` is true. */
+            mail_reminders: boolean;
             /** @description The picture behind the stations on the map, as it counts now. */
             map_picture: components["schemas"]["MapPicture"];
             /** @description It comes from the environment (`MAP_PICTURE`) and cannot be changed here. */
@@ -3199,6 +3326,9 @@ export interface components {
             share_from_list: boolean;
             /** @description The page for finding fuel stations is on for everyone. */
             station_finder: boolean;
+            /** @description The bot is there (`TELEGRAM_BOT_TOKEN`). */
+            telegram_configured: boolean;
+            telegram_reminders: boolean;
         };
         /** @description An open invitation in the list. */
         InvitationInfo: {
@@ -3565,6 +3695,14 @@ export interface components {
             /** @description `de` or `en`: the language of the messages. */
             language: string;
         };
+        /** @description What a new channel needs: `mail` an `address`, `discord` a `webhook`, `telegram` neither. */
+        NewReminderChannel: {
+            address?: string | null;
+            /** @description `de` or `en`: the language of the messages. */
+            language: string;
+            /** @description `https://discord.com/api/webhooks/…`, as Discord shows it. */
+            webhook?: string | null;
+        };
         /** @description What would be due after the plan is done. */
         NextDue: {
             /** Format: date */
@@ -3907,6 +4045,34 @@ export interface components {
              */
             recovery_codes: string[];
         };
+        /** @description One way for the user's reminders. Which it is and whether the instance has it is always told. */
+        ReminderChannel: {
+            /** Format: date-time */
+            code_expires_at?: string | null;
+            kind: components["schemas"]["ChannelKind"];
+            /**
+             * Format: date-time
+             * @description The last reminder that was taken there.
+             */
+            last_sent_at?: string | null;
+            /**
+             * @description An admin has switched this kind on and the server has the settings for it. Otherwise nothing is sent
+             *     and nothing can be added; a channel that is there stays and can be removed.
+             */
+            offered: boolean;
+            /** @description Refused several times in a row: nothing is sent until a test message arrives. */
+            paused: boolean;
+            state: components["schemas"]["ChannelState"];
+            /**
+             * @description What its owner knows it by. Mail: `a…@example.org`. Telegram: the first name in the chat. Discord: the
+             *     name of the webhook. `null` when none is known; not when it is `none`.
+             */
+            target?: string | null;
+        };
+        ReminderChannels: {
+            /** @description Mail, Telegram, Discord, in this order. */
+            channels: components["schemas"]["ReminderChannel"][];
+        };
         /**
          * @description Where the interval to the next due date starts.
          * @enum {string}
@@ -4185,6 +4351,7 @@ export interface components {
             default_currency: string;
             /** @description One of the languages in `GET /instance` (`de`, `en`). */
             default_language: string;
+            discord_reminders?: boolean | null;
             /**
              * @description The page with links to fuel price services (`/prices`, with its entries
              *     in the app) is on for everyone. Left out: stays. No step-up: it only
@@ -4193,6 +4360,11 @@ export interface components {
             fuel_price_links?: boolean | null;
             /** @description 1 to 100 characters (surrounding spaces are removed), no control characters. */
             instance_name: string;
+            /**
+             * @description People can get their reminders by mail, Telegram or Discord. Off: none are sent and none can
+             *     be added; the channels stay stored. Left out: stays. No step-up.
+             */
+            mail_reminders?: boolean | null;
             map_picture?: components["schemas"]["MapPicture"] | null;
             /**
              * @description People can switch on push messages for their devices. Off: none are sent; the devices stay
@@ -4215,6 +4387,7 @@ export interface components {
              *     everyone. Left out: stays. No step-up: the endpoints it asks are there either way.
              */
             station_finder?: boolean | null;
+            telegram_reminders?: boolean | null;
         };
         UpdateInviteNewUsers: {
             invite_new_users: components["schemas"]["InviteNewUsers"];
@@ -5507,6 +5680,36 @@ export interface operations {
             };
         };
     };
+    unsubscribe_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description From the mail */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No more mails come there, if the token was one */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `too_many_requests`: 30 a minute per network */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     show_exchange_rate: {
         parameters: {
             query: {
@@ -6455,6 +6658,304 @@ export interface operations {
             };
             /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown` */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show_channels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One entry per kind */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderChannels"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `mail`, `telegram` or `discord` */
+                kind: components["schemas"]["ChannelKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReminderChannel"];
+            };
+        };
+        responses: {
+            /** @description Added; `mail` and `telegram` wait for their code */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedReminderChannel"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `channel_off`: switched off by an admin, or not configured */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such kind */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `channel_exists`: remove the confirmed one first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `address`: `required`, `not_allowed`, `invalid`, `refused` (by the mail server); `webhook`: `required`, `not_allowed`, `invalid`, `unsupported` (none of Discord), `gone`, `refused`; `language`: `unsupported` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: 3 codes an hour and 3 a day to one address, 5 links to Telegram an hour, 5 messages an hour to Discord, 10 mails a minute for the instance */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `channel_unreachable`: the server did not reach the mail server, Telegram or Discord; nothing is stored */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `mail`, `telegram` or `discord` */
+                kind: components["schemas"]["ChannelKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirm_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `mail` */
+                kind: components["schemas"]["ChannelKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelCode"];
+            };
+        };
+        responses: {
+            /** @description Confirmed: reminders go there */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderChannel"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `channel_off`: switched off by an admin, or not configured */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: this kind has no code to type */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `code_expired`: no code is open, or it was typed wrong five times: ask for another one */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `code`: `invalid` (not six digits; does not count as an attempt), `wrong` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: 10 wrong codes a day, also for the right one */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    test_channel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `mail`, `telegram` or `discord` */
+                kind: components["schemas"]["ChannelKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What became of it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelTest"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `channel_off`: switched off by an admin, or not configured */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no confirmed channel of this kind */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: 5 an hour for each kind, 10 mails a minute for the instance */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

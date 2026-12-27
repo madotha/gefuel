@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT instance_name, default_language, default_currency AS \"default_currency!\",\n                  password_login, invite_new_users, share_from_list,\n                  share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, map_picture,\n                  setup_completed_at\n           FROM instance_settings",
+  "query": "UPDATE instance_settings\n           SET instance_name = $1, default_language = $2, default_currency = $3,\n               share_from_list = $4, share_by_link = $5, fuel_price_links = $6,\n               costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture),\n               push_enabled = $10, mail_reminders = $11, telegram_reminders = $12, discord_reminders = $13\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list, share_by_link,\n                     fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,\n                  telegram_reminders, discord_reminders, map_picture,\n                     setup_completed_at",
   "describe": {
     "columns": [
       {
@@ -126,6 +126,39 @@
       },
       {
         "ordinal": 11,
+        "name": "mail_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "mail_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "telegram_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "telegram_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "discord_reminders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "discord_reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
         "name": "map_picture",
         "type_info": "Text",
         "origin": {
@@ -136,7 +169,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 15,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -148,9 +181,26 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Text",
+        "Text",
+        "Bpchar",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Text",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
     },
     "nullable": [
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -166,5 +216,5 @@
       true
     ]
   },
-  "hash": "cf26ddbc249ab0b0fd1340ade7d446444bfa5f64c76e1f8f0643ca0d544f3440"
+  "hash": "2c40371d200f743c6e58f7421c3b24bb3e5fe80084ff9c6e634e6f07a13a0d54"
 }
