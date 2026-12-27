@@ -4,6 +4,7 @@ export { comeIn, goOut, leave, takeOver } from './leave.ts';
 export { Gaps } from './list.ts';
 export { halt, move, moving, whereIs } from './move.ts';
 export { closes, pullable } from './pull.ts';
+export { pullToRefresh, takesFinger } from './refresh.ts';
 export { OneOpen, staysOpen, swallowClick, swipeable } from './swipe.ts';
 export { toTop } from './top.ts';
 export { settlePages, turning, type Turning, type Way } from './turn.ts';

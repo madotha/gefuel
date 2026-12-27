@@ -1,5 +1,6 @@
 /** Line icons on a 24 x 24 grid, drawn with a round stroke by Icon.svelte. */
 export const icons = {
+	again: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.4M20 4v5.4h-5.4',
 	alert: 'M12 4 2.5 20h19zM12 10v4M12 17h.01',
 	ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8',
 	back: 'm15 6-6 6 6 6',

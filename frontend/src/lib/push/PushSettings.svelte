@@ -13,6 +13,7 @@
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { costsOffered } from '#lib/costs/offered.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onPullRefresh } from '#lib/pwa/refresh.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Button, Cell, ListGroup, Notice, SwitchRow } from '#lib/ui/index.ts';
 	import { checkPush, deviceHere, pushAbility, switchOff, switchOn } from './push.svelte.ts';
@@ -83,6 +84,7 @@
 			await load();
 		});
 	});
+	onPullRefresh(() => (offered ? act(load) : undefined));
 
 	const choose = (next: boolean) =>
 		act(async () => {

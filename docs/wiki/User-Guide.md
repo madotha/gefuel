@@ -289,3 +289,5 @@ recovery codes: each one signs you in once if you lose the phone. If that fails 
 
 Gefuel can sit on the home screen like an app and then opens without the browser's bars. "More", "Install as an app" has the steps for
 iPhone and iPad, Android and the computer. In the app you sign in once more.
+
+In the installed app, pull a page down at its top and let go to load it again. What you have typed but not saved stays.

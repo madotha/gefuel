@@ -1,6 +1,6 @@
 <script lang="ts">
 	import '../app.css';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { beforeNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { navigating, page } from '$app/state';
@@ -31,7 +31,9 @@
 	import PlanSheet from '#lib/plans/PlanSheet.svelte';
 	import { tellTimeZone } from '#lib/plans/zone.ts';
 	import { checkPush, hearWorker } from '#lib/push/push.svelte.ts';
-	import { startUpdateWatch } from '#lib/pwa/update.svelte.ts';
+	import { isStandalone } from '#lib/pwa/device.ts';
+	import { reloadParts } from '#lib/pwa/refresh.ts';
+	import { lookForUpdate, startUpdateWatch } from '#lib/pwa/update.svelte.ts';
 	import { movePages } from '#lib/nav.ts';
 	import { currentTab, hasNavigation, isSection, type TabPath } from '#lib/shell.ts';
 	import { addComesFirst, addKindOf, isAdding, openAdd } from '#lib/stops/adding.svelte.ts';
@@ -42,6 +44,7 @@
 		Button,
 		desktop,
 		Notice,
+		PullRefresh,
 		Report,
 		TabBar,
 		Toast,
@@ -177,6 +180,25 @@
 		if (data.offline && document.visibilityState === 'visible') void refreshAll();
 	}
 
+	/** Not where something is typed or open: what is pulled there is the form or the sheet. */
+	const pullable = (under: Element) =>
+		hasNavigation(path, data.me !== null) &&
+		navigating.to === null &&
+		!isHeld() &&
+		Object.keys(page.state).length === 0 &&
+		document.querySelector('dialog[open]') === null &&
+		under.closest('textarea, input:focus') === null;
+
+	/** Pulled down: everything on the page is asked for again, in place, so nothing typed is lost. */
+	async function pulled() {
+		lookForUpdate();
+		void outbox.run();
+		if (path !== resolve('/inbox')) inbox.changed();
+		await Promise.all([refreshAll(), reloadParts()]);
+		await tick();
+		if (data.offline) toast.show({ text: m.refresh_offline() });
+	}
+
 	// Signed out: nothing of the account stays in memory.
 	$effect(() => {
 		if (data.me !== null) return;
@@ -281,6 +303,10 @@
 	{/if}
 	{#if data.me && !data.me.must_change_password}
 		<AddSheet me={data.me} vehicles={data.vehicles} offline={data.offline} />
+	{/if}
+	<!-- A browser has its own. -->
+	{#if data.me && isStandalone()}
+		<PullRefresh enabled={pullable} refresh={pulled} busyLabel={m.refresh_busy()} />
 	{/if}
 	<div class="messages">
 		<Report

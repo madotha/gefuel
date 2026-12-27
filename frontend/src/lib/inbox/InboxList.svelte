@@ -5,6 +5,7 @@
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { localDate } from '#lib/dashboard/view.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onPullRefresh } from '#lib/pwa/refresh.ts';
 	import { openPlan } from '#lib/plans/open.svelte.ts';
 	import { Button, Icon, IconSlot, Notice } from '#lib/ui/index.ts';
 	import { inbox } from './inbox.svelte.ts';
@@ -17,6 +18,7 @@
 	let { small = false }: { small?: boolean } = $props();
 
 	$effect(() => inbox.show());
+	onPullRefresh(() => inbox.load());
 
 	$effect(() => {
 		const target = inbox.failure && redirectFor(inbox.failure);

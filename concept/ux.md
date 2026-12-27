@@ -381,6 +381,14 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
   shown there): the steps for iPhone and iPad, for Android and for the desktop, those of the person's own device first, and a
   button "Install now" where the browser offers it, in one card with the logo and what it is good for (0.7.2). Safari offers none, so there the steps are the way.
 
+### Pulling down to refresh (0.13.1)
+
+- Only in the installed app; a browser has this gesture itself. At the very top of a page a round mark comes down with the finger, takes the accent colour where letting go
+  refreshes, and turns until the page is loaded, at least 0.6 s. A short pull does nothing.
+- The page is loaded again in place, not started anew: what is typed stays, and so does the scroll position. On "Find fuel stations" the location is asked for again, too, unless a place was chosen.
+- Not with a sheet or form open, on a map, or in a list that scrolls by itself. Without a connection a message says that the last known state is shown.
+- With "reduce motion" the mark stands still while the page loads.
+
 ## What's new after an update
 
 - After an update every person sees a sheet once, with the three to five most important changes in plain words, a button "Got

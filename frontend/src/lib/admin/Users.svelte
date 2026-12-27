@@ -7,6 +7,7 @@
 	import { api, failureOf, redirectFor, type AdminUserInfo, type Me } from '#lib/api/client.ts';
 	import { failureMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onPullRefresh } from '#lib/pwa/refresh.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { backTo } from '#lib/nav.ts';
 	import { handle } from '#lib/person.ts';
@@ -97,6 +98,7 @@
 	}
 
 	onMount(() => void loadUsers());
+	onPullRefresh(() => loadUsers());
 
 	const up = backTo('/admin', { from: ['/admin'] });
 

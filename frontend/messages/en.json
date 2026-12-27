@@ -12,6 +12,8 @@
 	"action_back": "Back",
 	"action_skip": "Skip",
 	"action_retry": "Try again",
+	"refresh_busy": "Refreshing",
+	"refresh_offline": "No connection. You see what was loaded last.",
 	"update_available": "New version available",
 	"update_reload": "Reload",
 	"action_logout": "Sign out",

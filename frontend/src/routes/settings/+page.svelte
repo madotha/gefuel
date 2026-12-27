@@ -13,6 +13,7 @@
 	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onPullRefresh } from '#lib/pwa/refresh.ts';
 	import HideSwitch from '#lib/costs/HideSwitch.svelte';
 	import ReminderDefaults from '#lib/plans/ReminderDefaults.svelte';
 	import PushSettings from '#lib/push/PushSettings.svelte';
@@ -208,6 +209,7 @@
 		void load();
 		void loadSso();
 	});
+	onPullRefresh(() => Promise.all([load(), loadSso()]));
 
 	function startEnrol() {
 		notice = '';

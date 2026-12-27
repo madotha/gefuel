@@ -12,6 +12,8 @@
 	"action_back": "Zurück",
 	"action_skip": "Überspringen",
 	"action_retry": "Erneut versuchen",
+	"refresh_busy": "Wird aktualisiert",
+	"refresh_offline": "Keine Verbindung. Du siehst den letzten Stand.",
 	"update_available": "Neue Version verfügbar",
 	"update_reload": "Neu laden",
 	"action_logout": "Abmelden",

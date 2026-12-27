@@ -8,6 +8,12 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.13.1] - 2026-12-27
+
+### Added
+
+- In the installed app, pulling a page down at its top loads it again, as in a browser. It happens in place: what is typed and not saved stays. With an open form or sheet nothing is pulled.
+
 ## [0.13.0] - 2026-12-27
 
 ### Added

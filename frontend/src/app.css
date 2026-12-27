@@ -200,6 +200,9 @@
 	--motion-pull-far: 0.35;
 	--motion-pull-fast: 0.6;
 	--motion-pull-wait: 100ms;
+	/* Pulling the page down in the installed app: the finger's way (px) that refreshes, and how long the mark turns at least */
+	--motion-refresh-far: 110;
+	--motion-refresh-least: 600ms;
 	/* Swiping a row: how it glides open or shut, and from which share of the button or speed (px per ms) it stays open. */
 	--motion-swipe-time: 240ms;
 	--motion-swipe-curve: cubic-bezier(0.16, 1, 0.3, 1);
@@ -371,6 +374,16 @@ html {
 	/* Keyboard focus never ends up under the bars. */
 	scroll-padding-block: calc(4rem + var(--safe-top))
 		max(calc(7rem + var(--safe-bottom)), calc(2.5rem + var(--bar-room, 0px)));
+}
+
+/* The installed app loads the page again itself (src/lib/pwa/refresh.ts): not Android as well, which would start the app anew.
+   An iPhone has nothing of its own there and keeps its give. */
+@media (display-mode: standalone) {
+	@supports not (-webkit-touch-callout: none) {
+		html {
+			overscroll-behavior-y: contain;
+		}
+	}
 }
 
 /* The page behind an open sheet does not scroll; beside one it does. */

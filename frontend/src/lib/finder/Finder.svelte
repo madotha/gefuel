@@ -42,6 +42,7 @@
 	import StationRow from '#lib/map/StationRow.svelte';
 	import { mapOf, stationsOf, unreachable } from '#lib/offline/cache.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onPullRefresh } from '#lib/pwa/refresh.ts';
 	import { thisDevice } from '#lib/pwa/device.ts';
 	import { reloadFresh } from '#lib/pwa/shell.ts';
 	import { pushState } from '#lib/step.ts';
@@ -267,6 +268,11 @@
 	function comeBack() {
 		if (document.visibilityState === 'visible' && (lost || info?.stations === null)) void load();
 	}
+	onPullRefresh(async () => {
+		await load();
+		// Like "Update": where the device is now. Not over a place that was chosen.
+		if (here && place === null) await findMe(true);
+	});
 	/** With the account's data from the device everything is asked for again, and this loads by itself. */
 	const retry = () => (offline ? refreshAll() : load());
 

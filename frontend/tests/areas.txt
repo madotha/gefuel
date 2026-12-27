@@ -35,6 +35,7 @@ test oidc           browser-1  phone-small
 test oidc-invite    browser-3  -
 test oidc-sharing   browser-2  -
 test prices         browser-2  -
+test pull           browser-1  -
 test push           browser-2  -
 test pwa            browser-3  phone-small desktop
 test sharing        browser-2  phone-small
@@ -119,7 +120,7 @@ when frontend/src/lib/import/* frontend/src/routes/settings/import/* backend/cra
 when frontend/tests/workbook.ts : import
 
 # How things move: sheets, markers, messages
-when frontend/src/lib/motion/* : motion shell vehicles add-stop history-select history-select-phone
+when frontend/src/lib/motion/* : motion pull shell vehicles add-stop history-select history-select-phone
 
 # Shared by nearly every page: one test file per kind of page, besides the core (every sign-in, access
 # rights, updates of the app). The full check on GitHub runs the others before a release.
@@ -137,7 +138,7 @@ when frontend/src/lib/about/* frontend/src/routes/about/* : about login invitati
 when frontend/src/routes/more/* : about offline shell theme prices history sharing
 when frontend/src/lib/appearance/* : theme pwa
 when frontend/src/lib/prices/* frontend/src/routes/prices/* : prices dashboard
-when frontend/src/lib/pwa/* : pwa offline news map
+when frontend/src/lib/pwa/* : pwa offline news map pull
 when frontend/src/lib/news/* : news about
 when frontend/src/routes/install/* : news
 when frontend/tests/limits.ts : sharing oidc-sharing

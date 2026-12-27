@@ -7,6 +7,7 @@
 	import { redirectFor, type HistoryKind, type Me, type Vehicle } from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onPullRefresh } from '#lib/pwa/refresh.ts';
 	import {
 		Button,
 		desktop,
@@ -132,6 +133,8 @@
 		// Deleted, or no longer shared: ask which vehicles there are now.
 		if (failure?.kind === 'problem' && failure.status === 404) void refreshAll();
 	});
+
+	onPullRefresh(() => stopHistory.refresh());
 
 	/** The rest of the app may have noticed the missing connection too. */
 	function retry() {

@@ -13,6 +13,7 @@
 	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onPullRefresh } from '#lib/pwa/refresh.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import Reauthenticate from '#lib/sso/Reauthenticate.svelte';
 	import { Button, Cell, ListGroup, Notice, TextField } from '#lib/ui/index.ts';
@@ -50,6 +51,7 @@
 	}
 
 	onMount(load);
+	onPullRefresh(load);
 
 	async function failed(caught: unknown) {
 		const failure = failureOf(caught);

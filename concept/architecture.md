@@ -2008,6 +2008,15 @@ counts only when trip A says nothing (no comparison possible); a trip A that mat
 - A failed or cut-off download says "The export did not work" with the usual reason and leaves the page usable. The
   service worker never touches `/api` (section 8, PWA), so an export is never cached.
 
+### Pulling down to refresh
+
+- `src/lib/motion/refresh.ts` is the gesture, without parts of this app: `pullToRefresh()` with passive touch events. *Why not `pullable()`: it holds the browser back, and here the
+  page may give as an iPhone's always does. Why touch events: pointer events end as soon as the browser moves the page.* `src/lib/ui/PullRefresh.svelte` is the mark; it gets a check whether pulling is allowed and a function whose promise ends it.
+- The root layout loads the app's own data again (`refreshAll()`), which most pages follow, asks for a new version and sends waiting stops. A part with data of its own names it with
+  `onPullRefresh()` (`src/lib/pwa/refresh.ts`): a new page with its own loading has to do that, too.
+- Android has the gesture in installed apps as well and would start the app anew: `overscroll-behavior-y: contain` there, but not on iOS.
+- The tests make the touch events themselves; how it feels is checked by hand on a phone.
+
 ### Offline queue for fuel stops
 
 Built in step 14 (`src/lib/offline/`). First rule: a stop someone saved is never lost and never stored twice.
