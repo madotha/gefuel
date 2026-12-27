@@ -255,6 +255,40 @@ test('a station marked with the keys stays marked when the answer comes later', 
 	await discard(page);
 });
 
+test('a tap counts also when the answer comes in the middle of it, and the list does not jump', async ({
+	page
+}) => {
+	await start(page);
+	await station(page).click();
+	await expect(options(page)).toHaveCount(4);
+	await named(page, /Gamma Tank/).click();
+	await expect(station(page)).toHaveValue('Gamma Tank');
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => (answer = resolve));
+	await page.route(/\/stations/, async (route) => {
+		await held;
+		await route.continue();
+	});
+	const answered = page.waitForResponse(/\/stations/);
+	// The list opens with the stations that are known, before the answer.
+	await station(page).fill('');
+	const option = named(page, /ALPHA FUEL/);
+	await expect(option).toBeVisible();
+	const place = async () => Math.round((await option.boundingBox())?.y ?? NaN);
+	await expect.poll(async () => (await place()) === (await place())).toBe(true);
+	const before = await place();
+	const box = (await option.boundingBox())!;
+	await page.mouse.move(box.x + 30, box.y + box.height / 2);
+	await page.mouse.down();
+	answer();
+	await answered;
+	expect(await place()).toBe(before);
+	await page.mouse.up();
+	await expect(station(page)).toHaveValue('ALPHA FUEL');
+	await page.unroute(/\/stations/);
+	await discard(page);
+});
+
 test('typing narrows the list; another name drops the place; the keyboard and Escape work', async ({
 	page
 }) => {

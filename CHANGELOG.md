@@ -19,6 +19,10 @@ section is `[Unreleased]`; a release replaces `-dev` and renames that section to
 - The inbox and the ways already set up say when another one is added.
 - API: `/me/channels`; `mail_reminders`, `telegram_reminders` and `discord_reminders` in the instance settings.
 
+### Fixed
+
+- The list of fuel stations in the form no longer jumps when the server's answer arrives: a quick tap on a suggestion could be lost.
+
 ### Security
 
 - A password reset by an admin or on the command line also ends mail, Telegram and Discord reminders of that person. Addresses, chats and webhooks are stored encrypted with `SECRET_KEY`.

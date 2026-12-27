@@ -112,6 +112,24 @@
 		});
 	});
 
+	/** A finger on the list: until it lets go nothing there changes or moves, or its tap would hit something else, or nothing. */
+	let pressed: { gone: Promise<void>; end: () => void } | null = null;
+	function press() {
+		if (pressed) return;
+		let end = () => {};
+		const gone = new Promise<void>((done) => (end = done));
+		pressed = { gone, end };
+	}
+	function released() {
+		const last = pressed;
+		if (!last) return;
+		// The click comes right after.
+		setTimeout(() => {
+			pressed = null;
+			last.end();
+		});
+	}
+
 	const keyOf = ({ name, lat, lon }: Station) => `${name}|${lat}|${lon}`;
 
 	async function load(query: string) {
@@ -120,6 +138,7 @@
 		let before: Station | undefined;
 		try {
 			const answer = await stationsOf(page.data.me?.id, vehicleId, query, SUGGESTIONS);
+			await pressed?.gone;
 			if (mine !== answered) return;
 			before = found[active];
 			found = answer;
@@ -138,6 +157,7 @@
 	async function loadMap() {
 		try {
 			const info = await mapOf(page.data.me?.id);
+			await pressed?.gone;
 			map = info.tiles || info.stations ? info : null;
 		} catch {
 			map = null;
@@ -233,13 +253,16 @@
 
 	/** Below the footer's top edge nothing can be read: the list stands above it, and the field stays in view. */
 	async function reveal() {
+		await pressed?.gone;
 		await tick();
 		const footer = document.querySelector<HTMLElement>('.footer');
 		clearance = footer ? footer.offsetHeight + 8 : 0;
 		await tick();
 		intoView();
 		// WebKit forgets a scroll position that is set while the page still grows: once more when it is drawn.
-		requestAnimationFrame(intoView);
+		requestAnimationFrame(() => {
+			if (!pressed) intoView();
+		});
 	}
 
 	function intoView() {
@@ -316,6 +339,8 @@
 		nearby?.typed();
 		follow();
 		active = -1;
+		// It opens with what is known: to its place at once, not only with the answer.
+		if (!open && stations.length > 0) void reveal();
 		open = true;
 		clearTimeout(typing);
 		typing = setTimeout(() => void load(name), 150);
@@ -374,6 +399,7 @@
 			if (!open) {
 				open = true;
 				active = event.key === 'ArrowDown' ? 0 : stations.length - 1;
+				void reveal();
 				return;
 			}
 			const last = stations.length - 1;
@@ -405,7 +431,13 @@
 		(station.lon ?? '') === lon;
 </script>
 
-<svelte:window onpointerup={elsewhere} />
+<svelte:window
+	onpointerup={(event) => {
+		released();
+		elsewhere(event);
+	}}
+	onpointercancel={released}
+/>
 
 <div class="station" bind:this={wrapper} onfocusin={() => clearTimeout(leaving)} onfocusout={left}>
 	<TextField
@@ -434,7 +466,13 @@
 		</div>
 	{/if}
 	{#if popup}
-		<div class="panel" style:scroll-margin-bottom="{clearance}px" bind:this={panel}>
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div
+			class="panel"
+			style:scroll-margin-bottom="{clearance}px"
+			bind:this={panel}
+			onpointerdown={press}
+		>
 			{#if button}
 				<!-- Not an option of the list: a button before it, reached with Tab. A tap leaves the focus in the field. -->
 				<button
