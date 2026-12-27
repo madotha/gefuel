@@ -60,6 +60,8 @@ pub struct Profile {
     pub station_finder: bool,
     /// Push messages can be switched on.
     pub push_enabled: bool,
+    /// Mail, Telegram or Discord is switched on, or this person has one of them.
+    pub reminder_channels: bool,
     /// ... but the user does not want to see them offered.
     pub costs_hidden: bool,
     /// IANA name; `None`: not told yet (UTC).
@@ -95,7 +97,10 @@ pub async fn profile(
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
                   s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,
-                  s.station_finder, s.push_enabled, u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,
+                  s.station_finder, s.push_enabled,
+                  (s.mail_reminders OR s.telegram_reminders OR s.discord_reminders
+                   OR EXISTS (SELECT 1 FROM notify_channels c WHERE c.user_id = u.id)) AS "reminder_channels!",
+                  u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,
                   u.notify_detail,
                   (SELECT a.vehicle_id FROM vehicle_access a
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,

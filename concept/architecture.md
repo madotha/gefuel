@@ -2241,6 +2241,8 @@ of the processor. Up to two changed or new test files run that way in the short 
 2. A new feature adds at most one flow to the core, at most 20 s on `phone-small`. Its other browser tests are selected
    by its folders. Every new test file gets its lines in `areas.txt` (`./dev check` insists).
 3. One test, one flow, at most 30 s. All sizes only where the layout can differ; texts in a second language on one size.
+   One sign-in has 300 requests and five more a second for the whole file, and GitHub runs twice as fast as a small machine: a file whose tests share
+   a session is split before that is used up (`vehicles` on 2026-12-27: 387 requests, a failure that came only there).
 4. Tests for security, data loss and updates are never dropped to save time; they may move to another run that a release
    needs.
 5. A fault that only GitHub found gets a test in the short gate, if it can be caught there cheaply.

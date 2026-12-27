@@ -79,6 +79,9 @@ pub struct MeResponse {
     /// Whether push messages can be switched on (an admin's setting): the app does not offer them
     /// when it is off.
     pub push_enabled: bool,
+    /// Whether to ask `/me/channels`: an admin has switched on reminders by mail, Telegram or Discord, or the user
+    /// has such a channel.
+    pub reminder_channels: bool,
     /// The user logs fuel only: the app does not offer costs to them. The API answers the same
     /// either way.
     pub costs_hidden: bool,
@@ -149,6 +152,7 @@ impl MeResponse {
             costs_enabled: profile.costs_enabled,
             station_finder: profile.station_finder,
             push_enabled: profile.push_enabled,
+            reminder_channels: profile.reminder_channels,
             costs_hidden: profile.costs_hidden,
             time_zone: profile.time_zone,
             lead_days: profile.lead_days,

@@ -50,6 +50,7 @@ test totp           browser-1  phone-small
 test totp-recovery  browser-2  -
 test totp-settings  browser-1  -
 test vehicles       browser-1  -
+test vehicles-shared browser-1  -
 
 # when <changed files, * also matches /> : <test files to run on phone-small, or none>
 #   The first line that matches a changed file counts. A file that no line matches (the API client,
@@ -68,11 +69,11 @@ when frontend/tests/areas.txt : none
 
 # Fuel stops
 when frontend/tests/finger.ts : history-select-phone offline costs
-when frontend/src/lib/offline/* : offline add-stop history dashboard stations vehicles shell login
+when frontend/src/lib/offline/* : offline add-stop history dashboard stations vehicles vehicles-shared shell login
 when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop motion missing-stop stop-fields offline stations map history dashboard history-table
-when frontend/src/routes/add/* : add-stop offline stations vehicles shell news history-table
+when frontend/src/routes/add/* : add-stop offline stations vehicles vehicles-shared shell news history-table
 when frontend/src/lib/history/* frontend/src/routes/history/* : history costs stop-fields offline stations shell history-table history-select history-select-phone
-when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles news
+when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles vehicles-shared news
 when frontend/src/routes/costs/* frontend/src/routes/stats/* : stats costs dates shell theme
 when frontend/src/lib/stats/* : stats
 when frontend/src/lib/costs/* : costs stats history history-table dates
@@ -99,17 +100,17 @@ when backend/crates/gefuel/src/api/map.rs backend/crates/gefuel/src/api/map_stat
 when frontend/src/lib/finder/* frontend/src/routes/stations/* : finder
 
 # Vehicles
-when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : vehicles shell sharing dashboard add-stop export
-when backend/crates/gefuel/src/api/vehicles.rs backend/crates/gefuel/src/db/vehicles.rs : vehicles shell sharing dashboard add-stop
+when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : vehicles vehicles-shared shell sharing dashboard add-stop export
+when backend/crates/gefuel/src/api/vehicles.rs backend/crates/gefuel/src/db/vehicles.rs : vehicles vehicles-shared shell sharing dashboard add-stop
 
 # Sharing and invitations: also with single sign-on, and what guards the sign-in
-when frontend/src/lib/sharing/* : sharing oidc-sharing vehicles prices oidc-invite totp-recovery totp-settings
+when frontend/src/lib/sharing/* : sharing oidc-sharing vehicles vehicles-shared prices oidc-invite totp-recovery totp-settings
 when frontend/src/lib/invitations/* frontend/src/routes/invite/* : invitations oidc-invite sharing oidc-sharing totp-recovery totp-settings
-when backend/crates/gefuel/src/access/* backend/crates/gefuel/src/api/sharing.rs backend/crates/gefuel/src/db/members.rs : sharing oidc-sharing history vehicles oidc-invite totp-recovery totp-settings
-when backend/crates/gefuel/src/api/invitations.rs backend/crates/gefuel/src/db/invitations.rs : invitations oidc-invite sharing oidc-sharing history vehicles totp-recovery totp-settings
+when backend/crates/gefuel/src/access/* backend/crates/gefuel/src/api/sharing.rs backend/crates/gefuel/src/db/members.rs : sharing oidc-sharing history vehicles vehicles-shared oidc-invite totp-recovery totp-settings
+when backend/crates/gefuel/src/api/invitations.rs backend/crates/gefuel/src/db/invitations.rs : invitations oidc-invite sharing oidc-sharing history vehicles vehicles-shared totp-recovery totp-settings
 
 # Sign-in: every test of it, in every combination
-when frontend/src/lib/sso/* frontend/src/lib/totp/* frontend/src/routes/login/* frontend/src/routes/password/* frontend/src/routes/setup/* : login flow flow-en totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing vehicles
+when frontend/src/lib/sso/* frontend/src/lib/totp/* frontend/src/routes/login/* frontend/src/routes/password/* frontend/src/routes/setup/* : login flow flow-en totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing vehicles vehicles-shared
 when backend/crates/gefuel/src/auth/* backend/crates/gefuel/src/csrf.rs backend/crates/gefuel/src/api/auth_routes.rs backend/crates/gefuel/src/api/totp.rs backend/crates/gefuel/src/api/oidc.rs : login flow totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing
 when backend/crates/gefuel/src/db/sessions.rs backend/crates/gefuel/src/db/totp.rs backend/crates/gefuel/src/db/oidc.rs backend/crates/gefuel/src/db/login_failures.rs : login flow totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing
 when frontend/tests/oidc-provider.ts : oidc oidc-invite oidc-sharing
@@ -122,16 +123,16 @@ when frontend/src/lib/import/* frontend/src/routes/settings/import/* backend/cra
 when frontend/tests/workbook.ts : import
 
 # How things move: sheets, markers, messages
-when frontend/src/lib/motion/* : motion pull shell vehicles add-stop history-select history-select-phone
+when frontend/src/lib/motion/* : motion pull shell vehicles vehicles-shared add-stop history-select history-select-phone
 
 # Shared by nearly every page: one test file per kind of page, besides the core (every sign-in, access
 # rights, updates of the app). The full check on GitHub runs the others before a release.
-when frontend/src/lib/ui/* frontend/src/app.css frontend/src/routes/+layout.svelte : add-stop vehicles history shell motion desktop offline
-when frontend/tests/fixtures.ts frontend/tests/totp-flow.ts : vehicles history desktop
+when frontend/src/lib/ui/* frontend/src/app.css frontend/src/routes/+layout.svelte : add-stop vehicles vehicles-shared history shell motion desktop offline
+when frontend/tests/fixtures.ts frontend/tests/totp-flow.ts : vehicles vehicles-shared history desktop
 
 # The rest
 when frontend/src/routes/settings/fields/* backend/crates/gefuel/src/form_fields.rs : stop-fields desktop
-when frontend/src/routes/settings/* : admin totp-settings totp-recovery oidc vehicles shell export
+when frontend/src/routes/settings/* : admin totp-settings totp-recovery oidc vehicles vehicles-shared shell export
 # "More" on the desktop and the table of users.
 when frontend/src/lib/more/* : desktop
 when frontend/src/lib/admin/* : admin desktop map

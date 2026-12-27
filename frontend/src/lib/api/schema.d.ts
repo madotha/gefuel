@@ -3617,6 +3617,11 @@ export interface components {
              */
             push_enabled: boolean;
             /**
+             * @description Whether to ask `/me/channels`: an admin has switched on reminders by mail, Telegram or Discord, or the user
+             *     has such a channel.
+             */
+            reminder_channels: boolean;
+            /**
              * @description An instance admin, and the first-run setup is not finished: the app
              *     shows the setup wizard.
              */

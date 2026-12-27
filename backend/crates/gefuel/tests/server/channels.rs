@@ -925,7 +925,9 @@ async fn a_telegram_chat_is_linked_by_its_code(pool: PgPool) {
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn switched_off_nothing_goes_out_and_the_channels_stay(pool: PgPool) {
     let b = bench_with(pool, &CONFIGURED).await;
-    // Off until an admin wants it.
+    // Off until an admin wants it. The account says so, and the app does not even ask.
+    let told = async || b.s.get(OWNER, "/me").await["reminder_channels"].clone();
+    assert_eq!(told().await, false);
     for (kind, body) in [
         ("mail", mail_body()),
         ("telegram", json!({ "language": "en" })),
@@ -964,6 +966,7 @@ async fn switched_off_nothing_goes_out_and_the_channels_stay(pool: PgPool) {
         (&detail["mail_reminders"], &detail["telegram_reminders"]),
         (&json!(true), &Value::Null)
     );
+    assert_eq!(told().await, true);
     b.add_mail(OWNER).await;
     b.add_discord(OWNER).await;
     b.s.create(OWNER, "plans", &inspection()).await;
@@ -989,7 +992,10 @@ async fn switched_off_nothing_goes_out_and_the_channels_stay(pool: PgPool) {
     b.s.run_sql("UPDATE instance_settings SET costs_enabled = false")
         .await;
     assert_eq!(b.send_at(at("2028-03-31T10:01:00Z")).await, sent(0));
-    // Removing is always possible.
+    // Removing is always possible: whoever has one is told, also with everything off.
+    set(json!({ "discord_reminders": false })).await;
+    assert_eq!(told().await, true);
+    assert_eq!(b.s.get(MEMBER, "/me").await["reminder_channels"], false);
     let reply =
         b.s.send(OWNER, Method::DELETE, "/me/channels/mail", None)
             .await;

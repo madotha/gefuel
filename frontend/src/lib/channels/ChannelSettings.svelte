@@ -42,8 +42,10 @@
 	});
 	const error = (field: string) => (errors[field] ? fieldMessage(field, errors[field]) : undefined);
 
+	/** Told with the account: where there is nothing, nothing is asked for. */
+	const any = $derived(me.reminder_channels && costsOffered(me));
 	const shown = $derived(
-		costsOffered(me) ? channels.filter(({ offered, state }) => offered || state !== 'none') : []
+		any ? channels.filter(({ offered, state }) => offered || state !== 'none') : []
 	);
 	const opened = $derived(shown.find(({ kind }) => kind === open) ?? null);
 
@@ -58,8 +60,10 @@
 		errors = {};
 		return action.run(does);
 	}
-	onMount(() => void run(load));
-	onPullRefresh(() => run(load));
+	onMount(() => {
+		if (any) void run(load);
+	});
+	onPullRefresh(() => (any ? run(load) : undefined));
 
 	function hint({ kind, offered, state, target, paused }: ReminderChannel): string {
 		if (!offered) return m.channel_not_offered();

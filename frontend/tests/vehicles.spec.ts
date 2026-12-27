@@ -1,113 +1,46 @@
 import { readFileSync } from 'node:fs';
-import type { Locator, Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, isDesktop, phoneLayout, test } from './fixtures.ts';
+import { checkPage, expect, expectNoOverflow, isDesktop, test } from './fixtures.ts';
 import {
 	ask,
 	backToMore,
-	dropSession,
-	leaveApp,
-	useSession,
 	expectHome,
 	expectMore,
 	expectVehicle,
 	firstRunToTotpStep,
-	moreList,
-	newPassword,
-	newUsername,
-	openSettings,
-	openMore,
-	signedIn
+	leaveApp
 } from './totp-flow.ts';
+import {
+	asDriver,
+	button,
+	call,
+	card,
+	choice,
+	chooseFuel,
+	chooseKind,
+	driver,
+	driverPassword,
+	field,
+	iconOf,
+	kind,
+	kindRow,
+	kinds,
+	openDefaults,
+	openVehicle,
+	openVehicles,
+	otherFuel,
+	pageTitle,
+	pill,
+	row
+} from './vehicle-pages.ts';
 
 /**
  * The vehicle pages. The tests run in this order on one fresh database (./dev e2e recreates it before this file runs):
  * the admin adds a vehicle in the wizard and invites someone, whose vehicles the later tests change. Ten strict requests,
- * as many as one minute allows.
- *
- * Shared vehicles: the last test looks at one as a member. Sharing itself has its own file (sharing.spec.ts); that the
- * server allows each role only what it may is tested in backend/crates/gefuel/tests/vehicles.rs.
+ * as many as one minute allows. The driver's session goes through all of them: 300 requests and five more a second are all it has, so further
+ * tests belong into vehicles-shared.spec.ts, which starts afresh.
  */
 
-const driver = 'mia';
-const driverPassword = 'a long sentence for the driver';
 let invitation = '';
-
-const pageTitle = (page: Page, name: string) =>
-	page.getByRole('heading', { level: 1, name, exact: true });
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
-const choice = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
-const chooseFuel = (page: Page, label: string) =>
-	choice(page, 'Treibstoff').selectOption({ label });
-const otherFuel = (page: Page) =>
-	page.getByRole('textbox', { name: 'Welcher Treibstoff? (optional)', exact: true });
-/** The row with the vehicle type, and the sheet it opens. */
-const kindRow = (page: Page) => page.getByRole('button', { name: /^Fahrzeugart / });
-const kinds = (page: Page) => page.getByRole('dialog', { name: 'Fahrzeugart', exact: true });
-const kind = (page: Page, name: string) => kinds(page).getByRole('radio', { name, exact: true });
-/** One tap on the row, one on the tile. */
-async function chooseKind(page: Page, name: string): Promise<void> {
-	await kindRow(page).click();
-	await kind(page, name).click();
-	await expect(kinds(page)).toHaveCount(0);
-	await expect(kindRow(page)).toHaveAccessibleName(`Fahrzeugart ${name}`);
-	await expect(kindRow(page)).toBeFocused();
-}
-const iconOf = async (row: Locator) => row.locator('svg path').first().getAttribute('d');
-const pill = (page: Page) => page.getByRole('button', { name: /: Fahrzeug wechseln$/ });
-/** The teal card on a vehicle's page. */
-const card = (page: Page) => page.getByRole('main').locator('.hero');
-/** A vehicle in the list. */
-const row = (page: Page, name: string) =>
-	page.getByRole('main').getByRole('link', { name: new RegExp(`^${name} `) });
-
-/** The driver's session goes on from test to test; after a failed one a new worker has to sign in. */
-let session: Awaited<ReturnType<ReturnType<Page['context']>['cookies']>> = [];
-async function asDriver(page: Page): Promise<void> {
-	if (session.length === 0) {
-		await signedIn(page, driver, driverPassword);
-		session = await page.context().cookies();
-		return;
-	}
-	await useSession(page, session);
-	await page.goto('/');
-	await expectHome(page);
-}
-
-/** Calls the API as the signed-in user, as another device of theirs would. */
-async function call(page: Page, method: string, path: string, body?: unknown) {
-	return page.evaluate(
-		async ([verb, url, json]) => {
-			const response = await fetch(`/api/v1${url}`, {
-				method: verb as string,
-				...(json === undefined
-					? {}
-					: { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) })
-			});
-			const text = await response.text();
-			return { status: response.status, json: text ? JSON.parse(text) : null };
-		},
-		[method, path, body] as const
-	);
-}
-
-async function openVehicles(page: Page): Promise<void> {
-	await openMore(page);
-	const list = isDesktop(page) ? moreList(page) : page.getByRole('main');
-	await list.getByRole('link', { name: 'Fahrzeuge', exact: true }).click();
-	// On the desktop "More" shows the vehicles as well: only the address tells that the page has changed.
-	await expect(page).toHaveURL(/\/vehicles$/);
-	await expect(pageTitle(page, 'Fahrzeuge')).toBeVisible();
-}
-
-/** The settings for new vehicles: in the settings, on the desktop below the vehicles. */
-const openDefaults = (page: Page) => (isDesktop(page) ? openVehicles(page) : openSettings(page));
-
-async function openVehicle(page: Page, name: string): Promise<void> {
-	await openVehicles(page);
-	await row(page, name).click();
-	await expect(pageTitle(page, name)).toBeVisible();
-}
 
 test('the wizard ends with the first vehicle, which is ready to use', async ({ page }) => {
 	// Signed out: no file of the app names its version (only signed-in users see it, in the settings).
@@ -697,139 +630,4 @@ test('the vehicle types: a sheet of pictures, by touch and with the keyboard', a
 	expect(stays).toBe(true);
 	await page.keyboard.press('Escape');
 	await expect(kinds(page)).toHaveCount(0);
-});
-
-test('the plate badge: one, several, none and a long one, in the list, the sheet and on the page', async ({
-	page
-}) => {
-	await phoneLayout(page);
-	await asDriver(page);
-	const long = 'WOB-LT 1234 H 04-10X';
-	for (const [name, type, plates] of [
-		['Familienkombi', 'estate', ['ZH 123 456', 'ZH 7', 'ZH 8']],
-		['Roadster', 'convertible', ['ZH 4711', 'ZH 4712']],
-		['Stadtroller', 'moped', []],
-		['Oldtimer', 'tractor', [long]]
-	] as const) {
-		const made = await call(page, 'POST', '/vehicles', {
-			name,
-			vehicle_kind: type,
-			fuel_type: 'petrol'
-		});
-		expect(made.status).toBe(201);
-		for (const plate of plates) {
-			const added = await call(page, 'POST', `/vehicles/${made.json.id}/plates`, { plate });
-			expect(added.status).toBe(201);
-		}
-	}
-	const spoken: [string, string][] = [
-		['Familienkombi', ' Kennzeichen ZH 123 456, 2 weitere'],
-		['Roadster', ' Kennzeichen ZH 4711, 1 weiteres'],
-		['Stadtroller', ''],
-		['Oldtimer', ` Kennzeichen ${long}`]
-	];
-
-	const badge = (place: Locator, plate: string) => place.getByText(plate, { exact: true });
-	const cut = (place: Locator, plate: string) =>
-		badge(place, plate).evaluate((element) => element.scrollWidth > element.clientWidth);
-
-	await openVehicles(page);
-	for (const [name, plate] of spoken) {
-		await expect(row(page, name)).toHaveAccessibleName(
-			new RegExp(`^${name} Benzin · dein Fahrzeug( · Standard)?${plate}$`)
-		);
-	}
-	await expect(row(page, 'Familienkombi').getByText('+2', { exact: true })).toBeVisible();
-	expect(new Set(await Promise.all(spoken.map(([name]) => iconOf(row(page, name))))).size).toBe(4);
-	// No plate, no empty line for it.
-	const heightOf = async (name: string) => (await row(page, name).boundingBox())?.height ?? 0;
-	expect(await heightOf('Stadtroller')).toBeLessThan(await heightOf('Roadster'));
-	expect(await cut(row(page, 'Oldtimer'), long)).toBe(false);
-	await checkPage(page);
-
-	// The sheet of the vehicle switcher.
-	await backToMore(page);
-	await pill(page).click();
-	const sheet = page.getByRole('dialog', { name: 'Fahrzeug wählen', exact: true });
-	for (const [name, plate] of spoken) {
-		await expect(sheet.getByRole('button', { name: new RegExp(`^${name}`) })).toHaveAccessibleName(
-			new RegExp(`^${name} Benzin · dein Fahrzeug( · Standard)?${plate}$`)
-		);
-	}
-	await checkPage(page);
-	await sheet.getByRole('button', { name: /^Familienkombi/ }).click();
-	await expect(sheet).toHaveCount(0);
-
-	// On the page: the first plate on the teal card, every plate whole in its own section.
-	await openVehicle(page, 'Familienkombi');
-	await expect(page.getByText('Kennzeichen ZH 123 456, 2 weitere', { exact: true })).toHaveCount(1);
-	await expect(page.getByText('ZH 123 456', { exact: true })).toHaveCount(2);
-	await expect(page.getByText('Kombi', { exact: true })).toBeVisible();
-	await checkPage(page);
-	await openVehicle(page, 'Stadtroller');
-	await expect(page.locator('.hero')).toHaveText('Benzin · dein Fahrzeug');
-});
-
-test('members and read-only members see a shared vehicle without the owner’s controls', async ({
-	page
-}) => {
-	// The driver shares a vehicle with the admin, who has none of the rights that come with it by being an admin.
-	await asDriver(page);
-	const { json: earlier } = await call(page, 'GET', '/vehicles');
-	await leaveApp(page);
-	for (const { id } of earlier) await ask(page.context(), `/vehicles/${id}`, undefined, 'DELETE');
-	await page.goto('/');
-	await expectHome(page);
-	const { json: owner } = await call(page, 'GET', '/me');
-	const made = await call(page, 'POST', '/vehicles', { name: 'Leihwagen', fuel_type: 'cng' });
-	expect(made.status).toBe(201);
-	const path = `/vehicles/${made.json.id}`;
-	expect(
-		(await call(page, 'POST', `${path}/plates`, { plate: 'BE 1', note: 'Winter' })).status
-	).toBe(201);
-	const shared = await call(page, 'POST', `${path}/invitations`, { role: 'member' });
-	expect(shared.status).toBe(201);
-	const sessions = { driver: await page.context().cookies() };
-	await dropSession(page);
-	await signedIn(page, newUsername, newPassword);
-	const token = new URL(shared.json.link).hash.slice(1);
-	expect((await call(page, 'POST', '/invitations/join', { token })).status).toBe(200);
-	const { json: reader } = await call(page, 'GET', '/me');
-	const session = await page.context().cookies();
-
-	for (const [role, label] of [
-		['member', 'Mitglied'],
-		['read_only', 'Nur lesen']
-	]) {
-		await useSession(page, sessions.driver);
-		await page.goto('/login');
-		const changed = await call(page, 'PUT', `${path}/members/${reader.id}`, { role });
-		expect(changed.status).toBe(200);
-		await useSession(page, session);
-		await page.goto('/');
-		await openVehicles(page);
-		await expect(row(page, 'Leihwagen')).toContainText(
-			`Erdgas (CNG) · geteilt von ${owner.display_name}`
-		);
-		await expect(row(page, 'Leihwagen').getByText(label, { exact: true })).toBeVisible();
-		await checkPage(page);
-		await row(page, 'Leihwagen').click();
-		await expect(pageTitle(page, 'Leihwagen')).toBeVisible();
-		await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
-		await expect(
-			page.getByText(`Nur ${owner.display_name} kann diese Angaben ändern.`)
-		).toBeVisible();
-		// On the teal card and in the section with the notes.
-		await expect(page.getByText('BE 1', { exact: true })).toHaveCount(2);
-		await expect(page.getByRole('listitem').filter({ hasText: 'BE 1' })).toBeVisible();
-		await expect(page.getByText('Winter', { exact: true })).toBeVisible();
-		// Nothing to edit, order, add or delete: only what concerns the reader.
-		await expect(page.getByRole('main').getByRole('button')).toHaveText([
-			'Zurück',
-			'Fahrzeug verlassen',
-			/^\s*Tankstopps als CSV exportieren/,
-			'Als Standardfahrzeug verwenden'
-		]);
-		await checkPage(page);
-	}
 });

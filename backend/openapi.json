@@ -11910,6 +11910,7 @@
           "costs_enabled",
           "station_finder",
           "push_enabled",
+          "reminder_channels",
           "costs_hidden",
           "notify_detail",
           "instance_currency",
@@ -12036,6 +12037,10 @@
           "push_enabled": {
             "type": "boolean",
             "description": "Whether push messages can be switched on (an admin's setting): the app does not offer them\nwhen it is off."
+          },
+          "reminder_channels": {
+            "type": "boolean",
+            "description": "Whether to ask `/me/channels`: an admin has switched on reminders by mail, Telegram or Discord, or the user\nhas such a channel."
           },
           "setup_pending": {
             "type": "boolean",
