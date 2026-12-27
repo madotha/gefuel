@@ -1,7 +1,7 @@
 //! The final deletion after 30 days (architecture, section 4, "The purge"): what goes, and
 //! above all what stays. The rows get the age they need directly in the database.
 
-mod common;
+use crate::common;
 
 use std::{collections::BTreeMap, time::Duration};
 

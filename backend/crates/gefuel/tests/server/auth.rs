@@ -1,20 +1,31 @@
 //! Password login, sessions, CSRF checks, rate limits and login pauses
 //! (architecture, section 6), against a real PostgreSQL.
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 
-use axum::http::{Method, StatusCode, header};
-use gefuel::auth::throttle;
+use axum::{
+    Router,
+    body::Body,
+    extract::ConnectInfo,
+    http::{Method, Request, StatusCode, header},
+};
+use gefuel::{
+    auth::throttle::{self, LimiterClock},
+    web::router,
+};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use std::net::SocketAddr;
 use time::OffsetDateTime;
+use tower::ServiceExt;
 
 use common::{
-    CLIENT, COOKIE, NewUser, Reply, app, app_and_clock, app_and_state, app_with, audit_actions,
-    burst, call, config_with, count, create_user, get, get_as, login, login_call, try_login,
+    CLIENT, COOKIE, NewUser, Reply, app, app_and_clock, app_with, audit_actions, burst, call,
+    config, config_with, count, create_user, credentials, get, get_as, login, login_call, state,
+    try_login, with_real_passwords,
 };
 
 const PASSWORD: &str = "correct horse battery";
@@ -24,6 +35,52 @@ async fn me(app: &axum::Router, token: &str) -> Reply {
 }
 
 // ---------------------------------------------------------------- passwords
+
+/// The app with the password hashes of an install.
+fn real_app(pool: &PgPool) -> Router {
+    router(with_real_passwords(state(
+        config(),
+        pool.clone(),
+        &LimiterClock::manual(),
+    )))
+}
+
+/// Over plain http:// at a private address (`PUBLIC_URL`) browsers send no `Sec-Fetch-Site`, only `Origin`, and drop a cookie with `Secure`.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_private_address_over_http_signs_in_at_exactly_that_address(pool: PgPool) {
+    const HOME: &str = "http://192.168.1.20:8080";
+    create_user(&pool, "alice", PASSWORD, NewUser::default()).await;
+    let app = app_with(config_with(&[("PUBLIC_URL", HOME)]), pool);
+    let from = async |origin: &str| {
+        let request = Request::post("/api/v1/auth/login")
+            .header("origin", origin)
+            .header("content-type", "application/json")
+            .extension(ConnectInfo(SocketAddr::from(([192, 168, 1, 7], 50_000))))
+            .body(Body::from(credentials("alice", PASSWORD).to_string()))
+            .unwrap();
+        app.clone().oneshot(request).await.unwrap()
+    };
+    let reply = from(HOME).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    let cookie = reply.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(cookie.starts_with("gefuel_session="), "{cookie}");
+    assert!(cookie.contains("HttpOnly; SameSite=Lax"), "{cookie}");
+    assert!(!cookie.contains("Secure"), "{cookie}");
+    assert!(
+        !reply
+            .headers()
+            .contains_key(header::STRICT_TRANSPORT_SECURITY)
+    );
+    for other in [
+        "http://192.168.1.21:8080",
+        "http://192.168.1.20",
+        "http://192.168.1.20:3000",
+        "https://192.168.1.20:8080",
+        "http://localhost:8080",
+    ] {
+        assert_eq!(from(other).await.status(), StatusCode::FORBIDDEN, "{other}");
+    }
+}
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn login_sets_a_host_only_secure_session_cookie(pool: PgPool) {
@@ -85,7 +142,7 @@ async fn a_plain_http_localhost_instance_uses_a_cookie_without_secure(pool: PgPo
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn passwords_are_stored_as_argon2id_with_the_design_parameters(pool: PgPool) {
     let id = create_user(&pool, "alice", PASSWORD, NewUser::default()).await;
-    let app = app(pool.clone());
+    let app = real_app(&pool);
     let token = login(&app, "alice", PASSWORD).await;
     call(Method::POST, "/api/v1/me/password")
         .token(&token)
@@ -163,7 +220,15 @@ async fn unknown_disabled_and_sso_users_take_as_long_as_wrong_passwords(pool: Pg
         .execute(&pool)
         .await
         .unwrap();
-    let (app, state) = app_and_state(pool.clone());
+    // Hashes as in an install: this is about their time.
+    let state = with_real_passwords(state(config(), pool.clone(), &LimiterClock::manual()));
+    let real = state.auth.hasher.hash(PASSWORD).await.unwrap();
+    sqlx::query("UPDATE users SET password_hash = $1 WHERE password_hash IS NOT NULL")
+        .bind(real)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = router(state.clone());
     // The dummy hash is made on first use (at startup in the real server).
     try_login(&app, "warm-up", "x", "198.51.100.1").await;
 
@@ -230,7 +295,7 @@ async fn a_hash_with_old_parameters_is_redone_at_login(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let app = app(pool.clone());
+    let app = real_app(&pool);
     login(&app, "old", PASSWORD).await;
     let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
         .bind(id)

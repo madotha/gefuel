@@ -5,6 +5,7 @@
 	import { backTo } from '#lib/nav.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { resume } from '#lib/sso/resume.ts';
+	import InsecureNotice from './InsecureNotice.svelte';
 	import { Notice, TopBar } from '#lib/ui/index.ts';
 
 	/** A page of the administration. */
@@ -20,6 +21,7 @@
 
 <main class="page">
 	<TopBar {title} onback={back} backLabel={m.action_back()} section />
+	<InsecureNotice />
 	{#if refused && !asked}<Notice>{oidcErrorMessage(refused)}</Notice>{/if}
 	{#if confirmed && !asked}<Notice tone="info">{m.sso_reauthenticated_notice()}</Notice>{/if}
 	{@render children()}

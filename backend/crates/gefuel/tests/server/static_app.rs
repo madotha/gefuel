@@ -1,6 +1,6 @@
 //! Static web app: SPA fallback, cache rules, security headers, path traversal.
 
-mod common;
+use crate::common;
 
 use std::{
     path::PathBuf,

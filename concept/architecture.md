@@ -62,6 +62,8 @@ are the truth afterwards.
 
 - HTTPS only. `PUBLIC_URL` is the one public origin; it must be `https://`, except `http://localhost`
   for development and the quick start (the default when unset, with a warning). Startup fails otherwise. *Why: service workers and secure cookies need HTTPS anyway.*
+- Exception (0.13.2): `http://` with a private IP address (RFC 1918, `fc00::/7`), to try Gefuel at home; the log and the administration warn. Not for names (where they lead is decided elsewhere) and not for public addresses.
+  Everything that is laxer for development (`SECRET_KEY` of the example, an identity provider over `http://`) stays tied to `localhost`. Such a browser sends no `Sec-Fetch-Site`, so the `Origin` decides.
 - The app never trusts the `Host` header: cookie flags, origin checks and OIDC redirect URLs come from `PUBLIC_URL`.
 - `X-Forwarded-For` is read only when the direct peer is inside `TRUSTED_PROXIES` (list of CIDR ranges, default
   empty = header ignored); the right-most address outside that list is the client. *Why: rate limits must not be
@@ -1005,7 +1007,7 @@ One endpoint, `POST /vehicles/{vehicle_id}/fuel-stops/batch` (`VehicleAccess<Wri
   deleted by it, and the undo includes them.
 - Duration, measured on a vehicle with 2,000 stops (release build, database on the same machine): the question 10 ms; 200 stops
   deleted with 200 marks 0.6 s, restored with them 0.45 s, given a station 0.4 s. That long another *write* to the same vehicle
-  waits; reading and other vehicles do not. `tests/history.rs` has the measurement (ignored in normal runs).
+  waits; reading and other vehicles do not. `tests/server/history.rs` has the measurement (ignored in normal runs).
 - CSV of a selection: `POST /vehicles/{vehicle_id}/export.csv` (`VehicleAccess<Read>`) with `ids`, 1 to 5000; same columns, limits,
   breaking off and audit entry as the whole export (with the number of stops). A stop that vanished is missing in the
   file; the header `X-Exported-Stops` says how many are in it, counted in the same snapshot, and the app tells the difference.
@@ -1211,7 +1213,7 @@ edge cases; `testdata/calc/*.json` is the full list.
   one fetch runs at a time. Only asymmetric signatures are accepted; multiple audiences are refused, and `azp`,
   if present, must be the client ID. Outbound requests follow no redirects, time out after 10 seconds
   (discovery: 15 seconds in all) and read at most 1 MiB. The issuer must be `https://`; `http://` only for a
-  provider on the loopback address or while `PUBLIC_URL` itself is `http://` (development, browser tests).
+  provider on the loopback address or while `PUBLIC_URL` itself is `http://localhost` (development, browser tests).
   With an `https://` issuer, every endpoint (authorization, token, keys) and every request must be `https://`
   too. The web app opens only an `http(s)://` authorization URL.
 - RFC 9207: an `iss` in the provider's answer must be the issuer; if the discovery document says
@@ -2176,6 +2178,14 @@ of the processor. Up to two changed or new test files run that way in the short 
   layout of the forms, lists and sheets in small windows and with very large text. Only for layout, never for sign-in,
   access rights, data loss or updates.
 - A file marked with a star in the table runs on that size when it is selected, e.g. the table's tests on `desktop`.
+
+### Server tests: one program, cheap passwords (0.13.2)
+
+- All tests of the API are one program (`tests/server/main.rs`, one line per file); a part runs with `./dev cargo test -p gefuel --test server push::`. *Why: 33 programs ran one after another, each
+  compiled, linked and waiting for its last test. Together with the next point 6.5 minutes became 2.5.* Only what changes the whole process stays alone (`invitation_logs`).
+- Tests hash passwords with next to no work (`Hasher::cheap()`), because nearly every one signs somebody in. It exists only with `debug_assertions`, so no release build has it. The tests of the strength,
+  of the renewal of old hashes and of the time a sign-in takes use the real one (`with_real_passwords`).
+- Tried and left out: a database that does not wait for the disk (a few percent), more tests at once than processors (nothing), optimised dependencies (41 s less per run, over 3 minutes more per fresh build).
 
 ### Rules for new tests
 

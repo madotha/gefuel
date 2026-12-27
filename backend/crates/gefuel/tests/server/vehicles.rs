@@ -1,11 +1,11 @@
 //! Vehicles, plates and the default vehicle (architecture, sections 4 and 7).
 //!
 //! Members are seeded directly in the database; the sharing API itself is tested
-//! in `tests/sharing.rs`.
+//! in `tests/server/sharing.rs`.
 //! The access matrix walks every route below `/vehicles/{vehicle_id}` of the `OpenAPI`
 //! document, so a new vehicle route must be added to [`VEHICLE_ROUTES`].
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 
@@ -546,7 +546,7 @@ async fn the_access_matrix(pool: PgPool) {
     user(&pool, "stranger").await;
     let candidate = user(&pool, "candidate").await;
     // Both ways of sharing are on; what happens when they are off is tested in
-    // `tests/sharing.rs`.
+    // `tests/server/sharing.rs`.
     sqlx::query("UPDATE instance_settings SET share_from_list = true")
         .execute(&pool)
         .await
@@ -1249,7 +1249,7 @@ async fn another_fuel_can_have_a_name(pool: PgPool) {
     }
 }
 
-/// With stops it is locked: see `tests/fuel_stops.rs`.
+/// With stops it is locked: see `tests/server/fuel_stops.rs`.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn the_currency_changes_while_the_vehicle_has_no_stops(pool: PgPool) {
     let owner = user(&pool, "owner").await;

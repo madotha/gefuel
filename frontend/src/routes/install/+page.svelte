@@ -49,6 +49,7 @@
 				{/if}
 			</div>
 		</section>
+		{#if !window.isSecureContext}<Notice tone="warning">{m.insecure_install()}</Notice>{/if}
 		{#if install.installed}<Notice tone="info">{m.install_done()}</Notice>{/if}
 
 		{#each order as { kind, name, list, note } (kind)}

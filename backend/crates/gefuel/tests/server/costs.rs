@@ -1,8 +1,8 @@
 //! Costs through the API, the history that merges them with the fuel stops, and the years. The role
-//! matrix of the routes is in `tests/vehicles.rs`, the CSV and the backup in `tests/export.rs`,
-//! automatic exchange rates in `tests/exchange_rates.rs`. All data is made up.
+//! matrix of the routes is in `tests/server/vehicles.rs`, the CSV and the backup in `tests/server/export.rs`,
+//! automatic exchange rates in `tests/server/exchange_rates.rs`. All data is made up.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 

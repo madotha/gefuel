@@ -1,8 +1,8 @@
 //! What the history table needs (architecture, sections 4 and 5): the filters of the list with its
 //! totals, and actions on several stops at once. The rights are in the matrix of
-//! `tests/vehicles.rs`, which marks a deletion needs in the tests of `gefuel-calc`.
+//! `tests/server/vehicles.rs`, which marks a deletion needs in the tests of `gefuel-calc`.
 
-mod common;
+use crate::common;
 
 use std::time::Instant;
 

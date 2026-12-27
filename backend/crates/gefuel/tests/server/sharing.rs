@@ -1,9 +1,9 @@
 //! Sharing a vehicle (architecture, section 7): from the list of accounts and
 //! by link, the two settings that allow it, members and roles, leaving,
 //! transfer, and when open invitations end. Who may call which route is in the access matrix
-//! of `tests/vehicles.rs`.
+//! of `tests/server/vehicles.rs`.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

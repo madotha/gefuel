@@ -104,7 +104,7 @@ services:
         condition: service_healthy
     environment:
       # Unset: http://localhost:8080 (trying it on this machine). Behind a reverse proxy
-      # set it to the https:// address users open.
+      # set it to the https:// address users open. http:// only with a private IP address.
       PUBLIC_URL: ${PUBLIC_URL:-}
       # The password comes from DB_PASSWORD, else from secrets/db_password.
       DATABASE_URL: postgres://gefuel@db:5432/gefuel

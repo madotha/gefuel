@@ -192,12 +192,25 @@ impl Rates {
             if !db::try_job_lock(&mut tx, JobLock::ExchangeRates).await? {
                 return Err(RatesError::Busy);
             }
-            let xml = source.fetch(file).await?;
-            let rates = ecb::parse(&xml, file, OffsetDateTime::now_utc().date())?;
-            let changed = db::exchange_rates::store(&mut *tx, &rates).await?;
-            tx.commit().await?;
-            tracing::info!(file = file.name(), changed, "exchange rates stored");
-            Ok(())
+            let stored = async {
+                let xml = source.fetch(file).await?;
+                let rates = ecb::parse(&xml, file, OffsetDateTime::now_utc().date())?;
+                Ok(db::exchange_rates::store(&mut *tx, &rates).await?)
+            }
+            .await;
+            match stored {
+                Ok(changed) => {
+                    tx.commit().await?;
+                    tracing::info!(file = file.name(), changed, "exchange rates stored");
+                    Ok(())
+                }
+                // The lock is free again when this returns, not a moment later: who comes next would take it for another
+                // instance at work, and do nothing.
+                Err(error) => {
+                    let _ = tx.rollback().await;
+                    Err(error)
+                }
+            }
         }
         .await;
         match &result {

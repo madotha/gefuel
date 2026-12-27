@@ -1,8 +1,8 @@
 //! Plans through the API: what is stored, who may know of what, and what a cost does to its plan. The role
-//! matrix of the routes is in `tests/vehicles.rs`, the due logic in the calc crate, the hourly job and
-//! the inbox in `tests/reminders.rs`. All data is made up.
+//! matrix of the routes is in `tests/server/vehicles.rs`, the due logic in the calc crate, the hourly job and
+//! the inbox in `tests/server/reminders.rs`. All data is made up.
 
-mod common;
+use crate::common;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

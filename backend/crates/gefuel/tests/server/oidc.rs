@@ -5,7 +5,7 @@
 //! flow, "signs in" at the provider (which hands out a code), and follows the
 //! redirect back to the callback.
 
-mod common;
+use crate::common;
 
 use std::{
     collections::HashMap,

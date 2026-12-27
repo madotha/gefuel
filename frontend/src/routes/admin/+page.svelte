@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import InsecureNotice from '#lib/admin/InsecureNotice.svelte';
 	import { adminSections } from '#lib/admin/sections.ts';
 	import Users from '#lib/admin/Users.svelte';
 	import { backTo } from '#lib/nav.ts';
@@ -17,6 +18,7 @@
 {:else}
 	<main class="page">
 		<TopBar title={m.admin_title()} onback={back} backLabel={m.action_back()} />
+		<InsecureNotice />
 		<ListGroup>
 			{#each adminSections as { path, icon, title } (path)}
 				<Cell {icon} label={title()} href={resolve(path)} />

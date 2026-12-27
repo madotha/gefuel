@@ -2,7 +2,7 @@
 //! and confirmation, recovery codes, the login step, replay, pauses, switching
 //! off, admin and operator resets. Against a real PostgreSQL.
 
-mod common;
+use crate::common;
 
 use axum::{
     Router,

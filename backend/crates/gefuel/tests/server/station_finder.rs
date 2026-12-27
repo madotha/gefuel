@@ -1,7 +1,7 @@
 //! The instance setting that switches the page for finding fuel stations on or off. Who may ask for
-//! the stations themselves is in the role matrix in `tests/vehicles.rs`.
+//! the stations themselves is in the role matrix in `tests/server/vehicles.rs`.
 
-mod common;
+use crate::common;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

@@ -72,6 +72,16 @@ docker compose logs app | grep "GEFUEL FIRST RUN"     # the password of the firs
 Open <http://localhost:8080> and sign in as `admin` with that password. The database password and `SECRET_KEY` are generated at
 the first start; everything the install keeps is in folders next to `compose.yaml`.
 
+**On a server?** Without settings, signing in works only at exactly `http://localhost:8080`, not at the server's name or IP address. To try it at a
+private IP address, put these two lines with the server's own address into a file `.env` next to `compose.yaml` and run `docker compose up -d` again:
+
+```
+PUBLIC_URL=http://192.168.1.20:8080
+GEFUEL_BIND=192.168.1.20
+```
+
+That is for trying it at home: nothing is encrypted, and there is no offline use, location or push. [What else to know](docs/wiki/Installation.md#try-it-at-an-ip-address-without-https).
+
 - **Full setup:** for phones and everyday use Gefuel runs behind your reverse proxy with HTTPS and a few settings in `.env`:
   [Installation](docs/wiki/Installation.md), [Settings](docs/wiki/Settings.md), or
   [with an AI agent](docs/wiki/Set-Up-with-an-AI-Agent.md).

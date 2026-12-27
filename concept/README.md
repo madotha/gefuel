@@ -39,6 +39,7 @@ Newest first.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-27 | Plain `http://` at a private IP address (0.13.2): only when `PUBLIC_URL` says so, not for names or public addresses, with a warning in the log and for admins (see [security-and-privacy.md](security-and-privacy.md)) | People try an app at home by IP address first; a refused sign-in there looked like a wrong password |
 | 2026-12-26 | Push messages (0.13.0): each person switches them on per device; a message says only that something is due unless the person wants details; only the push services of the four browser makers; the key for them is derived from `SECRET_KEY` (see [architecture.md](architecture.md) "Push messages") | A lock screen is read by others; nothing more to set up or back up |
 | 2026-12-26 | When a vehicle is handed over, contracts and dates that only the owner saw go along to the new owner; the app says so before | They belong to the vehicle; whoever wants to keep one private deletes it first |
 | 2026-12-26 | Dates, contracts and the inbox (0.12.0): one kind of thing, the plan, that a cost completes; contracts are visible to the owner alone unless shared; one switch per vehicle for reminders, on for the owner; the inbox is read by being seen and nothing is ticked off there; the app enters repeating payments where asked and marks them; with costs switched off plans rest, too (see [architecture.md](architecture.md) "Plans, reminders and inbox") | Two lists of open things would disagree; nothing the app says gets lost, also without push |

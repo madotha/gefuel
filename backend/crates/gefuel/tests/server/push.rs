@@ -1,7 +1,7 @@
 //! Push messages from the reminder to the push service, which is a stand-in here: who gets which message
 //! once, what a failure does, and what ends the messages to a device. All data is made up.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

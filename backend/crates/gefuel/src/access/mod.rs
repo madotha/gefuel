@@ -15,7 +15,7 @@
 //! - Handlers get access through extractor types, so the check is also in the
 //!   function signature: [`CurrentUser`], [`AdminUser`], and
 //!   [`vehicle::VehicleAccess`] for everything below `/vehicles/{vehicle_id}`.
-//! - The test `tests/access.rs` walks every route of the `OpenAPI` document and
+//! - The test `tests/server/access.rs` walks every route of the `OpenAPI` document and
 //!   compares the public list against a fixed list.
 
 pub mod vehicle;

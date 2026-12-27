@@ -1,8 +1,8 @@
 //! The stations of a vehicle (`GET /vehicles/{id}/stations`) through the API. The role
-//! matrix is in `tests/vehicles.rs`; the grouping rules themselves have unit tests in
+//! matrix is in `tests/server/vehicles.rs`; the grouping rules themselves have unit tests in
 //! `src/stations.rs`, here they are checked with real stops.
 
-mod common;
+use crate::common;
 
 use axum::{
     Router,

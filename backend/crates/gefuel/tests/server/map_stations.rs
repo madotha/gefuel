@@ -1,8 +1,8 @@
 //! The fuel stations of OpenStreetMap: loading the file, and finding them on the map
-//! (`GET /vehicles/{id}/map-stations`). The role matrix is in `tests/vehicles.rs`; when a station
+//! (`GET /vehicles/{id}/map-stations`). The role matrix is in `tests/server/vehicles.rs`; when a station
 //! is one of the vehicle's own has unit tests in `src/stations.rs`.
 
-mod common;
+use crate::common;
 
 use std::{io::Write, path::PathBuf};
 

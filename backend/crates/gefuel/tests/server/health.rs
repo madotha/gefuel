@@ -1,6 +1,6 @@
 //! API tests for the health route, against a real PostgreSQL.
 
-mod common;
+use crate::common;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};

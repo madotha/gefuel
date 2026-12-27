@@ -29,6 +29,7 @@ export function failureMessage(failure: Failure): string {
 			return m.error_check_fields();
 		case 'problem':
 			if (failure.code === 'invalid_credentials') return m.error_invalid_credentials();
+			if (failure.code === 'cross_site') return m.error_cross_site();
 			if (failure.code === 'forbidden') return m.error_forbidden();
 			if (failure.code === 'reauthentication_required') return m.error_reauthentication_required();
 			if (failure.code === 'totp_already_enabled') return m.error_totp_already_enabled();

@@ -1,8 +1,8 @@
 //! The summary of a vehicle and its month totals through the API. The role
-//! matrix of both routes is in `tests/vehicles.rs`; the averages run the shared
+//! matrix of both routes is in `tests/server/vehicles.rs`; the averages run the shared
 //! vectors of `testdata/calc/` here once more, through the server.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

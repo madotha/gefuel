@@ -2,7 +2,7 @@
 //! generated or configured initial password, the forced password change and
 //! the setup wizard's endpoints.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

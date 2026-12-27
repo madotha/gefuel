@@ -12,7 +12,7 @@ If a setting is wrong the app does not start; `docker compose logs app` lists ev
 
 | Setting | Default | What it does |
 |---|---|---|
-| `PUBLIC_URL` | `http://localhost:8080` | The one address users open: `https://`, host, optional port, no path. `http://` is accepted only for `localhost` |
+| `PUBLIC_URL` | `http://localhost:8080` | The one address users open: `https://`, host, optional port, no path. `http://` is accepted only for `localhost` and, unencrypted, for [private IP addresses](Installation.md#try-it-at-an-ip-address-without-https) |
 | `GEFUEL_BIND` | `127.0.0.1` | Address on the host the app is published on. For a proxy on another machine: an address of this host on a private network |
 | `GEFUEL_PORT` | `8080` | Port on the host |
 | `TRUSTED_PROXIES` | the subnet of the `web` network | The proxy's addresses or networks, separated by commas (CIDR ranges allowed). Only they may set `X-Forwarded-For` |

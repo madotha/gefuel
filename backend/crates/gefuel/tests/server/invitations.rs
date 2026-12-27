@@ -2,9 +2,9 @@
 //! may create them, the public invitation page (check, accept), single use,
 //! expiry, revocation, and that the token never reaches a log or the audit
 //! log (the log capture is in `tests/invitation_logs.rs`). Sign-up through
-//! the identity provider is in `tests/oidc.rs`.
+//! the identity provider is in `tests/server/oidc.rs`.
 
-mod common;
+use crate::common;
 
 use axum::{
     Router,

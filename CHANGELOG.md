@@ -8,6 +8,18 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.13.2] - 2026-12-27
+
+### Added
+
+- Gefuel can be tried at a private IP address without HTTPS: `PUBLIC_URL=http://192.168.1.20:8080` together with `GEFUEL_BIND`. Only when set, only for private addresses, and with a warning in the log and for admins: nothing is encrypted, and
+  browsers allow no offline use, location or push messages there.
+
+### Fixed
+
+- Signing in at an address Gefuel is not set up for says so, instead of "Something went wrong". The quick start explains what to do on a server.
+- After exchange rates could not be loaded, the next attempt no longer finds the last one still at work.
+
 ## [0.13.1] - 2026-12-27
 
 ### Added

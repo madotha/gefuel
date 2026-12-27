@@ -2,7 +2,7 @@
 //! (`tests/ecb/`, made-up rates). No test asks the ECB. Which rate counts is tested with
 //! the vectors of `testdata/calc/fx.json`; here run those that need stored rates.
 
-mod common;
+use crate::common;
 
 use std::{
     path::PathBuf,
@@ -64,7 +64,7 @@ fn unreachable() -> Arc<Saved> {
     Saved::with(&[])
 }
 
-const HISTORY: &str = include_str!("ecb/hist.xml");
+const HISTORY: &str = include_str!("../ecb/hist.xml");
 
 struct Setup {
     pool: PgPool,

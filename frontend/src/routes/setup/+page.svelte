@@ -13,6 +13,7 @@
 		type Failure
 	} from '#lib/api/client.ts';
 	import { failureMessage, fieldMessage, oidcErrorMessage } from '#lib/api/messages.ts';
+	import InsecureNotice from '#lib/admin/InsecureNotice.svelte';
 	import MapChoice from '#lib/admin/MapChoice.svelte';
 	import AddVehicle from '#lib/vehicles/AddVehicle.svelte';
 	import CurrencyField from '#lib/vehicles/CurrencyField.svelte';
@@ -187,6 +188,7 @@
 	{:else if step === 'instance'}
 		<h1 class="page-title">{m.setup_instance_title()}</h1>
 		<p class="page-intro">{m.setup_instance_intro()}</p>
+		<InsecureNotice />
 		<form onsubmit={saveInstance}>
 			<ListGroup>
 				<Cell>

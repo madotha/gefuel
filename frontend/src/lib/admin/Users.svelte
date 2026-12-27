@@ -24,6 +24,7 @@
 		Sheet,
 		TopBar
 	} from '#lib/ui/index.ts';
+	import InsecureNotice from './InsecureNotice.svelte';
 	import UserTable from './UserTable.svelte';
 
 	/** The users: one opens on the phone in place of the list, on the desktop in the sheet beside the table. */
@@ -335,6 +336,7 @@
 
 <main class={['page', { 'beside-sheet': desktop.current && selected !== null }]}>
 	<TopBar title={m.admin_users_section()} onback={back} backLabel={m.action_back()} section />
+	{#if desktop.current}<InsecureNotice />{/if}
 
 	{#if desktop.current}
 		{#if !selected}

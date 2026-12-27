@@ -41,7 +41,9 @@
 		able === 'denied'
 			? m.push_denied()
 			: able === 'no'
-				? m.push_unsupported()
+				? window.isSecureContext
+					? m.push_unsupported()
+					: m.push_insecure()
 				: mine?.paused
 					? m.push_paused()
 					: m.push_here_hint()

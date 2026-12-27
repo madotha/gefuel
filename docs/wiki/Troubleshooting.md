@@ -12,7 +12,7 @@ docker compose logs --tail 50 app
 | In the log | What to do |
 |---|---|
 | `invalid configuration` and a list | Fix the settings it names in `.env`, see [Settings](Settings.md) |
-| `PUBLIC_URL: must be https://` | `http://` works only for `localhost`. Put a proxy with HTTPS in front |
+| `PUBLIC_URL: must be https://` | `http://` works only for `localhost` and private IP addresses, not for names. Put a proxy with HTTPS in front |
 | `SECRET_KEY: ... restore it from a backup` | The file `secrets/secret_key` is damaged. Restore it. If there is no copy, delete it to get a new key: all two-factor codes then stop working and need a reset |
 | `OIDC_...` settings missing | Set issuer, client ID and client secret together, or none of them |
 
@@ -26,8 +26,9 @@ Docker says `Pool overlaps with other one on this address space`: another networ
 
 ## The page opens, but signing in does not work
 
-The address in the browser must be exactly `PUBLIC_URL`. Opened under another name, over `http://` or by IP address, the app refuses
-the sign-in or the browser drops the session.
+"Gefuel is not set up for this address" (before 0.13.2: "Something went wrong"): the address in the browser must be exactly `PUBLIC_URL`, and without that setting `http://localhost:8080`. To open it by IP address at home, see
+[Try it at an IP address](Installation.md#try-it-at-an-ip-address-without-https). Opened under another name, port or
+IP address, or over `http://` instead of `https://`, the app refuses the sign-in or the browser drops the session.
 
 No password found in the log? The line is there only until the first sign-in, and only without `INITIAL_ADMIN_PASSWORD`. Restart
 the app after a minute to get a new one, or see [Locked out](Users-and-Administration.md#locked-out).

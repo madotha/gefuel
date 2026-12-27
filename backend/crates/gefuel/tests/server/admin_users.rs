@@ -3,7 +3,7 @@
 //! never the last one with a password), reset a password. Every change needs
 //! the step-up and is audited.
 
-mod common;
+use crate::common;
 
 use axum::{
     Router,

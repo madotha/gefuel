@@ -77,6 +77,13 @@ pub fn app_and_clock(pool: PgPool) -> (Router, LimiterClock) {
     (router(state(config(), pool, &clock)), clock)
 }
 
+/// The app as it hashes passwords in an install, for tests of just that. It takes much longer.
+pub fn with_real_passwords(mut state: AppState) -> AppState {
+    let auth = std::sync::Arc::get_mut(&mut state.auth).expect("not shared yet");
+    auth.hasher = Hasher::with_limits(MAX_CONCURRENT_HASHES, MAX_WAITING, Duration::from_secs(600));
+    state
+}
+
 /// The app's state for tests. Two differences from production, both so that
 /// a result never depends on how fast (or how busy) the machine is:
 ///
@@ -84,10 +91,13 @@ pub fn app_and_clock(pool: PgPool) -> (Router, LimiterClock) {
 ///   moves it: the budgets do not refill while a slow test runs.
 /// - A password check waits for a hashing slot as long as it takes instead of
 ///   answering `busy` after a few seconds (that limit has its own unit test).
+///
+/// And passwords are hashed cheaply; see [`with_real_passwords`].
 pub fn state(config: Config, pool: PgPool, clock: &LimiterClock) -> AppState {
     let mut auth = Auth::new(&config.public_url);
     auth.limiters = Limiters::with_clock(clock);
-    auth.hasher = Hasher::with_limits(MAX_CONCURRENT_HASHES, MAX_WAITING, Duration::from_secs(600));
+    auth.hasher =
+        Hasher::with_limits(MAX_CONCURRENT_HASHES, MAX_WAITING, Duration::from_secs(600)).cheap();
     AppState::with_auth(config, pool, auth)
 }
 
@@ -233,10 +243,10 @@ pub struct NewUser {
     pub must_change_password: bool,
 }
 
-/// Creates a user with a real Argon2id hash of `password`. The username is
+/// Creates a user with a cheap Argon2id hash of `password`. The username is
 /// stored the way the app stores it (lower case), the display name as given.
 pub async fn create_user(pool: &PgPool, username: &str, password: &str, options: NewUser) -> Uuid {
-    let hash = Hasher::default().hash(password).await.unwrap();
+    let hash = Hasher::default().cheap().hash(password).await.unwrap();
     let canonical = gefuel::auth::username::canonical(username).expect("a valid test username");
     sqlx::query_scalar(
         "INSERT INTO users (username, display_name, password_hash, is_admin, must_change_password)

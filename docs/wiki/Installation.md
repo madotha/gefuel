@@ -22,6 +22,25 @@ first sign-in is described in [Users and administration](Users-and-Administratio
 Without further settings Gefuel works only at `http://localhost:8080`. For phones and other computers it needs an address of
 its own with HTTPS, see [Full setup](#full-setup).
 
+### Try it at an IP address, without HTTPS
+
+In a private network Gefuel also works at the server's IP address. Create a file `.env` next to `compose.yaml` with the address of your
+server (here `192.168.1.20`), then run `docker compose up -d`:
+
+```
+PUBLIC_URL=http://192.168.1.20:8080
+GEFUEL_BIND=192.168.1.20
+```
+
+Open exactly that address. It works for private addresses only (`10.x.x.x`, `172.16.x.x` to `172.31.x.x`, `192.168.x.x`, `fd..`), not for names. Know what you give up:
+
+- Passwords and everything else cross the network unencrypted. Do not open the port to the internet, and do not use a password you have elsewhere.
+- Browsers allow no offline use, no installed app, no location and no push messages without HTTPS.
+- Other apps on the same IP address, on any port, get Gefuel's sign-in cookie from the browser and can also replace it. Use it only beside apps you trust.
+- Single sign-on is not possible, and Gefuel believes no proxy: `TRUSTED_PROXIES` has no effect.
+
+When you move to HTTPS later, change `PUBLIC_URL`; the data stays and everybody signs in once more.
+
 ## What is stored where
 
 Everything the install keeps is in four folders next to `compose.yaml`:
@@ -49,7 +68,7 @@ curl -fsSL -o .env https://github.com/madotha/gefuel/releases/latest/download/en
 docker compose up -d
 ```
 
-`PUBLIC_URL` must be exactly the address people type: `https://`, the host, the port if it is not 443, no path. Gefuel cannot
+`PUBLIC_URL` must be exactly the address people type: here `https://`, the host, the port if it is not 443, no path. Gefuel cannot
 run below a path such as `https://example.com/gefuel`.
 
 All settings are listed in [Settings](Settings.md). Good next steps are the [nightly backup](Backups.md) and

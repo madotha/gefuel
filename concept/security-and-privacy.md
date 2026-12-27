@@ -12,6 +12,12 @@ Requirements from the first line of code.
 
 - Read-only filesystem, all capabilities dropped, no-new-privileges, non-root user.
 
+## Without HTTPS
+
+- Allowed only for `localhost` and, when an admin sets it on purpose, at a private IP address (0.13.2). There whoever listens on the network can read passwords and take over a session, and other apps on the same IP
+  address get the session cookie and can replace it, because browsers do not tell ports apart. Single sign-on is refused there, and `X-Forwarded-For` is never believed: browsers talk to the app directly, and Docker may show them all with an address that counts
+  as a proxy. The guide says so before the setting, the log at every start, and the administration on its pages.
+
 ## Cookies and third parties
 
 - Only strictly necessary cookies (the login session).

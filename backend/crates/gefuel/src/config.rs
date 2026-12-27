@@ -6,6 +6,7 @@
 use std::{
     fmt,
     net::SocketAddr,
+    net::{Ipv4Addr, Ipv6Addr},
     path::{Path, PathBuf},
 };
 
@@ -395,6 +396,15 @@ impl Config {
         };
 
         let oidc = read_oidc(&get, public_url.as_deref(), &mut fail).ok();
+        // Without HTTPS browsers talk to the app directly. Docker can show them all with its own address, which `TRUSTED_PROXIES`
+        // covers by default: then anybody could name any address in `X-Forwarded-For` and get around the limits on signing in.
+        let trusted_proxies = trusted_proxies.map(|nets| {
+            if public_url.as_deref().is_some_and(is_unencrypted) {
+                Vec::new()
+            } else {
+                nets
+            }
+        });
 
         match (
             public_url,
@@ -456,6 +466,11 @@ impl Config {
 }
 
 impl Config {
+    /// Plain `http://` that leaves this machine.
+    fn is_unencrypted(&self) -> bool {
+        is_unencrypted(&self.public_url)
+    }
+
     /// Logs where the secrets came from (never their values) and the hints
     /// for settings left at their defaults. Call once logging is set up.
     pub fn log_sources(&self) {
@@ -465,6 +480,14 @@ impl Config {
                 public_url = DEFAULT_PUBLIC_URL,
                 "PUBLIC_URL is not set, so the app works only when opened as {DEFAULT_PUBLIC_URL}; \
                  set PUBLIC_URL to the https:// address users open"
+            );
+        }
+        if self.is_unencrypted() {
+            tracing::warn!(
+                public_url = self.public_url,
+                "PUBLIC_URL is http:// at a private address: passwords and everything else cross the network \
+                 unencrypted, and browsers allow no offline use, no location and no push messages. For \
+                 everyday use put a reverse proxy with HTTPS in front"
             );
         }
         match &sources.secret_key {
@@ -557,6 +580,13 @@ fn read_oidc(
         return if ok { Ok(None) } else { Err(()) };
     }
     let mut ok = true;
+    if public_url.is_some_and(is_unencrypted) {
+        fail(
+            "OIDC_ISSUER",
+            "single sign-on needs a PUBLIC_URL with https://: its codes would cross the network unencrypted",
+        );
+        ok = false;
+    }
     let signup = match signup
         .map(|value| value.trim().to_ascii_lowercase())
         .as_deref()
@@ -659,7 +689,7 @@ fn parse_map_source(value: &str) -> Result<String, &'static str> {
 
 /// An issuer URL: `https://`, without query or fragment. Plain `http://` only
 /// for a provider on this machine (`localhost`, `127.0.0.1`, `[::1]`) or while
-/// `PUBLIC_URL` is `http://localhost` (development and tests). Kept as typed
+/// `PUBLIC_URL` is `http://localhost` (development and tests), not at a private address. Kept as typed
 /// (a trailing slash matters: the provider's own `issuer` must be the same).
 fn parse_issuer(value: &str, public_url: Option<&str>) -> Result<String, &'static str> {
     const FORM: &str = "must be the provider's https:// address, e.g. https://id.example.org";
@@ -676,7 +706,8 @@ fn parse_issuer(value: &str, public_url: Option<&str>) -> Result<String, &'stati
         "https" => Ok(value.to_owned()),
         "http" => {
             let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-            let development = public_url.is_some_and(|url| url.starts_with("http://"));
+            let development =
+                public_url.is_some_and(|url| url.starts_with("http://") && is_loopback_origin(url));
             if loopback || development {
                 Ok(value.to_owned())
             } else {
@@ -712,10 +743,9 @@ fn parse_source_url(value: &str) -> Result<String, &'static str> {
 /// Returns the origin as browsers serialise it in `Origin`: scheme and host
 /// lower-case, no default port (443, 80), no trailing slash.
 fn parse_public_url(value: &str) -> Result<String, &'static str> {
-    const ORIGIN_ONLY: &str = "must be an origin only: scheme, host and optional port, no path";
     let (scheme, rest) = value
         .split_once("://")
-        .ok_or("must start with https:// (http://localhost is allowed for development)")?;
+        .ok_or("must start with https:// (or http:// for localhost and private IP addresses)")?;
     let scheme = scheme.to_ascii_lowercase();
     let authority = rest.strip_suffix('/').unwrap_or(rest).to_ascii_lowercase();
     let authority = authority.as_str();
@@ -735,11 +765,54 @@ fn parse_public_url(value: &str) -> Result<String, &'static str> {
     match scheme.as_str() {
         "https" => {}
         "http" if host == "localhost" => {}
-        _ => return Err("must be https:// (http:// is allowed only for localhost)"),
+        "http" => return private_origin(authority),
+        _ => return Err(NEEDS_HTTPS),
     }
     let default_port = if scheme == "https" { ":443" } else { ":80" };
     let authority = authority.strip_suffix(default_port).unwrap_or(authority);
     Ok(format!("{scheme}://{authority}"))
+}
+
+const ORIGIN_ONLY: &str = "must be an origin only: scheme, host and optional port, no path";
+const NEEDS_HTTPS: &str = "must be https:// (http:// is allowed only for localhost and for private IP addresses \
+     such as 192.168.1.20, not for names)";
+
+/// The origin of plain `http://` at an IP address of a private network (RFC 1918, or `fc00::/7` in brackets). Names are refused: where
+/// they lead is decided elsewhere. Written anew from what was read, as browsers write it: over http they send nothing but `Origin`, so
+/// another spelling of the same address would refuse every sign-in.
+fn private_origin(authority: &str) -> Result<String, &'static str> {
+    let (host, rest) = if let Some(v6) = authority.strip_prefix('[') {
+        let (address, rest) = v6.split_once(']').ok_or(ORIGIN_ONLY)?;
+        let address: Ipv6Addr = address.parse().map_err(|_| ORIGIN_ONLY)?;
+        if !address.is_unique_local() {
+            return Err(NEEDS_HTTPS);
+        }
+        (format!("[{address}]"), rest)
+    } else {
+        let end = authority.find(':').unwrap_or(authority.len());
+        let (address, rest) = authority.split_at(end);
+        match address.parse::<Ipv4Addr>() {
+            Ok(address) if address.is_private() => (address.to_string(), rest),
+            _ => return Err(NEEDS_HTTPS),
+        }
+    };
+    if rest.is_empty() {
+        return Ok(format!("http://{host}"));
+    }
+    let port = rest.strip_prefix(':').ok_or(ORIGIN_ONLY)?;
+    if !port.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(ORIGIN_ONLY);
+    }
+    match port.parse::<u16>() {
+        Err(_) | Ok(0) => Err(ORIGIN_ONLY),
+        Ok(80) => Ok(format!("http://{host}")),
+        Ok(port) => Ok(format!("http://{host}:{port}")),
+    }
+}
+
+/// Plain `http://` that leaves this machine: at a private address, see [`private_origin`].
+fn is_unencrypted(public_url: &str) -> bool {
+    public_url.starts_with("http://") && !is_loopback_origin(public_url)
 }
 
 /// Standard or URL-safe base64, with or without padding; exactly 32 bytes.
@@ -1097,6 +1170,7 @@ mod tests {
                 "https://gefuel.example.org",
                 "https://localhost.example.org",
                 "https://127.0.0.2",
+                "http://192.168.1.20:8080",
             ] {
                 let mut pairs = VALID.to_vec();
                 pairs[0] = ("PUBLIC_URL", url);
@@ -1146,6 +1220,56 @@ mod tests {
             Ok("https://[2001:db8::1]".to_owned())
         );
         assert!(parse_public_url("http://a.example").is_err());
+        for private in [
+            "http://192.168.1.20:8080",
+            "http://10.0.0.5",        // repo-check: allow
+            "http://172.16.0.1:8080", // repo-check: allow
+            "http://172.31.255.254",  // repo-check: allow
+            "http://[fd12:3456::1]:8080",
+        ] {
+            assert_eq!(parse_public_url(private), Ok(private.to_owned()));
+        }
+        // As browsers write it, whatever was typed.
+        for (typed, origin) in [
+            ("HTTP://192.168.1.20:80/", "http://192.168.1.20"),
+            ("http://192.168.1.20:08080", "http://192.168.1.20:8080"),
+            ("http://[FD00:0:0:0:0:0:0:1]:8080", "http://[fd00::1]:8080"),
+            ("http://[fd00::0001]", "http://[fd00::1]"),
+            ("http://[fd00::1.2.3.4]", "http://[fd00::102:304]"),
+        ] {
+            assert_eq!(parse_public_url(typed), Ok(origin.to_owned()), "{typed}");
+        }
+        // Not public, not a name that looks like one, and no other way to write an address.
+        for refused in [
+            "http://8.8.8.8:8080",
+            "http://172.32.0.1",
+            "http://100.64.0.1",
+            "http://169.254.1.1",
+            "http://0.0.0.0:8080",
+            "http://192.168.1.20.example.org",
+            "http://192.168.1",
+            "http://0xc0a80114",
+            "http://192.168.001.020", // repo-check: allow
+            "http://gefuel.local",
+            "http://[2001:db8::1]",
+            "http://[fe80::1]",
+            "http://[::ffff:192.168.1.20]",
+            "http://[fd12::1]x:8080",
+            "http://192.168.1.20:80x",
+            "http://192.168.1.20:8080:1",
+            "http://192.168.1.20:",
+            "http://192.168.1.20:0",
+            "http://192.168.1.20:+8080",
+            "http://192.168.1.20:65536",
+            "http://192.168.1.20.",
+            "http://[fd12::1",
+            "http://[fd12::1:8080",
+            "http://[",
+            "http://[]:8080",
+            "http://[fd12::1%25eth0]:8080",
+        ] {
+            assert!(parse_public_url(refused).is_err(), "{refused}");
+        }
         assert!(parse_public_url("https://a.example/app").is_err());
         assert!(parse_public_url("https://user@a.example").is_err());
         assert!(parse_public_url("a.example").is_err());
@@ -1261,6 +1385,25 @@ mod tests {
     }
 
     #[test]
+    fn without_https_no_proxy_is_believed_and_no_single_sign_on_offered() {
+        let mut pairs = VALID.to_vec();
+        pairs.push(("TRUSTED_PROXIES", "203.0.113.0/24"));
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(config.trusted_proxies.len(), 1);
+        pairs[0] = ("PUBLIC_URL", "http://192.168.1.20:8080");
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(config.trusted_proxies.len(), 0);
+        pairs.extend([
+            ("OIDC_ISSUER", "https://id.example.org"),
+            ("OIDC_CLIENT_ID", "gefuel"),
+            ("OIDC_CLIENT_SECRET", "a-made-up-client-secret"), // repo-check: allow
+        ]);
+        let error = Config::from_lookup(lookup(&pairs)).unwrap_err();
+        assert_eq!(error.0.len(), 1);
+        assert_eq!(error.0[0].variable, "OIDC_ISSUER");
+    }
+
+    #[test]
     fn issuer_rules() {
         let https = Some("https://gefuel.example.org");
         let dev = Some("http://localhost:8080");
@@ -1273,6 +1416,7 @@ mod tests {
         assert!(parse_issuer("http://localhost:9000", https).is_ok());
         assert!(parse_issuer("http://id.example.org", https).is_err());
         assert!(parse_issuer("http://oidc:9090", dev).is_ok());
+        assert!(parse_issuer("http://oidc:9090", Some("http://192.168.1.20:8080")).is_err());
         for bad in [
             "id.example.org",
             "https://id.example.org?x=1",

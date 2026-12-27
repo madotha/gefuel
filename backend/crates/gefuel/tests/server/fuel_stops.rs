@@ -1,8 +1,8 @@
 //! Fuel stops through the API (architecture, sections 4, 5 and 7). The role
-//! matrix of the routes is in `tests/vehicles.rs`; the calculations run the shared
+//! matrix of the routes is in `tests/server/vehicles.rs`; the calculations run the shared
 //! vectors of `testdata/calc/` here once more, through the server.
 
-mod common;
+use crate::common;
 
 use std::{collections::BTreeSet, path::PathBuf, str::FromStr, time::Duration};
 
@@ -1383,7 +1383,7 @@ async fn the_currency_is_locked_while_the_vehicle_has_stops(pool: PgPool) {
     reply.assert(StatusCode::CONFLICT);
     assert_eq!(reply.code(), "currency_locked");
 
-    // Gone for good (tests/purge.rs has the job itself): free again.
+    // Gone for good (tests/server/purge.rs has the job itself): free again.
     sqlx::query("DELETE FROM fuel_stops")
         .execute(&s.pool)
         .await

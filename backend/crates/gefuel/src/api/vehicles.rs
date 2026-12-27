@@ -1211,7 +1211,7 @@ mod tests {
         assert!(normalize_plate(&"A".repeat(20)).is_ok());
     }
 
-    /// With stops, the currency is locked (through the API: `tests/fuel_stops.rs`).
+    /// With stops, the currency is locked (through the API: `tests/server/fuel_stops.rs`).
     #[test]
     fn the_currency_is_locked_once_the_vehicle_has_stops() {
         assert!(check_currency_change("CHF", "EUR", 0).is_ok());

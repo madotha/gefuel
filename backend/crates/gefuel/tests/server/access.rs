@@ -3,7 +3,7 @@
 //! sessions that may not do anything yet. A new route is covered without
 //! touching this file; a new public route changes the fixed list below.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 
@@ -176,7 +176,7 @@ async fn admin_routes_answer_403_to_everyone_but_admins(pool: PgPool) {
     .await;
     // Everyone may invite: the one route outside `/admin` that depends on a
     // setting (`POST /invitations`) is open to users too. Its 403 for users
-    // while only admins may invite is tested in `tests/invitations.rs`.
+    // while only admins may invite is tested in `tests/server/invitations.rs`.
     sqlx::query("UPDATE instance_settings SET invite_new_users = 'everyone'")
         .execute(&pool)
         .await
@@ -376,7 +376,7 @@ async fn the_source_of_a_modified_version_is_public(pool: PgPool) {
 async fn the_served_document_is_the_committed_one(pool: PgPool) {
     let reply = get(&app(pool), "/api/v1/openapi.json").await;
     reply.assert(StatusCode::OK);
-    let committed: Value = serde_json::from_str(include_str!("../../../openapi.json")).unwrap();
+    let committed: Value = serde_json::from_str(include_str!("../../../../openapi.json")).unwrap();
     assert_eq!(
         reply.json, committed,
         "backend/openapi.json is stale: run ./dev openapi"

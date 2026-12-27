@@ -1,6 +1,6 @@
 //! The instance setting that switches the page with links to fuel price services on or off.
 
-mod common;
+use crate::common;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

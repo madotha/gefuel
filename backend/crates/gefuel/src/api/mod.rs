@@ -78,7 +78,7 @@ mod vehicles;
 )]
 struct ApiDoc;
 
-/// Routes anyone may call. Keep this list short; `tests/access.rs` compares it
+/// Routes anyone may call. Keep this list short; `tests/server/access.rs` compares it
 /// with a fixed list.
 fn public() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

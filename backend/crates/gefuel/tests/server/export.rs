@@ -1,10 +1,10 @@
 //! The CSV of one vehicle and the JSON backup (architecture, section 5 "Export").
 //!
-//! The access matrix of the CSV route is in `tests/vehicles.rs`. The golden files in
+//! The access matrix of the CSV route is in `vehicles.rs`. The golden files in
 //! `tests/golden/` are the formats' contract: change them only on purpose
 //! (a failing test writes `<name>.new` beside the file; read the difference, then rename it).
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 
@@ -20,7 +20,7 @@ use uuid::Uuid;
 use common::{NewUser, app, call, create_user, get_as, login};
 
 const PASSWORD: &str = "correct horse battery";
-const SCHEMA: &str = include_str!("../../../schema/gefuel-backup.v1.schema.json");
+const SCHEMA: &str = include_str!("../../../../schema/gefuel-backup.v1.schema.json");
 
 /// The sizes of the chunks a body arrives in.
 async fn chunks(body: Body) -> Vec<usize> {

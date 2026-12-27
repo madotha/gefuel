@@ -53,7 +53,9 @@ scan "password or token with a real-looking value" \
 
 # 2. Machine-specific strings
 scan "home directory path" '/(Users|home)/[A-Za-z0-9._-]+/' '/home/(user|runner|node|nonroot|app)/|/Users/<'
-scan "private IPv4 address" '(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})([^0-9]|$)'
+# 192.168.1.20 (and .21, "another one") is the made-up address of the guide and the tests.
+scan "private IPv4 address" '(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})([^0-9]|$)' \
+  '192\.168\.1\.2[01]([^0-9]|$)'
 if [ -f .repo-check.local ]; then
   grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' .repo-check.local | while IFS= read -r p; do
     printf '%s\n' "$p"

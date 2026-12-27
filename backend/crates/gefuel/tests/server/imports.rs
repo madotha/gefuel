@@ -1,9 +1,9 @@
 //! Imports through the API: who may, everything or nothing, repeats, limits and the undo
 //! (architecture, section 4, "Imports"). A single stop's fields are checked by the code of a typed
-//! stop and tested there; exchange rates that have to be fetched in `tests/exchange_rates.rs`.
+//! stop and tested there; exchange rates that have to be fetched in `tests/server/exchange_rates.rs`.
 //! All data is made up.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

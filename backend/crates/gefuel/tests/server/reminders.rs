@@ -1,7 +1,7 @@
 //! The hourly job and the inbox, with a clock that the test sets: every stage once, payments, contracts,
 //! what happens after a crash or a missed day, and who may read what. All data is made up.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

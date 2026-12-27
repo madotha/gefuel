@@ -2,7 +2,7 @@
 //! do what, a download from a small server of its own, and everything that can be wrong with
 //! the folder and its files. The format of the files has unit tests in `src/pmtiles.rs`.
 
-mod common;
+use crate::common;
 
 use std::{
     io::Write,

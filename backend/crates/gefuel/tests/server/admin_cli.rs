@@ -1,7 +1,7 @@
 //! `gefuel admin ...` (architecture, section 6 "Break-glass"): the commands as
 //! library calls, and the binary itself against the test database.
 
-mod common;
+use crate::common;
 
 use std::{
     io::Write,

@@ -1,7 +1,7 @@
 //! The generated first-run password as the server binary prints it: one marked
 //! line, whatever the log level, and nowhere else in the output.
 
-mod common;
+use crate::common;
 
 use std::{
     io::{BufRead, BufReader, Read},

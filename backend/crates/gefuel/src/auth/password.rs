@@ -42,13 +42,17 @@ pub const MAX_CHARS: usize = 128;
 
 static COMMON: &str = include_str!("common-passwords.txt");
 
-fn argon2() -> Argon2<'static> {
-    let params = Params::new(M_COST_KIB, T_COST, P_COST, None).expect("valid Argon2 parameters");
+fn params() -> Params {
+    Params::new(M_COST_KIB, T_COST, P_COST, None).expect("valid Argon2 parameters")
+}
+
+fn argon2(params: Params) -> Argon2<'static> {
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
 }
 
 /// Hashes and verifies passwords; one per app.
 pub struct Hasher {
+    params: Params,
     permits: Semaphore,
     waiting: AtomicUsize,
     max_waiting: usize,
@@ -80,6 +84,7 @@ impl Hasher {
     #[must_use]
     pub fn with_limits(concurrent: usize, max_waiting: usize, max_wait: Duration) -> Self {
         Self {
+            params: params(),
             permits: Semaphore::new(concurrent),
             waiting: AtomicUsize::new(0),
             max_waiting,
@@ -89,13 +94,23 @@ impl Hasher {
         }
     }
 
+    /// Hashes that cost next to nothing, for tests that are not about passwords: nearly every one signs somebody in. Not in a
+    /// release build, so no install can ever have it.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn cheap(mut self) -> Self {
+        self.params = Params::new(Params::MIN_M_COST, 1, 1, None).expect("valid Argon2 parameters");
+        self
+    }
+
     /// A new PHC string (`$argon2id$v=19$m=65536,t=3,p=1$...`).
     pub async fn hash(&self, password: &str) -> Result<String, ApiError> {
         let owned = password.to_owned();
         let runs = Arc::clone(&self.runs);
+        let params = self.params.clone();
         self.blocking(move || {
             runs.fetch_add(1, Ordering::SeqCst);
-            argon2()
+            argon2(params)
                 .hash_password(owned.as_bytes())
                 .map(|hash| hash.to_string())
                 .map_err(|error| ApiError::Internal(error.to_string().into()))
@@ -126,6 +141,7 @@ impl Hasher {
         let stored = stored.map_or(dummy, str::to_owned);
         let typed = password.to_owned();
         let runs = Arc::clone(&self.runs);
+        let params = self.params.clone();
         self.blocking(move || {
             // A stored value that does not parse cannot match; it is not an error
             // for the client.
@@ -133,8 +149,11 @@ impl Hasher {
                 return Ok(Verified::No);
             };
             runs.fetch_add(1, Ordering::SeqCst);
-            let matches = argon2().verify_password(typed.as_bytes(), &hash).is_ok();
-            Ok(match (real && matches, needs_rehash(&hash)) {
+            let redo = needs_rehash(&hash, &params);
+            let matches = argon2(params)
+                .verify_password(typed.as_bytes(), &hash)
+                .is_ok();
+            Ok(match (real && matches, redo) {
                 (false, _) => Verified::No,
                 (true, false) => Verified::Yes,
                 (true, true) => Verified::YesRehash,
@@ -191,14 +210,13 @@ pub fn generate() -> Secret<String> {
     Secret::new(password)
 }
 
-fn needs_rehash(hash: &PasswordHash) -> bool {
-    let current = argon2();
+fn needs_rehash(hash: &PasswordHash, current: &Params) -> bool {
     hash.algorithm.as_str() != "argon2id"
         || hash.version != Some(Version::V0x13.into())
         || Params::try_from(hash).map_or(true, |params| {
-            params.m_cost() != current.params().m_cost()
-                || params.t_cost() != current.params().t_cost()
-                || params.p_cost() != current.params().p_cost()
+            params.m_cost() != current.m_cost()
+                || params.t_cost() != current.t_cost()
+                || params.p_cost() != current.p_cost()
         })
 }
 
