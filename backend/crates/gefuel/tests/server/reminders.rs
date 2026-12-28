@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode};
 use gefuel::{
     config::FxProvider,
+    db::{JobLock, try_job_lock},
     jobs::purge,
     rates::Rates,
     reminders::{self, Reminded},
@@ -747,7 +748,15 @@ async fn nothing_happens_while_costs_are_off(pool: PgPool) {
     s.create(OWNER, "plans", &loan()).await;
     s.run_sql("UPDATE instance_settings SET costs_enabled = false")
         .await;
-    assert_eq!(run(&s, "2027-02-10").await, Reminded::default());
+    // The run has let go of the job's lock when it is done: the next one is not turned away.
+    let mut other = s.pool.acquire().await.unwrap();
+    for _ in 0..20 {
+        assert_eq!(run(&s, "2027-02-10").await, Reminded::default());
+        // Without a transaction: asked at once, and given back with the answer.
+        let free = try_job_lock(&mut other, JobLock::Reminders).await.unwrap();
+        assert!(free, "the run is done and still has the lock");
+    }
+    drop(other);
     s.run_sql("UPDATE instance_settings SET costs_enabled = true")
         .await;
     assert_eq!(run(&s, "2027-02-28").await, paid(2));

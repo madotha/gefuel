@@ -68,6 +68,8 @@ pub async fn run(
     }
     let mut done = Reminded::default();
     if !db::instance::costs_enabled(&mut *lock).await? {
+        // Only dropped, the lock would go a moment later, and turn a run right after this one away.
+        lock.commit().await?;
         return Ok(Some(done));
     }
     let vehicles = db::inbox::vehicles_with_plans(&mut *lock).await?;
