@@ -66,6 +66,19 @@ describe('watchForUpdate', () => {
 		expect(seen).not.toHaveBeenCalled();
 	});
 
+	it('stays quiet when the first worker has taken over before its event arrives', () => {
+		const installing = worker();
+		const reg = registration({ installing });
+		const seen = vi.fn();
+		let controlled = false;
+		watchForUpdate(reg, () => controlled, seen);
+		installing.state = 'installed';
+		reg.waiting = installing;
+		controlled = true;
+		installing.fire();
+		expect(seen).not.toHaveBeenCalled();
+	});
+
 	it('ignores states other than installed', () => {
 		const installing = worker();
 		const reg = registration({ installing });

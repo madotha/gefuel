@@ -23,12 +23,14 @@ export function watchForUpdate(
 	onWaiting: (worker: WorkerLike) => void
 ): void {
 	if (registration.waiting && hasController()) onWaiting(registration.waiting);
-	const watch = (installing: WorkerLike | null) =>
-		installing?.addEventListener('statechange', () => {
-			if (installing.state === 'installed' && hasController()) {
-				onWaiting(registration.waiting ?? installing);
-			}
+	const watch = (installing: WorkerLike | null) => {
+		// Asked now, not when it is installed: the very first one takes over a few milliseconds later, and on a busy page
+		// it is the controller itself by the time the event arrives.
+		if (!installing || !hasController()) return;
+		installing.addEventListener('statechange', () => {
+			if (installing.state === 'installed') onWaiting(registration.waiting ?? installing);
 		});
+	};
 	// It may have started to load before anybody listened: then there is no event for it any more.
 	watch(registration.installing);
 	registration.addEventListener('updatefound', () => watch(registration.installing));
