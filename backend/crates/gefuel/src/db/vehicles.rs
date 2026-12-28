@@ -8,11 +8,11 @@
 
 use gefuel_calc::FullAtPurchase;
 use rust_decimal::Decimal;
-use sqlx::PgExecutor;
+use sqlx::{PgConnection, PgExecutor};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::access::vehicle::{Own, Requirement, VehicleAccess, VehicleRole};
+use crate::access::vehicle::{Own, OwnerOnly, Requirement, VehicleAccess, VehicleRole};
 
 /// The user's role for a vehicle, from `vehicle_access`; `None` when the user may not
 /// see it (no role, or the vehicle is deleted or does not exist).
@@ -29,6 +29,23 @@ pub async fn role(
     .fetch_optional(executor)
     .await?;
     Ok(stored.as_deref().and_then(VehicleRole::parse))
+}
+
+/// The user's role as [`role`] gives it, and whether the vehicle is archived.
+pub async fn standing(
+    executor: impl PgExecutor<'_>,
+    vehicle_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<(VehicleRole, bool)>, sqlx::Error> {
+    let stored = sqlx::query!(
+        r#"SELECT role AS "role!", archived AS "archived!"
+           FROM vehicle_access WHERE vehicle_id = $1 AND user_id = $2"#,
+        vehicle_id,
+        user_id,
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(stored.and_then(|row| Some((VehicleRole::parse(&row.role)?, row.archived))))
 }
 
 /// A vehicle as one user sees it.
@@ -53,6 +70,13 @@ pub struct Vehicle {
     pub has_costs: bool,
     /// The user gets the reminders of the vehicle.
     pub reminders: bool,
+    /// `None`: in use, and so are the three below.
+    pub archived_on: Option<Date>,
+    /// `sold`, `scrapped` or `other`.
+    pub archive_reason: Option<String>,
+    pub archive_odometer_km: Option<Decimal>,
+    /// In the vehicle's currency; only with `sold`.
+    pub sale_price: Option<Decimal>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -88,7 +112,8 @@ pub async fn list_visible(
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name,
                   EXISTS (SELECT 1 FROM costs k WHERE k.vehicle_id = c.id AND k.deleted_at IS NULL) AS "has_costs!",
-                  a.enabled AS "reminders!", c.created_at, c.updated_at
+                  a.enabled AS "reminders!", c.archived_on, c.archive_reason, c.archive_odometer_km,
+                  c.sale_price, c.created_at, c.updated_at
            FROM vehicle_reminders a
            JOIN vehicles c ON c.id = a.vehicle_id
            JOIN users o ON o.id = c.owner_id
@@ -113,7 +138,8 @@ pub async fn get<R: Requirement>(
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name,
                   EXISTS (SELECT 1 FROM costs k WHERE k.vehicle_id = c.id AND k.deleted_at IS NULL) AS "has_costs!",
-                  a.enabled AS "reminders!", c.created_at, c.updated_at
+                  a.enabled AS "reminders!", c.archived_on, c.archive_reason, c.archive_odometer_km,
+                  c.sale_price, c.created_at, c.updated_at
            FROM vehicle_reminders a
            JOIN vehicles c ON c.id = a.vehicle_id
            JOIN users o ON o.id = c.owner_id
@@ -183,7 +209,9 @@ pub async fn create(
            SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS "vehicle_kind!",
                   c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS "role!",
-                  o.display_name AS owner_display_name, false AS "has_costs!", true AS "reminders!", c.created_at, c.updated_at
+                  o.display_name AS owner_display_name, false AS "has_costs!", true AS "reminders!",
+                  c.archived_on, c.archive_reason, c.archive_odometer_km, c.sale_price, c.created_at,
+                  c.updated_at
            FROM c JOIN users o ON o.id = c.owner_id"#,
         owner_id,
         fields.name,
@@ -204,25 +232,25 @@ pub async fn create(
 }
 
 /// Locks the vehicle's row until the transaction ends (an edit reads, checks and
-/// writes it). False when the vehicle is gone (deleted, or no longer owned by the
-/// user).
+/// writes it) and tells whether it is archived. `None` when the vehicle is gone (deleted,
+/// or no longer owned by the user). Call [`VehicleAccess::lock`], which also decides.
 pub async fn lock_for_edit(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
-) -> Result<bool, sqlx::Error> {
-    let found = sqlx::query_scalar!(
-        "SELECT id FROM vehicles WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL FOR UPDATE",
+    access: &VehicleAccess<impl OwnerOnly>,
+) -> Result<Option<bool>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT archived_on IS NOT NULL AS "archived!" FROM vehicles
+           WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL FOR UPDATE"#,
         access.vehicle_id(),
         access.user_id(),
     )
     .fetch_optional(executor)
-    .await?;
-    Ok(found.is_some())
+    .await
 }
 
 /// How many fuel stops and costs the vehicle has, deleted ones included: until they are
 /// purged they can be restored, and their stored exchange rates point to the
-/// vehicle's currency. Call it after [`lock_for_edit`]: every write of one
+/// vehicle's currency. Call it after [`VehicleAccess::lock`]: every write of one
 /// locks the vehicle's row too, so the count holds until the transaction ends.
 pub async fn entry_count(
     executor: impl PgExecutor<'_>,
@@ -267,11 +295,128 @@ pub async fn update(
     Ok(())
 }
 
+/// What is kept of a vehicle that is archived, checked.
+#[derive(Debug, Clone)]
+pub struct Archive {
+    pub on: Date,
+    pub reason: &'static str,
+    pub odometer_km: Option<Decimal>,
+    pub sale_price: Option<Decimal>,
+}
+
+/// Puts the vehicle into the archive. Default vehicles are settled by a trigger; who had this one is noted
+/// ([`give_back_defaults`]). The people are locked.
+pub async fn archive(
+    conn: &mut PgConnection,
+    access: &VehicleAccess<impl OwnerOnly>,
+    archive: &Archive,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM archived_defaults WHERE vehicle_id = $1",
+        access.vehicle_id()
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO archived_defaults (vehicle_id, user_id)
+         SELECT $1, id FROM users WHERE default_vehicle_id = $1",
+        access.vehicle_id(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE vehicles SET archived_on = $3, archived_at = now(), archive_reason = $4,
+                             archive_odometer_km = $5, sale_price = $6, version = version + 1
+         WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
+        access.vehicle_id(),
+        access.user_id(),
+        archive.on,
+        archive.reason,
+        archive.odometer_km,
+        archive.sale_price,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE archived_defaults d SET instead = u.default_vehicle_id
+         FROM users u WHERE u.id = d.user_id AND d.vehicle_id = $1",
+        access.vehicle_id(),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The vehicle is out of the archive again. `soon`: whoever had it as default vehicle has it again, unless they
+/// chose another one meanwhile or do not see it any more. The people are locked.
+pub async fn give_back_defaults(
+    conn: &mut PgConnection,
+    access: &VehicleAccess<impl OwnerOnly>,
+    soon: bool,
+) -> Result<(), sqlx::Error> {
+    if soon {
+        sqlx::query!(
+            "UPDATE users u SET default_vehicle_id = d.vehicle_id
+             FROM archived_defaults d
+             JOIN vehicle_access a ON a.vehicle_id = d.vehicle_id AND a.user_id = d.user_id
+             WHERE d.vehicle_id = $1 AND u.id = d.user_id
+               AND u.default_vehicle_id IS NOT DISTINCT FROM d.instead",
+            access.vehicle_id(),
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    sqlx::query!(
+        "DELETE FROM archived_defaults WHERE vehicle_id = $1",
+        access.vehicle_id()
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Takes the vehicle out of the archive; what was typed then goes. Call `reminders::reactivate`, which
+/// also takes care of the plans.
+pub async fn unarchive(executor: impl PgExecutor<'_>, vehicle_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE vehicles SET archived_on = NULL, archived_at = NULL, archive_reason = NULL,
+                             archive_odometer_km = NULL, sale_price = NULL, version = version + 1
+         WHERE id = $1",
+        vehicle_id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// How far the fuel stops go that are not deleted.
+#[derive(Debug, Clone)]
+pub struct StopsUntil {
+    /// The day of the newest, as entered.
+    pub date: Option<Date>,
+    /// The highest reading.
+    pub odometer_km: Option<Decimal>,
+}
+
+pub async fn stops_until(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<impl OwnerOnly>,
+) -> Result<StopsUntil, sqlx::Error> {
+    sqlx::query_as!(
+        StopsUntil,
+        "SELECT max(local_date) AS date, max(odometer_km) AS odometer_km
+         FROM fuel_stops WHERE vehicle_id = $1 AND deleted_at IS NULL",
+        access.vehicle_id(),
+    )
+    .fetch_one(executor)
+    .await
+}
+
 /// Soft delete. The default vehicle of everyone who had this one is settled by a
 /// trigger (see the migration). False when it was already gone.
 pub async fn soft_delete(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query!(
         "UPDATE vehicles SET deleted_at = now(), version = version + 1
@@ -301,7 +446,7 @@ pub async fn owner<R: Requirement>(
 /// owner). Returns how many.
 pub async fn revoke_open_invitations(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
 ) -> Result<u64, sqlx::Error> {
     let done = sqlx::query!(
         "UPDATE invitations SET revoked_at = now()
@@ -315,17 +460,16 @@ pub async fn revoke_open_invitations(
     Ok(done.rows_affected())
 }
 
-/// Whether the user can see the vehicle (owner or member, not deleted), with the
-/// vehicle's row shared until the transaction ends, so it cannot be deleted
-/// before the transaction is done (choosing the default vehicle).
-pub async fn visible_for_share(
+/// Whether the vehicle can be the user's default: they see it (owner or member, not deleted) and it is
+/// not archived. The vehicle's row is shared until the transaction ends, so that stays so until then.
+pub async fn can_be_default(
     executor: impl PgExecutor<'_>,
     vehicle_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
     let found = sqlx::query_scalar!(
         r#"SELECT c.id FROM vehicles c
-           WHERE c.id = $1 AND c.deleted_at IS NULL
+           WHERE c.id = $1 AND c.deleted_at IS NULL AND c.archived_on IS NULL
              AND (c.owner_id = $2
                   OR EXISTS (SELECT 1 FROM vehicle_members m WHERE m.vehicle_id = c.id AND m.user_id = $2))
            FOR SHARE"#,
@@ -339,7 +483,7 @@ pub async fn visible_for_share(
 
 /// Applies the default-vehicle rule to one user (see `settle_default_vehicle` in the
 /// migration): a visible default stays, otherwise the only visible vehicle, else
-/// none. The triggers call it on every change of vehicles and memberships; code
+/// none; archived ones do not count. The triggers call it on every change of vehicles and memberships; code
 /// that changes `users.default_vehicle_id` itself calls it afterwards.
 pub async fn settle_default_vehicle(
     executor: impl PgExecutor<'_>,
@@ -393,19 +537,16 @@ pub async fn plates_of_visible(
     .await
 }
 
-/// Locks the vehicle's plates (by locking the vehicle) and counts them.
-pub async fn lock_plates(
+/// How many plates the vehicle has. Every change of them locks the vehicle first.
+pub async fn count_plates(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<Own>,
-) -> Result<Option<i64>, sqlx::Error> {
+) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT (SELECT count(*) FROM vehicle_plates p WHERE p.vehicle_id = c.id) AS "count!"
-           FROM vehicles c WHERE c.id = $1 AND c.owner_id = $2 AND c.deleted_at IS NULL
-           FOR UPDATE"#,
+        r#"SELECT count(*) AS "count!" FROM vehicle_plates WHERE vehicle_id = $1"#,
         access.vehicle_id(),
-        access.user_id(),
     )
-    .fetch_optional(executor)
+    .fetch_one(executor)
     .await
 }
 

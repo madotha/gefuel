@@ -11,22 +11,24 @@
 	import { toast } from '#lib/toast.svelte.ts';
 	import { Sidebar, type Tab } from '#lib/ui/index.ts';
 	import { vehiclePick } from './pick.svelte.ts';
-	import { activeVehicle, canLog, sidebarVehicle } from './vehicles.ts';
+	import { activeVehicle, activeVehicles, canLog, sidebarVehicle } from './vehicles.ts';
 
 	/** The navigation of the desktop, with the vehicles as the switcher: one click shows another one. */
 	interface Props {
 		tabs: Tab[];
 		vehicles: Vehicle[] | null;
-		defaultId: string | null | undefined;
+		/** What the app shows: the default vehicle, or an archived one that is not in the list. */
+		shownId: string | null | undefined;
+		defaultId: string | null;
 		/** Offers a second button for costs. */
 		costs: boolean;
 		/** The way to the inbox, beside the app's name. */
 		bell?: Snippet;
 	}
 
-	let { tabs, vehicles, defaultId, costs, bell }: Props = $props();
+	let { tabs, vehicles, shownId, defaultId, costs, bell }: Props = $props();
 
-	const active = $derived(activeVehicle(vehicles, defaultId));
+	const active = $derived(activeVehicle(vehicles, shownId));
 
 	/** What is open beside the page closes first; the form for a new stop goes along to the other vehicle. */
 	function choose(id: string) {
@@ -56,7 +58,7 @@
 	appName={m.app_name()}
 	{bell}
 	{tabs}
-	vehicles={(vehicles ?? []).map((vehicle) => sidebarVehicle(vehicle, defaultId))}
+	vehicles={(activeVehicles(vehicles) ?? []).map((vehicle) => sidebarVehicle(vehicle, defaultId))}
 	activeId={active?.id ?? null}
 	busy={vehiclePick.busy}
 	onpick={choose}

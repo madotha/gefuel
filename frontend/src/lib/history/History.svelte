@@ -23,7 +23,14 @@
 	} from '#lib/ui/index.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
-	import { activeVehicle, canLog } from '#lib/vehicles/vehicles.ts';
+	import {
+		activeVehicle,
+		activeVehicles,
+		canLog,
+		isArchived,
+		noStopText
+	} from '#lib/vehicles/vehicles.ts';
+	import LookingStrip from '#lib/vehicles/LookingStrip.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import {
 		costsCsvPath,
@@ -55,7 +62,15 @@
 	import { loadMatching, selection } from './selection.svelte.ts';
 	import SelectionBar from './SelectionBar.svelte';
 	import SelectionSheets from './SelectionSheets.svelte';
-	import { byMonth, formatDay, formatExact, formatLitres, formatMonth } from './stops.ts';
+	import {
+		byMonth,
+		formatDay,
+		formatExact,
+		formatLitres,
+		formatMonth,
+		fuelLine,
+		paidOf
+	} from './stops.ts';
 	import StopTable from './StopTable.svelte';
 
 	/**
@@ -318,9 +333,8 @@
 			};
 		return {
 			icon: stopHistory.mixed ? ('fuel' as const) : undefined,
-			amount: formatExact(entry.paid_total),
-			currency: entry.currency,
-			detail: `${formatLitres(entry.volume_l)} ${m.unit_litre()} · ${formatExact(entry.paid_price_per_l)} ${entry.currency}/${m.unit_litre()}`
+			...paidOf(entry),
+			detail: fuelLine(entry)
 		};
 	}
 
@@ -409,7 +423,8 @@
 {/snippet}
 
 {#snippet badge()}
-	{#if vehicle !== null && !canLog(vehicle)}
+	<!-- The strip below the title says it of the archive. -->
+	{#if vehicle !== null && !canLog(vehicle) && !isArchived(vehicle)}
 		<StatusPill kind="partial">
 			<span class="badge">
 				<Icon name="lock" size={14} weight={2.4} />
@@ -519,13 +534,14 @@
 		aside={!selecting && vehicle !== null && loaded.length > 0 ? start : undefined}
 	/>
 
+	<LookingStrip {vehicle} />
 	{#if vehicles === null}
 		<Notice>{m.vehicles_load_failed()}</Notice>
 		<div class="actions">
 			<Button onclick={() => invalidateAll()}>{m.action_retry()}</Button>
 		</div>
-	{:else if vehicles.length === 0}
-		<NoVehicle />
+	{:else if vehicle === null && activeVehicles(vehicles).length === 0}
+		<NoVehicle {vehicles} />
 	{:else if vehicle === null}
 		<EmptyState title={m.home_choose_title()} text={m.home_choose_text()}>
 			{#snippet action()}
@@ -597,10 +613,7 @@
 				{/snippet}
 			</EmptyState>
 		{:else if entries.length === 0}
-			<EmptyState
-				title={m.home_first_stop_title()}
-				text={m.home_first_stop_read_only({ vehicle: vehicle.name })}
-			/>
+			<EmptyState title={m.home_first_stop_title()} text={noStopText(vehicle)} />
 		{:else if desktop.current}
 			<StopTable
 				bind:this={table}
@@ -659,6 +672,7 @@
 		<SelectionBar
 			currency={vehicle.currency}
 			writable={canLog(vehicle)}
+			archived={isArchived(vehicle)}
 			offline={cut}
 			onstation={() => before(() => sheets?.chooseStation())}
 			oncsv={exportSelected}

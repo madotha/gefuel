@@ -11,6 +11,7 @@
 	import type { OutboxEntry } from '#lib/offline/store.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
+	import { onlyReads } from '#lib/vehicles/access.ts';
 	import { isCost, type Entry } from './entry.ts';
 	import GapSheet from './GapSheet.svelte';
 	import { offerUndo, reloadEntries, removeEntry } from './remove.ts';
@@ -87,7 +88,7 @@
 			else {
 				if (problem.kind === 'network') unanswered.add(stop.id);
 				// May only read now: the list is drawn anew without the swipe.
-				if (code === 'forbidden') void refreshAll();
+				if (onlyReads(problem)) void refreshAll();
 				toast.show({
 					text:
 						code !== 'forbidden'

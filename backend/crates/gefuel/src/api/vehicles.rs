@@ -24,9 +24,12 @@ use uuid::Uuid;
 use crate::{
     access::{
         CurrentUser,
-        vehicle::{Own, Read, VehicleAccess, VehicleRole},
+        vehicle::{Own, OwnAlways, OwnerOnly, Read, VehicleAccess, VehicleRole},
     },
-    api::extract::{ApiJson, ApiPath},
+    api::{
+        archive::ArchivedInfo,
+        extract::{ApiJson, ApiPath},
+    },
     currency,
     db::{
         self,
@@ -295,6 +298,9 @@ pub struct VehicleResponse {
     pub has_costs: bool,
     /// The user gets the reminders of this vehicle (`PUT /vehicles/{vehicle_id}/reminders`).
     pub reminders: bool,
+    /// `null`: in use. Else it can only be read (`409 vehicle_archived`), rests with its plans, and is nobody's
+    /// default vehicle.
+    pub archived: Option<ArchivedInfo>,
     /// In `position` order.
     pub plates: Vec<PlateResponse>,
     #[serde(with = "time::serde::rfc3339")]
@@ -309,6 +315,7 @@ impl VehicleResponse {
             ApiError::Internal(format!("unknown vehicle role {}", vehicle.role).into())
         })?;
         let vehicle_kind = VehicleKind::parse(&vehicle.vehicle_kind);
+        let archived = ArchivedInfo::of(&vehicle);
         Ok(Self {
             id: vehicle.id,
             name: vehicle.name,
@@ -326,6 +333,7 @@ impl VehicleResponse {
             owner_display_name: vehicle.owner_display_name,
             has_costs: vehicle.has_costs,
             reminders: vehicle.reminders,
+            archived,
             plates: plates.into_iter().map(PlateResponse::from).collect(),
             created_at: vehicle.created_at,
             updated_at: vehicle.updated_at,
@@ -544,7 +552,7 @@ pub(super) async fn store_new(
 /// entry. False: it was gone already.
 pub(super) async fn delete_locked(
     conn: &mut PgConnection,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
 ) -> Result<bool, ApiError> {
     db::members::lock_people(&mut *conn, access).await?;
     let members: Vec<Uuid> = db::members::list(&mut *conn, access)
@@ -697,7 +705,7 @@ fn check_currency_change(before: &str, after: &str, entries: i64) -> Result<(), 
 }
 
 /// The vehicles the user owns or is a member of, by name, each with the user's
-/// role. Deleted vehicles are not listed. An empty list is normal: a user needs no
+/// role, also archived ones (`archived`). Deleted vehicles are not listed. An empty list is normal: a user needs no
 /// vehicle (an invited user may wait for a shared one).
 #[utoipa::path(
     get,
@@ -825,9 +833,7 @@ pub async fn update(
     .check(today())?;
     fields.currency = currency.unwrap_or_default();
     let mut tx = state.pool.begin().await?;
-    if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
-        return Err(ApiError::NotFound);
-    }
+    access.lock(&mut *tx).await?;
     let before = db::vehicles::get(&mut *tx, &access)
         .await?
         .ok_or(ApiError::NotFound)?;
@@ -864,7 +870,7 @@ pub async fn update(
     Ok(Json(VehicleResponse::new(vehicle, plates)?))
 }
 
-/// Deletes the vehicle (owner only). It disappears for everyone at once and is
+/// Deletes the vehicle (owner only), also an archived one. It disappears for everyone at once and is
 /// purged after 30 days. Open invitations to it end. Everyone whose default
 /// vehicle it was gets their only remaining vehicle as default if they see exactly
 /// one, else none.
@@ -883,12 +889,10 @@ pub async fn update(
 )]
 pub async fn remove(
     State(state): State<AppState>,
-    access: VehicleAccess<Own>,
+    access: VehicleAccess<OwnAlways>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
-    if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
-        return Err(ApiError::NotFound);
-    }
+    access.lock(&mut *tx).await?;
     if !delete_locked(&mut tx, &access).await? {
         return Err(ApiError::NotFound);
     }
@@ -1007,10 +1011,8 @@ pub async fn add_plate(
     let plate = normalize_plate(&body.plate)?;
     let note = plate_note(body.note.as_deref())?;
     let mut tx = state.pool.begin().await?;
-    let count = db::vehicles::lock_plates(&mut *tx, &access)
-        .await?
-        .ok_or(ApiError::NotFound)?;
-    if count >= MAX_PLATES {
+    access.lock(&mut *tx).await?;
+    if db::vehicles::count_plates(&mut *tx, &access).await? >= MAX_PLATES {
         return Err(ApiError::Conflict("too_many_plates"));
     }
     let added = db::vehicles::add_plate(&mut *tx, &access, &plate, note.as_deref())
@@ -1048,9 +1050,7 @@ pub async fn update_plate(
     let plate = normalize_plate(&body.plate)?;
     let note = plate_note(body.note.as_deref())?;
     let mut tx = state.pool.begin().await?;
-    db::vehicles::lock_plates(&mut *tx, &access)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    access.lock(&mut *tx).await?;
     let updated = match db::vehicles::update_plate(
         &mut *tx,
         &access,
@@ -1109,9 +1109,7 @@ pub async fn delete_plate(
     ApiPath((_, plate_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
-    db::vehicles::lock_plates(&mut *tx, &access)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    access.lock(&mut *tx).await?;
     if !db::vehicles::delete_plate(&mut *tx, &access, plate_id).await? {
         return Err(ApiError::NotFound);
     }

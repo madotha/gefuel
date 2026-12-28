@@ -2,7 +2,12 @@
 	import type { Vehicle } from '#lib/api/client.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { ListGroup } from '#lib/ui/index.ts';
-	import { vehicleIcon } from '#lib/vehicles/vehicles.ts';
+	import {
+		activeVehicles,
+		archivedVehicles,
+		isArchived,
+		vehicleIcon
+	} from '#lib/vehicles/vehicles.ts';
 	import { BACKUP_PATH, costsCsvPath, csvPath } from './download.ts';
 	import ExportRow from './ExportRow.svelte';
 
@@ -15,8 +20,12 @@
 
 	let { vehicles, page = false }: Props = $props();
 
+	/** Those in the archive too, at the end. */
+	const all = $derived([...(activeVehicles(vehicles) ?? []), ...archivedVehicles(vehicles)]);
 	/** Also while costs are switched off: what is recorded can be taken along. */
-	const withCosts = $derived(vehicles?.filter((vehicle) => vehicle.has_costs) ?? []);
+	const withCosts = $derived(all.filter((vehicle) => vehicle.has_costs));
+	const nameOf = (vehicle: Vehicle) =>
+		isArchived(vehicle) ? m.vehicle_in_archive({ name: vehicle.name }) : vehicle.name;
 </script>
 
 <ListGroup id="export-all" footer={m.export_footer()}>
@@ -27,12 +36,12 @@
 		fallbackName="gefuel-backup.json"
 	/>
 </ListGroup>
-{#if vehicles && vehicles.length > 0}
+{#if all.length > 0}
 	<ListGroup id="export-csv" header={m.export_csv_label()} footer={m.export_csv_footer()}>
-		{#each vehicles as vehicle (vehicle.id)}
+		{#each all as vehicle (vehicle.id)}
 			<ExportRow
 				icon={page ? vehicleIcon(vehicle.vehicle_kind) : undefined}
-				label={vehicle.name}
+				label={nameOf(vehicle)}
 				hint={m.export_csv_hint()}
 				path={csvPath(vehicle.id)}
 				fallbackName="gefuel-vehicle.csv"
@@ -45,7 +54,7 @@
 		{#each withCosts as vehicle (vehicle.id)}
 			<ExportRow
 				icon={page ? vehicleIcon(vehicle.vehicle_kind) : undefined}
-				label={vehicle.name}
+				label={nameOf(vehicle)}
 				hint={m.export_costs_hint()}
 				path={costsCsvPath(vehicle.id)}
 				fallbackName="gefuel-costs.csv"

@@ -485,6 +485,51 @@ async fn six_prices_and_no_deleted_stops(pool: PgPool) {
     assert_eq!(prices[5]["local_date"], "2026-03-10");
 }
 
+/// Free fuel counts with its litres and with nothing paid, and says nothing about prices, also not which currency
+/// they are in.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn free_fuel_counts_as_litres_and_not_as_a_price(pool: PgPool) {
+    let s = setup(pool).await;
+    let first = s.stop("2026-03-01", Some("10000"), json!({})).await;
+    let second = s.stop("2026-03-03", Some("10500"), json!({})).await;
+    let free = json!({ "pump_total": "0", "currency": "EUR", "fx_rate": "0.95" });
+    let free = s.stop("2026-03-05", Some("11000"), free).await;
+    let summary = s.summary("2026-03-08").await;
+    assert_eq!(summary["last_stop"]["id"], free["id"]);
+    // 80 L and 80.00 on 1000 km.
+    let averages = &summary["averages"];
+    assert_eq!(
+        (&averages["l_per_100km"], &averages["cost_per_100km"]),
+        (&json!("8.00"), &json!("8.00"))
+    );
+    assert_eq!(
+        summary["last_30_days"],
+        json!({ "paid_total": "160.00", "stop_count": 3 })
+    );
+    let prices = summary["recent_prices"].as_array().unwrap();
+    let prices: Vec<_> = prices.iter().map(|price| &price["stop_id"]).collect();
+    assert_eq!(prices, [&first["id"], &second["id"]]);
+
+    // Nothing but free fuel.
+    s.delete(&first).await;
+    s.delete(&second).await;
+    let purchase = "UPDATE vehicles SET purchase_full_tank = true, purchase_odometer_km = 10500";
+    sqlx::query(purchase).execute(&s.pool).await.unwrap();
+    let summary = s.summary("2026-03-08").await;
+    assert_eq!(summary["recent_prices"], json!([]));
+    assert_eq!(summary["averages"]["cost_per_100km"], "0.00");
+    let years = s.get(s.vehicle, "years").await;
+    assert_eq!(
+        years.assert(StatusCode::OK).json["years"][0]["paid_total"],
+        "0.00"
+    );
+    let costs = s.get(s.vehicle, "costs/years").await;
+    costs.assert(StatusCode::OK);
+    s.get(s.vehicle, "history/months")
+        .await
+        .assert(StatusCode::OK);
+}
+
 /// Amounts have the decimals of the vehicle's currency.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn a_currency_without_decimals(pool: PgPool) {

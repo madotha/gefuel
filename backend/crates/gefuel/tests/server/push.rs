@@ -697,3 +697,39 @@ async fn a_subscription_is_bound_to_its_person(pool: PgPool) {
     assert_eq!((done.sent, done.stopped), (0, 1));
     assert_eq!(b.taken(), []);
 }
+
+/// What was queued when the vehicle was archived is not sent while it is, and still is when it is back within the
+/// two days that everything waits at most.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_archived_vehicle_sends_nothing(pool: PgPool) {
+    let b = bench(pool).await;
+    b.subscribe(OWNER, 1).await;
+    b.s.create(OWNER, "plans", &inspection()).await;
+    let waiting = "SELECT count(*) FROM push_outbox";
+    let mut version = json!(1);
+    for (back, expected) in [(Duration::hours(26), 1), (Duration::hours(49), 0)] {
+        b.s.run_sql("DELETE FROM reminders_sent").await;
+        b.remind(EARLY).await;
+        let day = OffsetDateTime::now_utc().date().to_string();
+        let body = json!({ "version": version, "reason": "sold", "date": day });
+        let reply = b.s.send(OWNER, Method::POST, "archive", Some(&body)).await;
+        version = reply.assert(StatusCode::OK).json["version"].clone();
+        let archived = at(EARLY) + Duration::MINUTE;
+        assert_eq!(b.push_at(archived).await, sent(0));
+        assert_eq!(b.s.number(waiting).await, 1, "it stays where it is");
+        // Another vehicle's reminder would go out alone; here the device is not even tried.
+        assert_eq!(
+            b.devices(OWNER).await[0]["last_sent_at"].is_string(),
+            expected == 0
+        );
+        assert_eq!(b.push_at(at(EARLY) + back).await, sent(0));
+        let body = json!({ "version": version });
+        let reply =
+            b.s.send(OWNER, Method::POST, "reactivate", Some(&body))
+                .await;
+        version = reply.assert(StatusCode::OK).json["version"].clone();
+        assert_eq!(b.push_at(at(EARLY) + back).await, sent(expected));
+        assert_eq!(b.s.number(waiting).await, 0);
+        b.taken();
+    }
+}

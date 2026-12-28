@@ -67,6 +67,20 @@ describe('an entry in words', () => {
 		expect(said({ due_date: '2026-12-20' }).title).toBe('Prüfung ist überfällig');
 	});
 
+	it('tells the members about the archive', () => {
+		const about = { plan: null, person: 'Alex', due_date: null, stage: null, subject: null };
+		const to = { to: 'vehicle', vehicle: 'v1' };
+		expect(said({ ...about, kind: 'vehicle_archived' })).toEqual({
+			title: '„Kombi“ ist jetzt im Archiv',
+			line: 'archiviert von Alex',
+			target: to
+		});
+		expect(said({ ...about, kind: 'vehicle_reactivated' })).toMatchObject({
+			title: '„Kombi“ ist wieder in Gebrauch',
+			target: to
+		});
+	});
+
 	it('says what kilometres say', () => {
 		expect(said({ due_date: null, due_km: '71700', stage: 'due' }).title).toBe(
 			'Prüfung ist fällig'

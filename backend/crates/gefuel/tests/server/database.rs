@@ -16,6 +16,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
     assert_eq!(
         tables,
         [
+            "archived_defaults",
             "audit_log",
             "auth_identities",
             "channel_outbox",
@@ -561,7 +562,8 @@ async fn release_0_2_0_works_with_vehicle_kinds(pool: PgPool) {
 
     gefuel::db::migrate(&pool).await.unwrap();
     let after: Vec<String> = sqlx::query_scalar(
-        "SELECT (to_jsonb(v) - '{vehicle_kind,import_id,purchase_full_tank}'::text[])::text
+        "SELECT (to_jsonb(v) - '{vehicle_kind,import_id,purchase_full_tank,archived_on,archived_at,
+                                 archive_reason,archive_odometer_km,sale_price}'::text[])::text
          FROM vehicles v ORDER BY id",
     )
     .fetch_all(&pool)
@@ -694,7 +696,8 @@ async fn release_0_8_0_works_with_imports(pool: PgPool) {
     };
     let kept = vehicle().await.unwrap();
     stop(kept).await.unwrap();
-    let everything = "SELECT (to_jsonb(v) - '{import_id,purchase_full_tank}'::text[])::text
+    let everything = "SELECT (to_jsonb(v) - '{import_id,purchase_full_tank,archived_on,archived_at,
+                                                archive_reason,archive_odometer_km,sale_price}'::text[])::text
                           || (to_jsonb(s) - 'import_id')::text
                       FROM vehicles v JOIN fuel_stops s ON s.vehicle_id = v.id ORDER BY s.id";
     let rows = || sqlx::query_scalar::<_, String>(everything).fetch_all(&pool);
@@ -811,7 +814,8 @@ async fn release_0_9_0_works_with_costs(pool: PgPool) {
     );
     let rows = || {
         sqlx::query_scalar::<_, String>(
-            "SELECT to_jsonb(v)::text FROM vehicles v
+            "SELECT (to_jsonb(v) - '{archived_on,archived_at,archive_reason,archive_odometer_km,
+                                     sale_price}'::text[])::text FROM vehicles v
              UNION ALL SELECT (to_jsonb(u) - 'costs_hidden' - 'time_zone' - 'lead_days' - 'lead_km'
                                 - 'notify_detail')::text FROM users u
              UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder' - 'push_enabled'
@@ -1158,6 +1162,331 @@ async fn release_0_13_2_works_with_channels(pool: PgPool) {
     assert_eq!(done.unwrap().rows_affected(), 1);
     assert_eq!(count("SELECT count(*) FROM channel_outbox").await, 0);
     assert_eq!(count("SELECT count(*) FROM notify_channels").await, 1);
+}
+
+/// The newest migration of release 0.14.0, the last one without the archive.
+const RELEASE_0_14_0: i64 = 20_270_111_000_000;
+
+/// An install of 0.14.0 with two people, a shared vehicle, a plan, and stops of every kind it can write; then the
+/// update.
+async fn updated_from_0_14_0(pool: &PgPool) {
+    let released: Vec<_> = gefuel::db::MIGRATOR
+        .iter()
+        .filter(|migration| migration.version <= RELEASE_0_14_0)
+        .cloned()
+        .collect();
+    sqlx::migrate::Migrator::with_migrations(released)
+        .run(pool)
+        .await
+        .unwrap();
+    for (sql, rows) in [
+        ("INSERT INTO users (username, display_name) VALUES ('owner', 'owner'), ('member', 'member')", 2),
+        (
+            "INSERT INTO vehicles (owner_id, name, fuel_type, currency)
+             SELECT id, 'Vehicle', 'petrol', 'CHF' FROM users WHERE username = 'owner'",
+            1,
+        ),
+        (
+            "INSERT INTO vehicle_members (vehicle_id, user_id, role)
+             SELECT v.id, u.id, 'member' FROM vehicles v, users u WHERE u.username = 'member'",
+            1,
+        ),
+        (
+            "INSERT INTO plans (vehicle_id, kind, category, due_date, due_day, repeat_from)
+             SELECT id, 'task', 'service', '2027-03-08', 8, 'done' FROM vehicles",
+            1,
+        ),
+        // Plain; the least there can be; with a coupon; abroad with a typed amount; deleted.
+        (
+            "INSERT INTO fuel_stops (vehicle_id, occurred_at, local_date, utc_offset_minutes, volume_l,
+                 price_entry, pump_total, pump_price_per_l, coupon_per_l, paid_entry, paid_total, currency,
+                 fx_rate, fx_source, paid_total_vehicle, deleted_at)
+             SELECT v.id, '2026-03-08T08:00Z', '2026-03-08', 0, r.*
+             FROM vehicles v, (VALUES
+                 (40, 'total', 80, 2, NULL::numeric, 'calculated', 80, 'CHF', 1, 'same', 80, NULL::timestamptz),
+                 (10, 'total', 0.01, 0.001, NULL, 'calculated', 0.01, 'CHF', 1, 'same', 0.01, NULL),
+                 (40, 'unit', 80, 2, 0.05, 'calculated', 78, 'CHF', 1, 'same', 78, NULL),
+                 (40, 'total', 80, 2, NULL, 'typed', 85, 'EUR', 0.95, 'manual', 80.75, NULL),
+                 (40, 'total', 80, 2, NULL, 'calculated', 80, 'CHF', 1, 'same', 80, now())) r",
+            5,
+        ),
+    ] {
+        let done = sqlx::query(sql).execute(pool).await.unwrap();
+        assert_eq!(done.rows_affected(), rows, "{sql}");
+    }
+    let stops = "SELECT string_agg(to_jsonb(s)::text, '' ORDER BY id) FROM fuel_stops s";
+    let before: String = sqlx::query_scalar(stops).fetch_one(pool).await.unwrap();
+    gefuel::db::migrate(pool).await.unwrap();
+    let after: String = sqlx::query_scalar(stops).fetch_one(pool).await.unwrap();
+    assert_eq!(after, before, "every stop is as it was");
+}
+
+/// Release 0.14.0 started again on the schema of 0.15.0 with an archived vehicle: for it that is a vehicle like any
+/// other. The statements are those of 0.14.0, word for word (without the names sqlx takes from `AS "count!"`).
+#[sqlx::test(migrations = false)]
+#[allow(clippy::too_many_lines)] // one statement after the other
+async fn release_0_14_0_works_with_archived_vehicles(pool: PgPool) {
+    // `db::vehicles::role`
+    const ROLE: &str = "SELECT role FROM vehicle_access WHERE vehicle_id = $1 AND user_id = $2";
+    // `db::vehicles::list_visible`
+    const LIST: &str = "SELECT c.id
+           FROM vehicle_reminders a
+           JOIN vehicles c ON c.id = a.vehicle_id
+           JOIN users o ON o.id = c.owner_id
+           WHERE a.user_id = $1
+           ORDER BY lower(c.name), c.id";
+    // `db::fuel_stops::lock_vehicle`
+    const LOCK: &str = "SELECT currency FROM vehicles
+           WHERE id = $1 AND deleted_at IS NULL FOR UPDATE";
+    // `db::vehicles::update`
+    const UPDATE: &str =
+        "UPDATE vehicles SET name = $3, vehicle_type = $4, vehicle_kind = $5, fuel_type = $6,
+                             fuel_type_other = $7, tank_capacity_l = $8, currency = $9,
+                             purchase_date = $10, purchase_odometer_km = $11,
+                             purchase_full_tank = $12, version = version + 1
+         WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL";
+    // `db::vehicles::create`, what counts of it
+    const CREATE: &str =
+        "INSERT INTO vehicles (owner_id, name, vehicle_type, vehicle_kind, fuel_type,
+                                     fuel_type_other, tank_capacity_l, currency, purchase_date,
+                                     purchase_odometer_km, purchase_full_tank, id, import_id)
+               VALUES ($1, 'Second', 'car', NULL, 'petrol', NULL, NULL, 'CHF', NULL, NULL, false,
+                       uuidv7(), NULL)
+               ON CONFLICT (id) DO NOTHING
+               RETURNING id";
+    // `db::inbox::vehicles_with_plans`
+    const WITH_PLANS: &str =
+        "SELECT DISTINCT p.vehicle_id FROM plans p JOIN vehicles v ON v.id = p.vehicle_id
+         WHERE p.deleted_at IS NULL AND p.ended_at IS NULL AND v.deleted_at IS NULL
+         ORDER BY p.vehicle_id";
+    // `db::inbox::unread`
+    const UNREAD: &str =
+        "SELECT count(*) FROM inbox_readable WHERE user_id = $1 AND read_at IS NULL";
+    // `db::inbox::list`, what counts of it
+    const INBOX: &str = "SELECT count(*) FROM inbox_readable e
+           LEFT JOIN vehicles v ON v.id = e.vehicle_id
+           LEFT JOIN users u ON u.id = e.actor_id
+           LEFT JOIN plans p ON p.id = e.plan_id
+           LEFT JOIN costs c ON c.id = e.cost_id
+           WHERE e.user_id = $1";
+    // `db::inbox::clean`
+    const CLEAN: &str = "DELETE FROM inbox_entries WHERE id IN (
+             SELECT id FROM (
+                 SELECT id, updated_at, kind, vehicle_id,
+                        row_number() OVER (PARTITION BY user_id ORDER BY updated_at DESC, id DESC) AS place
+                 FROM inbox_entries) e
+             WHERE e.updated_at < now() - make_interval(hours => 90 * 24) OR e.place > $1
+                OR (e.vehicle_id IS NULL AND e.kind NOT IN ('access_removed', 'channel_stopped', 'channel_added')))";
+    // `db::vehicles::soft_delete`
+    const DELETE: &str = "UPDATE vehicles SET deleted_at = now(), version = version + 1
+         WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL";
+    // `db::purge::vehicles`
+    const PURGE: &str = "DELETE FROM vehicles WHERE id = ANY($1) AND deleted_at < $2";
+
+    // As 0.15.0 left it.
+    updated_from_0_14_0(&pool).await;
+    for sql in [
+        "UPDATE vehicles SET archived_on = '2026-12-01', archived_at = now(), archive_reason = 'sold',
+             archive_odometer_km = 90000, sale_price = 4500",
+        "INSERT INTO inbox_entries (user_id, kind, vehicle_id, actor_id, created_at, updated_at)
+         SELECT m.user_id, 'vehicle_archived', v.id, v.owner_id, now(), now()
+         FROM vehicle_members m JOIN vehicles v ON v.id = m.vehicle_id",
+    ] {
+        let done = sqlx::query(sql).execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), 1, "{sql}");
+    }
+    let id = async |sql: &'static str| {
+        let found = sqlx::query_scalar::<_, uuid::Uuid>(sql).fetch_one(&pool);
+        found.await.unwrap()
+    };
+    let owner = id("SELECT id FROM users WHERE username = 'owner'").await;
+    let member = id("SELECT id FROM users WHERE username = 'member'").await;
+    let vehicle = id("SELECT id FROM vehicles").await;
+
+    // Seen and used as ever, also by the job.
+    for (user, role) in [(owner, "owner"), (member, "member")] {
+        let found: String = sqlx::query_scalar(ROLE)
+            .bind(vehicle)
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(found, role);
+        let list = sqlx::query_scalar::<_, uuid::Uuid>(LIST).bind(user);
+        assert_eq!(list.fetch_all(&pool).await.unwrap(), [vehicle]);
+        // The entry it does not know is neither listed nor counted, and stays for later.
+        for sql in [UNREAD, INBOX] {
+            let count = sqlx::query_scalar::<_, i64>(sql).bind(user);
+            assert_eq!(count.fetch_one(&pool).await.unwrap(), 0);
+        }
+    }
+    let with_plans = sqlx::query_scalar::<_, uuid::Uuid>(WITH_PLANS);
+    assert_eq!(with_plans.fetch_all(&pool).await.unwrap(), [vehicle]);
+    let cleaned = sqlx::query(CLEAN).bind(200_i64).execute(&pool).await;
+    assert_eq!(cleaned.unwrap().rows_affected(), 0);
+
+    // A write, and an edit; another currency is refused, because the sale price is in the old one.
+    let currency: String = sqlx::query_scalar(LOCK)
+        .bind(vehicle)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(currency, "CHF");
+    let update = async |currency: &'static str| {
+        sqlx::query(UPDATE)
+            .bind(vehicle)
+            .bind(owner)
+            .bind("Renamed")
+            .bind("van")
+            .bind(None::<String>)
+            .bind("diesel")
+            .bind(None::<String>)
+            .bind(None::<rust_decimal::Decimal>)
+            .bind(currency)
+            .bind(None::<time::Date>)
+            .bind(None::<rust_decimal::Decimal>)
+            .bind(false)
+            .execute(&pool)
+            .await
+    };
+    assert_eq!(update("CHF").await.unwrap().rows_affected(), 1);
+    assert!(update("EUR").await.is_err());
+
+    // The default vehicle: the database leaves the archived one out here, too.
+    let default = async || {
+        let found = sqlx::query_scalar::<_, Option<uuid::Uuid>>(
+            "SELECT default_vehicle_id FROM users WHERE id = $1",
+        );
+        found.bind(owner).fetch_one(&pool).await.unwrap()
+    };
+    assert_eq!(default().await, None);
+    let second: uuid::Uuid = sqlx::query_scalar(CREATE)
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(default().await, Some(second));
+
+    // Back on 0.15.0 it is archived as before.
+    let kept =
+        "SELECT count(*) FROM vehicles WHERE archived_on = '2026-12-01' AND sale_price = 4500";
+    let count = async |sql: &'static str| {
+        let found = sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool);
+        found.await.unwrap()
+    };
+    assert_eq!(count(kept).await, 1);
+    assert_eq!(count("SELECT count(*) FROM inbox_visible").await, 1);
+
+    // Deleted and purged like any other.
+    let done = sqlx::query(DELETE).bind(vehicle).bind(owner);
+    assert_eq!(done.execute(&pool).await.unwrap().rows_affected(), 1);
+    let done = sqlx::query(PURGE)
+        .bind(vec![vehicle])
+        .bind(time::OffsetDateTime::now_utc() + time::Duration::DAY)
+        .execute(&pool)
+        .await;
+    assert_eq!(done.unwrap().rows_affected(), 1);
+}
+
+/// Release 0.14.0 started again with free fuel in the table. Nothing in its statements minds a 0, copied from its code;
+/// an edit it refuses itself (`not_positive`) until a price is typed.
+#[sqlx::test(migrations = false)]
+async fn release_0_14_0_works_with_free_stops(pool: PgPool) {
+    // `db::fuel_stops::update`; setting a station sends the amounts as they are.
+    const UPDATE: &str = "UPDATE fuel_stops SET
+             updated_by = $3, occurred_at = $4, local_date = $5, utc_offset_minutes = $6,
+             odometer_km = $7, is_full = $8, missed_previous = $9, volume_l = $10,
+             price_entry = $11, pump_total = $12, pump_price_per_l = $13, coupon_per_l = $14,
+             paid_entry = $15, paid_total = $16, currency = $17, fx_rate = $18, fx_source = $19,
+             fx_rate_date = $20, paid_total_vehicle = $21, fuel_type = $22, fuel_type_other = $23,
+             station_name = $24, station_lat = $25, station_lon = $26, tags = $27, note = $28,
+             trip_a_km = $29, trip_b_km = $30, station_osm_id = $31,
+             version = version + 1
+         WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL";
+    // `db::fuel_stops::soft_delete`
+    const DELETE: &str =
+        "UPDATE fuel_stops SET deleted_at = now(), updated_by = $3, version = version + 1
+         WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NULL";
+    // `db::fuel_stops::restore`
+    const RESTORE: &str =
+        "UPDATE fuel_stops SET deleted_at = NULL, updated_by = $3, version = version + 1
+         WHERE id = $1 AND vehicle_id = $2 AND deleted_at IS NOT NULL";
+    // `db::fuel_stops::station_stops`
+    const STATIONS: &str = "SELECT pump_price_per_l
+           FROM fuel_stops
+           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL";
+    use rust_decimal::Decimal;
+
+    updated_from_0_14_0(&pool).await;
+    let checked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'fuel_stops'::regclass AND NOT convalidated",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(checked, 0, "every constraint has looked at every row");
+
+    let (stop, vehicle, owner): (uuid::Uuid, uuid::Uuid, uuid::Uuid) = sqlx::query_as(
+        "INSERT INTO fuel_stops (vehicle_id, occurred_at, local_date, utc_offset_minutes, volume_l,
+             price_entry, pump_total, pump_price_per_l, paid_total, currency, fx_rate, fx_source,
+             paid_total_vehicle)
+         SELECT id, '2026-03-09T08:00Z', '2026-03-09', 0, 40, 'total', 0, 0, 0, 'CHF', 1, 'same', 0
+         FROM vehicles RETURNING id, vehicle_id, (SELECT owner_id FROM vehicles)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let update = async |total: Decimal, price: Decimal| {
+        let done = sqlx::query(UPDATE)
+            .bind(stop)
+            .bind(vehicle)
+            .bind(owner)
+            .bind(time::macros::datetime!(2026-03-09 08:00 UTC))
+            .bind(time::macros::date!(2026 - 03 - 09))
+            .bind(0_i16)
+            .bind(None::<Decimal>)
+            .bind(true)
+            .bind(false)
+            .bind(Decimal::from(40))
+            .bind("total")
+            .bind(total)
+            .bind(price)
+            .bind(None::<Decimal>)
+            .bind("calculated")
+            .bind(total)
+            .bind("CHF")
+            .bind(Decimal::ONE)
+            .bind("same")
+            .bind(None::<time::Date>)
+            .bind(total)
+            .bind(None::<String>)
+            .bind(None::<String>)
+            .bind("Garage")
+            .bind(None::<Decimal>)
+            .bind(None::<Decimal>)
+            .bind(Vec::<String>::new())
+            .bind(None::<String>)
+            .bind(None::<Decimal>)
+            .bind(None::<Decimal>)
+            .bind(None::<String>)
+            .execute(&pool)
+            .await;
+        assert_eq!(done.unwrap().rows_affected(), 1);
+    };
+    // Another station.
+    update(Decimal::ZERO, Decimal::ZERO).await;
+    let prices: Vec<Decimal> = sqlx::query_scalar(STATIONS)
+        .bind(vehicle)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(prices, [Decimal::ZERO]);
+    for sql in [DELETE, RESTORE] {
+        let done = sqlx::query(sql).bind(stop).bind(vehicle).bind(owner);
+        let done = done.execute(&pool).await.unwrap();
+        assert_eq!(done.rows_affected(), 1, "{sql}");
+    }
+    update(Decimal::from(80), Decimal::from(2)).await;
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

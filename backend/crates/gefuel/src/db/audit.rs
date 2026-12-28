@@ -104,6 +104,10 @@ pub enum Action {
     /// The owner deleted a vehicle (soft; detail: how many open invitations to it
     /// ended).
     VehicleDeleted,
+    /// The owner archived a vehicle (detail: the names of what they typed, never the values).
+    VehicleArchived,
+    /// The owner took a vehicle back into use.
+    VehicleReactivated,
     /// The owner shared the vehicle with an account from the list (target: the
     /// vehicle; detail: the account's ID and the role).
     VehicleMemberAdded,
@@ -224,6 +228,8 @@ impl Action {
             Self::VehicleCreated => "vehicle_created",
             Self::VehicleUpdated => "vehicle_updated",
             Self::VehicleDeleted => "vehicle_deleted",
+            Self::VehicleArchived => "vehicle_archived",
+            Self::VehicleReactivated => "vehicle_reactivated",
             Self::VehicleMemberAdded => "vehicle_member_added",
             Self::VehicleMemberRoleChanged => "vehicle_member_role_changed",
             Self::VehicleMemberRemoved => "vehicle_member_removed",

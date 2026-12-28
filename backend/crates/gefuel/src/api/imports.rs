@@ -30,7 +30,7 @@ use uuid::Uuid;
 use crate::{
     access::{
         CurrentUser,
-        vehicle::{Own, VehicleAccess, VehicleRole, Write},
+        vehicle::{Own, VEHICLE_ARCHIVED, VehicleAccess, VehicleRole, Write},
     },
     api::{
         extract::{ApiJson, ApiPath},
@@ -267,14 +267,14 @@ pub struct ImportResponse {
 
 impl Part {
     /// The user who imported needs the right to change stops, as for a typed stop. Anyone else has
-    /// to own the vehicle.
+    /// to own the vehicle. Nothing is undone on an archived one.
     fn can_undo(&self) -> bool {
         let needed = if self.own {
             VehicleRole::Member
         } else {
             VehicleRole::Owner
         };
-        self.undone_at.is_none() && self.role().is_some_and(|role| role >= needed)
+        self.undone_at.is_none() && !self.archived && self.role().is_some_and(|role| role >= needed)
     }
 
     fn removes_vehicle(&self) -> bool {
@@ -510,12 +510,16 @@ impl Checked {
 }
 
 /// The same day and litres, and the same reading or amount: the rule of the browser's check
-/// (`frontend/src/lib/import/doubts.ts`).
+/// (`frontend/src/lib/import/doubts.ts`). That both were free is no sign of its own when both have a reading.
 fn is_same(known: &KnownStop, row: &StopFields) -> bool {
+    let readings = known.odometer_km.is_some() && row.odometer_km.is_some();
+    let says_little = known.paid_total.is_zero() && readings;
     known.local_date == row.local_date
         && known.volume_l == row.volume_l
         && ((known.odometer_km.is_some() && known.odometer_km == row.odometer_km)
-            || (known.currency == row.currency && known.paid_total == row.paid_total))
+            || (!says_little
+                && known.currency == row.currency
+                && known.paid_total == row.paid_total))
 }
 
 /// Reports every row whose reading does not fit between its neighbours, stored or imported. Rows that
@@ -880,7 +884,7 @@ async fn store(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only for one of the vehicles", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: one of the vehicles does not exist, is deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`id_taken`: the ID belongs to another import", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 413, description = "`payload_too_large`: more than 4 MiB", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`import_refused`: nothing is stored, `vehicles` says why. `validation`: `id`: `invalid`; `vehicles`: `required`, `too_many`, `duplicate`; `fuel_stops`: `required` (a vehicle without any), `too_many`; `body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "`too_many_requests`: another import of the user is running", body = ProblemDoc, content_type = "application/problem+json"),
@@ -997,7 +1001,7 @@ async fn undo_part(
 /// else is on it.
 ///
 /// Whoever imported undoes the parts on vehicles they may still change; the owner of a vehicle that
-/// part alone. A repeat changes nothing.
+/// part alone. Parts on archived vehicles stay as they are. A repeat changes nothing.
 #[utoipa::path(
     post,
     path = "/imports/{import_id}/undo",
@@ -1009,6 +1013,7 @@ async fn undo_part(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: the user may not change any of the vehicles (any more)", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: as for reading it", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`vehicle_archived`: only parts on archived vehicles are left", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn undo(
@@ -1023,7 +1028,10 @@ pub async fn undo(
         .map(|part| part.vehicle_id)
         .collect();
     if vehicles.is_empty() {
-        return if parts.iter().any(|part| part.undone_at.is_none()) {
+        let mut open = parts.iter().filter(|part| part.undone_at.is_none());
+        return if open.clone().any(|part| part.archived) {
+            Err(VEHICLE_ARCHIVED)
+        } else if open.next().is_some() {
             Err(ApiError::Forbidden)
         } else {
             // Undone already, or no such import.

@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH chosen AS (\n             SELECT c.id FROM notify_channels c JOIN users u ON u.id = c.user_id\n             WHERE c.kind = $7 AND c.confirmed_at IS NOT NULL AND c.paused_at IS NULL\n               AND (c.next_attempt_at IS NULL OR c.next_attempt_at <= $1)\n               AND u.disabled_at IS NULL AND NOT u.costs_hidden\n               AND extract(hour FROM local_time_in($1, u.time_zone)) >= $4::integer\n               AND extract(hour FROM local_time_in($1, u.time_zone)) < $5::integer\n               AND EXISTS (SELECT 1 FROM channel_outbox o JOIN inbox_entries e ON e.id = o.entry_id\n                            LEFT JOIN vehicles v ON v.id = e.vehicle_id\n                           WHERE o.channel_id = c.id AND v.archived_on IS NULL)\n               AND NOT EXISTS (SELECT 1 FROM channel_outbox o WHERE o.channel_id = c.id AND o.created_at > $2)\n             ORDER BY c.next_attempt_at NULLS FIRST, c.id\n             LIMIT $6 FOR UPDATE OF c SKIP LOCKED)\n         UPDATE notify_channels c SET next_attempt_at = $3\n         FROM chosen, users u WHERE c.id = chosen.id AND u.id = c.user_id\n         RETURNING c.id, c.user_id, c.sealed AS \"sealed!\", c.language, u.notify_detail, c.attempts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sealed!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "sealed"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "language",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "notify_detail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "notify_detail"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notify_channels",
+            "name": "attempts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Int4",
+        "Int4",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f8d4d77c2ea86291709621ed08b5a263d3bdf50d06c0ddfbe636269a17080b39"
+}

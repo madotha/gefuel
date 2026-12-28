@@ -33,7 +33,8 @@
 		texts: { title: string; close: string; none: string; add: string; manage: string };
 		/** Resolved addresses. */
 		addHref: string;
-		manageHref: string;
+		/** Left out without any vehicle, also an archived one. */
+		manageHref?: string;
 		onpick: (id: string) => void;
 		/** A plain click on one of the links: the caller closes the sheet, then goes there. */
 		onlink: (event: MouseEvent, href: string) => void;
@@ -93,7 +94,7 @@
 		<Icon name="plus" weight={2.4} />
 		<span>{texts.add}</span>
 	</a>
-	{#if vehicles.length > 0}
+	{#if manageHref !== undefined}
 		<a class="manage" href={manageHref} onclick={(event) => onlink(event, manageHref)}>
 			{texts.manage}
 		</a>

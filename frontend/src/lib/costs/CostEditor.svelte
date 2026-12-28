@@ -6,6 +6,7 @@
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { formatDate, formatNumber } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onlyReads } from '#lib/vehicles/access.ts';
 	import type { StopAnswer } from '#lib/stops/answers.ts';
 	import type { KeptRate } from '#lib/stops/rate.ts';
 	import { Button, Cell, ListGroup } from '#lib/ui/index.ts';
@@ -99,10 +100,10 @@
 				onstale(current);
 				return only(m.cost_conflict());
 			}
-			if (code === 'forbidden') {
+			if (onlyReads(failure)) {
 				// May only read now. The form stays, with what is typed.
 				void refreshAll();
-				return only(m.cost_edit_no_access());
+				return only(code === 'forbidden' ? m.cost_edit_no_access() : failureMessage(failure));
 			}
 			if (failure.kind === 'validation' || code === 'odometer_out_of_order')
 				return readCostFailure(failure);

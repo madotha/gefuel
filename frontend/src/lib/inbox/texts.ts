@@ -98,6 +98,20 @@ export function entryText(entry: InboxEntry, today: string): EntryText {
 			);
 		case 'member_left':
 			return text('users', m.inbox_left({ name: person }), [vehicle], page);
+		case 'vehicle_archived':
+			return text(
+				'box',
+				m.inbox_archived({ vehicle }),
+				[m.inbox_archived_by({ name: person })],
+				page
+			);
+		case 'vehicle_reactivated':
+			return text(
+				'vehicle',
+				m.inbox_reactivated({ vehicle }),
+				[m.inbox_reactivated_by({ name: person })],
+				page
+			);
 		case 'channel_added':
 			return text(
 				'bell',

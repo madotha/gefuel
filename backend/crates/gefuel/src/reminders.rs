@@ -7,6 +7,8 @@
 //! - It looks at everything due up to now, so a missed hour or day is caught up. Running twice, or two
 //!   instances at once, changes nothing: the vehicle's lock, the mark per occurrence
 //!   (`reminders_sent`) and the key of the payment (`plan_completions`) each prevent it.
+//! - The plans of an archived vehicle rest: it is left out, also when it is archived while the job runs.
+//!   Afterwards people are told once what came due meanwhile, and payments of that time are left out ([`reactivate`]).
 //! - The clock comes from the caller.
 //! - Nothing of a plan is logged, only counts.
 
@@ -95,6 +97,36 @@ pub async fn run(
     Ok(Some(done))
 }
 
+/// Taken back within this time it was a mistake: nobody is to notice.
+const SOON: Duration = Duration::DAY;
+
+/// Takes a vehicle out of the archive at `now`, with its plans ([`plans::wake`]). The caller holds the vehicle's lock
+/// and has checked that `by` may do it. Returns whether that was soon after it was archived. Nothing happens to one
+/// in use.
+pub async fn reactivate(
+    conn: &mut PgConnection,
+    vehicle_id: Uuid,
+    by: Uuid,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let Some(rest) = db::inbox::rest(&mut *conn, vehicle_id, now).await? else {
+        return Ok(true);
+    };
+    let changed = plans::wake(&mut *conn, vehicle_id, rest.from, rest.today).await?;
+    for (plan_id, field) in changed {
+        db::audit::record(
+            &mut *conn,
+            Some(by),
+            Action::PlanUpdated,
+            Some(("plan", plan_id)),
+            json!({ "vehicle_id": vehicle_id, "fields": [field] }),
+        )
+        .await?;
+    }
+    db::vehicles::unarchive(conn, vehicle_id).await?;
+    Ok(now - rest.archived_at < SOON)
+}
+
 async fn vehicle(
     pool: &PgPool,
     rates: &Rates,
@@ -136,7 +168,17 @@ async fn payments(
         if !plan.auto_log || plan.ended_at.is_some() || plan.is_after_term(date) {
             break;
         }
-        if db::plans::is_logged(&mut *conn, plan.id, date).await? {
+        if let Some(field) = plans::skip_rest(&mut *conn, &plan).await? {
+            // The payment before it waited until the vehicle was back.
+            db::audit::record(
+                &mut *conn,
+                None,
+                Action::PlanUpdated,
+                Some(("plan", plan.id)),
+                json!({ "vehicle_id": plan.vehicle_id, "fields": [field] }),
+            )
+            .await?;
+        } else if db::plans::is_logged(&mut *conn, plan.id, date).await? {
             // Someone moved the plan back to a day the app has entered already: it only moves on.
             let (due, ended) = plan.after(date, None);
             let to = db::plans::Position {

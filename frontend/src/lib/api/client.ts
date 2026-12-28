@@ -50,6 +50,7 @@ export type VehicleKind = Schemas['VehicleKind'];
 export type FuelType = Schemas['FuelType'];
 export type CreateVehicle = Schemas['CreateVehicle'];
 export type UpdateVehicle = Schemas['UpdateVehicle'];
+export type ArchiveVehicle = Schemas['ArchiveVehicle'];
 export type CreatePlate = Schemas['CreatePlate'];
 export type UpdatePlate = Schemas['UpdatePlate'];
 export type UpdateProfile = Schemas['UpdateProfile'];
@@ -478,6 +479,12 @@ export const api = {
 		request<Vehicle>('PUT', vehiclePath(id), body),
 	/** For everyone who sees it. There is no way back in the app. */
 	deleteVehicle: (id: string) => request<void>('DELETE', vehiclePath(id)),
+	/** Sold or scrapped: it stays, only to look at (owner only). Refused with version_conflict like a change. */
+	archiveVehicle: (id: string, body: ArchiveVehicle) =>
+		request<Vehicle>('POST', `${vehiclePath(id)}/archive`, body),
+	/** Back into use; what was typed for the archive goes. */
+	reactivateVehicle: (id: string, version: number) =>
+		request<Vehicle>('POST', `${vehiclePath(id)}/reactivate`, { version }),
 	/** Who the vehicle is shared with, by name; the owner is not in it. */
 	members: (vehicle: string) => request<MemberInfo[]>('GET', `${vehiclePath(vehicle)}/members`),
 	/** Accounts the vehicle can be shared with, at most 50 (owner only, while the list is on). */

@@ -25,7 +25,7 @@
 	import { fuelName, fuelTypes } from '#lib/vehicles/vehicles.ts';
 	import { warningText } from './answers.ts';
 	import { fieldKeys, moreHint, type FieldKey, type Place, type Places } from './fields.ts';
-	import { couponStart, currencyOf, preview, type StopValues } from './form.ts';
+	import { couponStart, currencyOf, isFreeStop, preview, type StopValues } from './form.ts';
 	import MissingStop from './MissingStop.svelte';
 	import type { Nearby } from './nearby.svelte.ts';
 	import { roundingOf } from './prices.ts';
@@ -73,6 +73,8 @@
 		nearby,
 		keptRate = null
 	}: Props = $props();
+
+	const free = $derived(isFreeStop(values));
 
 	const a = $derived(trips?.a);
 	const b = $derived(trips?.b);
@@ -406,7 +408,11 @@
 					unit={currency}
 					decimals={currencyDecimals(currency)}
 					bind:value={values.paid}
-					hint={values.coupon ? m.stop_paid_after_discount() : undefined}
+					hint={free
+						? m.stop_free_hint()
+						: values.coupon
+							? m.stop_paid_after_discount()
+							: undefined}
 					error={errors.paid}
 				/>
 			{:else}
@@ -415,6 +421,7 @@
 					unit="{currency}/{m.unit_litre()}"
 					decimals={3}
 					bind:value={values.pump_price_per_l}
+					hint={free ? m.stop_free_hint() : undefined}
 					error={errors.pump_price_per_l}
 				/>
 			{/if}

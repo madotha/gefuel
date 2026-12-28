@@ -71,7 +71,7 @@ impl Field {
 /// Stable error codes (`snake_case`), part of the API contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
-    /// Zero or negative, or a derived value that rounds to zero.
+    /// Negative, or a derived value that rounds to zero. Of volume, coupon and exchange rate also zero.
     NotPositive,
     /// More decimals than allowed (trailing zeros do not count).
     TooManyDecimals,
@@ -79,6 +79,8 @@ pub enum ErrorCode {
     TooLarge,
     /// The coupon makes the calculated amount paid zero or negative.
     CouponTooLarge,
+    /// The fuel was free: there is nothing to take off, and no other amount paid.
+    NotAllowed,
     /// Currency decimals outside 0 to 3 (a programming error, not user input).
     OutOfRange,
     /// No automatic exchange rate for the stop's date; the user must type one.
@@ -93,6 +95,7 @@ impl ErrorCode {
             Self::TooManyDecimals => "too_many_decimals",
             Self::TooLarge => "too_large",
             Self::CouponTooLarge => "coupon_too_large",
+            Self::NotAllowed => "not_allowed",
             Self::OutOfRange => "out_of_range",
             Self::FxRateRequired => "fx_rate_required",
         }
@@ -116,6 +119,15 @@ impl PricingError {
 pub enum PriceEntry {
     Total(Decimal),
     Unit(Decimal),
+}
+
+impl PriceEntry {
+    /// Typed as 0: the fuel was free. A price that only rounds to 0 is none.
+    #[must_use]
+    pub fn is_free(self) -> bool {
+        let (Self::Total(price) | Self::Unit(price)) = self;
+        price.is_zero()
+    }
 }
 
 /// Whether the amount paid is calculated or typed from the receipt (`paid_entry`).
@@ -252,7 +264,21 @@ pub(crate) fn check(
     errors.push(PricingError::new(field, code));
 }
 
-/// Checks the typed values: positive, not too many decimals, within the column limits.
+/// [`check`] for an amount of money, which may be 0.
+fn check_money(
+    errors: &mut Vec<PricingError>,
+    field: Field,
+    value: Decimal,
+    max_decimals: u32,
+    limit: Decimal,
+) {
+    if !value.is_zero() {
+        check(errors, field, value, max_decimals, limit);
+    }
+}
+
+/// Checks the typed values: positive (a price or an amount paid may be 0), not too many decimals, within the
+/// column limits. Free fuel has neither a coupon nor a typed amount paid other than 0 (`not_allowed`).
 /// Returns every problem, at most one per field, in input order; empty means valid.
 #[must_use]
 pub fn validate_pricing(input: &PricingInput) -> Vec<PricingError> {
@@ -273,14 +299,26 @@ pub fn validate_pricing(input: &PricingInput) -> Vec<PricingError> {
         max_volume(),
     );
     match input.price {
-        PriceEntry::Total(total) => check(&mut errors, Field::PumpTotal, total, d, max_total()),
-        PriceEntry::Unit(price) => check(
+        PriceEntry::Total(total) => {
+            check_money(&mut errors, Field::PumpTotal, total, d, max_total());
+        }
+        PriceEntry::Unit(price) => check_money(
             &mut errors,
             Field::PumpPricePerL,
             price,
             PRICE_PER_L_DECIMALS,
             max_price_per_l(),
         ),
+    }
+    if input.price.is_free() {
+        let mut refuse = |field| errors.push(PricingError::new(field, ErrorCode::NotAllowed));
+        if input.coupon_per_l.is_some() {
+            refuse(Field::CouponPerL);
+        }
+        if matches!(input.paid, PaidEntry::Typed(paid) if !paid.is_zero()) {
+            refuse(Field::PaidTotal);
+        }
+        return errors;
     }
     if let Some(coupon) = input.coupon_per_l {
         check(
@@ -292,14 +330,15 @@ pub fn validate_pricing(input: &PricingInput) -> Vec<PricingError> {
         );
     }
     if let PaidEntry::Typed(paid) = input.paid {
-        check(&mut errors, Field::PaidTotal, paid, d, max_total());
+        check_money(&mut errors, Field::PaidTotal, paid, d, max_total());
     }
     errors
 }
 
 /// Validates the input, then derives the missing pump value, the amount paid and the paid
 /// price per litre. Errors on derived values: `pump_total` / `pump_price_per_l` that round
-/// to zero (`not_positive`) or exceed their column (`too_large`), `coupon_too_large`.
+/// to zero (`not_positive`) or exceed their column (`too_large`), `coupon_too_large`. Free fuel
+/// ([`PriceEntry::is_free`]) gives 0 everywhere.
 /// A typed amount paid may be above the pump total (rounding up, a card fee).
 pub fn compute_pricing(input: &PricingInput) -> Result<Pricing, Vec<PricingError>> {
     let errors = validate_pricing(input);
@@ -313,6 +352,14 @@ pub fn compute_pricing(input: &PricingInput) -> Result<Pricing, Vec<PricingError
         PriceEntry::Total(total) => (total, price_per_l(total, volume)),
         PriceEntry::Unit(price) => (total_from_price_per_l(volume, price, d), price),
     };
+    if input.price.is_free() {
+        return Ok(Pricing {
+            pump_total,
+            pump_price_per_l,
+            paid_total: round_half_away(pump_total, d),
+            paid_price_per_l: price_per_l(pump_total, volume),
+        });
+    }
     let mut errors = Vec::new();
     if pump_total <= Decimal::ZERO {
         errors.push(PricingError::new(Field::PumpTotal, ErrorCode::NotPositive));

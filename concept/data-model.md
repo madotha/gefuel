@@ -12,6 +12,8 @@
 | Photo | No | After M1. Added on the vehicle's own page only, next to the icon; lists and the vehicle switcher always show the icon |
 | Purchase date and odometer | No | |
 | Tank was full at purchase | No | Off by default (0.9.0). With the odometer at purchase the stretch up to the first full tank counts for consumption and kilometres |
+| Archived: reason (sold, scrapped, other), date | No | 0.15.0. Set together by the owner and taken back at any time; meanwhile the vehicle can only be read. The date is not after today and not before the newest fuel stop |
+| Archived: odometer, sale price | No | The odometer not below any fuel stop. The price in the vehicle's currency, only for a sold vehicle; shown on the vehicle's page, in no statistics |
 | Units and currency | Inherited | Currency from the user's default at creation, else the instance's; editable only while the vehicle has no stops and no costs (deleted ones count until they are purged after 30 days). Units are km and litres until other units come |
 
 ## Fuel stop
@@ -20,7 +22,7 @@
 |---|---|---|
 | Date and time | Yes | Pre-filled, editable (native date picker) |
 | Litres | Yes | |
-| Total price at the pump, before a discount | Yes | Calculated from the price paid and the discount (0.7.0); typed up to 0.6.1 |
+| Total price at the pump, before a discount | Yes | Calculated from the price paid and the discount (0.7.0); typed up to 0.6.1. 0: the fuel was free (0.15.0), then without a coupon. Its litres count, the money is 0, and it is no price: not in the line of prices, not the last price of a station |
 | Currency | Yes | Defaults to the vehicle's currency, switchable per stop |
 | Exchange rate to the vehicle's currency | Yes | Rate of that day, automatic (ECB) or typed; a typed one is never replaced by itself; 1 if same currency |
 | Price per litre | Yes | Calculated, or typed instead |
@@ -76,6 +78,7 @@ Something that comes due: a service, an inspection, a tax, seasonal work, a repe
 
 - "Done" writes a cost, also one without an amount, so the history is the service log. The plan moves on, or ends when it does not repeat. Deleting the cost moves it back.
 - Parts are not a thing of their own: costs of the categories part and tyres, and others with a warranty.
+- While the vehicle is archived its plans rest (0.15.0): nothing is entered, renewed or told. Reactivated, what a person has to do and came due meanwhile is due and told once; payments the app enters are left out for that time, but for one that was due before.
 - At most 500 plans per vehicle, deleted ones included until they are purged. Dates up to 2199.
 
 ## Reminders and inbox (0.12.0)
@@ -192,6 +195,7 @@ The formula protection covers `title`, `vendor`, `tags` and `note`.
   the derived ones (amount paid, rate with source and date, amount in the vehicle's currency), so an import can check its
   own arithmetic. Since 0.10.0 also `costs`, in the same way (an optional field, so `format_version` stays 1). Since 0.12.0 `plans`, and on a
   cost `plan_id` and `automatic` when it completed one; a plan for the owner only is in the owner's backup alone.
+  Since 0.15.0 `archived` on a vehicle: null, or `reason`, `date`, `odometer_km` and `sale_price`.
 - Left out: password hashes, second factors and recovery codes, sessions, tokens, linked sign-in providers, invitations,
   the email address, IDs of users, members of vehicles, who wrote a stop, a cost or a plan, deleted vehicles, stops, costs and plans, reminders and the inbox, settings of the
   account and the instance. Of other users nothing but the owner's display name of a shared vehicle.

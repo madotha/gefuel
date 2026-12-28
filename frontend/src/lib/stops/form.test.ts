@@ -13,6 +13,7 @@ import { now, stop, summary, typed } from './samples.ts';
 
 const context = { vehicleCurrency: 'CHF', now };
 const errorsOf = (values: Parameters<typeof typed>[0]) => checkStop(typed(values), context).errors;
+const bodyOf = (values: Parameters<typeof typed>[0]) => checkStop(typed(values), context).body;
 
 describe('checkStop', () => {
 	it('needs litres, a price and the odometer, nothing else', () => {
@@ -218,10 +219,42 @@ describe('the amounts of the receipt', () => {
 
 	it('are checked as typed, not only as a sum with the discount', () => {
 		const wrong = (values: Parameters<typeof typed>[0]) => errorsOf({ ...discount, ...values });
-		expect(wrong({ paid: '0' })).toEqual({ paid: 'not_positive' });
+		expect(wrong({ paid: '-1' })).not.toEqual({});
 		expect(wrong({ paid: '68.001' })).toEqual({ paid: 'too_many_decimals' });
 		expect(wrong({ paid: '68', effective: '0' })).toEqual({ effective: 'not_positive' });
 		expect(wrong({ paid: '', effective: '68' })).toEqual({ paid: 'required' });
+	});
+
+	it('are nothing for free fuel, whatever the discount says; 0 beside a price is a voucher', () => {
+		const free = {
+			pump_total: '0',
+			coupon_per_l: null,
+			paid_entry: 'calculated',
+			paid_total: null
+		};
+		for (const values of [
+			{ paid: '0' },
+			{ paid: '0,00', effective: '0' },
+			{ paid: '0', effective: '' }
+		])
+			expect(bodyOf({ ...discount, ...values }), JSON.stringify(values)).toMatchObject(free);
+		expect(bodyOf({ ...discount, price_entry: 'unit', pump_price_per_l: '0' })).toMatchObject({
+			pump_price_per_l: '0',
+			coupon_per_l: null,
+			paid_total: null
+		});
+		expect(preview(typed({ ...discount, paid: '0' }), 'CHF')).toMatchObject({
+			paid: '0.00',
+			pricePerL: '0.000'
+		});
+		expect(errorsOf({ price_entry: 'unit', pump_price_per_l: '0', paid_total: '5' })).toEqual({
+			paid_total: 'not_allowed'
+		});
+		expect(bodyOf({ paid: '0', effective: '68' })).toMatchObject({
+			pump_total: '68',
+			paid_entry: 'typed',
+			paid_total: '0'
+		});
 	});
 
 	it('come back from a stored stop, and saved without a change they are the same', () => {

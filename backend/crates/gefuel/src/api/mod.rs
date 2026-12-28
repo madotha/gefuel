@@ -23,6 +23,7 @@ use crate::{
 };
 
 mod admin;
+mod archive;
 mod auth_routes;
 mod channels;
 mod costs;
@@ -58,7 +59,8 @@ mod vehicles;
         version = "1",
         description = "JSON API of Gefuel. Errors are `application/problem+json` with a stable `code`. \
             Browsers authenticate with the session cookie; state-changing requests must be same-origin \
-            and `application/json`.",
+            and `application/json`. An archived vehicle can only be read: a request that would change something of it \
+            answers `409 vehicle_archived`, unless its description says otherwise.",
         license(name = "AGPL-3.0-or-later", identifier = "AGPL-3.0-or-later"),
     ),
     tags(
@@ -136,6 +138,8 @@ fn authenticated() -> OpenApiRouter<AppState> {
         // Vehicle routes: `VehicleAccess` decides per vehicle (no role 404, too low 403).
         .routes(routes!(vehicles::list, vehicles::create))
         .routes(routes!(vehicles::show, vehicles::update, vehicles::remove))
+        .routes(routes!(archive::archive))
+        .routes(routes!(archive::reactivate))
         .routes(routes!(vehicles::plates, vehicles::add_plate))
         .routes(routes!(vehicles::update_plate, vehicles::delete_plate))
         .routes(routes!(

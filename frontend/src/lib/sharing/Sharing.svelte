@@ -18,6 +18,7 @@
 	import { toast } from '#lib/toast.svelte.ts';
 	import { Button, desktop, Icon, ListGroup, Notice, Sheet } from '#lib/ui/index.ts';
 	import { ownChange } from '#lib/vehicles/access.ts';
+	import { isArchived } from '#lib/vehicles/vehicles.ts';
 	import { ServerAction } from './action.svelte.ts';
 	import AddPerson from './AddPerson.svelte';
 	import MemberAccess, { type MemberStep } from './MemberAccess.svelte';
@@ -39,8 +40,10 @@
 	let { vehicle, me, onleft }: Props = $props();
 
 	const owner = $derived(vehicle.role === 'owner');
+	/** Nobody new, and no other roles; taking somebody out and leaving still work. */
+	const archived = $derived(isArchived(vehicle));
 	/** The owner has a way to share, as the admin has set it. */
-	const canShare = $derived(owner && (me.share_from_list || me.share_by_link));
+	const canShare = $derived(owner && !archived && (me.share_from_list || me.share_by_link));
 	let members = $state.raw<MemberInfo[] | null>(null);
 	let problem = $state('');
 	let request = 0;
@@ -88,7 +91,7 @@
 				? owner
 					? null
 					: open.view
-				: !owner || (open.view === 'member' && member === null)
+				: !owner || (open.view === 'member' ? member === null : archived)
 					? null
 					: open.view
 	);
@@ -214,7 +217,7 @@
 		if (kept === null || kept.user !== me.id || kept.vehicle !== untrack(() => vehicle.id)) return;
 		resume.drop();
 		const action = kept.action;
-		if (action.view === 'switch' || !untrack(() => owner)) return;
+		if (action.view === 'switch' || !untrack(() => owner && !archived)) return;
 		const error = page.url.searchParams.get('oidc_error');
 		if (action.view === 'transfer') show({ view: 'member', user: action.person });
 		else show({ view: action.view });
@@ -236,7 +239,7 @@
 		if (members === null) return undefined;
 		if (!owner) return m.sharing_only_owner({ name: vehicle.owner_display_name });
 		if (members.length > 0) return m.sharing_all_see();
-		return me.share_from_list || me.share_by_link ? m.sharing_nobody_yet() : m.sharing_nobody();
+		return canShare ? m.sharing_nobody_yet() : m.sharing_nobody();
 	});
 </script>
 
@@ -299,7 +302,7 @@
 		{#if !desktop.current}<div class="buttons">
 				{@render ways()}
 			</div>{/if}
-	{:else}
+	{:else if !archived}
 		<div class="off">
 			<Icon name="info" size={20} />
 			<p>{me.is_admin ? m.sharing_off_admin() : m.sharing_off()}</p>
@@ -339,6 +342,7 @@
 					vehicle={vehicle.id}
 					user={me.id}
 					{member}
+					{archived}
 					{step}
 					onstep={goStep}
 					onrole={changed}

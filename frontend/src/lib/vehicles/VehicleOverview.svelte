@@ -18,23 +18,33 @@
 	import PushSettings from '#lib/push/PushSettings.svelte';
 	import ChannelSettings from '#lib/channels/ChannelSettings.svelte';
 	import { vehicleNotice } from './notice.ts';
+	import Archive from './Archive.svelte';
 	import NoVehicle from './NoVehicle.svelte';
 	import VehicleDefaults from './VehicleDefaults.svelte';
-	import { activeVehicle, vehicleChoice, vehicleRow } from './vehicles.ts';
+	import {
+		activeVehicle,
+		activeVehicles,
+		archivedVehicles,
+		vehicleChoice,
+		vehicleRow
+	} from './vehicles.ts';
 
 	/** The user's vehicles: the page /vehicles, and on the desktop also what "More" opens on. */
 	interface Props {
 		me: Me;
 		vehicles: Vehicle[] | null;
+		/** The default vehicle as the server has it: `me` may hold an archived one that is only looked at. */
+		defaultId: string | null;
 		onback?: () => void;
 	}
 
-	let { me, vehicles, onback }: Props = $props();
+	let { me, vehicles, defaultId, onback }: Props = $props();
 
 	const notice = vehicleNotice.take();
 
-	const defaultId = $derived(me.default_vehicle_id);
-	const undecided = $derived((vehicles?.length ?? 0) > 1 && !activeVehicle(vehicles, defaultId));
+	const inUse = $derived(activeVehicles(vehicles) ?? []);
+	const archive = $derived(archivedVehicles(vehicles));
+	const undecided = $derived(inUse.length > 1 && !activeVehicle(inUse, defaultId));
 </script>
 
 {#snippet add()}
@@ -50,7 +60,7 @@
 		{onback}
 		backLabel={m.action_back()}
 		section
-		action={vehicles && vehicles.length > 0 ? add : undefined}
+		action={inUse.length > 0 ? add : undefined}
 	/>
 	{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 	{#if vehicles === null}
@@ -58,12 +68,12 @@
 		<div class="actions">
 			<Button onclick={() => invalidateAll()}>{m.action_retry()}</Button>
 		</div>
-	{:else if vehicles.length === 0}
-		<NoVehicle />
+	{:else if inUse.length === 0}
+		<NoVehicle {vehicles} inList />
 	{:else}
 		<ListGroup footer={undecided ? m.vehicles_no_default() : undefined}>
 			{#if desktop.current}
-				{#each vehicles.map((vehicle) => vehicleRow(vehicle, defaultId)) as row (row.id)}
+				{#each inUse.map((vehicle) => vehicleRow(vehicle, defaultId)) as row (row.id)}
 					<Cell
 						icon={row.icon}
 						slot
@@ -81,7 +91,7 @@
 					</Cell>
 				{/each}
 			{:else}
-				{#each vehicles.map((vehicle) => vehicleChoice(vehicle, defaultId)) as row (row.id)}
+				{#each inUse.map((vehicle) => vehicleChoice(vehicle, defaultId)) as row (row.id)}
 					{#snippet badge()}{#if row.plate}<PlateBadge {...row.plate} />{/if}{/snippet}
 					<Cell
 						icon={row.icon}
@@ -103,9 +113,10 @@
 			</Button>
 		{/if}
 	{/if}
+	{#if archive.length > 0}<Archive vehicles={archive} alone={inUse.length === 0} />{/if}
 	{#if desktop.current}
 		<!-- On the phone they are in the settings. -->
-		<VehicleDefaults {me} {vehicles} title={m.defaults_title()} />
+		<VehicleDefaults {me} {vehicles} {defaultId} title={m.defaults_title()} />
 		<ReminderDefaults {me} />
 		<PushSettings {me} />
 		<ChannelSettings {me} />

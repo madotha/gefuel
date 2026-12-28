@@ -21,7 +21,7 @@ import {
 } from '#lib/stops/form.ts';
 import { fuelName } from '#lib/vehicles/vehicles.ts';
 import { mergeFields } from './merge.ts';
-import { formatExact, formatLitres } from './stops.ts';
+import { formatExact, formatLitres, isFreeFuel } from './stops.ts';
 
 /** Decimal strings of the API. */
 export interface Position {
@@ -173,6 +173,7 @@ export function shownField(stop: FuelStop, field: EditField): string | null {
 		case 'volume_l':
 			return `${formatLitres(stop.volume_l)} ${m.unit_litre()}`;
 		case 'price':
+			if (isFreeFuel(stop)) return m.stop_free();
 			return [
 				...(stop.price_entry === 'unit'
 					? [`${formatExact(stop.pump_price_per_l)} ${stop.currency}/${m.unit_litre()}`]

@@ -37,7 +37,9 @@ declare global {
 			/** The question which file is meant, of the selected or of all matching entries, is open (as above). */
 			csv?: 'selected' | 'matching';
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
-			vehicle?: { view: 'edit' | 'delete' } | { view: 'plate'; plate: string | null };
+			vehicle?:
+				| { view: 'edit' | 'delete' | 'archive' | 'reactivate' }
+				| { view: 'plate'; plate: string | null };
 			/** The open sheet about sharing on a vehicle's page (shallow routing, as above). */
 			sharing?: { view: 'add' | 'link' | 'leave' } | { view: 'member'; user: string };
 			/** The place of a field of the form is being chosen, by the key of the field (shallow routing, as above). */

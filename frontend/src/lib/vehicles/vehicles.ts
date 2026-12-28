@@ -1,4 +1,4 @@
-import type { FuelType, Plate, Vehicle, VehicleKind } from '#lib/api/client.ts';
+import type { Failure, FuelType, Plate, Vehicle, VehicleKind } from '#lib/api/client.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { IconName } from '#lib/ui/icons.ts';
 import type { PlateSummary } from '#lib/ui/PlateBadge.svelte';
@@ -17,9 +17,50 @@ export function activeVehicle(
 	return vehicles?.find((vehicle) => vehicle.id === defaultId) ?? null;
 }
 
-/** Whether the user may log stops for the vehicle. Convenience only: the server decides. */
+type Filed = Pick<Vehicle, 'archived'>;
+export const isArchived = (vehicle: Filed | null): boolean => vehicle?.archived != null;
+
+/**
+ * The vehicles in use. Whatever offers vehicles or counts them asks here, so that an archived one is nowhere but in the
+ * archive. Null, as everywhere: not loaded.
+ */
+export function activeVehicles<T extends Filed>(vehicles: readonly T[]): T[];
+export function activeVehicles<T extends Filed>(vehicles: readonly T[] | null): T[] | null;
+export function activeVehicles<T extends Filed>(vehicles: readonly T[] | null): T[] | null {
+	return vehicles?.filter((vehicle) => !isArchived(vehicle)) ?? null;
+}
+
+/** The archive, the newest first. */
+export const archivedVehicles = (vehicles: readonly Vehicle[] | null): Vehicle[] =>
+	(vehicles ?? [])
+		.filter(isArchived)
+		.toSorted((a, b) => (b.archived?.date ?? '').localeCompare(a.archived?.date ?? ''));
+
+/** Whether the user may change what is on the vehicle. Convenience only: the server decides. */
 export const canLog = (vehicle: Vehicle | null): boolean =>
-	vehicle !== null && vehicle.role !== 'read_only';
+	vehicle !== null && vehicle.role !== 'read_only' && !isArchived(vehicle);
+
+/** No fuel stop, and one can only look: because of the archive, or of the role. */
+export const noStopText = (vehicle: Vehicle): string =>
+	(isArchived(vehicle) ? m.home_first_stop_archived : m.home_first_stop_read_only)({
+		vehicle: vehicle.name
+	});
+
+/**
+ * The vehicles a stop that was refused can go to. Also its own when that is archived by now: one that was made before still
+ * arrives there, so correcting it can be all it needs. Not when the archive is the reason: then nothing typed helps.
+ */
+export const vehiclesFor = (
+	vehicles: readonly Vehicle[],
+	{ vehicle: own, failure }: { vehicle: string; failure: Failure | null }
+): Vehicle[] => {
+	const late = failure?.kind === 'problem' && failure.code === 'vehicle_archived';
+	return vehicles.filter(
+		(vehicle) =>
+			canLog(vehicle) ||
+			(!late && vehicle.id === own && isArchived(vehicle) && vehicle.role !== 'read_only')
+	);
+};
 
 const fuel: Record<FuelType, () => string> = {
 	petrol: m.fuel_petrol,

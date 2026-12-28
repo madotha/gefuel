@@ -313,6 +313,64 @@ pub async fn redo(
     Ok(plan_id)
 }
 
+/// The vehicle comes back from the archive, where it was put on the day `from`. The vehicle is locked. Returns the
+/// plans that changed, each with the name of the field.
+///
+/// - What a person has to do and came due meanwhile stays due: the job tells it once, as after any missed time.
+/// - What the app enters by itself is not caught up: the dates after `from` and before `today` are left out. One that
+///   was due before and is not entered yet still is, and then goes on after the rest ([`skip_rest`]).
+pub async fn wake(
+    conn: &mut PgConnection,
+    vehicle_id: Uuid,
+    from: Date,
+    today: Date,
+) -> Result<Vec<(Uuid, &'static str)>, sqlx::Error> {
+    let mut changed = Vec::new();
+    if from.next_day().is_none_or(|day| day >= today) {
+        // No day in between.
+        return Ok(changed);
+    }
+    db::plans::set_rest(&mut *conn, vehicle_id, from, today).await?;
+    for plan in db::plans::stored(&mut *conn, vehicle_id, None).await? {
+        if let Some(field) = skip_rest(&mut *conn, &plan).await? {
+            changed.push((plan.id, field));
+        }
+    }
+    Ok(changed)
+}
+
+/// Moves a plan the app enters by itself past the days in the archive, if it is due on one of them, to its first
+/// date after them. One that does not repeat stays due and is a person's from now on. Returns the field that
+/// changed. The vehicle is locked.
+pub async fn skip_rest(
+    conn: &mut PgConnection,
+    plan: &Plan,
+) -> Result<Option<&'static str>, sqlx::Error> {
+    let (Some(due), Some(from), Some(until)) = (plan.due_date, plan.rest_from, plan.rest_until)
+    else {
+        return Ok(None);
+    };
+    if !plan.auto_log || due <= from || due >= until {
+        return Ok(None);
+    }
+    let last = until.previous_day().unwrap_or(until);
+    let next = plans::next_due(&plan.due(), &plan.repeat(), last, None);
+    if next.date.is_none() {
+        db::plans::stop_auto_log(&mut *conn, plan.id).await?;
+        return Ok(Some("auto_log"));
+    }
+    let to = Position {
+        due: next,
+        last_done_date: plan.last_done_date,
+        last_done_km: plan.last_done_km,
+        ended: false,
+    };
+    db::plans::move_to(&mut *conn, plan.id, &to, None).await?;
+    db::plans::clear_snoozes(&mut *conn, plan.id, None).await?;
+    db::inbox::forget_moved(conn, plan.id, "due", next.date, next.km).await?;
+    Ok(Some("due_date"))
+}
+
 /// The odometer for each day it is asked for (people live in different time zones), worked out once.
 #[derive(Debug)]
 pub struct Odometers {

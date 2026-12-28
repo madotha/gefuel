@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gefuel API",
-    "description": "JSON API of Gefuel. Errors are `application/problem+json` with a stable `code`. Browsers authenticate with the session cookie; state-changing requests must be same-origin and `application/json`.",
+    "description": "JSON API of Gefuel. Errors are `application/problem+json` with a stable `code`. Browsers authenticate with the session cookie; state-changing requests must be same-origin and `application/json`. An archived vehicle can only be read: a request that would change something of it answers `409 vehicle_archived`, unless its description says otherwise.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
@@ -1471,7 +1471,7 @@
             }
           },
           "409": {
-            "description": "`id_taken`: the ID belongs to another import",
+            "description": "`id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1571,7 +1571,7 @@
           "imports"
         ],
         "summary": "Takes an import back: its stops are deleted like any others (also those changed since) and\npurged after 30 days. Where the consumption would otherwise look too low, the following stop gets\nthe mark \"a stop before this one is missing\". A vehicle the import created goes too if nothing\nelse is on it.",
-        "description": "Whoever imported undoes the parts on vehicles they may still change; the owner of a vehicle that\npart alone. A repeat changes nothing.",
+        "description": "Whoever imported undoes the parts on vehicles they may still change; the owner of a vehicle that\npart alone. Parts on archived vehicles stay as they are. A repeat changes nothing.",
         "operationId": "undo_import",
         "parameters": [
           {
@@ -1618,6 +1618,16 @@
           },
           "404": {
             "description": "`not_found`: as for reading it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`vehicle_archived`: only parts on archived vehicles are left",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2408,7 +2418,7 @@
             }
           },
           "422": {
-            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`",
+            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3866,7 +3876,7 @@
         "tags": [
           "vehicles"
         ],
-        "summary": "The vehicles the user owns or is a member of, by name, each with the user's\nrole. Deleted vehicles are not listed. An empty list is normal: a user needs no\nvehicle (an invited user may wait for a shared one).",
+        "summary": "The vehicles the user owns or is a member of, by name, each with the user's\nrole, also archived ones (`archived`). Deleted vehicles are not listed. An empty list is normal: a user needs no\nvehicle (an invited user may wait for a shared one).",
         "operationId": "list_vehicles",
         "responses": {
           "200": {
@@ -4090,7 +4100,7 @@
         "tags": [
           "vehicles"
         ],
-        "summary": "Deletes the vehicle (owner only). It disappears for everyone at once and is\npurged after 30 days. Open invitations to it end. Everyone whose default\nvehicle it was gets their only remaining vehicle as default if they see exactly\none, else none.",
+        "summary": "Deletes the vehicle (owner only), also an archived one. It disappears for everyone at once and is\npurged after 30 days. Open invitations to it end. Everyone whose default\nvehicle it was gets their only remaining vehicle as default if they see exactly\none, else none.",
         "operationId": "remove_vehicle",
         "parameters": [
           {
@@ -4130,6 +4140,100 @@
           },
           "404": {
             "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/archive": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Archives the vehicle (owner only): it was sold or scrapped. Can be taken back at any time with\n`POST /vehicles/{vehicle_id}/reactivate`. Archived already with the same values it is answered as it is,\nwhatever the `version`, so a repeat is safe.",
+        "description": "From then on it can only be read, by everyone who sees it. What would change something of it answers\n`409 vehicle_archived`; what still works: a new fuel stop that waited on a phone, deleting the vehicle, taking\naccess or rights away from a member, leaving, and one's own settings for it. Its plans rest: no reminders, no\npayments entered by the app, no contracts renewed. Open links to it lead nowhere meanwhile. It is nobody's default\nvehicle any more. The members are told in their inbox.\n\n`GET /vehicles/{vehicle_id}/plans` names what is still open before (contracts, dates); costs may be later than\nthe day of the archive (a last bill), fuel stops may not.",
+        "operationId": "archive_vehicle",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveVehicle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The vehicle with `archived` and a new `version`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner archives the vehicle",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `vehicle_archived`: it is archived already with other values, to change them reactivate it first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`date`: `invalid`, `out_of_range` (after today where the user is, or before 1886), `before_last_stop`; `odometer_km`: `invalid`, `too_many_decimals`, `out_of_range`, `below_last_stop`; `sale_price`: `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`, `not_allowed` (another reason than `sold`); `body`: `invalid` (also an unknown reason)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5118,7 +5222,7 @@
           "fuel-stops"
         ],
         "summary": "Logs a fuel stop (members and the owner).",
-        "description": "With a client-made `id` the request can be repeated safely: the same\nrequest again answers 200 with the stop as it is now and changes nothing.\nThe same ID otherwise answers 409: `stop_exists` (the user's own stop of\nthis vehicle, sent with other values: read it and edit it), `stop_deleted`\n(the user's own stop of this vehicle, deleted since), `id_taken` (any other\nstop; nothing about it is told: use a new ID).",
+        "description": "With a client-made `id` the request can be repeated safely: the same\nrequest again answers 200 with the stop as it is now and changes nothing.\nThe same ID otherwise answers 409: `stop_exists` (the user's own stop of\nthis vehicle, sent with other values: read it and edit it), `stop_deleted`\n(the user's own stop of this vehicle, deleted since), `id_taken` (any other\nstop; nothing about it is told: use a new ID).\n\nAn archived vehicle still takes a new stop that waited on a phone without a connection: one with an\n`id` that the client made before the vehicle was archived, from before that moment, and whose day (as\nentered) is not after the day it was archived on. Any other answers `409 vehicle_archived`.",
         "operationId": "create_fuel_stop",
         "parameters": [
           {
@@ -5194,7 +5298,7 @@
             }
           },
           "409": {
-            "description": "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`",
+            "description": "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5204,7 +5308,7 @@
             }
           },
           "422": {
-            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`",
+            "description": "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives; `coupon_per_l` and `paid_total` for free fuel); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6790,7 +6894,7 @@
         "tags": [
           "vehicles"
         ],
-        "summary": "Changes a member's role (owner only), from their next request on. The same\nrole again changes nothing. Ownership moves only with\n`POST /vehicles/{vehicle_id}/transfer`.",
+        "summary": "Changes a member's role (owner only), from their next request on. The same\nrole again changes nothing. Ownership moves only with\n`POST /vehicles/{vehicle_id}/transfer`. While the vehicle is archived only to a lower role.",
         "operationId": "set_member_role",
         "parameters": [
           {
@@ -6857,6 +6961,16 @@
           },
           "404": {
             "description": "`not_found`: no such vehicle, or this user is no member of it (the owner is none)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`vehicle_archived`: a higher role in the archive",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7843,6 +7957,100 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/reactivate": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Takes the vehicle back into use (owner only). What was typed when it was archived goes. A vehicle that is in\nuse is answered as it is, whatever the `version`, so a repeat is safe.",
+        "description": "Plans that came due meanwhile are due, and everyone with reminders is told once. Payments the app enters by itself\nare not caught up: those after the day it was archived and before today are left out, one from before that was not\nentered yet still is. Links work again until they run out. The vehicle becomes the default vehicle of everyone who\nhas none and sees no other; taken back within a day, of everyone who had it before, and only members who have\nread that it was archived are told.",
+        "operationId": "reactivate_vehicle",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactivateVehicle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The vehicle, `archived` is `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner reactivates the vehicle",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`version_conflict`: changed in the meantime (`current` holds the vehicle as it is now)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/reminders": {
       "put": {
         "tags": [
@@ -8374,6 +8582,85 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "ArchiveReason": {
+        "type": "string",
+        "description": "Why a vehicle is in the archive.",
+        "enum": [
+          "sold",
+          "scrapped",
+          "other"
+        ]
+      },
+      "ArchiveVehicle": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason",
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "`YYYY-MM-DD`, not after today and not before the newest fuel stop."
+          },
+          "odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kilometres as a decimal string, up to 1 decimal, not below any fuel stop."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ArchiveReason"
+          },
+          "sale_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decimal string in the vehicle's currency, 0 or more, up to its decimals. Only with `sold`."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` of the vehicle as read."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ArchivedInfo": {
+        "type": "object",
+        "description": "What was typed when the vehicle was archived.",
+        "required": [
+          "reason",
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the day it was sold or scrapped."
+          },
+          "odometer_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last reading of the odometer, in kilometres, decimal string."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ArchiveReason"
+          },
+          "sale_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In the vehicle's currency, with its decimals; only with `sold`. In no statistics."
           }
         }
       },
@@ -9480,7 +9767,7 @@
               "string",
               "null"
             ],
-            "description": "Discount per litre, up to 4 decimals."
+            "description": "Discount per litre, up to 4 decimals. Not for free fuel."
           },
           "currency": {
             "type": [
@@ -9558,7 +9845,7 @@
               "string",
               "null"
             ],
-            "description": "Only with `paid_entry` `typed`; it may be above the pump total."
+            "description": "Only with `paid_entry` `typed`; it may be above the pump total, or `0` (a voucher for all of it)."
           },
           "price_entry": {
             "$ref": "#/components/schemas/PriceEntryKind",
@@ -9569,14 +9856,14 @@
               "string",
               "null"
             ],
-            "description": "Only with `price_entry` `unit`; up to 3 decimals."
+            "description": "Only with `price_entry` `unit`; up to 3 decimals. `0` as for `pump_total`."
           },
           "pump_total": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Only with `price_entry` `total`; up to the currency's decimals."
+            "description": "Only with `price_entry` `total`; up to the currency's decimals. `0`: the fuel was free. Then\nthere is neither `coupon_per_l` nor a `paid_total` above 0 (`not_allowed`); `paid_entry` is\nstored as `calculated`."
           },
           "station_lat": {
             "type": [
@@ -11117,7 +11404,9 @@
           "member_joined",
           "member_left",
           "channel_stopped",
-          "channel_added"
+          "channel_added",
+          "vehicle_archived",
+          "vehicle_reactivated"
         ]
       },
       "InboxPlan": {
@@ -13014,6 +13303,20 @@
           }
         }
       },
+      "ReactivateVehicle": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` of the vehicle as read."
+          }
+        },
+        "additionalProperties": false
+      },
       "Reauthenticate": {
         "type": "object",
         "required": [
@@ -13365,13 +13668,14 @@
         "required": [
           "name",
           "visits",
-          "last_visit",
-          "last_price_per_l",
-          "last_currency"
+          "last_visit"
         ],
         "properties": {
           "last_currency": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "ISO 4217 code of `last_price_per_l`: the currency of that stop."
           },
           "last_fuel_type": {
@@ -13392,9 +13696,20 @@
             ],
             "description": "Its name, when `last_fuel_type` is `other`."
           },
+          "last_price_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The date as entered of that stop; before `last_visit` when the fuel was free since."
+          },
           "last_price_per_l": {
-            "type": "string",
-            "description": "What a litre cost at the pump on the newest stop (`last_visit`), before any discount."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a litre cost at the pump on the newest stop that was not free (often that of `last_visit`), before\nany discount. `null`, with the four below: all of them were free."
           },
           "last_visit": {
             "type": "string",
@@ -13512,7 +13827,7 @@
             "items": {
               "$ref": "#/components/schemas/RecentPrice"
             },
-            "description": "Up to 6 of the newest stops in the currency of the last stop, oldest\nfirst."
+            "description": "Up to 6 of the newest stops that were not free, in the currency of the last of them, oldest\nfirst."
           },
           "stop_count": {
             "type": "integer",
@@ -14457,6 +14772,17 @@
           "updated_at"
         ],
         "properties": {
+          "archived": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArchivedInfo",
+                "description": "`null`: in use. Else it can only be read (`409 vehicle_archived`), rests with its plans, and is nobody's\ndefault vehicle."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"

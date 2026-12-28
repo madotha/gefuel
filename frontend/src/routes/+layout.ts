@@ -22,13 +22,18 @@ import {
 } from '#lib/offline/cache.ts';
 import { pendingInvitation } from '#lib/invitations/pending.ts';
 import { resume, resumeTarget } from '#lib/sso/resume.ts';
+import { lookedAt, stopLooking } from '#lib/vehicles/looking.ts';
+import { activeVehicle, isArchived } from '#lib/vehicles/vehicles.ts';
 
 export const ssr = false;
 export const prerender = false;
 
 export interface LayoutData {
 	instance: InstanceInfo | null;
+	/** Its `default_vehicle_id` is the vehicle the app shows: also an archived one that somebody looks at. */
 	me: Me | null;
+	/** The default vehicle as the server has it. */
+	defaultId: string | null;
 	/** Why there is no account, if the reason is not "signed out" (e.g. offline). */
 	failure: Failure | null;
 	/** The vehicles the account can see; null when they could not be loaded, or signed out. */
@@ -37,13 +42,33 @@ export interface LayoutData {
 	offline: boolean;
 }
 
+/** Puts the archived vehicle somebody looks at in the place of the default vehicle, for the app only. */
+function withLook(data: Omit<LayoutData, 'defaultId'>): LayoutData {
+	const { me, vehicles } = data;
+	// Archived a moment ago, and the account was asked before: the server has another one by now, or none.
+	const old = isArchived(activeVehicle(vehicles, me?.default_vehicle_id));
+	const defaultId = old ? null : (me?.default_vehicle_id ?? null);
+	if (me === null || vehicles === null) return { ...data, defaultId };
+	const looked = lookedAt(me.id);
+	const there = isArchived(activeVehicle(vehicles, looked));
+	// In use again, deleted, or no longer shared: it is over.
+	if (looked !== null && !there) stopLooking();
+	return { ...data, me: { ...me, default_vehicle_id: there ? looked : defaultId }, defaultId };
+}
+
 /** The server gave no answer: whoever used the app last on this device goes on with what is stored. */
 async function withoutConnection(failure: Failure): Promise<LayoutData | null> {
 	const saved = await savedAccount();
 	if (saved === null) return null;
 	const chosen = vehicleChosenHere(saved.me.id);
 	const me = chosen === null ? saved.me : { ...saved.me, default_vehicle_id: chosen };
-	return { instance: saved.instance, me, failure, vehicles: saved.vehicles, offline: true };
+	return withLook({
+		instance: saved.instance,
+		me,
+		failure,
+		vehicles: saved.vehicles,
+		offline: true
+	});
 }
 
 /** A vehicle chosen without a connection counts on: the server hears of it now. */
@@ -116,5 +141,5 @@ export async function load({ url, fetch }: { url: URL; fetch: typeof globalThis.
 	if (me !== null && vehicles !== null && !offline) {
 		void saveAccount({ me, instance: facts, vehicles }, ticket);
 	}
-	return { instance: facts, me, failure, vehicles, offline } satisfies LayoutData;
+	return withLook({ instance: facts, me, failure, vehicles, offline });
 }

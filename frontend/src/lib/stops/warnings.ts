@@ -89,7 +89,12 @@ export function stopWarnings(
 	if (afterLast && calculated && last.currency === currencyOf(values)) {
 		const price = dec(calculated.pricePerL);
 		const before = dec(last.pump_price_per_l);
-		if (compare(price, mul(before, PRICE_LOW)) < 0 || compare(price, mul(before, PRICE_HIGH)) > 0) {
+		// Free fuel, now or last time, says nothing about the price.
+		const priced = isPositive(price) && isPositive(before);
+		if (
+			priced &&
+			(compare(price, mul(before, PRICE_LOW)) < 0 || compare(price, mul(before, PRICE_HIGH)) > 0)
+		) {
 			warnings.push({
 				kind: 'price',
 				price: calculated.pricePerL,

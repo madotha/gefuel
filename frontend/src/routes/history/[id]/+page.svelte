@@ -36,7 +36,8 @@
 	import { savedText } from '#lib/stops/answers.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { formatDate } from '#lib/number.ts';
-	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { onlyReads } from '#lib/vehicles/access.ts';
+	import { canLog, isArchived } from '#lib/vehicles/vehicles.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo, origin } from '#lib/nav.ts';
 	import { closeEntry, openEntry, openId } from '#lib/history/open.ts';
@@ -380,9 +381,11 @@
 				await goto(resolve(target), { invalidateAll: true });
 				return;
 			}
-			if (problem.kind === 'problem' && problem.code === 'forbidden') {
-				// May only read now: the page is drawn anew without the buttons.
-				message = isCost(entry) ? m.cost_edit_no_access() : m.detail_no_access();
+			if (onlyReads(problem)) {
+				// The page is drawn anew without the buttons, and says why.
+				const code = problem.kind === 'problem' ? problem.code : '';
+				if (code === 'forbidden')
+					message = isCost(entry) ? m.cost_edit_no_access() : m.detail_no_access();
 				await refreshAll();
 				return;
 			}
@@ -592,7 +595,7 @@
 						</Button>
 					</div>
 				{:else}
-					<p class="quiet">{m.detail_read_only()}</p>
+					<p class="quiet">{isArchived(vehicle) ? m.detail_archived() : m.detail_read_only()}</p>
 				{/if}
 			{:else if !failure}
 				<p class="quiet" role="status">{cost ? m.cost_loading() : m.detail_loading()}</p>

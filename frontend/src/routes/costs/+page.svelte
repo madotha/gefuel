@@ -9,7 +9,8 @@
 	import { Button, EmptyState, Icon, Notice, TopBar } from '#lib/ui/index.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
-	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
+	import { activeVehicle, activeVehicles } from '#lib/vehicles/vehicles.ts';
+	import LookingStrip from '#lib/vehicles/LookingStrip.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 
 	let { data } = $props();
@@ -46,11 +47,12 @@
 				<VehicleSwitcher vehicles={data.vehicles} defaultId={data.me?.default_vehicle_id} />
 			{/snippet}
 		</TopBar>
+		<LookingStrip {vehicle} />
 		{#if data.vehicles === null}
 			<Notice>{m.vehicles_load_failed()}</Notice>
 			<Button onclick={() => invalidateAll()}>{m.action_retry()}</Button>
-		{:else if data.vehicles.length === 0}
-			<NoVehicle />
+		{:else if vehicle === null && activeVehicles(data.vehicles).length === 0}
+			<NoVehicle vehicles={data.vehicles} />
 		{:else if vehicle === null}
 			<EmptyState title={m.home_choose_title()} text={m.home_choose_text()}>
 				{#snippet action()}

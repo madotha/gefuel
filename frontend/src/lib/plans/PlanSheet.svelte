@@ -22,7 +22,8 @@
 	import { openAdd } from '#lib/stops/adding.svelte.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { Button, desktop, Notice, Sheet } from '#lib/ui/index.ts';
-	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { onlyReads } from '#lib/vehicles/access.ts';
+	import { canLog, isArchived } from '#lib/vehicles/vehicles.ts';
 	import { isGone, planFailure } from './answers.ts';
 	import { doneWithout, offerPlan, plansChanged, sayDone } from './done.ts';
 	import Later from './Later.svelte';
@@ -248,7 +249,7 @@
 				await load(on, at.id);
 				message = failure === null || !isGone(failure) ? text : '';
 				void planList.load(on);
-				if (problem.kind === 'problem' && problem.code === 'forbidden') void refreshAll();
+				if (onlyReads(problem)) void refreshAll();
 			}
 		} finally {
 			busy = false;
@@ -372,6 +373,7 @@
 			{plan}
 			{odometer}
 			{writable}
+			archived={isArchived(vehicle)}
 			{busy}
 			{message}
 			enabled={me.costs_enabled !== false}

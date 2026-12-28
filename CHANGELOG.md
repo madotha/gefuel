@@ -8,6 +8,17 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.15.0] - 2026-12-28
+
+### Added
+
+- Archive a vehicle that was sold or scrapped, on its page: with the reason, the date and, if wanted, the final odometer reading and the sale price. Everything stays readable, for members as well; nothing new can be logged, reminders and payments entered
+  by the app rest. Before that Gefuel names open contracts and dates. The owner can reactivate it at any time.
+- "View history and costs" shows an archived vehicle in the whole app, read-only, until it is ended or another vehicle is chosen.
+- Free fuel: 0 as the price of a fuel stop. The litres count for the consumption; the stop is left out of the fuel prices. An amount paid of 0 beside a price (a voucher) is possible, too.
+- The import asks about rows with a price of 0 before it takes them as free.
+- API: `POST /vehicles/{id}/archive` and `/reactivate`, `archived` in the vehicle, `last_price_date` of a station; `last_price_per_l` and `last_currency` can be null.
+
 ## [0.14.0] - 2026-12-27
 
 ### Added

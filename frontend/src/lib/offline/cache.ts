@@ -18,6 +18,7 @@ import { entriesOf, stopsOf } from '#lib/history/entry.ts';
 import { forgetAnswers } from '#lib/map/asking.ts';
 import { COMPARED } from '#lib/stops/nearby.ts';
 import { nameKey } from '#lib/stops/stations.ts';
+import { stopLooking } from '#lib/vehicles/looking.ts';
 import { device } from './device.ts';
 import { ACCOUNT, stopsKey } from './store.ts';
 import { verdictOf } from './sync.ts';
@@ -62,6 +63,7 @@ export async function savedAccount(): Promise<SavedAccount | null> {
 export async function clearCache(): Promise<void> {
 	signOuts += 1;
 	dropVehicleChoice();
+	stopLooking();
 	forgetAnswers();
 	await quietly(device.clearCache());
 }

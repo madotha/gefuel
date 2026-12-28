@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.user_id FROM vehicle_members m\n         WHERE m.vehicle_id = $1 AND (NOT $2 OR EXISTS (\n             SELECT 1 FROM inbox_entries e\n             WHERE e.vehicle_id = $1 AND e.user_id = m.user_id AND e.kind = 'vehicle_archived'\n               AND e.read_at IS NOT NULL))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicle_members",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "32668e3f0cecb5e9e0bf30e4b73d92605a9b9a19359e487047bb941dfa7f8ee1"
+}

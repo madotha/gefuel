@@ -38,6 +38,14 @@ that. What you typed and did not save is still there the next time.
 Changed your mind? Tap "Cancel", or on the phone pull the whole form down. If you have scrolled, go back to its top first. If you have
 typed something, Gefuel asks before it is lost.
 
+### Fuel you did not pay for
+
+Type **0** as the price. The stop then says "Free": its litres count for the consumption, the money as 0, and it is left out of the fuel prices.
+
+- **You do not know the litres**, for example when a garage gave the car back with a full tank: log nothing, and at the next stop switch on "A stop before this one is missing".
+- **The garage billed the fuel:** log the stop with that price and the rest as a service, so nothing counts twice.
+- **Paid with a voucher:** enter the price as usual, and 0 as the amount paid.
+
 ### Your own form
 
 Under "More", "Settings", **"Fields for a fuel stop"** you choose for each field: in the form, under "More details", or hidden. The link
@@ -251,6 +259,18 @@ vehicle is the one the app opens with.
 The currency of a vehicle can be changed only while it has no fuel stops. Deleting a vehicle removes it at once for everyone it is
 shared with, and the app cannot bring it back.
 
+### Sold or scrapped: the archive
+
+On the vehicle's page the owner taps "Archive vehicle" and chooses the reason and the date; the final odometer reading and the sale price are optional. Gefuel names
+contracts and dates that are still open, so you can cancel them.
+
+- Everything stays readable for everyone who saw it, and can be exported. Nothing new can be logged or changed, and reminders stop.
+- The vehicle is no longer among the others: you find it under "More", "Vehicles", "Archive". "View history and costs" on its page shows it in the whole app until you
+  choose another vehicle or tap "Close".
+- A stop that was logged before and still waits on a phone arrives. One logged later does not: move it to another vehicle or discard it, or reactivate the vehicle first.
+- "Reactivate" takes the vehicle back into use at any time, also to correct something. You are then reminded of what came due meanwhile, but payments
+  from the time in the archive are not entered afterwards.
+
 ## Share a vehicle
 
 On the vehicle's page under "Shared with". The other person needs an account on the same Gefuel.
@@ -274,7 +294,7 @@ table.
 1. **File:** CSV, XLSX or ODS, at most 10 MB. It is read on your device; only the fuel stops are sent.
 2. **Vehicles:** each sheet goes to a new vehicle or to one you have. One sheet per vehicle and import; import a second one afterwards with the same file.
 3. **Columns:** Gefuel recognises them by their names and values. Look at those marked "please check". Date, litres and a price are needed.
-4. **Check:** rows with something odd, by reason. Gefuel changes nothing by itself: you change the value, leave the row out or import it as it is. Fuel stops that are in Gefuel already are left out.
+4. **Check:** rows with something odd, by reason. Gefuel changes nothing by itself: you change the value, leave the row out or import it as it is. A price of 0 is asked about, too: other apps write it when the price is not known. Fuel stops that are in Gefuel already are left out.
 5. **Is this right?** Compare the sums per year with your spreadsheet, then import.
 
 - A first row with only a date and an odometer reading becomes the purchase of a new vehicle. If the tank was full then, switch that on: the first distance counts, too.

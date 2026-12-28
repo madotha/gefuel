@@ -130,6 +130,29 @@ export function noConsumption(stop: FuelStop): { short: string; text: string } |
 	return { short: m.detail_not_measurable(), text: m.detail_why_not_measurable() };
 }
 
+/** Nothing was asked for the fuel. A voucher for all of it is something else: that fuel had a price. */
+export const isFreeFuel = (stop: Pick<FuelStop, 'pump_total'>): boolean =>
+	dec(stop.pump_total).units === 0n;
+
+/** The amount paid for a row or a card; "free" has no currency. */
+export const paidOf = (
+	stop: Pick<FuelStop, 'pump_total' | 'paid_total' | 'currency'>
+): { amount: string; currency: string } =>
+	isFreeFuel(stop)
+		? { amount: m.stop_free(), currency: '' }
+		: { amount: formatExact(stop.paid_total), currency: stop.currency };
+
+/** Litres and what one cost, for the second line of a row. */
+export const fuelLine = (
+	stop: Pick<FuelStop, 'volume_l' | 'pump_total' | 'paid_price_per_l' | 'currency'>
+): string =>
+	[
+		`${formatLitres(stop.volume_l)} ${m.unit_litre()}`,
+		!isFreeFuel(stop) && `${formatExact(stop.paid_price_per_l)} ${stop.currency}/${m.unit_litre()}`
+	]
+		.filter(Boolean)
+		.join(' · ');
+
 /**
  * What lies between the price at the pump and the price paid, in the stop's currency: the discount, and the effective price
  * with the rounding when something else was paid.

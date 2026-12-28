@@ -269,7 +269,8 @@
 		<VehicleNav
 			{tabs}
 			vehicles={data.vehicles}
-			defaultId={data.me.default_vehicle_id}
+			shownId={data.me.default_vehicle_id}
+			defaultId={data.defaultId}
 			costs={costsOffered(data.me)}
 			{bell}
 		/>
@@ -294,7 +295,11 @@
 		/>
 	{/if}
 	{#if data.me && navigation}
-		<VehiclePicker vehicles={data.vehicles} defaultId={data.me.default_vehicle_id} />
+		<VehiclePicker
+			vehicles={data.vehicles}
+			shownId={data.me.default_vehicle_id}
+			defaultId={data.defaultId}
+		/>
 	{/if}
 	{#if data.me && ready}
 		<!-- In this order: what is opened from another one lies on top of it. -->

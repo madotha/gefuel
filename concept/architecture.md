@@ -340,19 +340,20 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 
 | Table | Columns (key ones) | Notes |
 |---|---|---|
-| `vehicles` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `vehicle_type` (`car` (default), `motorbike`, `moped`, `van`, `other`), `vehicle_kind` (the finer type below it, null for none; see Migrations), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `fuel_type_other` (1 to 50, only with `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `purchase_full_tank` (default false, 0.9.0), `import_id` (the import that created it, null for none, 0.9.0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
+| `vehicles` | `id`, `owner_id` FK users (`ON DELETE RESTRICT`), `name` (1 to 100), `vehicle_type` (`car` (default), `motorbike`, `moped`, `van`, `other`), `vehicle_kind` (the finer type below it, null for none; see Migrations), `fuel_type` (`petrol`, `diesel`, `lpg`, `cng`, `other`), `fuel_type_other` (1 to 50, only with `other`), `tank_capacity_l` NUMERIC(6,2) (> 0, <= 1000), `currency`, `purchase_date` (from 1886-01-01), `purchase_odometer_km` NUMERIC(8,1) (>= 0), `purchase_full_tank` (default false, 0.9.0), `import_id` (the import that created it, null for none, 0.9.0), `archived_on`, `archived_at`, `archive_reason` (`sold`, `scrapped`, `other`), `archive_odometer_km`, `sale_price` NUMERIC(12,3) (>= 0, only with `sold`; all five null while in use, 0.15.0), `version`, `deleted_at` | Exactly one owner, by schema. `electric` joins with kWh support. `distance_unit` and `volume_unit` join when other units come (section 13) |
 | `vehicle_plates` | `id`, `vehicle_id` FK cascade, `plate` (1 to 20; trimmed, runs of spaces as one, capitals), `note` (1 to 100), `position` (0 to 99), unique (`vehicle_id`, `plate`) | Several plates per vehicle, at most 10 (checked by the app); positions are kept gap-free |
 | `vehicle_members` | `vehicle_id` FK cascade, `user_id` FK cascade, `role` (`member`, `read_only`), `invited_by` (FK, set null); PK (`vehicle_id`, `user_id`) | The owner is never in this table: triggers refuse such a row and a transfer to a member who was not removed first |
-| `vehicle_access` (view) | `vehicle_id`, `user_id`, `role` (`owner`, `member`, `read_only`) | The owners from `vehicles` plus `vehicle_members`, deleted vehicles left out. The one definition of who sees which vehicle; `VehicleAccess`, the vehicle list and the default vehicle read it |
+| `vehicle_access` (view) | `vehicle_id`, `user_id`, `role` (`owner`, `member`, `read_only`), `archived` (0.15.0) | The owners from `vehicles` plus `vehicle_members`, deleted vehicles left out. The one definition of who sees which vehicle; `VehicleAccess`, the vehicle list and the default vehicle read it |
+| `archived_defaults` (since 0.15.0) | PK (`vehicle_id`, `user_id`), both FK cascade; `instead` FK vehicles (set null) | Whose default vehicle an archived one was, and which they had right after |
 | `fuel_stops` | see below | |
 | `costs` (since 0.10.0) | `id`, `vehicle_id` FK cascade, `create_hash`, `occurred_at`, `local_date`, `utc_offset_minutes`, `category` (`CHECK`), `title`, `vendor`, `amount` NUMERIC(12,3) (>= 0), `currency`, `fx_rate`, `fx_source`, `fx_rate_date`, `amount_vehicle`, `odometer_km`, `period_from`, `period_until`, `warranty_until`, `warranty_km`, `tags`, `note`, `created_by`, `updated_by`, `version`, `deleted_at` | Amount, currency, rate and amount in the vehicle's currency: all or none (`CHECK`). See "Costs" below |
-| `plans` (since 0.12.0) | `id`, `vehicle_id` FK cascade, `create_hash`, `kind` (`task`, `contract`), `category` (as for costs), `title`, `due_date`, `due_day`, `due_km`, `repeat_months`, `repeat_km`, `repeat_from` (`done`, `schedule`), `lead_days`, `lead_km`, `amount`, `currency`, `auto_log`; contracts only: `provider`, `contract_number`, `term_start`, `term_end`, `term_day`, `notice_months`, `renew_months`; `owner_only`, `last_done_date`, `last_done_km`, `ended_at`, `dates_set_at`, `created_by`, `updated_by`, `version`, `deleted_at` | `due_day` and `term_day` keep the day that was typed, so the 31st comes back after a February. The notice deadline is computed, never stored. See "Plans, reminders and inbox" below |
+| `plans` (since 0.12.0) | `id`, `vehicle_id` FK cascade, `create_hash`, `kind` (`task`, `contract`), `category` (as for costs), `title`, `due_date`, `due_day`, `due_km`, `repeat_months`, `repeat_km`, `repeat_from` (`done`, `schedule`), `lead_days`, `lead_km`, `amount`, `currency`, `auto_log`; contracts only: `provider`, `contract_number`, `term_start`, `term_end`, `term_day`, `notice_months`, `renew_months`; `owner_only`, `last_done_date`, `last_done_km`, `ended_at`, `dates_set_at`, `rest_from`, `rest_until` (0.15.0, see "Archive"), `created_by`, `updated_by`, `version`, `deleted_at` | `due_day` and `term_day` keep the day that was typed, so the 31st comes back after a February. The notice deadline is computed, never stored. See "Plans, reminders and inbox" below |
 | `plan_access` (view, 0.12.0) | `plan_id`, `vehicle_id`, `user_id`, `role` | Who may know of a plan: `vehicle_access`, and of an `owner_only` plan the owner alone. The one place that decides it |
 | `plan_completions` (since 0.12.0) | `cost_id` PK FK cascade, `plan_id` FK cascade, `automatic`, `applied`, what was due before (`due_date`, `due_day`, `due_km`, `last_done_date`, `last_done_km`) and after (`next_date`, `next_km`, `ended`); unique (`plan_id`, `due_date`) where automatic | The cost that completed a plan, for the undo. *Why not columns of `costs`: the previous release keeps the table it knows, and the audit log must not hold dates of a plan* |
 | `plan_snoozes` (since 0.12.0) | PK (`plan_id`, `user_id`), `until` | "Remind me later", per person |
 | `vehicle_notifications` (since 0.12.0), `vehicle_reminders` (view) | PK (`vehicle_id`, `user_id`), `enabled`; the view adds the default | A row only where someone chose; else the owner gets the reminders and nobody else |
 | `reminders_sent` (since 0.12.0) | unique (`user_id`, `plan_id`, `subject`, `due_date`, `due_km`), nulls not distinct; `stage` (1 early, 2 due, 3 overdue), `sent_at` | One row per occurrence with the highest stage told: each stage once, never back |
-| `inbox_entries` (since 0.12.0), `inbox_readable` (view) | `id`, `user_id` FK cascade, `kind`, `vehicle_id` FK set null, `plan_id`, `cost_id` FK cascade, `subject`, `due_date`, `due_km`, `stage`, `actor_id`, `role`, `vehicle_name` (only `access_removed`), `device_name` (only `channel_stopped`, 0.13.0), `channel` (which one was added or has ended, 0.14.0; null: push messages), `version`, `created_at`, `updated_at`, `read_at`, `resolved_at` | IDs, not texts. The view leaves out what its person may not read now; list and count both use it |
+| `inbox_entries` (since 0.12.0), `inbox_visible` (view, 0.15.0), `inbox_readable` (view) | `id`, `user_id` FK cascade, `kind`, `vehicle_id` FK set null, `plan_id`, `cost_id` FK cascade, `subject`, `due_date`, `due_km`, `stage`, `actor_id`, `role`, `vehicle_name` (only `access_removed`), `device_name` (only `channel_stopped`, 0.13.0), `channel` (which one was added or has ended, 0.14.0; null: push messages), `version`, `created_at`, `updated_at`, `read_at`, `resolved_at` | IDs, not texts. The view leaves out what its person may not read now; list and count both use `inbox_visible`. `inbox_readable` is as release 0.14.0 reads it: without the kinds of 0.15.0, which it would count without listing them, and with the reminders of archived vehicles |
 | `push_devices` (since 0.13.0) | `id`, `user_id` FK cascade, `session_id` FK cascade, `endpoint_hash` (SHA-256, unique), `sealed`, `user_agent`, `language`, `last_sent_at`, `attempts`, `refusals`, `next_attempt_at`, `paused_at` | A browser with push messages. `sealed`: address and keys, encrypted with `SECRET_KEY`, bound to the person and the address |
 | `push_outbox` (since 0.13.0) | PK (`device_id`, `entry_id`), both FK cascade; `created_at` | What a device has not been told yet; no texts |
 | `notify_channels` (since 0.14.0) | `id`, `user_id` FK cascade, `kind` (`mail`, `telegram`, `discord`), unique (`user_id`, `kind`); `sealed`, `sealed_name`, `language`, `confirmed_at`, `code_hash`, `code_expires_at`, `code_attempts`, and `last_sent_at`, `attempts`, `refusals`, `next_attempt_at`, `paused_at` as for devices | Reminders by mail, Telegram, Discord. `sealed`: address, chat ID or webhook, encrypted with `SECRET_KEY`, bound to the person and the kind; `sealed_name`: what its owner knows it by, likewise. Either confirmed or waiting for a code (`CHECK`) |
@@ -376,14 +377,14 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `missed_previous` | boolean | Default false; set by the user only: a fuel-up before this stop was not logged |
 | `volume_l` | NUMERIC(7,3) | > 0 |
 | `price_entry` | `total` or `unit` | Which price the user typed; that one is authoritative |
-| `pump_total` | NUMERIC(12,3) | > 0, in the stop's currency |
-| `pump_price_per_l` | NUMERIC(9,3) | > 0 |
+| `pump_total` | NUMERIC(12,3) | >= 0, in the stop's currency; 0: free (0.15.0), then so is `pump_price_per_l`, nothing was paid and there is no coupon (`CHECK`) |
+| `pump_price_per_l` | NUMERIC(9,3) | >= 0 |
 | `coupon_per_l` | NUMERIC(7,4), nullable | > 0 when set |
-| `paid_total` | NUMERIC(12,3) | > 0, derived or typed |
-| `paid_entry` | `calculated` or `typed` | Typed: stored unchanged, must be > 0; may be above `pump_total` (since 0.7.0). Calculated: at most `pump_total` (`CHECK`) |
+| `paid_total` | NUMERIC(12,3) | >= 0, derived or typed |
+| `paid_entry` | `calculated` or `typed` | Typed: stored unchanged, 0 or more; may be above `pump_total` (since 0.7.0). Calculated: at most `pump_total` (`CHECK`) |
 | `currency` | char(3) | |
 | `fx_rate`, `fx_source`, `fx_rate_date` | NUMERIC(18,8), (`same`, `ecb`, `manual`), date | Vehicle currency per 1 unit of stop currency; `same` is always 1; the date is set for `ecb` only |
-| `paid_total_vehicle` | NUMERIC(12,3) | > 0. Derived: what statistics use |
+| `paid_total_vehicle` | NUMERIC(12,3) | >= 0, and 0 only when `paid_total` is (`CHECK`). Derived: what statistics use |
 | `fuel_type`, `fuel_type_other` | nullable, text (1 to 50) | Override of the vehicle's; the typed name only with `other` (`CHECK`) |
 | `station_name`, `station_lat`, `station_lon`, `station_osm_id` | text (1 to 100), NUMERIC(9,6) x2, text (1 to 64); all nullable | A name, a pin or both. Latitude and longitude both or neither; `station_osm_id` (`node/1`, `way/1`, `relation/1`; since 0.8.0) is that of a station taken over from the map, only with a name |
 | `tags`, `note` | text[] (max 10, each 1 to 30), text (1 to 1000, line breaks allowed) | Tags: trimmed, runs of spaces as one, repeated ones (ignoring case) dropped |
@@ -515,6 +516,7 @@ is fetched later can change a saved stop.*
 2. Moves `term_end` of a contract that renews itself on, or ends the contract, once no payment up to the end is open. The entries about its notice deadline are resolved. Payments after the end of one that does not renew are none.
 3. Tells everyone with reminders on, whose clock says 09:00 to 20:00, the highest stage each plan has reached (section 5, "Plans").
 
+- An archived vehicle is left out, by the list the job starts from and again under the vehicle's lock ("Archive" below).
 - The mark in `reminders_sent` and the entry in the inbox are written by one statement. A crash leaves both or none; a run that was missed is caught up, because the job
   looks at everything due up to now. Running twice, or two instances at once, does nothing more: the job's lock, the vehicle's lock, the mark and the unique key of a payment each see to it.
 - A stage that had passed for more than two days when a person last set the dates is not told. *Why: typing in old services must not start a burst.* The same goes for the entries about payments.
@@ -523,7 +525,7 @@ is fetched later can change a saved stop.*
 **The inbox** holds what the app said to a person. Nothing is ticked off there.
 
 - `plan_due` (one entry per plan and occurrence: a later stage changes it and makes it unread again), `cost_logged`, and about sharing `access_granted`, `access_changed`,
-  `access_removed`, `ownership_received` (to the person it happened to), `member_joined` (by link), `member_left` (to the owner); `channel_stopped` and `channel_added` about the ways of reminders (below). One's own actions are not told. A second entry of the same kind about the same
+  `access_removed`, `ownership_received` (to the person it happened to), `member_joined` (by link), `member_left` (to the owner); `vehicle_archived` and `vehicle_reactivated` (to the members, shown only while it is true; 0.15.0); `channel_stopped` and `channel_added` about the ways of reminders (below). One's own actions are not told. A second entry of the same kind about the same
   vehicle and person replaces the first, so nobody can push everything else out of someone's inbox.
 - Rights are checked when it is read. Losing access deletes the person's entries of the vehicle and leaves `access_removed` with its name; so does deleting the vehicle for its members. A plan made `owner_only`, and a transfer, delete the entries of those who may not know of it any more.
 - Completing a plan resolves and reads its entries for everyone; undone they are open again, not unread.
@@ -604,7 +606,7 @@ message made at sending time are those of push messages; the constants are share
   typed stop sends, with its own ID) and, for a vehicle the import creates, `new` with the fields of a new vehicle; it then gets the ID `vehicle_id`.
 - **Checks** are those of a typed stop, by the same code, for all rows at once: the answer names only the rows with something to settle
   (`errors`, `duplicate_of`, `neighbours`). The order of the readings is checked in one pass over the vehicle's stops and the rows together
-  (`odometer_conflicts`). A row the vehicle has already (same day and litres, and the same reading or amount) is refused as `duplicate_of`
+  (`odometer_conflicts`). A row the vehicle has already (same day and litres, and the same reading or amount; that both were free counts only when one has no reading) is refused as `duplicate_of`
   unless it says `allow_duplicate`. *Why refused and not left out silently: the browser has counted the rows; between check and store somebody
   may have logged the same stop.* `store` with anything to settle answers `422 import_refused` with the same list, and nothing is stored.
 - **Rights**: those of a typed stop on every vehicle named (404, 403 for the whole request), and again under each vehicle's lock. Vehicles are locked
@@ -612,6 +614,8 @@ message made at sending time are those of push messages; the constants are share
 - **A repeat**: the same import ID again gives the import as it is now, whatever the request says, also when it was undone since. Two at the same
   time: the second waits in the database for the first. An ID of somebody else's import is `409 id_taken`. After an undo the file is imported under
   new IDs, for the import and for its stops.
+- **An archived vehicle** (0.15.0) refuses the whole import, also its check (`409 vehicle_archived`). An undo leaves the part on it, like a part on a vehicle one may not change any more (`can_undo` is false); with
+  nothing else left to undo it answers `409 vehicle_archived`.
 - **Exchange rates** are fetched before the transaction, at most 20 seconds in all; a row whose rate is missing gets `fx_rate_required`.
 - **Limits**: 5000 stops, 20 vehicles, 4 MiB of body on this route, one import at a time per user and instance of the app (another one gets `429`).
 - **Undo**: the stops that are left are deleted like any others, also those changed since, and purged after 30 days. In the same transaction the stops that need it
@@ -621,6 +625,56 @@ message made at sending time are those of push messages; the constants are share
 - The audit log gets one entry per import (`import_stored`, `import_undone`) with the vehicles' IDs and counts, none per stop; `vehicle_created` and
   `vehicle_deleted` as always. Neither it nor the log holds a text of the file.
 - When a vehicle is purged, its part of the import goes too; an import without parts is deleted by the purge. When an account is deleted, its imports stay for the owners of the vehicles.
+
+**Archive** (0.15.0): a vehicle that was sold or scrapped. It stays readable for everyone who sees it, and nothing of it changes.
+
+| Route | Needs | Does |
+|---|---|---|
+| `POST /archive` (`version`, `reason`, `date`, optional `odometer_km`, `sale_price`) | owner | Archives. `reason`: `sold`, `scrapped`, `other`; `sale_price` in the vehicle's currency, only with `sold`. Archived already: with the same values answered as it is, so a repeat is safe, with others `409 vehicle_archived` |
+| `POST /reactivate` (`version`) | owner | Takes it back into use; what was typed goes. One in use is answered as it is, so a repeat is safe |
+
+- `GET /vehicles` lists archived vehicles too; `archived` is null or holds what was typed. What is still open before archiving (contracts, dates) is in `GET /plans`, for the owner
+  with the plans that are for the owner only.
+- **The rule stands in one place**, `access/vehicle.rs`: every requirement type is refused with `409 vehicle_archived` unless it says otherwise (`IN_ARCHIVE`). *Why this way round: a new route that writes is refused without
+  anybody thinking of it.* Rights come first (404, 403). Whoever locks the vehicle asks again under the lock; a test walks every route with an archived vehicle.
+
+| In the archive | |
+|---|---|
+| Works (`Read`) | Reading and exporting everything; leaving; one's own switch for reminders and "remind me later" |
+| Works (`OwnAlways`) | Reactivating, deleting the vehicle, removing a member, a lower role, listing and revoking links |
+| Works for what waited (`LogStop`) | A new fuel stop typed before the vehicle was archived |
+| Refused (`Write`, `Own`) | Everything else: changing, deleting and restoring stops; costs, plans, plates, the vehicle itself; a higher role, new members and links, the search for people, handing the vehicle over; archiving again with other values |
+| Refused outside `/vehicles/{vehicle_id}` | Imports into it and their undo; joining by a link (`404 invitation_invalid`, like every link that is void); choosing it as default vehicle (`unknown`) |
+
+- **A stop that waited still arrives**: it was typed on a phone without a connection, and that may be the only copy. The server tells it from one typed afterwards by its ID, a UUIDv7 that the phone makes when the stop is typed: a new stop is taken
+  only if the ID is from before the moment of archiving, the stop is not after that moment, and its day as entered is not after `date`. Without an ID of the client it is refused. (The phone's clock decides; one that is wrong can cost a stop the way in,
+  which then stands in the app as needing attention, and the owner can reactivate.) A repeat is answered before the archive is asked, and for a stop that will not be taken no exchange rate is fetched. Its reading may be above the final one that was typed.
+- Known and accepted for the archive (reviewed 2026-12-27): the three conditions for a stop from a phone are a check of plausibility, not a barrier: a member who may write could forge the time in an ID and add an old stop, never one after `date`. A
+  reminder that was queued just before a long archive is not pushed or mailed later (the inbox has it). If a payment of the app cannot be entered (no rate) and the vehicle is archived twice meanwhile, the payments between the two times are left out.
+- **`date`** is not after today (where the owner is) and not before the newest fuel stop (`before_last_stop`); `odometer_km` is not below any stop (`below_last_stop`). Costs may be later. *Why: a last bill, or a payment the app
+  entered before somebody thought of archiving, comes after the sale; a fuel stop does not.*
+- **Not handed over while archived.** *Why: the new owner would get a vehicle that does nothing; reactivating first is one step.*
+- **Nothing is thrown away when a vehicle is archived**, only left out while it is. *Why: a mistaken tap that is taken back must change nothing for anybody.* A test compares everything before and after.
+  - Links to the vehicle lead nowhere meanwhile (`404 invitation_invalid`) and work again afterwards, until they run out.
+  - Entries about plans are neither listed nor counted (`inbox_visible`) and are back as they were. What waits for a device or a channel stays in its queue and is not sent (`claim`, `queued`); after two days it is dropped as always.
+  - Taken back within a day: whoever had it as default vehicle has it again, unless they chose another one meanwhile (`archived_defaults`); and only members who have read that it was archived are told that it is back.
+- **Deleted entries** are purged after 30 days in the archive, too. Nothing can be restored there; the app offers restoring only as "undo" right after deleting.
+- **At the same time**: archiving locks the vehicle's row, then the people, like deleting. A stop or a cost that is being written is there before, and counts for `date`; one that waited is refused.
+- **Plans rest.** The job writes no payments, renews and ends no contracts and tells nothing.
+- **Reactivated** (`plans::wake`), what a person has to do is due, and what the app does by itself is not caught up. "In between" are the days after the one it was put into the archive (`archived_at`, not the typed `date`) and before today, where the owner is:
+
+| Plan | Afterwards |
+|---|---|
+| a person ticks it off, repeating or not, by date or kilometres, also the payment of a contract | due as it was. The job tells it once, one entry per plan with push and channels, however many of its dates have passed. *Why not on to the next date: an inspection would be skipped for two years without a word* |
+| the app enters it (`auto_log`), due in between | goes on with its first date from today on. Nothing is entered for the days in between |
+| the app enters it, due on the day of the archive or before and not entered yet | still due: the job enters that one, then goes on after the days in between (`rest_from`, `rest_until`, which an edit of the date clears) |
+| the app enters it once, due in between | due, without `auto_log`: a person ticks it off or deletes it |
+| contract | the next run renews its term up to today in one step, or ends it once nothing is open |
+
+  "Remind me later" until a day in between is over, and the plan is told like the others. What had been told before is not told again.
+- **The default vehicle** is never an archived one (below); reactivated later than after a day counts as when a vehicle is restored.
+- Audit entries: `vehicle_archived` (names of the fields), `vehicle_reactivated`, and `plan_updated` for each plan that was moved. Never a value.
+- Release 0.14.0 on this schema takes an archived vehicle for one in use: it can be changed there, and its job enters payments, also those a rest leaves out, and sends reminders. Default vehicles, the currency while there is a sale price, and the inbox are kept right by the database.
 
 **The purge** (`jobs::purge`, decided 2026-12-22): the only code that removes vehicles, stops, costs and plans for good.
 
@@ -647,11 +701,12 @@ message made at sending time are those of push messages; the constants are share
 **The default vehicle** (`users.default_vehicle_id`, FK to `vehicles`, set null when a vehicle is purged) is any vehicle
 the user can see, owned or shared; a user may have no vehicle at all (an invited user waits for a shared vehicle or adds
 their own). The database keeps the rule in one function, `settle_default_vehicle`, which triggers run whenever a vehicle
-is created, deleted, restored or changes owner and whenever a membership starts or ends (so leaving a vehicle and being
+is created, deleted, restored, archived, reactivated or changes owner and whenever a membership starts or ends (so leaving a vehicle and being
 removed from it are covered without the sharing code doing anything):
 
 - a default the user can still see stays;
-- otherwise the user's only visible vehicle becomes the default if there is exactly one, else there is none.
+- otherwise the user's only visible vehicle becomes the default if there is exactly one, else there is none;
+- an archived vehicle counts as one the user does not see (0.15.0).
 
 `PATCH /me` accepts only a vehicle the user can see (locked `FOR SHARE` while the request runs, so a concurrent
 delete waits); `null` means "none chosen", which for a user with exactly one vehicle is that vehicle. `GET /me` reports
@@ -693,10 +748,18 @@ the currency's decimals `d`.
   "litres x (price - coupon)"; only the first is used.
 - Savings: `pump_total = paid_total + discount + rest` always adds up exactly. *Why: rounding the discount by itself could show a
   cent that does not fit the amounts next to it.* Function `savings`, not stored and not in the API: the page calculates it.
-- Errors, as `{field, code}`, all input errors at once: volume, price, coupon or typed paid amount not positive
-  (`not_positive`); more decimals than allowed, trailing zeros not counted (`too_many_decimals`: volume 3, price per
+- Errors, as `{field, code}`, all input errors at once: volume or coupon 0 or negative, price or typed paid amount negative
+  (`not_positive`); a coupon or a typed paid amount for free fuel (`not_allowed`); more decimals than allowed, trailing zeros not counted (`too_many_decimals`: volume 3, price per
   litre 3, total `d`, coupon 4); above the column's limit (`too_large`); a derived total or price per litre that
   rounds to 0 (`not_positive`); calculated `paid_total <= 0` after rounding (`coupon_too_large`).
+- **Free fuel** (0.15.0): the typed price, in total or per litre, is 0. Everything that follows is 0. *Why a fuel stop and not a cost: without its litres the consumption
+  of the stretch would look too low.*
+  - No coupon and no typed paid amount above 0: `not_allowed`. Typed as 0 it says the same twice and is stored as `calculated`. A positive price that only rounds to 0 is a typing mistake, not free
+    (`not_positive` as before), and so is a coupon that takes off all of it (`coupon_too_large`).
+  - A typed paid amount of 0 with a price at the pump is allowed: a voucher for all of it. The price is one, and counts as one; nothing was paid.
+  - Litres count for the consumption, the money as 0 in totals and in the cost per 100 km. As a price it does not count: not in `recent_prices`, not as the last price of a station.
+  - In another currency it needs a rate like any stop. *Why no exception: a rate that is made up would stay on the stop when it gets a price later; and a free stop can be entered in the vehicle's currency.*
+  - Going back to 0.14.0: it is shown, counted, exported, deleted and restored; the station can be changed. An edit is refused (`not_positive`) until a price is typed.
 - **What the form asks for and what is stored** (0.7.0). The form speaks of two prices after the discount, "price paid" and "effective
   price" (see [ux.md](ux.md)); database and API keep `pump_total` (before the discount) and `paid_total`. No column was added.
 
@@ -930,7 +993,7 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
   - `last_stop` (the normal answer for a stop, in its own currency), `last_odometer` and `last_coupon_per_l` (with its
     currency): the newest stop, the newest with a known reading, the newest with a coupon, also when they are older
     than any period.
-  - `recent_prices`: pump prices of up to 6 of the newest stops in the currency of the last stop, oldest first, so a
+  - `recent_prices`: pump prices of up to 6 of the newest stops that were not free, in the currency of the last of them, oldest first, so a
     line never mixes currencies.
 - `GET /vehicles/{vehicle_id}/years` (0.7.0): for every year with a stop its number of stops, litres, amount paid, kilometres driven, consumption
   and cost per 100 km (rules: [statistics.md](statistics.md)). Calculated from all stops at every request with `year_summaries` in
@@ -950,7 +1013,7 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
 no migration): the answer is made from the vehicle's stops that are not deleted and have a station name
 (`src/stations.rs`, plain code with unit tests, no floating point). Each entry: `name` (as written on the newest stop of
 the group), `lat` and `lon` (those of the newest stop of the group that has some, else `null`), `visits`,
-`last_visit` (the date as entered on the newest stop), `osm_id` (0.8.0, `null` without one), and of the newest stop (0.11.0) `last_price_per_l` at the
+`last_visit` (the date as entered on the newest stop), `osm_id` (0.8.0, `null` without one), and of the newest stop that was not free (0.11.0; `null` when all were, 0.15.0) its date `last_price_date` (0.15.0) and `last_price_per_l` at the
 pump, `last_currency` and, only when it was not the vehicle's, `last_fuel_type` with `last_fuel_type_other`.
 
 - **The same OSM ID is the same station** (0.8.0), before every other rule and whatever the names and places: the user's name
@@ -1072,9 +1135,10 @@ Pricing (2 decimals unless said):
 | P6 | no coupon | paid = total |
 | P7 | 10 L, total 0.40, coupon 0.05 | `coupon_too_large` |
 | P8 | currency with 0 decimals: 30.55 L, typed price 171 | total 5224 |
-| P9 | volume 0, negative, 4 decimals; total with 3 decimals in a 2-decimal currency; coupon 0 | errors |
+| P9 | volume 0, negative, 4 decimals; total with 3 decimals in a 2-decimal currency; negative price; coupon 0 | errors |
 | P10 | P5 with paid typed as 76.70 | paid 76.70 kept, paid price 1.810 |
-| P11 | Typed paid amount above the pump total (78.81, paid 80.70); 0 | kept, paid price 1.905; error |
+| P11 | Typed paid amount above the pump total (78.81, paid 80.70); 0; negative | kept, paid price 1.905; kept, paid price 0.000; error |
+| P12 | Free: total 0, price 0, 0 decimals; paid typed as 0; with a coupon; with an amount paid | everything 0; the same; `not_allowed` on `coupon_per_l`; on `paid_total` |
 
 Savings (`savings` in the same file):
 
@@ -1087,6 +1151,7 @@ Savings (`savings` in the same file):
 | R5, R6 | No coupon, total 55.52, paid 55.50; paid 57 | 0.00, 0.02; 0.00, -1.48 |
 | R7 | Paid = total | 0.00, 0.00 |
 | R8 | Currency with 0 decimals | whole amounts |
+| R9 | Free | 0.00, 0.00 |
 
 Pump total for an amount after the discount (`before_coupon` in the same file); the amount calculated from it is the given one again:
 
@@ -1423,10 +1488,11 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Import fuel stops (0.9.0); undo one's own import | no | yes | yes | no |
 | Undo somebody else's import into the vehicle | no | no | yes | no |
 | Edit the vehicle, plates | no | no | yes | no |
-| Share, change roles, remove members, transfer ownership, delete the vehicle | no | no | yes | no |
+| Share, change roles, remove members, transfer ownership, archive, reactivate, delete the vehicle | no | no | yes | no |
 | Leave the vehicle | yes | yes | after transferring | no |
 | Users, invitations to the instance, instance settings, audit log | no | no | no | yes |
 
+- While a vehicle is archived the rows that change something are refused, with the few exceptions in section 4, "Archive".
 - An instance admin sees how many vehicles a user has, never their contents.
 - The list of stations (section 5) is made of the vehicle's stops and belongs to the vehicle: everyone with a role for it
   reads the same list, including what other members logged. It names no user.
@@ -1440,7 +1506,8 @@ edge cases; `testdata/calc/*.json` is the full list.
 - Every `/api/v1` route is in one of three routers: `public` (a short, explicit list), `authenticated`, `admin`.
   A layer on the whole API rejects anything not in the public list without a valid principal.
 - Handlers get access through extractor types, so the check is in the function signature:
-  `CurrentUser`, `AdminUser`, and `VehicleAccess<Read>`, `VehicleAccess<Write>`, `VehicleAccess<Own>`.
+  `CurrentUser`, `AdminUser`, and `VehicleAccess<Read>`, `VehicleAccess<Write>`, `VehicleAccess<Own>`; for what an archived vehicle allows, too,
+  `VehicleAccess<LogStop>` and `VehicleAccess<OwnAlways>` (0.15.0).
 - All vehicle data lives under `/api/v1/vehicles/{vehicle_id}/...`. `VehicleAccess` loads the role of the principal for
   that vehicle from the view `vehicle_access` (owner and members; deleted vehicles have no roles): no role gives **404**
   (the vehicle's existence is not revealed), a role that is too low gives 403. Writes that need the owner also filter on
@@ -1549,7 +1616,7 @@ Routes below `/vehicles/{vehicle_id}`; for the owner only unless noted:
   a read-only member, nor lower one.*
 - **Void.** Deleting the vehicle, transferring it and switching links off revoke the open links for good, also when the
   vehicle comes back to the old owner or links are switched on again. Besides that, a link is open only while the
-  vehicle is not deleted, belongs to the one who made it, and links are on.
+  vehicle is not deleted or archived, belongs to the one who made it, and links are on.
 - **Transfer.** Only to a member whose account is enabled. The old owner stays as `member`; the new owner can change
   that. Default vehicles stay: both see the vehicle before and after, so the transfer puts back what the triggers of
   section 4 clear between its steps. *Why the step-up: only the new owner can give the vehicle back.*
@@ -1570,7 +1637,8 @@ Routes below `/vehicles/{vehicle_id}`; for the owner only unless noted:
 - A test walks every route in the OpenAPI document: without a principal, every route outside the public list
   answers 401. A new route is covered automatically.
 - For every vehicle route: a logged-in user without a role gets 404, and each role gets exactly what the table above
-  says (generated from one matrix in the test code).
+  says (generated from one matrix in the test code). The same walk with an archived vehicle: what changes something answers `409 vehicle_archived`,
+  unless it is on a fixed list. The routes that write and name no vehicle in their path are a fixed list, too.
 - Child IDs from another vehicle (stop of vehicle B under vehicle A's path) give 404.
 - Admin routes give 403 to non-admins; admins get 404 on other people's vehicles.
 - A session with `must_change_password` or `totp_pending` is refused everywhere else (`totp_pending` may still
@@ -2094,7 +2162,7 @@ Built in step 14 (`src/lib/offline/`). First rule: a stop someone saved is never
 | Network error, 429, 503, and every error without Gefuel's `code` (a proxy's page) | Keep, end the run, try again later with growing pauses |
 | Other 5xx with a `code` | Keep, try again later. The later stops of the same vehicle wait; other vehicles go on |
 | 401, or a password that must be changed | Stop syncing, ask to log in; the outbox stays and is sent only for the same user |
-| 422, 403, 404, 409 (and any other 4xx with a `code`) | Keep, mark "needs attention" with the reason; the next stops go on. The user corrects and retries, or discards. Nothing is dropped silently |
+| 422, 403, 404, 409 (and any other 4xx with a `code`, also `vehicle_archived` for a stop from after that day) | Keep, mark "needs attention" with the reason; the next stops go on. The user corrects and retries, or discards. Nothing is dropped silently |
 
 - **Two tabs**, or the installed app and a tab: one sends at a time (Web Locks, taken away after 40 s from a tab the phone has frozen; where they are missing a
   lease of 45 s in the database), for one stop each, and reads the stop again once it has the turn.
@@ -2361,7 +2429,7 @@ of the processor. Up to two changed or new test files run that way in the short 
     is the point with two decimals; what the map shows is asked for with its edges moved outwards to hundredths of a degree, because the map stands on the
     location. What lies in the area the list has already is not asked for again.
   - *Own stations* are marked by the server as before and sorted on the device, up to 100. `GET /vehicles/{id}/stations` and `own` tell the last pump price
-    (`last_price_per_l`, `last_currency`) and, when it was not the vehicle's, the fuel (`last_fuel_type`, `last_fuel_type_other`), all of the newest stop.
+    (`last_price_per_l`, `last_currency`) and, when it was not the vehicle's, the fuel (`last_fuel_type`, `last_fuel_type_other`), all of the newest stop that was not free.
   - *Links out* (`routes.ts`): Apple's older `daddr` form, which every iOS knows, Google's directions without a key, `geo:` on Android only.
   - The station goes into the form in memory (`adding.svelte.ts`), so it stands in no address and not in the browser's history.
 - **The picture (0.8.0)**: `none` (default), `own` or `osm`, chosen by an admin (`PUT /admin/instance`, `map_picture`) or fixed by

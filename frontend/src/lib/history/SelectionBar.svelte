@@ -23,6 +23,8 @@
 		currency: string;
 		/** Else the bar says why there is only the export. */
 		writable: boolean;
+		/** The reason is the archive, not the role. */
+		archived: boolean;
 		offline: boolean;
 		onstation: () => void;
 		oncsv: () => void;
@@ -35,6 +37,7 @@
 	let {
 		currency,
 		writable,
+		archived,
 		offline,
 		onstation,
 		oncsv,
@@ -143,7 +146,9 @@
 	{#if offline || (!writable && sums.count > 0)}
 		<p class="reason" id="selection-reason">
 			<Icon name={offline ? 'cloud-off' : 'lock'} size={18} weight={2.2} />
-			<span>{offline ? m.select_no_connection() : m.select_read_only()}</span>
+			<span>
+				{offline ? m.select_no_connection() : archived ? m.select_archived() : m.select_read_only()}
+			</span>
 		</p>
 	{/if}
 	{#if actions.length > 0}

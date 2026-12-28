@@ -5,12 +5,16 @@
 - A household to start (a few users); later anyone can install it.
 - A user can have several vehicles, or none (an invited user may wait for a shared vehicle); the default vehicle is any
   vehicle the user can see, owned or shared. A user who sees exactly one vehicle has it as default; when the default
-  vehicle is deleted, left or no longer shared, the only remaining vehicle takes its place, else none is chosen.
+  vehicle is deleted, archived, left or no longer shared, the only remaining vehicle takes its place, else none is chosen.
 - Vehicles can be shared between users. Each vehicle has one owner.
 - Per-vehicle roles: **owner** (everything, incl. sharing and deleting), **member** (log and edit stops and costs), **read-only** (view).
 - The owner changes roles, removes members and can hand the vehicle to a member; the old owner then stays as
   a member until the new one changes that. Members can leave; the owner only after handing the vehicle over. Everyone
   with access sees who else has it (names and roles).
+- The owner can archive a vehicle that was sold or scrapped, and take it back into use at any time (0.15.0). In the archive everyone who saw it still sees all
+  of it, also the sale price, and nobody changes anything: corrections need it back in use. Nobody gets access or more rights; members can leave, the owner can remove them, give them a lower role, or delete the vehicle.
+  Only a fuel stop typed before that still arrives from a phone that was offline. The members are told in their inbox, and nobody gets reminders of it meanwhile. Taken back
+  at once, nobody notices anything.
 - Costs (0.10.0) follow the roles of the fuel stops and are hidden from nobody who sees the vehicle: the totals are the same for everyone.
 - An instance admin can switch costs off for the instance: no new ones then, and the app does not offer them; those that are there stay, count
   and can be changed. Each user can hide them for themselves, which changes only what the app offers.

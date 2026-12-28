@@ -13,20 +13,24 @@
 	import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, Cell, ListGroup, Notice, SelectField } from '#lib/ui/index.ts';
-	import { activeVehicle, vehicleIcon } from './vehicles.ts';
+	import { stopLooking } from './looking.ts';
+	import { activeVehicle, activeVehicles, vehicleIcon } from './vehicles.ts';
 	import CurrencyField from './CurrencyField.svelte';
 
 	interface Props {
 		me: Me;
 		vehicles: Vehicle[] | null;
+		/** The default vehicle as the server has it: `me` may hold an archived one that is only looked at. */
+		defaultId: string | null;
 		/** Left out where the group around it says it. */
 		title?: string;
 	}
 
-	let { me, vehicles, title }: Props = $props();
+	let { me, vehicles, defaultId, title }: Props = $props();
 
 	// Chosen elsewhere meanwhile (the sidebar stands beside this form): saving must not turn it back.
-	const current = $derived(me.default_vehicle_id ?? '');
+	const current = $derived(defaultId ?? '');
+	const inUse = $derived(activeVehicles(vehicles));
 	let vehicleId = $derived(current);
 	let currency = $state(untrack(() => me.default_currency ?? ''));
 	let busy = $state(false);
@@ -39,7 +43,7 @@
 	// With one vehicle there is nothing to choose: it is the default by itself.
 	const options = $derived([
 		{ value: '', label: m.defaults_vehicle_none() },
-		...(vehicles ?? []).map((vehicle) => ({
+		...(inUse ?? []).map((vehicle) => ({
 			value: vehicle.id,
 			label:
 				vehicle.role === 'owner'
@@ -47,8 +51,8 @@
 					: `${vehicle.name} (${m.vehicle_shared_by({ name: vehicle.owner_display_name })})`
 		}))
 	]);
-	const icon = $derived(vehicleIcon(activeVehicle(vehicles, vehicleId)?.vehicle_kind));
-	const choice = $derived((vehicles?.length ?? 0) > 1);
+	const icon = $derived(vehicleIcon(activeVehicle(inUse, vehicleId)?.vehicle_kind));
+	const choice = $derived((inUse?.length ?? 0) > 1);
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
@@ -61,6 +65,8 @@
 				...(choice ? { default_vehicle_id: vehicleId || null } : {}),
 				default_currency: currency.trim().toUpperCase() || null
 			});
+			// Another vehicle was chosen: that is the one the app shows now.
+			if (choice && vehicleId !== current) stopLooking();
 			vehicleId = saved.default_vehicle_id ?? '';
 			currency = saved.default_currency ?? '';
 			notice = m.password_login_saved();
@@ -98,11 +104,9 @@
 		{:else}
 			<Cell
 				id="default-vehicle"
-				icon={vehicleIcon(vehicles?.[0]?.vehicle_kind)}
+				icon={vehicleIcon(inUse?.[0]?.vehicle_kind)}
 				label={m.defaults_vehicle()}
-				value={vehicles === null
-					? m.defaults_vehicle_unknown()
-					: (vehicles[0]?.name ?? m.vehicle_none())}
+				value={inUse === null ? m.defaults_vehicle_unknown() : (inUse[0]?.name ?? m.vehicle_none())}
 			/>
 		{/if}
 		<Cell id="default-currency">

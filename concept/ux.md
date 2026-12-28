@@ -455,6 +455,7 @@ Since 0.8.0. For a station one is not at.
 - Without a vehicle the dashboard offers "Add your own vehicle", which leads straight to the form, and says that a
   shared vehicle appears by itself once its owner shares it; the app looks again whenever it comes back to the
   foreground. The add button is dimmed.
+- Archived vehicles are not in the switcher ("The archive" below).
 
 ## Vehicle pages
 
@@ -490,6 +491,26 @@ Since 0.8.0. For a station one is not at.
   the current values. A fuel and its typed name count as one field.
 - A vehicle that is gone (deleted, or no longer shared) says so on its page and leads to the list. Anywhere else a short
   message names the vehicle and says that it is gone, or that the role is another one now.
+
+### The archive (0.15.0)
+
+For a vehicle that was sold or scrapped. What the server allows is in `architecture.md`, "Archive".
+
+- **Archiving** is a tinted button above "Delete vehicle", for the owner. Its sheet says in two sentences what happens, asks for the reason (sold, scrapped, other), the date
+  (today), the final odometer and, only for "sold", the sale price; both are optional. Contracts and dates that are still open are named, contracts first, at most three and then a count,
+  with "Remember to cancel". When they cannot be loaded the sheet says so, and archiving still works.
+- **The page of an archived vehicle** says at its top since when and why it is archived, then what was typed, then "View history and costs". No editing, plates, sharing, default vehicle or
+  reminders; removing a member, leaving, the export and deleting stay. The owner can reactivate it; that asks once and says that one is reminded of what came due meanwhile, and that payments of the time in between are not entered afterwards.
+- **In the list** archived vehicles are a folded group "Archive (n)" at the end, the newest first, with a grey icon and "Sold 2026". They are in no switcher, sidebar, form, choice of the default
+  vehicle or import. The export of all vehicles has them at its end, marked. One rule decides everywhere: `activeVehicles`.
+- **Looking at one:** "View history and costs" shows it in the whole app, until another vehicle is chosen or "Close" is tapped. A strip under the title says "Archive: Polo, view only" on the overview, history,
+  costs with their pages, and the stations. It scrolls with the page, so it never lies over anything. *Why this way: every page shows one vehicle, the default one, and an archived vehicle is never
+  that. So the choice stays in this tab: the server does not know it, and signing out ends it, as does reactivating or losing the vehicle.*
+- Whatever would change something is not there, and where a read-only member reads "You can only view this vehicle", the text names the archive instead. What is due is not on the overview: the plans rest.
+- **Only archived vehicles left:** "No vehicle in use", with a new vehicle and the way to the archive.
+- **Members** get an entry in the inbox, and a message when it happens while the app is open. It is no loss of access and does not sound like one.
+- **A stop that waited** and was made before the archiving still arrives. One the archive refuses comes back under "Please check" and says what helps: another vehicle, having this one reactivated, or
+  discarding the stop. Correcting it offers the vehicles in use; the archived one only when the reason is another, such as the odometer, marked as archived.
 
 ## Sharing a vehicle
 

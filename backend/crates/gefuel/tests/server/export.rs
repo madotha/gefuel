@@ -243,6 +243,19 @@ fn golden_stops() -> Vec<Stop> {
     s.note = Some("@home");
     stops.push(s);
 
+    // The garage filled it up for nothing.
+    let mut s = Stop::new(
+        "018f0000-0000-7000-8000-000000000006",
+        "2026-03-09T07:00:00Z",
+        "2026-03-09",
+    );
+    s.odometer = Some("11500");
+    s.pump_total = "0";
+    s.price = "0";
+    s.paid = "0";
+    s.paid_vehicle = "0";
+    stops.push(s);
+
     let mut s = Stop::new(
         "018f0000-0000-7000-8000-000000000003",
         "2026-02-20T09:45:00Z",
@@ -659,8 +672,8 @@ async fn the_csv_reads_back_as_the_stored_values(pool: PgPool) {
     let header = &records[0];
     assert_eq!(header.len(), 27);
     assert!(records.iter().all(|r| r.len() == 27));
-    // Four stops (the deleted one is left out), oldest first.
-    assert_eq!(records.len(), 5);
+    // Five stops (the deleted one is left out), oldest first.
+    assert_eq!(records.len(), 6);
     let column = |name: &str| header.iter().position(|h| h == name).unwrap();
     let ids: Vec<&str> = records[1..]
         .iter()
@@ -673,6 +686,7 @@ async fn the_csv_reads_back_as_the_stored_values(pool: PgPool) {
             "018f0000-0000-7000-8000-000000000002",
             "018f0000-0000-7000-8000-000000000003",
             "018f0000-0000-7000-8000-000000000004",
+            "018f0000-0000-7000-8000-000000000006",
         ]
     );
     // Text with quotes, a comma, a line break and an emoji comes back as it was, plus no mark
@@ -811,6 +825,16 @@ async fn backup_world(pool: PgPool) -> World {
     let w = world(pool).await;
     w.golden_vehicle().await;
     seed_vehicle(&w.pool, V2, w.owner, "Empty moped", "moped", "EUR").await;
+    // Sold. The trigger would set `updated_at`, which is in the golden file.
+    for sql in [
+        "ALTER TABLE vehicles DISABLE TRIGGER vehicles_updated_at",
+        "UPDATE vehicles SET archived_on = '2026-03-05', archived_at = '2026-03-06T09:00Z',
+             archive_reason = 'sold', archive_odometer_km = 8000.5, sale_price = 650
+         WHERE name = 'Empty moped'",
+        "ALTER TABLE vehicles ENABLE TRIGGER vehicles_updated_at",
+    ] {
+        sqlx::query(sql).execute(&w.pool).await.unwrap();
+    }
     seed_vehicle(&w.pool, V3, w.friend, "Friend's van", "van", "CHF").await;
     seed_member(&w.pool, V3.parse().unwrap(), w.owner, "read_only").await;
     Stop::new(
@@ -892,13 +916,13 @@ async fn the_backup_holds_roles_and_leaves_out_what_is_not_the_users(pool: PgPoo
         by_name("Friend's van")["stops"].as_array().unwrap().len(),
         1
     );
-    // Four stops of the golden vehicle, the deleted one is not there.
+    // Five stops of the golden vehicle, the deleted one is not there.
     assert_eq!(
         by_name("Golf, \"Daily\"")["stops"]
             .as_array()
             .unwrap()
             .len(),
-        4
+        5
     );
     assert_eq!(
         by_name("Golf, \"Daily\"")["plates"]
@@ -1065,10 +1089,18 @@ async fn a_selection_holds_only_these_stops_and_tells_how_many(pool: PgPool) {
         .await;
     let token = w.token("owner").await;
     let stop = |n: u8| format!("018f0000-0000-7000-8000-00000000000{n}");
-    let ids = json!([stop(4), stop(1), stop(5), foreign, Uuid::now_v7(), stop(1)]);
+    let ids = json!([
+        stop(6),
+        stop(4),
+        stop(1),
+        stop(5),
+        foreign,
+        Uuid::now_v7(),
+        stop(1)
+    ]);
     let reply = w.selection(V1, &token, &ids).await;
     reply.assert(StatusCode::OK);
-    assert_eq!(reply.headers["x-exported-stops"], "2");
+    assert_eq!(reply.headers["x-exported-stops"], "3");
     assert_eq!(reply.headers["content-type"], "text/csv; charset=utf-8");
     assert!(reply.headers.contains_key("content-disposition"));
 
@@ -1076,7 +1108,7 @@ async fn a_selection_holds_only_these_stops_and_tells_how_many(pool: PgPool) {
     let whole = w.csv(V1, &token).await;
     assert!(!whole.headers.contains_key("x-exported-stops"));
     let whole = String::from_utf8(whole.body).unwrap();
-    // The oldest stop is on the second line; the newest is the end of the file.
+    // The oldest stop is on the second line; the two newest are the end of the file.
     let lines: Vec<&str> = whole.split_inclusive("\r\n").collect();
     let head = format!("{}{}", lines[0], lines[1]);
     let last = selected
@@ -1094,7 +1126,7 @@ async fn a_selection_holds_only_these_stops_and_tells_how_many(pool: PgPool) {
     assert_eq!(
         details,
         [
-            json!({ "format": "csv", "selected_stops": 2 }),
+            json!({ "format": "csv", "selected_stops": 3 }),
             json!({ "format": "csv" })
         ]
     );

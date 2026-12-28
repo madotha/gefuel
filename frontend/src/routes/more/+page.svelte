@@ -25,7 +25,7 @@
 
 {#if data.me && desktop.current}
 	<!-- The list of the sections stands beside it (MoreNav); it opens on the first one. -->
-	<VehicleOverview me={data.me} vehicles={data.vehicles} />
+	<VehicleOverview me={data.me} vehicles={data.vehicles} defaultId={data.defaultId} />
 {:else if data.me}
 	<main class="page">
 		<TopBar title={m.more_title()}>

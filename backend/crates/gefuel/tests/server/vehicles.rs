@@ -54,6 +54,12 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
     ("GET", "/api/v1/vehicles/{vehicle_id}", Need::Read),
     ("PUT", "/api/v1/vehicles/{vehicle_id}", Need::Own),
     ("DELETE", "/api/v1/vehicles/{vehicle_id}", Need::Own),
+    ("POST", "/api/v1/vehicles/{vehicle_id}/archive", Need::Own),
+    (
+        "POST",
+        "/api/v1/vehicles/{vehicle_id}/reactivate",
+        Need::Own,
+    ),
     ("GET", "/api/v1/vehicles/{vehicle_id}/plates", Need::Read),
     ("POST", "/api/v1/vehicles/{vehicle_id}/plates", Need::Own),
     (
@@ -250,6 +256,37 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
     ),
 ];
 
+/// The routes that change something and work with an archived vehicle, too. Every other one, also one that is
+/// new, answers `409 vehicle_archived`: adding to this list is a decision.
+const WORKS_IN_ARCHIVE: &[(&str, &str)] = &[
+    ("POST", "/api/v1/vehicles/{vehicle_id}/reactivate"),
+    ("DELETE", "/api/v1/vehicles/{vehicle_id}"),
+    // Only to a lower role, as here.
+    ("PUT", "/api/v1/vehicles/{vehicle_id}/members/{user_id}"),
+    ("DELETE", "/api/v1/vehicles/{vehicle_id}/members/{user_id}"),
+    (
+        "DELETE",
+        "/api/v1/vehicles/{vehicle_id}/invitations/{invitation_id}",
+    ),
+    ("POST", "/api/v1/vehicles/{vehicle_id}/leave"),
+    // One's own settings.
+    ("PUT", "/api/v1/vehicles/{vehicle_id}/reminders"),
+    (
+        "PUT",
+        "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/snooze",
+    ),
+    (
+        "DELETE",
+        "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/snooze",
+    ),
+    // They only read: the list of IDs is in the body.
+    ("POST", "/api/v1/vehicles/{vehicle_id}/export.csv"),
+    ("POST", "/api/v1/vehicles/{vehicle_id}/export-costs.csv"),
+];
+
+/// Reading works, but for the search for people to share it with.
+const NOT_READ_IN_ARCHIVE: &str = "/api/v1/vehicles/{vehicle_id}/member-candidates";
+
 /// The IDs a vehicle route may name.
 struct Ids {
     vehicle: Uuid,
@@ -281,6 +318,10 @@ fn body_for(method: &str, path: &str, ids: &Ids) -> Option<Value> {
             "version": 1, "name": "Renamed", "vehicle_type": "van", "fuel_type": "diesel",
             "currency": "CHF"
         })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/archive") => Some(json!({
+            "version": 1, "reason": "other", "date": "2026-03-10"
+        })),
+        ("POST", "/api/v1/vehicles/{vehicle_id}/reactivate") => Some(json!({ "version": 1 })),
         ("POST", "/api/v1/vehicles/{vehicle_id}/plates") => Some(json!({ "plate": "NEW 1" })),
         ("PUT", "/api/v1/vehicles/{vehicle_id}/plates/{plate_id}") => {
             Some(json!({ "plate": "EDIT 1" }))
@@ -672,6 +713,91 @@ async fn the_access_matrix(pool: PgPool) {
     for path in ["/api/v1/vehicles/nope", unknown.as_str()] {
         let reply = get_as(path, owner_token).send(&app).await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+/// The same walk with an archived vehicle: rights first, then the archive.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_access_matrix_of_an_archived_vehicle(pool: PgPool) {
+    for (method, path) in WORKS_IN_ARCHIVE {
+        let listed = VEHICLE_ROUTES
+            .iter()
+            .any(|(m, p, _)| (m, p) == (method, path));
+        assert!(listed, "{method} {path} is no route");
+    }
+    let owner = user(&pool, "owner").await;
+    let member = user(&pool, "member").await;
+    let reader = user(&pool, "reader").await;
+    user(&pool, "stranger").await;
+    let candidate = user(&pool, "candidate").await;
+    sqlx::query("UPDATE instance_settings SET share_from_list = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = app(pool.clone());
+    let mut tokens = Vec::new();
+    for (name, role) in [
+        ("stranger", None),
+        ("reader", Some(Role::ReadOnly)),
+        ("member", Some(Role::Member)),
+        ("owner", Some(Role::Owner)),
+    ] {
+        tokens.push((name, role, login(&app, name, PASSWORD).await));
+    }
+    for (method, template, need) in VEHICLE_ROUTES {
+        for (name, role, token) in &tokens {
+            sqlx::query("DELETE FROM invitations")
+                .execute(&pool)
+                .await
+                .unwrap();
+            let vehicle = seed_vehicle(&pool, owner, "Archive").await;
+            seed_member(&pool, vehicle, member, "member").await;
+            seed_member(&pool, vehicle, reader, "read_only").await;
+            let ids = Ids {
+                vehicle,
+                plate: seed_plate(&pool, vehicle, "ZH 1", 0).await,
+                stop: seed_stop(&pool, vehicle).await,
+                cost: seed_cost(&pool, vehicle).await,
+                plan: seed_plan(&pool, vehicle).await,
+                member,
+                candidate,
+                invitation: seed_invitation(&pool, vehicle, owner).await,
+            };
+            // The day of the stop; the new stop of `body_for` is from the day after.
+            sqlx::query(
+                "UPDATE vehicles SET archived_on = '2026-03-08', archived_at = now(),
+                     archive_reason = 'sold' WHERE id = $1",
+            )
+            .bind(vehicle)
+            .execute(&pool)
+            .await
+            .unwrap();
+            let body = body_for(method, template, &ids);
+            let reply = send(&app, method, &fill(template, &ids), token, body).await;
+            let what = format!(
+                "{method} {template} as {name}: {} {}",
+                reply.status, reply.json
+            );
+            let works = if *method == "GET" {
+                *template != NOT_READ_IN_ARCHIVE
+            } else {
+                WORKS_IN_ARCHIVE.contains(&(*method, *template))
+            };
+            match role {
+                None => assert_eq!(reply.status, StatusCode::NOT_FOUND, "{what}"),
+                Some(role) if !role.allows(*need) => {
+                    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{what}");
+                }
+                Some(_) if !works => {
+                    assert_eq!(reply.status, StatusCode::CONFLICT, "{what}");
+                    assert_eq!(reply.code(), "vehicle_archived", "{what}");
+                }
+                Some(Role::Owner) if *need == Need::Leave => {
+                    assert_eq!(reply.code(), "owner_cannot_leave", "{what}");
+                }
+                Some(_) => assert!(reply.status.is_success(), "{what}"),
+            }
+        }
     }
 }
 

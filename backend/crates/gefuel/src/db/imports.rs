@@ -73,6 +73,7 @@ pub async fn add_vehicle(
 
 /// An import's part on one vehicle, as one user may see it.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // independent facts, as read
 pub struct Part {
     pub import_id: Uuid,
     pub created_at: OffsetDateTime,
@@ -88,6 +89,8 @@ pub struct Part {
     pub undone_at: Option<OffsetDateTime>,
     /// The user's role now; `None`: they cannot see the vehicle, or it is deleted.
     pub role: Option<String>,
+    /// The user sees the vehicle, and it is archived.
+    pub archived: bool,
     /// These three only with a role.
     pub vehicle_name: Option<String>,
     /// Stops that are not deleted ...
@@ -122,6 +125,7 @@ pub async fn parts(
                   p.vehicle_id AS "vehicle_id!",
                   (v.import_id IS NOT DISTINCT FROM i.id) AS "is_new!",
                   p.fuel_stops AS "fuel_stops!", p.undone_at AS "undone_at?", a.role AS "role?",
+                  COALESCE(a.archived, false) AS "archived!",
                   CASE WHEN a.role IS NOT NULL THEN v.name END AS "vehicle_name?",
                   CASE WHEN a.role IS NOT NULL THEN s.remaining END AS "remaining?",
                   CASE WHEN a.role IS NOT NULL THEN s.changed END AS "changed?",

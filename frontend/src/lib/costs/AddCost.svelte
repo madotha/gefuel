@@ -28,7 +28,7 @@
 	import { Button, Cell, desktop, ListGroup, Notice, Sheet, SwitchRow } from '#lib/ui/index.ts';
 	import { uuidv7 } from '#lib/uuid.ts';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
-	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { canLog, isArchived } from '#lib/vehicles/vehicles.ts';
 	import { amountOf, readCostFailure } from './answers.ts';
 	import { rememberKind } from './categories.ts';
 	import CostForm from './CostForm.svelte';
@@ -361,7 +361,9 @@
 		</div>
 	{/if}
 	{#if !writable}
-		<Notice tone="warning">{gone ? m.stop_vehicle_gone() : m.cost_read_only()}</Notice>
+		<Notice tone="warning">
+			{gone ? m.stop_vehicle_gone() : isArchived(vehicle) ? m.cost_archived() : m.cost_read_only()}
+		</Notice>
 		<div class="row"><Button onclick={chooseVehicle}>{m.vehicle_choose()}</Button></div>
 	{/if}
 {/snippet}

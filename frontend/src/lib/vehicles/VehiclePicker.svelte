@@ -5,21 +5,23 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { VehicleSheet } from '#lib/ui/index.ts';
 	import { vehiclePick } from './pick.svelte.ts';
-	import { activeVehicle, vehicleChoice } from './vehicles.ts';
+	import { activeVehicle, activeVehicles, vehicleChoice } from './vehicles.ts';
 	import { vehicleSheet } from './sheet.svelte.ts';
 
 	interface Props {
 		vehicles: Vehicle[] | null;
-		defaultId: string | null | undefined;
+		/** What the app shows: the default vehicle, or an archived one that is not in this list. */
+		shownId: string | null | undefined;
+		defaultId: string | null;
 	}
 
-	let { vehicles, defaultId }: Props = $props();
+	let { vehicles, shownId, defaultId }: Props = $props();
 
 	let error = $state('');
 
 	async function pick(id: string) {
 		error = '';
-		if (id !== activeVehicle(vehicles, defaultId)?.id) {
+		if (id !== activeVehicle(vehicles, shownId)?.id) {
 			error = (await vehiclePick.choose(id)) ?? '';
 			if (error !== '') return;
 		}
@@ -43,19 +45,19 @@
 
 <VehicleSheet
 	open={vehicleSheet.open}
-	vehicles={(vehicles ?? []).map((vehicle) => vehicleChoice(vehicle, defaultId))}
-	activeId={activeVehicle(vehicles, defaultId)?.id ?? null}
+	vehicles={(activeVehicles(vehicles) ?? []).map((vehicle) => vehicleChoice(vehicle, defaultId))}
+	activeId={activeVehicle(vehicles, shownId)?.id ?? null}
 	busy={vehiclePick.busy}
 	error={error || (vehicles === null ? m.vehicles_load_failed() : '')}
 	texts={{
 		title: m.vehicle_choose(),
 		close: m.action_close(),
-		none: m.vehicle_sheet_none(),
+		none: vehicles?.length ? m.vehicle_sheet_all_archived() : m.vehicle_sheet_none(),
 		add: m.vehicle_add(),
 		manage: m.vehicle_manage()
 	}}
 	addHref={resolve('/vehicles/new')}
-	manageHref={resolve('/vehicles')}
+	manageHref={vehicles?.length ? resolve('/vehicles') : undefined}
 	onpick={pick}
 	onlink={follow}
 	onclose={close}

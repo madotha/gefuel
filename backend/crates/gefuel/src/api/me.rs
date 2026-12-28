@@ -352,7 +352,7 @@ const NOTIFY_DETAILS: [&str; 2] = ["hint", "detail"];
         (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -399,7 +399,7 @@ pub async fn update(
         .await?
         .ok_or(ApiError::Unauthorized)?;
     if let Some(Some(vehicle_id)) = body.default_vehicle_id
-        && !db::vehicles::visible_for_share(&mut *tx, vehicle_id, user.id()).await?
+        && !db::vehicles::can_be_default(&mut *tx, vehicle_id, user.id()).await?
     {
         return Err(ApiError::field("default_vehicle_id", "unknown"));
     }

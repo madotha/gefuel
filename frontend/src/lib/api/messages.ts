@@ -51,6 +51,7 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'target_is_admin') return m.error_target_is_admin();
 			if (failure.code === 'single_sign_on_only') return m.error_single_sign_on_only();
 			if (failure.code === 'version_conflict') return m.error_version_conflict();
+			if (failure.code === 'vehicle_archived') return m.error_vehicle_archived();
 			if (failure.code === 'currency_locked') return m.error_currency_locked();
 			if (failure.code === 'too_many_plates') return m.error_too_many_plates();
 			if (failure.code === 'sharing_from_list_off') return m.error_sharing_from_list_off();
@@ -114,6 +115,8 @@ export function fieldMessage(field: string, code: string): string {
 		case 'code:wrong':
 		case 'code:invalid':
 			return m.channel_code_wrong();
+		case 'paid_total:not_allowed':
+			return m.field_free_not_paid();
 		case 'address:not_allowed':
 		case 'address:invalid':
 			return m.channel_address_invalid();

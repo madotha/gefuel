@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO archived_defaults (vehicle_id, user_id)\n         SELECT $1, id FROM users WHERE default_vehicle_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6da91cba23a02f9de9dd516a937d8eff47bc1f6a6b09e6976ebe3eb0accf5b2b"
+}

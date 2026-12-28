@@ -54,6 +54,9 @@ pub struct Plan {
     pub ended_at: Option<OffsetDateTime>,
     /// When a person last set what is due.
     pub dates_set_at: OffsetDateTime,
+    /// Between these days, both left out, the vehicle was in the archive: the app enters nothing for them.
+    pub rest_from: Option<Date>,
+    pub rest_until: Option<Date>,
     pub version: i32,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
@@ -101,7 +104,7 @@ pub async fn list<R: Requirement>(
                   p.repeat_months, p.repeat_km, p.repeat_from, p.lead_days, p.lead_km, p.amount,
                   p.currency, p.auto_log, p.provider, p.contract_number, p.term_start, p.term_end,
                   p.term_day, p.notice_months, p.renew_months, p.owner_only, p.last_done_date,
-                  p.last_done_km, p.ended_at, p.dates_set_at, p.version, p.created_at, p.updated_at
+                  p.last_done_km, p.ended_at, p.dates_set_at, p.rest_from, p.rest_until, p.version, p.created_at, p.updated_at
            FROM plans p
            JOIN plan_access a ON a.plan_id = p.id AND a.user_id = $2
            WHERE p.vehicle_id = $1 AND p.deleted_at IS NULL AND ($3::uuid[] IS NULL OR p.id = ANY($3))"#,
@@ -133,7 +136,7 @@ pub fn export(conn: &mut PgConnection, user_id: Uuid, vehicle_id: Uuid) -> PlanS
                   p.repeat_months, p.repeat_km, p.repeat_from, p.lead_days, p.lead_km, p.amount,
                   p.currency, p.auto_log, p.provider, p.contract_number, p.term_start, p.term_end,
                   p.term_day, p.notice_months, p.renew_months, p.owner_only, p.last_done_date,
-                  p.last_done_km, p.ended_at, p.dates_set_at, p.version, p.created_at, p.updated_at
+                  p.last_done_km, p.ended_at, p.dates_set_at, p.rest_from, p.rest_until, p.version, p.created_at, p.updated_at
            FROM plans p
            JOIN plan_access a ON a.plan_id = p.id AND a.user_id = $1
            WHERE p.vehicle_id = $2 AND p.deleted_at IS NULL
@@ -157,7 +160,7 @@ pub async fn stored(
                   p.repeat_months, p.repeat_km, p.repeat_from, p.lead_days, p.lead_km, p.amount,
                   p.currency, p.auto_log, p.provider, p.contract_number, p.term_start, p.term_end,
                   p.term_day, p.notice_months, p.renew_months, p.owner_only, p.last_done_date,
-                  p.last_done_km, p.ended_at, p.dates_set_at, p.version, p.created_at, p.updated_at
+                  p.last_done_km, p.ended_at, p.dates_set_at, p.rest_from, p.rest_until, p.version, p.created_at, p.updated_at
            FROM plans p
            WHERE p.vehicle_id = $1
              AND CASE WHEN $2::uuid IS NULL THEN p.deleted_at IS NULL AND p.ended_at IS NULL
@@ -276,6 +279,8 @@ pub async fn update(
         "UPDATE plans SET
              updated_by = $3, category = $4, title = $5,
              due_day = CASE WHEN due_date IS NOT DISTINCT FROM $6 THEN due_day ELSE $7 END,
+             rest_from = CASE WHEN due_date IS NOT DISTINCT FROM $6 THEN rest_from END,
+             rest_until = CASE WHEN due_date IS NOT DISTINCT FROM $6 THEN rest_until END,
              due_date = $6, due_km = $8, repeat_months = $9, repeat_km = $10, repeat_from = $11,
              lead_days = $12, lead_km = $13, amount = $14, currency = $15, auto_log = $16,
              provider = $17, contract_number = $18, term_start = $19,
@@ -371,6 +376,42 @@ pub async fn move_to(
         to.last_done_km,
         to.ended,
         by,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// The payment that the app should have entered passed while the vehicle was in the archive, and there is no
+/// next one: it is a person's to tick off or delete.
+pub async fn stop_auto_log(
+    executor: impl PgExecutor<'_>,
+    plan_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE plans SET auto_log = false, version = version + 1 WHERE id = $1",
+        plan_id
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// The vehicle was in the archive after `from` and before `until`: what the app enters by itself leaves these days
+/// out. Also for deleted plans, which can come back. One that still waits from a rest before keeps that, too.
+pub async fn set_rest(
+    executor: impl PgExecutor<'_>,
+    vehicle_id: Uuid,
+    from: Date,
+    until: Date,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE plans SET rest_from = CASE WHEN due_date <= rest_from THEN rest_from ELSE $2 END,
+                          rest_until = $3
+         WHERE vehicle_id = $1 AND auto_log AND ended_at IS NULL",
+        vehicle_id,
+        from,
+        until,
     )
     .execute(executor)
     .await?;

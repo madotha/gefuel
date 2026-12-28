@@ -8,6 +8,7 @@
 	import { Button, Cell, Disclosure, ListGroup, Notice, SwitchRow } from '#lib/ui/index.ts';
 	import VehicleFields from './VehicleFields.svelte';
 	import { checkVehicle, emptyVehicle } from './form.ts';
+	import { stopLooking } from './looking.ts';
 
 	interface Props {
 		/** Prefilled: the user's default currency, else the instance's. */
@@ -77,6 +78,8 @@
 					await extra(m.vehicle_make_default(), () => api.setDefaultVehicle(vehicle.id))
 				);
 			}
+			// It is the default vehicle now, and so the one the app shows.
+			if (makeDefault || !askDefault) stopLooking();
 			const text = missing.filter(Boolean).join(' ');
 			if (text) {
 				added = vehicle;

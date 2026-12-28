@@ -17,7 +17,7 @@
 	import Pressing from '#lib/plans/Pressing.svelte';
 	import { planList } from '#lib/plans/plans.svelte.ts';
 	import Beside from './Beside.svelte';
-	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { canLog, noStopText } from '#lib/vehicles/vehicles.ts';
 	import {
 		Button,
 		desktop,
@@ -159,10 +159,7 @@
 			{/snippet}
 		</EmptyState>
 	{:else}
-		<EmptyState
-			title={m.home_first_stop_title()}
-			text={m.home_first_stop_read_only({ vehicle: vehicle.name })}
-		/>
+		<EmptyState title={m.home_first_stop_title()} text={noStopText(vehicle)} />
 	{/if}
 {:else if view !== null || !problem}
 	{#if loading}<p class="visually-hidden" role="status">{m.home_loading()}</p>{/if}

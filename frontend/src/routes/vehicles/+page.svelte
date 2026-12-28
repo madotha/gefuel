@@ -8,5 +8,5 @@
 </script>
 
 {#if data.me}
-	<VehicleOverview me={data.me} vehicles={data.vehicles} onback={back} />
+	<VehicleOverview me={data.me} vehicles={data.vehicles} defaultId={data.defaultId} onback={back} />
 {/if}

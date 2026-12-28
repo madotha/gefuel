@@ -1598,6 +1598,108 @@ async fn trip_meters_survive_an_app_that_does_not_know_them(pool: PgPool) {
     }
 }
 
+/// Free fuel (vectors P12): its litres count, nothing was paid. It gets a price and loses it again by an edit; in
+/// another currency it needs a rate like any stop.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_stop_can_be_free(pool: PgPool) {
+    let s = setup(pool).await;
+    s.created(&stop(1, json!("10000"))).await;
+    let free = with(stop(8, json!("10500")), &json!({ "pump_total": "0" }));
+    let free = s.created(&free).await;
+    for (field, value) in [
+        ("pump_total", "0.00"),
+        ("pump_price_per_l", "0.000"),
+        ("paid_total", "0.00"),
+        ("paid_price_per_l", "0.000"),
+        ("paid_total_vehicle", "0.00"),
+    ] {
+        assert_eq!(free[field], value, "{field}");
+    }
+    assert_eq!(free["consumption"]["l_per_100km"], "8.00");
+    let edited = with(edit_of(&free), &json!({ "pump_total": "60" }));
+    let priced = s.put(&free["id"], &edited).await;
+    priced.assert(StatusCode::OK);
+    assert_eq!(priced.json["paid_total"], "60.00");
+    let back = with(edit_of(&priced.json), &json!({ "pump_total": "0.00" }));
+    let back = s.put(&free["id"], &back).await;
+    assert_eq!(back.assert(StatusCode::OK).json["paid_total"], "0.00");
+
+    // "Paid 0" says the same twice and is stored in one way, so it is also the same request.
+    let id = json!({ "id": Uuid::now_v7(), "pump_total": "0" });
+    let once = with(stop(9, json!(null)), &id);
+    s.created(&once).await;
+    let twice = with(once, &json!({ "paid_entry": "typed", "paid_total": "0" }));
+    let reply = s.create(&twice).await;
+    assert_eq!(
+        reply.assert(StatusCode::OK).json["paid_entry"],
+        "calculated"
+    );
+    let edited = with(
+        edit_of(&reply.json),
+        &json!({ "paid_entry": "typed", "paid_total": "0.00" }),
+    );
+    let edited = s.put(&reply.json["id"], &edited).await;
+    edited.assert(StatusCode::OK);
+    assert_eq!(edited.json, reply.json, "nothing changed");
+    let paid = with(
+        stop(9, json!(null)),
+        &json!({ "pump_total": "0", "paid_entry": "typed", "paid_total": "5" }),
+    );
+    assert_eq!(
+        field_codes(&s.create(&paid).await),
+        one("paid_total", "not_allowed")
+    );
+
+    // What is wrong with a field that cannot be read, or is missing, is told once.
+    let odd = json!({ "pump_total": "0", "coupon_per_l": "x", "paid_entry": "typed" });
+    let reply = s.create(&with(stop(9, json!(null)), &odd)).await;
+    assert_eq!(reply.json["errors"].as_array().unwrap().len(), 2);
+    let expected = [("coupon_per_l", "invalid"), ("paid_total", "required")];
+    let expected = expected.map(|(field, code)| (field.to_owned(), code.to_owned()));
+    assert_eq!(field_codes(&reply), BTreeSet::from(expected));
+
+    let abroad = json!({ "pump_total": "0", "currency": "EUR" });
+    let abroad = with(stop(9, json!(null)), &abroad);
+    let reply = s.create(&abroad).await;
+    assert_eq!(field_codes(&reply), one("fx_rate", "fx_rate_required"));
+    let abroad = s
+        .created(&with(abroad, &json!({ "fx_rate": "0.95" })))
+        .await;
+    assert_eq!(abroad["paid_total_vehicle"], "0.00");
+}
+
+/// A voucher paid for all of it: the pump price stays one, and nothing was paid.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_voucher_can_pay_everything(pool: PgPool) {
+    let s = setup(pool).await;
+    s.created(&stop(1, json!("10000"))).await;
+    let voucher = json!({ "paid_entry": "typed", "paid_total": "0" });
+    let voucher = s.created(&with(stop(8, json!("10500")), &voucher)).await;
+    assert_eq!(
+        (
+            &voucher["pump_total"],
+            &voucher["paid_total"],
+            &voucher["paid_total_vehicle"]
+        ),
+        (&json!("80.00"), &json!("0.00"), &json!("0.00"))
+    );
+    assert_eq!(voucher["paid_price_per_l"], "0.000");
+    let path = format!("/api/v1/vehicles/{}", s.vehicle);
+    let summary = get_as(&format!("{path}/summary?today=2026-03-08"), &s.token);
+    let summary = summary.send(&s.app).await.json;
+    assert_eq!(summary["averages"]["cost_per_100km"], "0.00");
+    let prices = summary["recent_prices"].as_array().unwrap();
+    assert_eq!(prices.len(), 2);
+    assert_eq!(prices[1]["price_per_l"], "2.000");
+    let csv = get_as(&format!("{path}/export.csv"), &s.token);
+    let csv = String::from_utf8(csv.send(&s.app).await.body).unwrap();
+    let line = csv.lines().last().unwrap();
+    assert!(
+        line.contains(",CHF,80.00,2.000,,0.00,total,typed,"),
+        "{line}"
+    );
+}
+
 /// The last line of defence: what the app must never write.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn the_database_refuses_impossible_stops(pool: PgPool) {
@@ -1623,6 +1725,17 @@ async fn the_database_refuses_impossible_stops(pool: PgPool) {
         "fx_source = 'ecb'",
         "fx_rate_date = local_date",
         "paid_total_vehicle = 0",
+        "pump_total = 0",
+        "pump_price_per_l = 0",
+        "pump_total = -1, pump_price_per_l = -1",
+        "paid_total = -1, paid_total_vehicle = -1, paid_entry = 'typed'",
+        // Free, but with a coupon; free, but paid.
+        "pump_total = 0, pump_price_per_l = 0, paid_total = 0, paid_total_vehicle = 0",
+        "pump_total = 0, pump_price_per_l = 0, coupon_per_l = NULL, paid_entry = 'typed'",
+        "pump_total = 0, pump_price_per_l = 0, coupon_per_l = NULL, paid_entry = 'typed', paid_total = 0,
+             paid_total_vehicle = 0",
+        // A voucher for all of it, but something was paid in the vehicle's currency.
+        "paid_total = 0, paid_entry = 'typed'",
         "fuel_type = 'electric'",
         "fuel_type_other = 'E85'",
         "fuel_type = 'petrol', fuel_type_other = 'E85'",
@@ -1654,6 +1767,15 @@ async fn the_database_refuses_impossible_stops(pool: PgPool) {
             Some("23514"),
             "{change}: {error}"
         );
+    }
+    // A voucher for all of it, and free fuel.
+    for change in [
+        "paid_total = 0, paid_total_vehicle = 0, paid_entry = 'typed'",
+        "pump_total = 0, pump_price_per_l = 0, paid_entry = 'calculated', coupon_per_l = NULL",
+    ] {
+        let sql = format!("UPDATE fuel_stops SET {change}");
+        let done = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&s.pool).await;
+        assert_eq!(done.unwrap().rows_affected(), 1, "{change}");
     }
 }
 

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vehicles SET archived_on = $3, archived_at = now(), archive_reason = $4,\n                             archive_odometer_km = $5, sale_price = $6, version = version + 1\n         WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Text",
+        "Numeric",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5dd28c94c5e0cae1bcab9833c50d8b7549b2f0fb8962894b1d01f9e4c902b1f6"
+}

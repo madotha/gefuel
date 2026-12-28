@@ -18,7 +18,7 @@
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
-	import { activeVehicle, canLog, fuelName } from '#lib/vehicles/vehicles.ts';
+	import { activeVehicle, activeVehicles, canLog, fuelName } from '#lib/vehicles/vehicles.ts';
 	import {
 		adding,
 		addOpened,
@@ -190,8 +190,8 @@
 			/>
 		{:else if vehicles === null}
 			<Notice>{m.vehicles_load_failed()}</Notice>
-		{:else if vehicles.length === 0}
-			<NoVehicle />
+		{:else if activeVehicles(vehicles).length === 0}
+			<NoVehicle {vehicles} />
 		{:else}
 			<Notice tone="info">{m.stop_choose_vehicle()}</Notice>
 			<Button onclick={(event) => vehicleSheet.show(event.currentTarget)}>

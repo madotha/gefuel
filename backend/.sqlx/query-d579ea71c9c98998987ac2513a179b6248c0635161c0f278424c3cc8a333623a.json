@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE archived_defaults d SET instead = u.default_vehicle_id\n         FROM users u WHERE u.id = d.user_id AND d.vehicle_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d579ea71c9c98998987ac2513a179b6248c0635161c0f278424c3cc8a333623a"
+}

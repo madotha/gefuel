@@ -12,6 +12,7 @@
 	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onlyReads } from '#lib/vehicles/access.ts';
 	import { readStopFailure, type StopAnswer } from '#lib/stops/answers.ts';
 	import type { StopBody } from '#lib/stops/form.ts';
 	import StopForm from '#lib/stops/StopForm.svelte';
@@ -102,10 +103,10 @@
 				onstale(current);
 				return only(m.detail_conflict());
 			}
-			if (code === 'forbidden') {
+			if (onlyReads(failure)) {
 				// May only read now. The form stays, with what is typed.
 				void refreshAll();
-				return only(m.detail_no_access());
+				return only(code === 'forbidden' ? m.detail_no_access() : failureMessage(failure));
 			}
 			return answerTo(failure);
 		}

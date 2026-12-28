@@ -194,7 +194,7 @@ pub async fn drop_older(
 /// Takes up to `most` devices something waits for, and puts their next attempt to `again`: before anything is
 /// sent, so a crash or another instance does not send it twice at once. Only during the person's day
 /// (`hours`), and only what was queued before `settled`: a run of the reminders that is still at it adds
-/// more to the same message.
+/// more to the same message. What an archived vehicle has to say stays where it is.
 pub async fn claim(
     executor: impl PgExecutor<'_>,
     now: OffsetDateTime,
@@ -211,7 +211,9 @@ pub async fn claim(
                AND u.disabled_at IS NULL AND NOT u.costs_hidden
                AND extract(hour FROM local_time_in($1, u.time_zone)) >= $4::integer
                AND extract(hour FROM local_time_in($1, u.time_zone)) < $5::integer
-               AND EXISTS (SELECT 1 FROM push_outbox o WHERE o.device_id = d.id)
+               AND EXISTS (SELECT 1 FROM push_outbox o JOIN inbox_entries e ON e.id = o.entry_id
+                            LEFT JOIN vehicles v ON v.id = e.vehicle_id
+                           WHERE o.device_id = d.id AND v.archived_on IS NULL)
                AND NOT EXISTS (SELECT 1 FROM push_outbox o WHERE o.device_id = d.id AND o.created_at > $2)
              ORDER BY d.next_attempt_at NULLS FIRST, d.id
              LIMIT $6 FOR UPDATE OF d SKIP LOCKED)
@@ -253,13 +255,17 @@ pub struct Queued {
     pub created_at: OffsetDateTime,
 }
 
+/// What waits for the device, without that of archived vehicles: taken back in time, it is still sent.
 pub async fn queued(
     executor: impl PgExecutor<'_>,
     device_id: Uuid,
 ) -> Result<Vec<Queued>, sqlx::Error> {
     sqlx::query_as!(
         Queued,
-        "SELECT entry_id, created_at FROM push_outbox WHERE device_id = $1",
+        "SELECT o.entry_id, o.created_at
+         FROM push_outbox o JOIN inbox_entries e ON e.id = o.entry_id
+         LEFT JOIN vehicles v ON v.id = e.vehicle_id
+         WHERE o.device_id = $1 AND v.archived_on IS NULL",
         device_id,
     )
     .fetch_all(executor)

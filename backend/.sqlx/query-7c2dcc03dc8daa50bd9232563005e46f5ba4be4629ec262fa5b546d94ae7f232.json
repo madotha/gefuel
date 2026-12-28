@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT p.vehicle_id FROM plans p JOIN vehicles v ON v.id = p.vehicle_id\n         WHERE p.deleted_at IS NULL AND p.ended_at IS NULL AND v.deleted_at IS NULL\n           AND v.archived_on IS NULL\n         ORDER BY p.vehicle_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "vehicle_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "plans",
+            "name": "vehicle_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7c2dcc03dc8daa50bd9232563005e46f5ba4be4629ec262fa5b546d94ae7f232"
+}

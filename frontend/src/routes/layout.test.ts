@@ -10,6 +10,7 @@ import {
 } from '#lib/offline/cache.ts';
 import { device } from '#lib/offline/device.ts';
 import { newEntry } from '#lib/offline/testing.ts';
+import { lookAt, lookedAt } from '#lib/vehicles/looking.ts';
 import { load } from './+layout.ts';
 
 // The start of the app with and without a connection: who it opens for, and what stays on the device.
@@ -112,6 +113,50 @@ describe('the start of the app', () => {
 		set.mockRejectedValue(new ApiError({ kind: 'validation', errors: [] }));
 		expect((await start()).me?.default_vehicle_id).toBe('kombi');
 		expect(vehicleChosenHere('mia')).toBeNull();
+	});
+});
+
+describe('an archived vehicle somebody looks at', () => {
+	const polo = { id: 'polo', archived: { reason: 'sold', date: '2026-12-03' } } as Vehicle;
+	const withPolo = (list: Vehicle[] = [...vehicles, polo]) =>
+		vi.spyOn(api, 'vehicles').mockResolvedValue(list);
+
+	it('takes the place of the default vehicle in the app, and nowhere else', async () => {
+		withPolo();
+		const set = vi.spyOn(api, 'setDefaultVehicle');
+		lookAt('mia', 'polo');
+		expect(await start()).toMatchObject({ me: { default_vehicle_id: 'polo' }, defaultId: 'kombi' });
+		await stored();
+		expect((await savedAccount())?.me.default_vehicle_id).toBe('kombi');
+		expect(set).not.toHaveBeenCalled();
+		// Without a connection too.
+		failing(network);
+		expect(await start()).toMatchObject({ me: { default_vehicle_id: 'polo' }, offline: true });
+	});
+
+	it.each([
+		['is in use again', [...vehicles, { id: 'polo' } as Vehicle]],
+		['is gone', vehicles]
+	])('ends when it %s', async (_, list) => {
+		withPolo(list);
+		lookAt('mia', 'polo');
+		expect((await start()).me?.default_vehicle_id).toBe('kombi');
+		expect(lookedAt('mia')).toBeNull();
+	});
+
+	it('ends on signing out, and is not for another account', async () => {
+		withPolo();
+		lookAt('tom', 'polo');
+		expect((await start()).me?.default_vehicle_id).toBe('kombi');
+		lookAt('mia', 'polo');
+		await clearCache();
+		expect(lookedAt('mia')).toBeNull();
+	});
+
+	it('is never the default vehicle by itself', async () => {
+		withPolo();
+		vi.spyOn(api, 'me').mockResolvedValue({ ...mia, default_vehicle_id: 'polo' });
+		expect(await start()).toMatchObject({ me: { default_vehicle_id: null }, defaultId: null });
 	});
 });
 

@@ -1,7 +1,7 @@
 //! `/inbox`: what the app said to the signed-in user.
 //!
 //! - Only the user's own entries, by their user ID; nobody else reads them, no admin either.
-//! - An entry is told with the rights of the moment it is read (the view `inbox_readable`): what the user may
+//! - An entry is told with the rights of the moment it is read (the view `inbox_visible`): what the user may
 //!   not see any more is neither listed nor counted.
 //! - Entries hold no texts: the app makes them from `kind` and the fields. A contract number and a provider
 //!   are never in one.
@@ -53,6 +53,10 @@ pub enum InboxKind {
     /// Reminders go to a new `channel` of the user from now on. If that was not them, someone else uses their
     /// account.
     ChannelAdded,
+    /// `person`, the owner, archived the vehicle: it can only be read now.
+    VehicleArchived,
+    /// `person`, the owner, took the vehicle back into use.
+    VehicleReactivated,
 }
 
 impl InboxKind {
@@ -68,6 +72,8 @@ impl InboxKind {
             "member_left" => Self::MemberLeft,
             "channel_stopped" => Self::ChannelStopped,
             "channel_added" => Self::ChannelAdded,
+            "vehicle_archived" => Self::VehicleArchived,
+            "vehicle_reactivated" => Self::VehicleReactivated,
             _ => return None,
         })
     }

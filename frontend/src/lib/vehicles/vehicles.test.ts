@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Vehicle } from '#lib/api/client.ts';
 import {
 	activeVehicle,
+	activeVehicles,
+	archivedVehicles,
 	canLog,
 	plateSummary,
 	sidebarVehicle,
@@ -9,7 +11,8 @@ import {
 	vehicleIcon,
 	vehicleKindName,
 	vehicleKinds,
-	vehicleRow
+	vehicleRow,
+	vehiclesFor
 } from './vehicles.ts';
 
 const vehicle = (overrides: Partial<Vehicle> = {}): Vehicle => ({
@@ -52,6 +55,33 @@ describe('canLog', () => {
 		expect(canLog(vehicle())).toBe(true);
 		expect(canLog(vehicle({ role: 'member' }))).toBe(true);
 		expect(canLog(vehicle({ role: 'read_only' }))).toBe(false);
+	});
+});
+
+describe('the archive', () => {
+	const archived = (id: string, date: string, over: Partial<Vehicle> = {}) =>
+		vehicle({ id, archived: { reason: 'sold', date }, ...over });
+	const all = [vehicle(), archived('old', '2020-05-01'), archived('new', '2026-05-01')];
+
+	it('is no vehicle in use, and nobody changes anything in it', () => {
+		expect(activeVehicles(all).map(({ id }) => id)).toEqual(['a']);
+		expect(activeVehicles(null)).toBeNull();
+		expect(archivedVehicles(all).map(({ id }) => id)).toEqual(['new', 'old']);
+		expect(all.map(canLog)).toEqual([true, false, false]);
+	});
+
+	it('takes only its own refused stop, and not when the archive is the reason', () => {
+		const refused = (own: string, code: string) => ({
+			vehicle: own,
+			failure: { kind: 'problem', status: 409, code, requestId: null } as const
+		});
+		const ids = (own: string, code = 'odometer_out_of_order') =>
+			vehiclesFor(all, refused(own, code)).map(({ id }) => id);
+		expect(ids('a')).toEqual(['a']);
+		expect(ids('old')).toEqual(['a', 'old']);
+		expect(ids('old', 'vehicle_archived')).toEqual(['a']);
+		const reader = archived('x', '2026-05-01', { role: 'read_only' });
+		expect(vehiclesFor([reader], { vehicle: 'x', failure: null })).toEqual([]);
 	});
 });
 

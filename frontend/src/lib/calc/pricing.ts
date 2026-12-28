@@ -52,6 +52,7 @@ export type PricingField =
 
 export type PricingErrorCode =
 	| 'not_positive'
+	| 'not_allowed'
 	| 'too_many_decimals'
 	| 'too_large'
 	| 'coupon_too_large'
@@ -158,16 +159,20 @@ export function savings(
 	};
 }
 
+/** A price of 0: the fuel was free. */
+export const isFree = (price: PriceEntry): boolean => price.value.units === 0n;
+
 /** Pushes {field, code} if value is not positive, has too many decimals or reaches limit. */
 export function checkValue(
 	errors: PricingError[],
 	field: PricingField,
 	value: Decimal,
 	maxDecimals: number,
-	limit: Decimal
+	limit: Decimal,
+	zero = false
 ): void {
 	let code: PricingErrorCode;
-	if (!isPositive(value)) code = 'not_positive';
+	if (!isPositive(value) && !(zero && value.units === 0n)) code = 'not_positive';
 	else if (decimalPlaces(value) > maxDecimals) code = 'too_many_decimals';
 	else if (compare(value, limit) >= 0) code = 'too_large';
 	else return;
@@ -175,7 +180,8 @@ export function checkValue(
 }
 
 /**
- * Checks the typed values: positive, not too many decimals, within the column limits.
+ * Checks the typed values: positive, not too many decimals, within the column limits. A price of 0 is free fuel, which has
+ * no coupon and no typed amount paid but 0 (not_allowed); an amount paid of 0 with a price is a voucher for all of it.
  * Returns every problem, at most one per field, in input order; empty means valid.
  */
 export function validatePricing(input: PricingInput): PricingError[] {
@@ -186,21 +192,27 @@ export function validatePricing(input: PricingInput): PricingError[] {
 	}
 	checkValue(errors, 'volume_l', input.volumeL, VOLUME_DECIMALS, MAX_VOLUME);
 	if (input.price.kind === 'total') {
-		checkValue(errors, 'pump_total', input.price.value, d, MAX_TOTAL);
+		checkValue(errors, 'pump_total', input.price.value, d, MAX_TOTAL, true);
 	} else {
 		checkValue(
 			errors,
 			'pump_price_per_l',
 			input.price.value,
 			PRICE_PER_L_DECIMALS,
-			MAX_PRICE_PER_L
+			MAX_PRICE_PER_L,
+			true
 		);
 	}
-	if (input.couponPerL !== null) {
+	const free = isFree(input.price);
+	if (free && input.couponPerL !== null) {
+		errors.push({ field: 'coupon_per_l', code: 'not_allowed' });
+	} else if (input.couponPerL !== null) {
 		checkValue(errors, 'coupon_per_l', input.couponPerL, COUPON_DECIMALS, MAX_COUPON);
 	}
-	if (input.paid.kind === 'typed') {
-		checkValue(errors, 'paid_total', input.paid.value, d, MAX_TOTAL);
+	if (free && input.paid.kind === 'typed' && input.paid.value.units !== 0n) {
+		errors.push({ field: 'paid_total', code: 'not_allowed' });
+	} else if (input.paid.kind === 'typed') {
+		checkValue(errors, 'paid_total', input.paid.value, d, MAX_TOTAL, true);
 	}
 	return errors;
 }
@@ -221,6 +233,15 @@ export function computePricing(input: PricingInput): PricingResult {
 		input.price.kind === 'total'
 			? [input.price.value, pricePerL(input.price.value, volume)]
 			: [totalFromPricePerL(volume, input.price.value, d), input.price.value];
+
+	if (isFree(input.price)) {
+		const nothing = { units: 0n, scale: d };
+		const perL = { units: 0n, scale: PRICE_PER_L_DECIMALS };
+		return {
+			ok: true,
+			value: { pumpTotal, pumpPricePerL, paidTotal: nothing, paidPricePerL: perL }
+		};
+	}
 
 	const errors: PricingError[] = [];
 	if (!isPositive(pumpTotal)) errors.push({ field: 'pump_total', code: 'not_positive' });

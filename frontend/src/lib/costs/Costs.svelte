@@ -22,7 +22,7 @@
 	import { planList } from '#lib/plans/plans.svelte.ts';
 	import Years from '#lib/stats/Years.svelte';
 	import { Button, desktop, EmptyState, Icon, MonthBars, Notice } from '#lib/ui/index.ts';
-	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { canLog, noStopText } from '#lib/vehicles/vehicles.ts';
 	import { hide, isHidden } from './mention.ts';
 	import { costsOffered } from './offered.ts';
 	import YearCard from './YearCard.svelte';
@@ -147,7 +147,7 @@
 					title={m.home_first_stop_title()}
 					text={canLog(vehicle)
 						? m.stats_empty_text({ vehicle: vehicle.name })
-						: m.home_first_stop_read_only({ vehicle: vehicle.name })}
+						: noStopText(vehicle)}
 					action={canLog(vehicle) ? add : undefined}
 				/>
 			{:else}

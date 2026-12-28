@@ -104,9 +104,27 @@ fn entry(name: &str, visits: u64, last: &str, pin: Option<(&str, &str)>) -> Valu
     json!({
         "name": name, "visits": visits, "last_visit": last,
         "lat": pin.map(|p| p.0), "lon": pin.map(|p| p.1), "osm_id": null,
-        "last_price_per_l": "2.000", "last_currency": "CHF", "last_fuel_type": null,
+        "last_price_per_l": "2.000", "last_currency": "CHF", "last_price_date": last, "last_fuel_type": null,
         "last_fuel_type_other": null
     })
+}
+
+/// Free every time: a station without a price.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_station_with_free_fuel_only_has_no_price(pool: PgPool) {
+    let s = setup(pool).await;
+    s.stop(1, "Garage", None).await;
+    sqlx::query(
+        "UPDATE fuel_stops SET pump_total = 0, pump_price_per_l = 0, paid_total = 0, paid_total_vehicle = 0",
+    )
+    .execute(&s.pool)
+    .await
+    .unwrap();
+    let mut expected = entry("Garage", 1, "2026-03-01", None);
+    expected["last_price_per_l"] = Value::Null;
+    expected["last_currency"] = Value::Null;
+    expected["last_price_date"] = Value::Null;
+    assert_eq!(s.stations("").await, json!([expected]));
 }
 
 fn field_error(reply: &Reply) -> (&str, &str) {

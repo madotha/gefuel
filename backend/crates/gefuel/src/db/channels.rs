@@ -479,7 +479,9 @@ pub async fn claim(
                AND u.disabled_at IS NULL AND NOT u.costs_hidden
                AND extract(hour FROM local_time_in($1, u.time_zone)) >= $4::integer
                AND extract(hour FROM local_time_in($1, u.time_zone)) < $5::integer
-               AND EXISTS (SELECT 1 FROM channel_outbox o WHERE o.channel_id = c.id)
+               AND EXISTS (SELECT 1 FROM channel_outbox o JOIN inbox_entries e ON e.id = o.entry_id
+                            LEFT JOIN vehicles v ON v.id = e.vehicle_id
+                           WHERE o.channel_id = c.id AND v.archived_on IS NULL)
                AND NOT EXISTS (SELECT 1 FROM channel_outbox o WHERE o.channel_id = c.id AND o.created_at > $2)
              ORDER BY c.next_attempt_at NULLS FIRST, c.id
              LIMIT $6 FOR UPDATE OF c SKIP LOCKED)
@@ -498,13 +500,17 @@ pub async fn claim(
     .await
 }
 
+/// As [`super::push::queued`].
 pub async fn queued(
     executor: impl PgExecutor<'_>,
     channel_id: Uuid,
 ) -> Result<Vec<Queued>, sqlx::Error> {
     sqlx::query_as!(
         Queued,
-        "SELECT entry_id, created_at FROM channel_outbox WHERE channel_id = $1",
+        "SELECT o.entry_id, o.created_at
+         FROM channel_outbox o JOIN inbox_entries e ON e.id = o.entry_id
+         LEFT JOIN vehicles v ON v.id = e.vehicle_id
+         WHERE o.channel_id = $1 AND v.archived_on IS NULL",
         channel_id,
     )
     .fetch_all(executor)

@@ -10,6 +10,7 @@
 	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { regionLocale } from '#lib/number.ts';
+	import { stopLooking } from '#lib/vehicles/looking.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { initials, roleHint } from '#lib/sharing/people.ts';
 	import RolePill from '#lib/sharing/RolePill.svelte';
@@ -66,6 +67,8 @@
 		try {
 			const joined = await api.joinVehicle(token);
 			toast.show({ text: m.join_done({ vehicle: name }) });
+			// It may be the default vehicle now: the app shows that one.
+			stopLooking();
 			// In place of this page: "Back" must not lead to a link that is used up.
 			await goto(resolve('/vehicles/[id]', { id: joined.vehicle_id }), {
 				replaceState: true,

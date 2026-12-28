@@ -12,7 +12,7 @@
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use crate::access::vehicle::{MemberRole, Own, Requirement, VehicleAccess};
+use crate::access::vehicle::{MemberRole, Own, OwnerOnly, Requirement, VehicleAccess};
 
 /// A member.
 #[derive(Debug, Clone)]
@@ -42,7 +42,7 @@ pub async fn list<R: Requirement>(
 /// One member; `None` when the vehicle is not shared with this user.
 pub async fn get(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
     user_id: Uuid,
 ) -> Result<Option<Member>, sqlx::Error> {
     sqlx::query_as!(
@@ -76,7 +76,7 @@ pub async fn lock_vehicle<R: Requirement>(
 /// wait for each other instead of ending in a deadlock.
 pub async fn lock_people(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "SELECT id FROM users
@@ -154,7 +154,7 @@ pub async fn candidates(
 
 pub async fn set_role(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
     user_id: Uuid,
     role: MemberRole,
 ) -> Result<(), sqlx::Error> {
@@ -173,7 +173,7 @@ pub async fn set_role(
 /// not shared with this user.
 pub async fn remove(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
     user_id: Uuid,
 ) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar!(

@@ -5,7 +5,7 @@
 	import StopDetails from '#lib/history/StopDetails.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, InfoCard, Notice } from '#lib/ui/index.ts';
-	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { vehiclesFor } from '#lib/vehicles/vehicles.ts';
 	import { savedStops, type SavedStops } from './cache.ts';
 	import DiscardSheet from './DiscardSheet.svelte';
 	import { outbox } from './outbox.svelte.ts';
@@ -44,7 +44,7 @@
 		}
 	);
 	const refused = $derived(entry.state === 'refused');
-	const correctable = $derived(refused && (vehicles?.some(canLog) ?? false));
+	const correctable = $derived(refused && vehiclesFor(vehicles ?? [], entry).length > 0);
 </script>
 
 {#if refused}

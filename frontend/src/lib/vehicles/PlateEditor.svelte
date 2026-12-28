@@ -13,7 +13,7 @@
 		plate: Plate | null;
 		/** Done, with a sentence about what happened. */
 		ondone: (notice: string) => void | Promise<void>;
-		/** The server does not find the plate (or its vehicle) any more. */
+		/** The server does not find the plate (or its vehicle) any more, or the vehicle is archived. */
 		ongone: () => void | Promise<void>;
 	}
 
@@ -39,7 +39,11 @@
 			const failure = failureOf(caught);
 			const target = redirectFor(failure);
 			if (target) await goto(resolve(target), { invalidateAll: true });
-			else if (failure.kind === 'problem' && failure.code === 'not_found') await ongone();
+			else if (
+				failure.kind === 'problem' &&
+				['not_found', 'vehicle_archived'].includes(failure.code)
+			)
+				await ongone();
 			else {
 				errors = fieldErrors(failure);
 				message = failureMessage(failure);

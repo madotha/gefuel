@@ -42,12 +42,16 @@ const NEAR = 40;
 const same = (a: string | null | undefined, b: string | null | undefined): boolean =>
 	a != null && b != null && compare(dec(a), dec(b)) === 0;
 
-/** Same day and litres, and the same reading or the same amount. */
+const isZero = (value: string): boolean => dec(value).units === 0n;
+
+/** Same day and litres, and the same reading or the same amount. That both were free says little: then the readings decide, if both are known. */
 const isSameStop = (a: FuelStop, b: FuelStop): boolean =>
 	a.local_date === b.local_date &&
 	same(a.volume_l, b.volume_l) &&
 	(same(a.odometer_km, b.odometer_km) ||
-		(a.currency === b.currency && same(a.paid_total, b.paid_total)));
+		(!(isZero(a.paid_total) && a.odometer_km != null && b.odometer_km != null) &&
+			a.currency === b.currency &&
+			same(a.paid_total, b.paid_total)));
 
 /** occurred_at, then the odometer (unknown last), then the ID: the order of `sortStops`. */
 function inOrder(a: Entry, b: Entry): number {

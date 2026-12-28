@@ -10,6 +10,8 @@
 	import { Button, Cell, HeroCard, InfoCard, ListGroup } from '#lib/ui/index.ts';
 	import { fuelName } from '#lib/vehicles/vehicles.ts';
 	import {
+		isFreeFuel,
+		paidOf,
 		formatConsumption,
 		formatDay,
 		formatExact,
@@ -80,14 +82,14 @@
 	icon="fuel"
 	title={m.stop_paid()}
 	meta={formatDay(stop.local_date)}
-	value={formatExact(stop.paid_total)}
-	unit={stop.currency}
+	value={paidOf(stop).amount}
+	unit={paidOf(stop).currency}
 	stats={[
 		{ label: m.stop_litres(), value: formatLitres(stop.volume_l), unit: m.unit_litre() },
 		{
 			label: m.detail_price_per_l(),
-			value: formatExact(stop.paid_price_per_l),
-			unit: `${stop.currency}/${m.unit_litre()}`
+			value: isFreeFuel(stop) ? '–' : formatExact(stop.paid_price_per_l),
+			unit: isFreeFuel(stop) ? undefined : `${stop.currency}/${m.unit_litre()}`
 		},
 		...(stop.consumption.l_per_100km
 			? [
@@ -183,7 +185,7 @@
 	<Cell
 		label={m.detail_pump_price()}
 		hint={calculated(stop.price_entry === 'total')}
-		value={money(stop.pump_price_per_l)}
+		value={isFreeFuel(stop) ? m.stop_free() : money(stop.pump_price_per_l)}
 	/>
 	{#if stop.coupon_per_l}
 		<Cell

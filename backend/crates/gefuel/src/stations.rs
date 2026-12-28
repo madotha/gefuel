@@ -63,12 +63,20 @@ pub struct Station {
     pub last_visit: Date,
     /// When its stops were taken over from the map.
     pub osm_id: Option<String>,
-    /// What a litre cost at the pump on the newest stop, in `last_currency`.
-    pub last_price: Decimal,
-    pub last_currency: String,
+    /// `None`: the fuel was free every time.
+    pub last_price: Option<LastPrice>,
+}
+
+/// What a litre cost at the pump on the newest stop that cost something.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastPrice {
+    pub per_l: Decimal,
+    pub currency: String,
+    /// As entered; before the last visit when the fuel was free since.
+    pub date: Date,
     /// The fuel of that stop, only when it was not the vehicle's.
-    pub last_fuel: Option<String>,
-    pub last_fuel_other: Option<String>,
+    pub fuel: Option<String>,
+    pub fuel_other: Option<String>,
 }
 
 /// The name without case and without repeated or surrounding spaces.
@@ -240,10 +248,18 @@ pub fn stations(stops: Vec<StationStop>, query: &str, limit: usize) -> Vec<Stati
                 osm_id: members
                     .iter()
                     .find_map(|index| stops[*index].osm_id.clone()),
-                last_price: newest.pump_price_per_l,
-                last_currency: newest.currency.clone(),
-                last_fuel: newest.fuel_type.clone(),
-                last_fuel_other: newest.fuel_type_other.clone(),
+                last_price: members
+                    .iter()
+                    .rev()
+                    .map(|index| &stops[*index])
+                    .find(|stop| !stop.pump_price_per_l.is_zero())
+                    .map(|stop| LastPrice {
+                        per_l: stop.pump_price_per_l,
+                        currency: stop.currency.clone(),
+                        date: stop.local_date,
+                        fuel: stop.fuel_type.clone(),
+                        fuel_other: stop.fuel_type_other.clone(),
+                    }),
             },
         ));
     }
@@ -392,9 +408,26 @@ mod tests {
         );
         // The stop without a place joined the station, and it is the newest.
         assert_eq!(names(&found), [("Alpha", 3)]);
-        assert_eq!(found[0].last_price.to_string(), "1.709");
-        assert_eq!(found[0].last_currency, "EUR");
-        assert_eq!(found[0].last_fuel.as_deref(), Some("lpg"));
+        let price = found[0].last_price.as_ref().unwrap();
+        assert_eq!(price.per_l.to_string(), "1.709");
+        assert_eq!(price.currency, "EUR");
+        assert_eq!(price.fuel.as_deref(), Some("lpg"));
+    }
+
+    #[test]
+    fn free_fuel_is_a_visit_and_no_price() {
+        let free = |n, day| StationStop {
+            pump_price_per_l: Decimal::ZERO,
+            fuel_type: Some("diesel".to_owned()),
+            ..stop(n, "Alpha", day, None)
+        };
+        let found = stations(vec![stop(1, "Alpha", 1, None), free(2, 4)], "", 5);
+        assert_eq!(names(&found), [("Alpha", 2)]);
+        assert_eq!(found[0].last_visit.day(), 4);
+        let price = found[0].last_price.as_ref().unwrap();
+        assert_eq!(price.per_l.to_string(), "1.701");
+        assert_eq!((price.date.day(), &price.fuel), (1, &None));
+        assert_eq!(stations(vec![free(2, 4)], "", 5)[0].last_price, None);
     }
 
     #[test]

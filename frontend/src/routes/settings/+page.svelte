@@ -289,7 +289,7 @@
 	<!-- On the desktop they stand under the vehicles. -->
 	{#if data.me && !desktop.current}
 		<Group id="vehicles" title={m.settings_group_vehicles()}>
-			<VehicleDefaults me={data.me} vehicles={data.vehicles} />
+			<VehicleDefaults me={data.me} vehicles={data.vehicles} defaultId={data.defaultId} />
 			<ListGroup id="form-fields">
 				<Cell
 					icon="list"

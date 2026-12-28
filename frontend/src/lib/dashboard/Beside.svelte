@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, type FuelStop, type MemberInfo, type Vehicle } from '#lib/api/client.ts';
-	import { formatDay, formatExact, formatLitres, stopStatus } from '#lib/history/stops.ts';
+	import { formatDay, fuelLine, paidOf, stopStatus } from '#lib/history/stops.ts';
 	import { savedStops } from '#lib/offline/cache.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { initials, peopleOf } from '#lib/sharing/people.ts';
@@ -79,15 +79,8 @@
 				{#each stops as stop (stop.id)}
 					<StopRow
 						href={resolve('/history/[id]', { id: stop.id })}
-						amount={formatExact(stop.paid_total)}
-						currency={stop.currency}
-						detail={[
-							`${formatLitres(stop.volume_l)} ${m.unit_litre()}`,
-							`${formatExact(stop.paid_price_per_l)} ${stop.currency}/${m.unit_litre()}`,
-							stop.station_name
-						]
-							.filter(Boolean)
-							.join(' · ')}
+						{...paidOf(stop)}
+						detail={[fuelLine(stop), stop.station_name].filter(Boolean).join(' · ')}
 						date={formatDay(stop.local_date)}
 						status={stopStatus(stop)}
 					/>

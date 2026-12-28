@@ -27,6 +27,8 @@ export type DoubtCode =
 	| 'decimals'
 	/** The amounts of the row do not belong together. */
 	| 'paid_below'
+	/** The price is 0: free, or not known in the other app. */
+	| 'free'
 	| 'trip'
 	| 'gap'
 	/** One of the form's own warnings: `warning` says which. */

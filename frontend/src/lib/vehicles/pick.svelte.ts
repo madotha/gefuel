@@ -5,6 +5,7 @@ import { api, failureOf, redirectFor } from '#lib/api/client.ts';
 import { failureMessage } from '#lib/api/messages.ts';
 import { chooseVehicleHere, unreachable } from '#lib/offline/cache.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { lookAt, stopLooking } from './looking.ts';
 
 let busy = $state(false);
 
@@ -23,6 +24,7 @@ export const vehiclePick = {
 				const offline = page.data.offline === true && unreachable(failureOf(caught));
 				if (!offline || !chooseVehicleHere(page.data.me.id, id)) throw caught;
 			});
+			stopLooking();
 			// Keeps page.state: what is open stays open.
 			await refreshAll();
 			return null;
@@ -34,5 +36,14 @@ export const vehiclePick = {
 		} finally {
 			busy = false;
 		}
+	},
+	/** The whole app shows an archived vehicle, only to look at, until another one is chosen. */
+	async look(id: string): Promise<void> {
+		lookAt(page.data.me.id, id);
+		await goto(resolve('/history'), { invalidateAll: true });
+	},
+	async endLook(): Promise<void> {
+		stopLooking();
+		await refreshAll();
 	}
 };

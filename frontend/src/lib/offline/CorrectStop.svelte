@@ -8,7 +8,7 @@
 	import StopForm from '#lib/stops/StopForm.svelte';
 	import { ListGroup, SelectField } from '#lib/ui/index.ts';
 	import { uuidv7 } from '#lib/uuid.ts';
-	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { isArchived, vehiclesFor } from '#lib/vehicles/vehicles.ts';
 	import { outbox } from './outbox.svelte.ts';
 	import type { NewEntry, OutboxEntry } from './store.ts';
 
@@ -18,7 +18,7 @@
 	 */
 	interface Props {
 		entry: OutboxEntry;
-		/** Those the user sees; at least one they may log stops for. */
+		/** Those the user sees; at least one the stop can go to. */
 		vehicles: Vehicle[];
 		/** On the server; null: another tab has sent it. */
 		onsaved: (stop: FuelStop | null) => void | Promise<void>;
@@ -35,7 +35,7 @@
 	let id = $state(untrack(() => entry.id));
 	const start = untrack(() => valuesOfBody(entry.body, entry.vehicle_currency));
 	let values = $state({ ...start });
-	const own = $derived(vehicles.filter(canLog));
+	const own = $derived(vehiclesFor(vehicles, entry));
 	const before = untrack(() => (own.some((v) => v.id === entry.vehicle) ? entry.vehicle : ''));
 	// Without the old one the app asks and never guesses.
 	let vehicleId = $state(before);
@@ -164,7 +164,10 @@
 			<li class="choice">
 				<SelectField
 					label={m.detail_vehicle()}
-					options={own.map(({ id: value, name }) => ({ value, label: name }))}
+					options={own.map((each) => ({
+						value: each.id,
+						label: isArchived(each) ? m.vehicle_in_archive({ name: each.name }) : each.name
+					}))}
 					placeholder={m.vehicle_choose()}
 					bind:value={vehicleId}
 				/>

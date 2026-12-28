@@ -70,6 +70,8 @@ export function readCostFailure(failure: Failure): StopAnswer {
 			return answer(m.cost_too_many());
 		case 'forbidden':
 			return answer(m.cost_no_access(), 'access');
+		case 'vehicle_archived':
+			return answer(m.cost_vehicle_archived(), 'access');
 		case 'not_found':
 			return answer(m.stop_vehicle_gone(), 'access');
 	}

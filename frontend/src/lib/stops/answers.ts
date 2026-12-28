@@ -2,6 +2,7 @@ import type { Failure, FuelStop, OdometerNeighbours } from '#lib/api/client.ts';
 import { failureMessage, fieldMessage } from '#lib/api/messages.ts';
 import { currencyDecimals } from '#lib/currency.ts';
 import { formatDecimals, formatNumber, formatWallTime } from '#lib/number.ts';
+import { isFreeFuel } from '#lib/history/stops.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { visibleField, type StopValues } from './form.ts';
 import type { StopWarning } from './warnings.ts';
@@ -46,7 +47,7 @@ export type StopProblem =
 	/** The ID cannot be used any more: only a new one can. */
 	| 'deleted'
 	| 'taken'
-	/** The vehicle is gone, or the user may no longer write to it. */
+	/** The vehicle is gone or archived, or the user may no longer write to it. */
 	| 'access'
 	| null;
 
@@ -86,6 +87,8 @@ export function readStopFailure(failure: Failure, values: StopValues): StopAnswe
 			return answer(m.stop_id_taken(), 'taken');
 		case 'forbidden':
 			return answer(m.stop_no_access(), 'access');
+		case 'vehicle_archived':
+			return answer(m.stop_vehicle_archived(), 'access');
 		case 'not_found':
 			return answer(m.stop_vehicle_gone(), 'access');
 	}
@@ -129,7 +132,9 @@ export function warningText(warning: StopWarning): string {
 
 /** The short message after saving: the amount as the server stored it, and the consumption or why there is none. */
 export function savedText(stop: FuelStop): string {
-	const amount = `${formatDecimals(stop.paid_total, currencyDecimals(stop.currency))} ${stop.currency}`;
+	const amount = isFreeFuel(stop)
+		? m.stop_free()
+		: `${formatDecimals(stop.paid_total, currencyDecimals(stop.currency))} ${stop.currency}`;
 	return `${m.stop_saved({ amount })} ${consumptionText(stop)}`;
 }
 

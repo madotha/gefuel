@@ -546,6 +546,14 @@ describe('beside the other stops', () => {
 		expect(check(USUAL, usual(), { target: other }).rows[1].skipped).toBeNull();
 	});
 
+	it('asks whether a price of 0 was free, and takes it as free then', () => {
+		const rows: Value[][] = [['2026-03-01', 1000, 40, 0, 0, '']];
+		expect(all(check(USUAL, rows))).toEqual([['free:paid']]);
+		const kept = check(USUAL, rows, { changes: { 1: { accepted: ['free:paid'] } } });
+		expect(kept.rows[0].doubts.every(({ settled }) => settled)).toBe(true);
+		expect(amounts(kept.rows[0])).toEqual({ price: '0', total: null, coupon: null, paid: null });
+	});
+
 	it('asks about two equal rows', () => {
 		const rows = [...usual(), ['2026-08-10', 6750, 10, 2, 20]];
 		expect(codes(check(USUAL, rows).rows[8])).toContain('duplicate');

@@ -117,8 +117,8 @@
 		},
 		{
 			"id": "P9g",
-			"name": "price per litre 0",
-			"input": { "volume_l": "42.37", "price_entry": "unit", "pump_price_per_l": "0", "currency_decimals": 2 },
+			"name": "negative price per litre",
+			"input": { "volume_l": "42.37", "price_entry": "unit", "pump_price_per_l": "-0.001", "currency_decimals": 2 },
 			"errors": [{ "field": "pump_price_per_l", "code": "not_positive" }]
 		},
 		{
@@ -188,9 +188,9 @@
 		},
 		{
 			"id": "P11b",
-			"name": "typed amount paid 0",
+			"name": "typed amount paid 0 (a voucher for all of it) is allowed",
 			"input": { "volume_l": "42.37", "price_entry": "total", "pump_total": "78.81", "paid_entry": "typed", "paid_total": "0", "currency_decimals": 2 },
-			"errors": [{ "field": "paid_total", "code": "not_positive" }]
+			"expected": { "pump_total": "78.81", "pump_price_per_l": "1.860", "paid_total": "0", "paid_price_per_l": "0.000" }
 		},
 		{
 			"id": "P11c",
@@ -209,6 +209,52 @@
 			"name": "typed amount paid above a derived pump total (78.77)",
 			"input": { "volume_l": "42.37", "price_entry": "unit", "pump_price_per_l": "1.859", "paid_entry": "typed", "paid_total": "78.80", "currency_decimals": 2 },
 			"expected": { "pump_total": "78.77", "pump_price_per_l": "1.859", "paid_total": "78.80", "paid_price_per_l": "1.860" }
+		},
+		{
+			"id": "P11f",
+			"name": "negative typed amount paid",
+			"input": { "volume_l": "42.37", "price_entry": "total", "pump_total": "78.81", "paid_entry": "typed", "paid_total": "-0.01", "currency_decimals": 2 },
+			"errors": [{ "field": "paid_total", "code": "not_positive" }]
+		},
+		{
+			"id": "P12a",
+			"name": "free fuel by the total",
+			"input": { "volume_l": "42.37", "price_entry": "total", "pump_total": "0", "currency_decimals": 2 },
+			"expected": { "pump_total": "0", "pump_price_per_l": "0.000", "paid_total": "0.00", "paid_price_per_l": "0.000" }
+		},
+		{
+			"id": "P12b",
+			"name": "free fuel by the price per litre",
+			"input": { "volume_l": "42.37", "price_entry": "unit", "pump_price_per_l": "0.00", "currency_decimals": 2 },
+			"expected": { "pump_total": "0.00", "pump_price_per_l": "0.00", "paid_total": "0.00", "paid_price_per_l": "0.000" }
+		},
+		{
+			"id": "P12c",
+			"name": "free fuel in a currency with 0 decimals",
+			"input": { "volume_l": "30", "price_entry": "total", "pump_total": "0", "currency_decimals": 0 },
+			"expected": { "pump_total": "0", "pump_price_per_l": "0.000", "paid_total": "0", "paid_price_per_l": "0.000" }
+		},
+		{
+			"id": "P12d",
+			"name": "free fuel has no coupon",
+			"input": { "volume_l": "42.37", "price_entry": "total", "pump_total": "0", "coupon_per_l": "0.05", "currency_decimals": 2 },
+			"errors": [{ "field": "coupon_per_l", "code": "not_allowed" }]
+		},
+		{
+			"id": "P12e",
+			"name": "free fuel with the amount paid typed as 0 is the same",
+			"input": { "volume_l": "42.37", "price_entry": "unit", "pump_price_per_l": "0", "paid_entry": "typed", "paid_total": "0", "currency_decimals": 2 },
+			"expected": { "pump_total": "0.00", "pump_price_per_l": "0", "paid_total": "0.00", "paid_price_per_l": "0.000" }
+		},
+		{
+			"id": "P12f",
+			"name": "free fuel with everything wrong, in input order",
+			"input": { "volume_l": "0", "price_entry": "total", "pump_total": "0", "coupon_per_l": "0", "paid_entry": "typed", "paid_total": "5", "currency_decimals": 2 },
+			"errors": [
+				{ "field": "volume_l", "code": "not_positive" },
+				{ "field": "coupon_per_l", "code": "not_allowed" },
+				{ "field": "paid_total", "code": "not_allowed" }
+			]
 		}
 	],
 	"savings": [
@@ -259,6 +305,12 @@
 			"name": "currency with 0 decimals",
 			"input": { "volume_l": "30.55", "pump_total": "5224", "coupon_per_l": "2", "paid_total": "5165", "currency_decimals": 0 },
 			"expected": { "discount": "61", "rest": "-2" }
+		},
+		{
+			"id": "R9",
+			"name": "free fuel saves nothing",
+			"input": { "volume_l": "42.37", "pump_total": "0.00", "paid_total": "0.00", "currency_decimals": 2 },
+			"expected": { "discount": "0.00", "rest": "0.00" }
 		}
 	],
 	"before_coupon": [

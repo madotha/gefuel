@@ -8,6 +8,8 @@
 //!   accounts exist.
 //! - Everyone with access sees the members; the rest is for the owner ([`Own`]),
 //!   but for leaving. An instance admin sees nothing of it.
+//! - While the vehicle is archived nobody gets access or a higher role; taking access away and leaving
+//!   go on.
 //! - Adding someone, a new invitation and a transfer need the step-up: they give
 //!   someone a lasting right that a borrowed unlocked phone must not give away.
 //! - Audit entries hold IDs and roles only.
@@ -28,7 +30,7 @@ use uuid::Uuid;
 use crate::{
     access::{
         CurrentUser,
-        vehicle::{MemberRole, Own, Read, VehicleAccess, VehicleRole},
+        vehicle::{MemberRole, Own, OwnAlways, Read, VEHICLE_ARCHIVED, VehicleAccess, VehicleRole},
     },
     api::{
         extract::{ApiJson, ApiPath},
@@ -128,9 +130,7 @@ pub async fn invite_to_vehicle(
     if !db::instance::sharing_for_share(&mut *tx).await?.by_link {
         return Err(LINK_OFF);
     }
-    if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
-        return Err(ApiError::NotFound);
-    }
+    access.lock(&mut *tx).await?;
     // One at a time per user, so the limit holds under concurrent requests; an
     // account disabled meanwhile must not leave a new invitation behind.
     let inviter = db::users::target_for_update(&mut *tx, access.user_id()).await?;
@@ -185,7 +185,7 @@ pub async fn invite_to_vehicle(
 )]
 pub async fn vehicle_invitations(
     State(state): State<AppState>,
-    access: VehicleAccess<Own>,
+    access: VehicleAccess<OwnAlways>,
 ) -> Result<Json<Vec<VehicleInvitationInfo>>, ApiError> {
     db::invitations::list_open_of_vehicle(&state.pool, &access)
         .await?
@@ -222,7 +222,7 @@ pub async fn vehicle_invitations(
 )]
 pub async fn revoke_vehicle_invitation(
     State(state): State<AppState>,
-    access: VehicleAccess<Own>,
+    access: VehicleAccess<OwnAlways>,
     ApiPath((_, invitation_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
@@ -416,9 +416,7 @@ pub async fn add_member(
     if !db::instance::sharing_for_share(&mut *tx).await?.from_list {
         return Err(LIST_OFF);
     }
-    if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
-        return Err(ApiError::NotFound);
-    }
+    access.lock(&mut *tx).await?;
     let enabled = db::users::lock_enabled(&mut tx, &[access.user_id(), body.user_id]).await?;
     if !enabled.contains(&access.user_id()) {
         return Err(ApiError::Unauthorized);
@@ -471,7 +469,7 @@ pub struct SetMemberRole {
 
 /// Changes a member's role (owner only), from their next request on. The same
 /// role again changes nothing. Ownership moves only with
-/// `POST /vehicles/{vehicle_id}/transfer`.
+/// `POST /vehicles/{vehicle_id}/transfer`. While the vehicle is archived only to a lower role.
 #[utoipa::path(
     put,
     path = "/vehicles/{vehicle_id}/members/{user_id}",
@@ -486,24 +484,26 @@ pub struct SetMemberRole {
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: only for the owner", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, or this user is no member of it (the owner is none)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`vehicle_archived`: a higher role in the archive", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`body`: `invalid` (also another role than `member` or `read_only`)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn set_member_role(
     State(state): State<AppState>,
-    access: VehicleAccess<Own>,
+    access: VehicleAccess<OwnAlways>,
     ApiPath((_, user_id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(body): ApiJson<SetMemberRole>,
 ) -> Result<Json<MemberInfo>, ApiError> {
     let mut tx = state.pool.begin().await?;
-    if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
-        return Err(ApiError::NotFound);
-    }
+    let archived = access.lock(&mut *tx).await?;
     let member = db::members::get(&mut *tx, &access, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
     let mut member = MemberInfo::try_from(member)?;
     if member.role != body.role {
+        if archived && VehicleRole::from(body.role) > member.role.into() {
+            return Err(VEHICLE_ARCHIVED);
+        }
         db::members::set_role(&mut *tx, &access, user_id, body.role).await?;
         db::audit::record(
             &mut *tx,
@@ -546,13 +546,11 @@ pub async fn set_member_role(
 )]
 pub async fn remove_member(
     State(state): State<AppState>,
-    access: VehicleAccess<Own>,
+    access: VehicleAccess<OwnAlways>,
     ApiPath((_, user_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.pool.begin().await?;
-    if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
-        return Err(ApiError::NotFound);
-    }
+    access.lock(&mut *tx).await?;
     let role = db::members::remove(&mut *tx, &access, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
@@ -659,9 +657,7 @@ pub async fn transfer(
         return Err(ApiError::ReauthenticationRequired);
     }
     let mut tx = state.pool.begin().await?;
-    if !db::vehicles::lock_for_edit(&mut *tx, &access).await? {
-        return Err(ApiError::NotFound);
-    }
+    access.lock(&mut *tx).await?;
     db::members::lock_people(&mut *tx, &access).await?;
     match db::members::is_disabled(&mut *tx, &access, body.user_id).await? {
         None => return Err(ApiError::field("user_id", "not_a_member")),

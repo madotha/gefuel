@@ -1,6 +1,6 @@
 //! `inbox_entries` and `reminders_sent`: what the app said to a person.
 //!
-//! An entry holds IDs, not texts. It is read only through the view `inbox_readable`, which asks for the
+//! An entry holds IDs, not texts. It is read only through the view `inbox_visible`, which asks for the
 //! rights of that moment: what its person may not see any more is neither listed nor counted. The functions
 //! that write take bare IDs: the hourly job and the changes of sharing decide who is told what, and hold
 //! the vehicle's lock.
@@ -327,6 +327,98 @@ pub async fn tell_sharing(conn: &mut PgConnection, news: SharingNews) -> Result<
     Ok(())
 }
 
+/// Tells the members that the owner has archived the vehicle.
+pub async fn tell_archived(
+    conn: &mut PgConnection,
+    vehicle_id: Uuid,
+    actor_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM inbox_entries WHERE vehicle_id = $1 AND kind = 'vehicle_archived'",
+        vehicle_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO inbox_entries (user_id, kind, vehicle_id, actor_id, created_at, updated_at)
+         SELECT m.user_id, 'vehicle_archived', m.vehicle_id, $2, now(), now()
+         FROM vehicle_members m WHERE m.vehicle_id = $1",
+        vehicle_id,
+        actor_id,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Tells the members that the owner took the vehicle back into use; the entry that it was archived goes. `soon`:
+/// only those who have read that one. *Why: a mistake that was put right at once is no news.*
+pub async fn tell_reactivated(
+    conn: &mut PgConnection,
+    vehicle_id: Uuid,
+    actor_id: Uuid,
+    soon: bool,
+) -> Result<(), sqlx::Error> {
+    let told = sqlx::query_scalar!(
+        "SELECT m.user_id FROM vehicle_members m
+         WHERE m.vehicle_id = $1 AND (NOT $2 OR EXISTS (
+             SELECT 1 FROM inbox_entries e
+             WHERE e.vehicle_id = $1 AND e.user_id = m.user_id AND e.kind = 'vehicle_archived'
+               AND e.read_at IS NOT NULL))",
+        vehicle_id,
+        soon,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM inbox_entries
+         WHERE vehicle_id = $1 AND (kind = 'vehicle_archived'
+                                    OR (kind = 'vehicle_reactivated' AND user_id = ANY($2)))",
+        vehicle_id,
+        &told,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO inbox_entries (user_id, kind, vehicle_id, actor_id, created_at, updated_at)
+         SELECT u.id, 'vehicle_reactivated', $1, $3, now(), now() FROM unnest($2::uuid[]) AS u(id)",
+        vehicle_id,
+        &told,
+        actor_id,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// From when to when the plans of a vehicle rested, as days where the owner is.
+#[derive(Debug, Clone)]
+pub struct Rest {
+    /// The day it was put into the archive.
+    pub from: Date,
+    pub today: Date,
+    pub archived_at: OffsetDateTime,
+}
+
+/// `None`: the vehicle is not archived. It is locked by the caller.
+pub async fn rest(
+    executor: impl PgExecutor<'_>,
+    vehicle_id: Uuid,
+    now: OffsetDateTime,
+) -> Result<Option<Rest>, sqlx::Error> {
+    sqlx::query_as!(
+        Rest,
+        r#"SELECT local_time_in(v.archived_at, o.time_zone)::date AS "from!",
+                  local_time_in($2, o.time_zone)::date AS "today!", v.archived_at AS "archived_at!"
+           FROM vehicles v JOIN users o ON o.id = v.owner_id
+           WHERE v.id = $1 AND v.archived_at IS NOT NULL"#,
+        vehicle_id,
+        now,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
 /// These people do not see the vehicle any more: everything they had about it goes, also their choice of
 /// reminders. `tell`: they get one entry that says so, which keeps only the vehicle's name.
 pub async fn access_ended(
@@ -444,7 +536,7 @@ pub async fn list(executor: impl PgExecutor<'_>, user_id: Uuid) -> Result<Vec<En
                   p.kind AS "plan_kind?", p.category AS "plan_category?", p.title AS plan_title,
                   c.id AS "cost_id?", c.amount AS cost_amount, c.currency AS cost_currency,
                   e.device_name, e.channel
-           FROM inbox_readable e
+           FROM inbox_visible e
            LEFT JOIN vehicles v ON v.id = e.vehicle_id
            LEFT JOIN users u ON u.id = e.actor_id
            LEFT JOIN plans p ON p.id = e.plan_id
@@ -462,7 +554,7 @@ pub async fn list(executor: impl PgExecutor<'_>, user_id: Uuid) -> Result<Vec<En
 /// How many unread entries the user may read now.
 pub async fn unread(executor: impl PgExecutor<'_>, user_id: Uuid) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM inbox_readable WHERE user_id = $1 AND read_at IS NULL"#,
+        r#"SELECT count(*) AS "count!" FROM inbox_visible WHERE user_id = $1 AND read_at IS NULL"#,
         user_id,
     )
     .fetch_one(executor)
@@ -562,11 +654,12 @@ pub async fn set_reminders(
     Ok(())
 }
 
-/// The vehicles with something the job has to look at.
+/// The vehicles with something the job has to look at. The plans of an archived one rest.
 pub async fn vehicles_with_plans(executor: impl PgExecutor<'_>) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar!(
         "SELECT DISTINCT p.vehicle_id FROM plans p JOIN vehicles v ON v.id = p.vehicle_id
          WHERE p.deleted_at IS NULL AND p.ended_at IS NULL AND v.deleted_at IS NULL
+           AND v.archived_on IS NULL
          ORDER BY p.vehicle_id"
     )
     .fetch_all(executor)
@@ -583,7 +676,7 @@ pub struct JobVehicle {
     pub local: time::PrimitiveDateTime,
 }
 
-/// Locks the vehicle for the job. `None`: it is gone.
+/// Locks the vehicle for the job. `None`: it is gone, or archived by now.
 pub async fn lock_vehicle(
     executor: impl PgExecutor<'_>,
     vehicle_id: Uuid,
@@ -594,7 +687,8 @@ pub async fn lock_vehicle(
         r#"SELECT v.currency AS "currency!", local_time_in($2, o.time_zone)::date AS "today!",
                   local_time_in($2, o.time_zone) AS "local!"
            FROM vehicles v JOIN users o ON o.id = v.owner_id
-           WHERE v.id = $1 AND v.deleted_at IS NULL FOR UPDATE OF v"#,
+           WHERE v.id = $1 AND v.deleted_at IS NULL AND v.archived_on IS NULL
+           FOR UPDATE OF v"#,
         vehicle_id,
         now,
     )
@@ -611,7 +705,7 @@ pub async fn foreign_payment_days(
         r#"SELECT DISTINCT p.due_date AS "due_date!"
            FROM plans p JOIN vehicles v ON v.id = p.vehicle_id
            WHERE p.auto_log AND p.deleted_at IS NULL AND p.ended_at IS NULL AND v.deleted_at IS NULL
-             AND p.currency <> v.currency AND p.due_date <= $1
+             AND v.archived_on IS NULL AND p.currency <> v.currency AND p.due_date <= $1
            ORDER BY 1 LIMIT 10"#,
         until,
     )

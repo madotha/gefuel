@@ -20,6 +20,8 @@
 		/** The signed-in account. */
 		user: string;
 		member: MemberInfo;
+		/** The vehicle is in the archive: they can only be taken out. */
+		archived: boolean;
 		step: MemberStep;
 		onstep: (step: MemberStep) => void;
 		onrole: (member: MemberInfo) => void;
@@ -29,8 +31,18 @@
 		onstale: () => void | Promise<void>;
 	}
 
-	let { vehicle, user, member, step, onstep, onrole, onremoved, ontransferred, onstale }: Props =
-		$props();
+	let {
+		vehicle,
+		user,
+		member,
+		archived,
+		step,
+		onstep,
+		onrole,
+		onremoved,
+		ontransferred,
+		onstale
+	}: Props = $props();
 
 	const name = $derived(member.display_name);
 
@@ -128,7 +140,7 @@
 		{m.sharing_remove()}
 	</Button>
 	<Button variant="tinted" size="large" onclick={() => go('edit')}>{m.action_cancel()}</Button>
-{:else if step === 'transfer'}
+{:else if step === 'transfer' && !archived}
 	<p>{m.sharing_transfer_confirm({ name })}</p>
 	{#if warning}<Notice tone="warning">{warning}</Notice>{/if}
 	{#if action.message}<Notice>{action.message}</Notice>{/if}
@@ -142,21 +154,21 @@
 		<Avatar text={initials(name)} large />
 		<span>{name}</span>
 	</div>
-	<RoleChoice bind:role={() => role, setRole} />
+	{#if !archived}<RoleChoice bind:role={() => role, setRole} />{/if}
 	<p class="visually-hidden" role="status">{saved ? m.sharing_role_saved() : ''}</p>
 	{#if action.message}<Notice>{action.message}</Notice>{/if}
 	<Button variant="danger" size="large" onclick={() => go('remove')}>
 		{m.sharing_remove_open()}
 	</Button>
-	<section>
-		<h3>{m.sharing_transfer_title()}</h3>
-		<p>{m.sharing_transfer_text({ name })}</p>
-		<Button variant="outline" size="large" onclick={() => go('transfer')}>
-			<Icon name="swap" size={20} weight={2.4} />
-			{m.sharing_transfer({ name })}
-		</Button>
-		<p class="small">{m.sharing_transfer_asks()}</p>
-	</section>
+	{#if !archived}<section>
+			<h3>{m.sharing_transfer_title()}</h3>
+			<p>{m.sharing_transfer_text({ name })}</p>
+			<Button variant="outline" size="large" onclick={() => go('transfer')}>
+				<Icon name="swap" size={20} weight={2.4} />
+				{m.sharing_transfer({ name })}
+			</Button>
+			<p class="small">{m.sharing_transfer_asks()}</p>
+		</section>{/if}
 {/if}
 
 <style>

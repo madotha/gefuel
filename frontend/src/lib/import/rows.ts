@@ -23,10 +23,11 @@ import { asStored } from '#lib/offline/provisional.ts';
 import {
 	checkStop,
 	emptyStop,
+	isFreeStop,
 	preview,
-	valuesOfBody,
 	type StopBody,
-	type StopValues
+	type StopValues,
+	valuesOfBody
 } from '#lib/stops/form.ts';
 import { nameKey as stationKey, pick } from '#lib/stops/stations.ts';
 import { uuidv7 } from '#lib/uuid.ts';
@@ -570,6 +571,8 @@ function buildRow(
 			doubts.push(look('paid_below', 'paid', { values: amounts }));
 		}
 	}
+	// Other apps write 0 also where the price was not known.
+	if (isFreeStop(values)) doubts.push(look('free', 'paid'));
 	return finish(row, values, doubts, context);
 }
 

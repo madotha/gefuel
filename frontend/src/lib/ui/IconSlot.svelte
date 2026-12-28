@@ -6,13 +6,15 @@
 		name: IconName;
 		/** On an accent surface instead of a card. */
 		onHero?: boolean;
+		/** Grey: it stands back, as a vehicle in the archive. */
+		quiet?: boolean;
 	}
 
-	let { name, onHero = false }: Props = $props();
+	let { name, onHero = false, quiet = false }: Props = $props();
 </script>
 
 <!-- The icon of a vehicle on its tinted square, the same place in every list. -->
-<span class={['slot', onHero && 'on-hero']}><Icon {name} /></span>
+<span class={['slot', onHero && 'on-hero', quiet && 'quiet']}><Icon {name} /></span>
 
 <style>
 	.slot {
@@ -30,6 +32,10 @@
 	.on-hero {
 		background: var(--hero-slot);
 		color: var(--on-hero);
+	}
+	.quiet {
+		background: var(--control-track);
+		color: var(--text-secondary);
 	}
 	.slot :global(svg) {
 		width: 60%;

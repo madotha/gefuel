@@ -19,8 +19,9 @@ export function priceText(station: Station): string | null {
 /** Below the name of an own station whose distance stands beside it. */
 export function lastPriceText(station: Station): string {
 	const price = priceText(station);
-	return price
-		? m.finder_price_on({ price, date: formatDate(station.last_visit) })
+	// Not the last visit: that one may have been free.
+	return price && station.last_price_date
+		? m.finder_price_on({ price, date: formatDate(station.last_price_date) })
 		: visitsText(station);
 }
 

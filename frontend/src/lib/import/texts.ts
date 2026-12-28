@@ -158,6 +158,8 @@ export function doubtTitle({ code, field, values, warning }: Doubt): string {
 			return m.import_doubt_decimals({ field: name });
 		case 'paid_below':
 			return m.import_doubt_paid();
+		case 'free':
+			return m.import_doubt_free();
 		case 'trip':
 			return m.import_doubt_trip();
 		case 'gap':
@@ -222,6 +224,8 @@ export function doubtText(
 				paid: money(values.paid, values.currency),
 				effective: money(values.effective, values.currency)
 			});
+		case 'free':
+			return m.import_text_free();
 		case 'trip':
 			return trip?.doubt ? apartText(trip.doubt, trip.difference) : '';
 		case 'gap':

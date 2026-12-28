@@ -387,6 +387,15 @@ struct BackupOwner<'a> {
     display_name: &'a str,
 }
 
+/// What was typed when a vehicle was archived. `sale_price` is in the vehicle's currency.
+#[derive(Debug, Serialize)]
+struct BackupArchive<'a> {
+    reason: &'a str,
+    date: String,
+    odometer_km: Option<String>,
+    sale_price: Option<String>,
+}
+
 /// A vehicle without its stops (those follow as `"stops": [...]`).
 #[derive(Debug, Serialize)]
 struct BackupVehicle<'a> {
@@ -405,6 +414,8 @@ struct BackupVehicle<'a> {
     purchase_date: Option<String>,
     purchase_odometer_km: Option<String>,
     purchase_full_tank: bool,
+    /// `null`: in use.
+    archived: Option<BackupArchive<'a>>,
     plates: Vec<BackupPlate<'a>>,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
@@ -578,6 +589,17 @@ pub fn backup_vehicle_start(
         purchase_date: vehicle.purchase_date.map(date_text),
         purchase_odometer_km: vehicle.purchase_odometer_km.map(plain),
         purchase_full_tank: vehicle.purchase_full_tank,
+        archived: vehicle
+            .archived_on
+            .zip(vehicle.archive_reason.as_deref())
+            .map(|(date, reason)| BackupArchive {
+                reason,
+                date: date_text(date),
+                odometer_km: vehicle.archive_odometer_km.map(plain),
+                sale_price: vehicle
+                    .sale_price
+                    .map(|price| money(price, &vehicle.currency)),
+            }),
         plates: plates
             .iter()
             .map(|plate| BackupPlate {

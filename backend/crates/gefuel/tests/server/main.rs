@@ -9,6 +9,7 @@ mod common;
 mod access;
 mod admin_cli;
 mod admin_users;
+mod archive;
 mod auth;
 mod channels;
 mod config_exit;

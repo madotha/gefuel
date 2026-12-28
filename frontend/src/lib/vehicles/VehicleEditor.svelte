@@ -82,7 +82,8 @@
 				await onstale();
 				return;
 			}
-			if (code === 'not_found') {
+			// Archived meanwhile: the page has no form for it any more, and says why.
+			if (code === 'not_found' || code === 'vehicle_archived') {
 				await ongone();
 				return;
 			}

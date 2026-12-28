@@ -52,6 +52,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { pushState } from '#lib/step.ts';
 	import { placesOf, type FieldKey } from '#lib/stops/fields.ts';
+	import { activeVehicles } from '#lib/vehicles/vehicles.ts';
 	import { Button, desktop, Notice, Sheet, TopBar } from '#lib/ui/index.ts';
 
 	/**
@@ -107,7 +108,7 @@
 	let run = 0;
 
 	const back = backTo('/more', { from: 'any' });
-	const vehicles = $derived(data.vehicles ?? []);
+	const vehicles = $derived(activeVehicles(data.vehicles) ?? []);
 
 	// ---- Steps ----
 

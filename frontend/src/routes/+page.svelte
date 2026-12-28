@@ -3,9 +3,10 @@
 	import Dashboard from '#lib/dashboard/Dashboard.svelte';
 	import Extras from '#lib/dashboard/Extras.svelte';
 	import { costsOffered } from '#lib/costs/offered.ts';
+	import LookingStrip from '#lib/vehicles/LookingStrip.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
-	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
+	import { activeVehicle, activeVehicles, isArchived } from '#lib/vehicles/vehicles.ts';
 	import { finderEnabled } from '#lib/finder/enabled.ts';
 	import FinderRow from '#lib/finder/FinderRow.svelte';
 	import PricesRow from '#lib/prices/PricesRow.svelte';
@@ -43,6 +44,7 @@
 			{/snippet}
 			{#snippet end()}<Bell />{/snippet}
 		</TopBar>
+		<LookingStrip {vehicle} />
 
 		{#if lastLogin.failedCodeAttempts > 0}
 			<Notice>
@@ -57,8 +59,8 @@
 			{#if data.vehicles === null}
 				<Notice>{m.vehicles_load_failed()}</Notice>
 				<div><Button onclick={() => invalidateAll()}>{m.action_retry()}</Button></div>
-			{:else if data.vehicles.length === 0}
-				<NoVehicle />
+			{:else if vehicle === null && activeVehicles(data.vehicles).length === 0}
+				<NoVehicle vehicles={data.vehicles} />
 			{:else if vehicle === null}
 				<EmptyState title={m.home_choose_title()} text={m.home_choose_text()}>
 					{#snippet action()}
@@ -74,7 +76,7 @@
 			{:else}
 				{#key vehicle.id}<Dashboard
 						{vehicle}
-						dates={costsOffered(data.me)}
+						dates={costsOffered(data.me) && !isArchived(vehicle)}
 						onstops={() => (hasStop = true)}
 						around={(priced || finder) && inside ? around : undefined}
 					/>{/key}

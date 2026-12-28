@@ -15,7 +15,7 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::{
-    access::vehicle::{Requirement, VehicleAccess, VehicleRole, Write},
+    access::vehicle::{Archived, Requirement, VehicleAccess, VehicleRole, Write},
     stations::StationStop,
 };
 
@@ -98,29 +98,59 @@ pub struct StopFields {
     pub note: Option<String>,
 }
 
-/// Locks the vehicle's row until the transaction ends; returns its currency and
-/// the user's role as it is now. `None` when the vehicle is gone or the user may
+fn archived(on: Option<Date>, at: Option<OffsetDateTime>) -> Option<Archived> {
+    on.zip(at).map(|(on, at)| Archived { on, at })
+}
+
+/// Since when the vehicle is archived, without a lock: for what is only a first look.
+pub async fn archive_state<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<R>,
+) -> Result<Option<Archived>, sqlx::Error> {
+    let vehicle = sqlx::query!(
+        "SELECT archived_on, archived_at FROM vehicles WHERE id = $1",
+        access.vehicle_id(),
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(vehicle.and_then(|vehicle| archived(vehicle.archived_on, vehicle.archived_at)))
+}
+
+/// A vehicle whose row is locked, as it is now.
+#[derive(Debug, Clone)]
+pub struct Locked {
+    pub currency: String,
+    pub role: VehicleRole,
+    /// `None`: in use.
+    pub archived: Option<Archived>,
+}
+
+/// Locks the vehicle's row until the transaction ends. `None` when the vehicle is gone or the user may
 /// no longer see it.
 ///
 /// The role is read by a second statement, after the lock was granted: a
 /// statement that waited for the lock still sees the memberships of before
 /// the wait, and a removal or a role change that held it would be missed.
-pub async fn lock_vehicle(
+pub async fn lock_vehicle<R: Requirement>(
     conn: &mut PgConnection,
-    access: &VehicleAccess<Write>,
-) -> Result<Option<(String, VehicleRole)>, sqlx::Error> {
-    let currency = sqlx::query_scalar!(
-        r#"SELECT currency AS "currency!" FROM vehicles
+    access: &VehicleAccess<R>,
+) -> Result<Option<Locked>, sqlx::Error> {
+    let vehicle = sqlx::query!(
+        r#"SELECT currency AS "currency!", archived_on, archived_at FROM vehicles
            WHERE id = $1 AND deleted_at IS NULL FOR UPDATE"#,
         access.vehicle_id(),
     )
     .fetch_optional(&mut *conn)
     .await?;
-    let Some(currency) = currency else {
+    let Some(vehicle) = vehicle else {
         return Ok(None);
     };
     let role = super::vehicles::role(conn, access.vehicle_id(), access.user_id()).await?;
-    Ok(role.map(|role| (currency, role)))
+    Ok(role.map(|role| Locked {
+        currency: vehicle.currency,
+        role,
+        archived: archived(vehicle.archived_on, vehicle.archived_at),
+    }))
 }
 
 /// The vehicle's stops (not deleted) as the calculations need them, in no
@@ -284,9 +314,9 @@ pub struct Existing {
 }
 
 /// Looks for a stop ID in the whole table (IDs are unique across vehicles).
-pub async fn existing(
+pub async fn existing<R: Requirement>(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Write>,
+    access: &VehicleAccess<R>,
     stop_id: Uuid,
 ) -> Result<Option<Existing>, sqlx::Error> {
     sqlx::query_as!(

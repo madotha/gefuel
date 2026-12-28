@@ -301,6 +301,57 @@ async fn a_check_stores_nothing_and_a_store_everything(pool: PgPool) {
     assert_eq!(w.audit("fuel_stop_created").await, Vec::<Value>::new());
 }
 
+/// A row with the price 0 is free fuel, not a mistake.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn free_fuel_is_imported(pool: PgPool) {
+    let w = world(pool).await;
+    let free = |day, km: Value| row(day, km, json!({ "pump_total": "0" }));
+    let wrong = row(2, json!("10500"), json!({ "pump_total": "-1" }));
+    let body = import(&[into_new("Van", &[free(1, json!("10000")), wrong])]);
+    let reply = w.send(&w.owner, &checked(&body)).await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(found(&reply.json["vehicles"][0]), [2]);
+    // One that says "paid 0", too, as a table may have it.
+    let paid = json!({ "pump_total": "0", "paid_entry": "typed", "paid_total": "0" });
+    let vehicle = w.owner.vehicle;
+    let rows = [free(1, json!("10000")), row(2, json!("10500"), paid)];
+    w.stored(&w.owner, &import(&[into(vehicle, &rows)])).await;
+    let stops = w.stops(&w.owner, vehicle).await;
+    assert_eq!(stops.len(), 2);
+    for stop in &stops {
+        assert_eq!(
+            (
+                &stop["pump_total"],
+                &stop["paid_total"],
+                &stop["paid_entry"]
+            ),
+            (&json!("0.00"), &json!("0.00"), &json!("calculated"))
+        );
+        assert_eq!(stop["volume_l"], "40");
+    }
+
+    // The same day and litres, and free again: another reading is another stop; without one it may be the same.
+    let again = [
+        free(1, json!("10100")),
+        free(2, Value::Null),
+        free(2, json!("10500")),
+    ];
+    let mut again = again;
+    for (at, row) in again.iter_mut().enumerate() {
+        row["row"] = json!(at + 1);
+    }
+    let reply = w
+        .send(&w.owner, &checked(&import(&[into(vehicle, &again)])))
+        .await;
+    let rows = reply.json["vehicles"][0]["rows"].as_array().unwrap();
+    let same: Vec<_> = rows
+        .iter()
+        .filter(|row| !row["duplicate_of"].is_null())
+        .map(|row| row["row"].as_u64().unwrap())
+        .collect();
+    assert_eq!(same, [2, 3]);
+}
+
 /// Both modes ask for the right to log stops on every vehicle, and one that is refused stops all.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn an_import_needs_the_right_to_write_on_every_vehicle(pool: PgPool) {

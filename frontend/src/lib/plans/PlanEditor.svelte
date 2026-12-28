@@ -14,6 +14,7 @@
 	import { categoryName } from '#lib/costs/categories.ts';
 	import { formatDate, formatNumber } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { onlyReads } from '#lib/vehicles/access.ts';
 	import { Button, Cell, ListGroup } from '#lib/ui/index.ts';
 	import { uuidv7 } from '#lib/uuid.ts';
 	import { planFailure } from './answers.ts';
@@ -108,7 +109,7 @@
 			}
 			// The next attempt makes another one.
 			if (!stored && (code === 'plan_deleted' || code === 'id_taken')) id = uuidv7();
-			if (code === 'forbidden') void refreshAll();
+			if (onlyReads(failure)) void refreshAll();
 			if (failure.kind === 'validation')
 				return { errors: fieldErrors(failure), message: m.error_check_fields() };
 			return { message: planFailure(failure) };

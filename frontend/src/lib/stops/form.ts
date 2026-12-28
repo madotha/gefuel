@@ -261,6 +261,28 @@ const amount = (typed: string): Decimal | null => {
 	return text === null ? null : parseDecimal(text);
 };
 
+/**
+ * The fuel was free: 0 as the price. Then there is no discount, whatever still stands in those fields (it may be on by default). 0 paid beside an effective price is something else: a voucher for all of it.
+ */
+export function isFreeStop(values: StopValues): boolean {
+	const zero = (typed: string) => amount(typed)?.units === 0n;
+	return values.price_entry === 'unit'
+		? zero(values.pump_price_per_l)
+		: zero(values.paid) && (values.effective.trim() === '' || zero(values.effective));
+}
+/** Without the fields that a free stop does not have. */
+const plainIfFree = (values: StopValues): StopValues =>
+	isFreeStop(values)
+		? {
+				...values,
+				coupon: false,
+				effective: '',
+				pump_total: '',
+				// Something typed there is not dropped without a word: the check refuses it.
+				paid_total: amount(values.paid_total)?.units === 0n ? '' : values.paid_total
+			}
+		: values;
+
 /** Whether litres, price, discount, currency and amount paid are the same in both ("50" and "50,0" are). */
 export function sameAmounts(a: StopValues, b: StopValues): boolean {
 	const typed = (values: StopValues): string[] => [
@@ -315,7 +337,8 @@ function pumpTotalFor(
 }
 
 /** What the server is told, or null while something of it cannot be read. */
-function pricingInput(values: StopValues): PricingInput | null {
+function pricingInput(typed: StopValues): PricingInput | null {
+	const values = plainIfFree(typed);
 	const volumeL = amount(values.volume_l);
 	const couponPerL = values.coupon ? amount(values.coupon_per_l) : null;
 	if (volumeL === null || (values.coupon && couponPerL === null)) return null;
@@ -409,7 +432,8 @@ const TRIP_LIMIT = dec('1000000');
 const DAY_MS = 86_400_000;
 
 /** The body for the API, or the fields that cannot be sent (codes like the server's). The server checks the rest. */
-export function checkStop(values: StopValues, context: StopContext): CheckedStop {
+export function checkStop(typed: StopValues, context: StopContext): CheckedStop {
+	const values = plainIfFree(typed);
 	const errors: Record<string, string> = {};
 	const read = (field: StopField, wanted: boolean): Decimal | null => {
 		const typed = String(values[field]);
@@ -439,6 +463,8 @@ export function checkStop(values: StopValues, context: StopContext): CheckedStop
 			currencyDecimals: currencyDecimals(currency)
 		});
 		if (wrong) errors[field] = wrong.code;
+		// 0 as the price is free fuel; beside an amount paid it is a slip.
+		else if (field === 'effective' && !isPositive(value)) errors[field] = 'not_positive';
 		return value;
 	};
 	let price: Decimal | null;
@@ -452,6 +478,8 @@ export function checkStop(values: StopValues, context: StopContext): CheckedStop
 		price = read('pump_price_per_l', true);
 		paid = read('paid_total', false);
 	}
+	// "0,00" is sent like "0".
+	if (price?.units === 0n) price = dec('0');
 	const input: PricingInput = {
 		volumeL: volume ?? one,
 		price: { kind: values.price_entry, value: price ?? one },

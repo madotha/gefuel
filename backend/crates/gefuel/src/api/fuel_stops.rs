@@ -37,7 +37,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::{Uuid, Variant};
 
 use crate::{
-    access::vehicle::{Read, Requirement, VehicleAccess, VehicleRole, Write},
+    access::vehicle::{LogStop, Read, Requirement, VehicleAccess, Write},
     api::{
         extract::{ApiJson, ApiPath},
         vehicles::{
@@ -49,7 +49,7 @@ use crate::{
     db::{
         self,
         audit::Action,
-        fuel_stops::{DeletedStop, Existing, FuelStop, Origin, StopFields, TimelineStop},
+        fuel_stops::{DeletedStop, Existing, FuelStop, Locked, Origin, StopFields, TimelineStop},
     },
     error::{ApiError, FieldError, NextStop, OdometerNeighbour, OdometerNeighbours, ProblemDoc},
     text,
@@ -285,7 +285,12 @@ impl FuelStopResponse {
             volume_l: decimal_text(stop.volume_l),
             price_entry: PriceEntryKind::stored(&stop.price_entry),
             pump_total: money(stop.pump_total, &stop.currency),
-            pump_price_per_l: stop.pump_price_per_l.to_string(),
+            // A 0 comes from the database without its decimals.
+            pump_price_per_l: round_half_away(
+                stop.pump_price_per_l,
+                gefuel_calc::pricing::PRICE_PER_L_DECIMALS,
+            )
+            .to_string(),
             coupon_per_l: stop.coupon_per_l.map(decimal_text),
             paid_entry: PaidEntryKind::stored(&stop.paid_entry),
             paid_total: money(stop.paid_total, &stop.currency),
@@ -390,19 +395,21 @@ pub struct CreateFuelStop {
     pub volume_l: String,
     /// Which of the two prices is sent.
     pub price_entry: PriceEntryKind,
-    /// Only with `price_entry` `total`; up to the currency's decimals.
+    /// Only with `price_entry` `total`; up to the currency's decimals. `0`: the fuel was free. Then
+    /// there is neither `coupon_per_l` nor a `paid_total` above 0 (`not_allowed`); `paid_entry` is
+    /// stored as `calculated`.
     #[serde(default)]
     pub pump_total: Option<String>,
-    /// Only with `price_entry` `unit`; up to 3 decimals.
+    /// Only with `price_entry` `unit`; up to 3 decimals. `0` as for `pump_total`.
     #[serde(default)]
     pub pump_price_per_l: Option<String>,
-    /// Discount per litre, up to 4 decimals.
+    /// Discount per litre, up to 4 decimals. Not for free fuel.
     #[serde(default)]
     pub coupon_per_l: Option<String>,
     /// Left out: `calculated`.
     #[serde(default)]
     pub paid_entry: PaidEntryKind,
-    /// Only with `paid_entry` `typed`; it may be above the pump total.
+    /// Only with `paid_entry` `typed`; it may be above the pump total, or `0` (a voucher for all of it).
     #[serde(default)]
     pub paid_total: Option<String>,
     /// ISO 4217 code in capitals. Left out: the vehicle's currency.
@@ -651,6 +658,10 @@ pub(super) struct Errors(Vec<FieldError>);
 impl Errors {
     pub(super) fn push(&mut self, field: &str, code: &str) {
         self.0.push(FieldError::new(field, code));
+    }
+
+    fn has(&self, field: &str) -> bool {
+        self.0.iter().any(|error| error.field == field)
     }
 
     /// The value, or none and an error for the field.
@@ -902,6 +913,12 @@ impl Typed {
         else {
             return Err(ApiError::Validation(errors.0));
         };
+        // Free fuel with "paid 0" says the same twice: it is stored in one way.
+        let paid_entry = if pricing.pump_total.is_zero() {
+            PaidEntryKind::Calculated
+        } else {
+            self.paid_entry
+        };
         Ok(Draft {
             occurred_at,
             odometer_km,
@@ -912,7 +929,7 @@ impl Typed {
             volume_l,
             price_entry: self.price_entry,
             coupon_per_l,
-            paid_entry: self.paid_entry,
+            paid_entry,
             pricing,
             currency,
             typed_rate,
@@ -985,7 +1002,10 @@ impl Typed {
         result
             .map_err(|found| {
                 for error in found {
-                    errors.push(error.field.as_str(), error.code.as_str());
+                    // One that cannot be read, or is missing, has its error already.
+                    if !errors.has(error.field.as_str()) {
+                        errors.push(error.field.as_str(), error.code.as_str());
+                    }
                 }
             })
             .ok()
@@ -1290,16 +1310,23 @@ pub(super) fn consumptions(
 
 /// Locks the vehicle for a write and returns its currency. The role is checked
 /// again under that lock: removed since the request began gives 404, read-only
-/// by now 403.
+/// by now 403, archived by now `409 vehicle_archived`.
 pub(super) async fn lock_for_write(
     conn: &mut PgConnection,
     access: &VehicleAccess<Write>,
 ) -> Result<String, ApiError> {
-    match db::fuel_stops::lock_vehicle(conn, access).await? {
-        None => Err(ApiError::NotFound),
-        Some((_, role)) if role < VehicleRole::Member => Err(ApiError::Forbidden),
-        Some((currency, _)) => Ok(currency),
-    }
+    Ok(lock(conn, access).await?.currency)
+}
+
+async fn lock<R: Requirement>(
+    conn: &mut PgConnection,
+    access: &VehicleAccess<R>,
+) -> Result<Locked, ApiError> {
+    let locked = db::fuel_stops::lock_vehicle(conn, access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    VehicleAccess::<R>::check(locked.role, locked.archived.is_some())?;
+    Ok(locked)
 }
 
 /// The stop as it is now, with its consumption.
@@ -1722,6 +1749,10 @@ pub async fn list(
 /// this vehicle, sent with other values: read it and edit it), `stop_deleted`
 /// (the user's own stop of this vehicle, deleted since), `id_taken` (any other
 /// stop; nothing about it is told: use a new ID).
+///
+/// An archived vehicle still takes a new stop that waited on a phone without a connection: one with an
+/// `id` that the client made before the vehicle was archived, from before that moment, and whose day (as
+/// entered) is not after the day it was archived on. Any other answers `409 vehicle_archived`.
 #[utoipa::path(
     post,
     path = "/vehicles/{vehicle_id}/fuel-stops",
@@ -1735,13 +1766,13 @@ pub async fn list(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members add no stops", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives; `coupon_per_l` and `paid_total` for free fuel); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn create(
     State(state): State<AppState>,
-    access: VehicleAccess<Write>,
+    access: VehicleAccess<LogStop>,
     ApiJson(body): ApiJson<CreateFuelStop>,
 ) -> Result<(StatusCode, Json<FuelStopResponse>), ApiError> {
     let stop_id = match body.id {
@@ -1749,11 +1780,19 @@ pub async fn create(
         Some(id) if is_client_id(id) => id,
         Some(_) => return Err(ApiError::field("id", "invalid")),
     };
+    let client_id = body.id;
     if let (None, Some(currency)) = (&body.fx_rate, &body.currency) {
-        ensure_rates(&state, &access, currency, &body.occurred_at).await?;
+        // For a stop that an archived vehicle will not take, nobody is asked for a rate.
+        let archived = db::fuel_stops::archive_state(&state.pool, &access).await?;
+        let taken = parse_occurred_at(&body.occurred_at, OffsetDateTime::now_utc())
+            .is_ok_and(|at| access.for_stop(at, client_id, archived).is_ok());
+        if taken {
+            ensure_rates(&state, &access, currency, &body.occurred_at).await?;
+        }
     }
     let mut tx = state.pool.begin().await?;
-    let vehicle_currency = lock_for_write(&mut tx, &access).await?;
+    let vehicle = lock(&mut tx, &access).await?;
+    let vehicle_currency = vehicle.currency;
     let draft = Typed::from(body).check(&vehicle_currency, OffsetDateTime::now_utc())?;
     let hash = draft.hash();
     // Before the rules that depend on other rows: a repeat must succeed even
@@ -1763,6 +1802,7 @@ pub async fn create(
         let stop = load(&mut tx, &access, stop_id).await?;
         return Ok((StatusCode::OK, Json(stop)));
     }
+    let access = access.for_stop(draft.occurred_at, client_id, vehicle.archived)?;
     let rates = state
         .rates
         .stored(

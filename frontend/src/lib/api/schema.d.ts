@@ -519,7 +519,7 @@ export interface paths {
          *     the mark "a stop before this one is missing". A vehicle the import created goes too if nothing
          *     else is on it.
          * @description Whoever imported undoes the parts on vehicles they may still change; the owner of a vehicle that
-         *     part alone. A repeat changes nothing.
+         *     part alone. Parts on archived vehicles stay as they are. A repeat changes nothing.
          */
         post: operations["undo_import"];
         delete?: never;
@@ -1274,7 +1274,7 @@ export interface paths {
         };
         /**
          * The vehicles the user owns or is a member of, by name, each with the user's
-         *     role. Deleted vehicles are not listed. An empty list is normal: a user needs no
+         *     role, also archived ones (`archived`). Deleted vehicles are not listed. An empty list is normal: a user needs no
          *     vehicle (an invited user may wait for a shared one).
          */
         get: operations["list_vehicles"];
@@ -1306,12 +1306,41 @@ export interface paths {
         put: operations["update_vehicle"];
         post?: never;
         /**
-         * Deletes the vehicle (owner only). It disappears for everyone at once and is
+         * Deletes the vehicle (owner only), also an archived one. It disappears for everyone at once and is
          *     purged after 30 days. Open invitations to it end. Everyone whose default
          *     vehicle it was gets their only remaining vehicle as default if they see exactly
          *     one, else none.
          */
         delete: operations["remove_vehicle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archives the vehicle (owner only): it was sold or scrapped. Can be taken back at any time with
+         *     `POST /vehicles/{vehicle_id}/reactivate`. Archived already with the same values it is answered as it is,
+         *     whatever the `version`, so a repeat is safe.
+         * @description From then on it can only be read, by everyone who sees it. What would change something of it answers
+         *     `409 vehicle_archived`; what still works: a new fuel stop that waited on a phone, deleting the vehicle, taking
+         *     access or rights away from a member, leaving, and one's own settings for it. Its plans rest: no reminders, no
+         *     payments entered by the app, no contracts renewed. Open links to it lead nowhere meanwhile. It is nobody's default
+         *     vehicle any more. The members are told in their inbox.
+         *
+         *     `GET /vehicles/{vehicle_id}/plans` names what is still open before (contracts, dates); costs may be later than
+         *     the day of the archive (a last bill), fuel stops may not.
+         */
+        post: operations["archive_vehicle"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1506,6 +1535,10 @@ export interface paths {
          *     this vehicle, sent with other values: read it and edit it), `stop_deleted`
          *     (the user's own stop of this vehicle, deleted since), `id_taken` (any other
          *     stop; nothing about it is told: use a new ID).
+         *
+         *     An archived vehicle still takes a new stop that waited on a phone without a connection: one with an
+         *     `id` that the client made before the vehicle was archived, from before that moment, and whose day (as
+         *     entered) is not after the day it was archived on. Any other answers `409 vehicle_archived`.
          */
         post: operations["create_fuel_stop"];
         delete?: never;
@@ -1851,7 +1884,7 @@ export interface paths {
         /**
          * Changes a member's role (owner only), from their next request on. The same
          *     role again changes nothing. Ownership moves only with
-         *     `POST /vehicles/{vehicle_id}/transfer`.
+         *     `POST /vehicles/{vehicle_id}/transfer`. While the vehicle is archived only to a lower role.
          */
         put: operations["set_member_role"];
         post?: never;
@@ -1984,6 +2017,31 @@ export interface paths {
         post?: never;
         /** Removes a plate (owner only). A plate ID of another vehicle is not found. */
         delete: operations["delete_plate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Takes the vehicle back into use (owner only). What was typed when it was archived goes. A vehicle that is in
+         *     use is answered as it is, whatever the `version`, so a repeat is safe.
+         * @description Plans that came due meanwhile are due, and everyone with reminders is told once. Payments the app enters by itself
+         *     are not caught up: those after the day it was archived and before today are left out, one from before that was not
+         *     entered yet still is. Links work again until they run out. The vehicle becomes the default vehicle of everyone who
+         *     has none and sees no other; taken back within a day, of everyone who had it before, and only members who have
+         *     read that it was archived are told.
+         */
+        post: operations["reactivate_vehicle"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2154,6 +2212,41 @@ export interface components {
             /** @description Sign-in methods: TOTP as second factor of the password. */
             totp_enabled: boolean;
             username: string;
+        };
+        /**
+         * @description Why a vehicle is in the archive.
+         * @enum {string}
+         */
+        ArchiveReason: "sold" | "scrapped" | "other";
+        ArchiveVehicle: {
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`, not after today and not before the newest fuel stop.
+             */
+            date: string;
+            /** @description Kilometres as a decimal string, up to 1 decimal, not below any fuel stop. */
+            odometer_km?: string | null;
+            reason: components["schemas"]["ArchiveReason"];
+            /** @description Decimal string in the vehicle's currency, 0 or more, up to its decimals. Only with `sold`. */
+            sale_price?: string | null;
+            /**
+             * Format: int32
+             * @description The `version` of the vehicle as read.
+             */
+            version: number;
+        };
+        /** @description What was typed when the vehicle was archived. */
+        ArchivedInfo: {
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`: the day it was sold or scrapped.
+             */
+            date: string;
+            /** @description The last reading of the odometer, in kilometres, decimal string. */
+            odometer_km?: string | null;
+            reason: components["schemas"]["ArchiveReason"];
+            /** @description In the vehicle's currency, with its decimals; only with `sold`. In no statistics. */
+            sale_price?: string | null;
         };
         AreaStations: {
             /** @description There are more in this area: zoom in to see them. */
@@ -2570,7 +2663,7 @@ export interface components {
         };
         /** @description A new fuel stop, as typed. Numbers are decimal strings with a point. */
         CreateFuelStop: {
-            /** @description Discount per litre, up to 4 decimals. */
+            /** @description Discount per litre, up to 4 decimals. Not for free fuel. */
             coupon_per_l?: string | null;
             /** @description ISO 4217 code in capitals. Left out: the vehicle's currency. */
             currency?: string | null;
@@ -2611,13 +2704,17 @@ export interface components {
             odometer_km: string | null;
             /** @description Left out: `calculated`. */
             paid_entry?: components["schemas"]["PaidEntryKind"];
-            /** @description Only with `paid_entry` `typed`; it may be above the pump total. */
+            /** @description Only with `paid_entry` `typed`; it may be above the pump total, or `0` (a voucher for all of it). */
             paid_total?: string | null;
             /** @description Which of the two prices is sent. */
             price_entry: components["schemas"]["PriceEntryKind"];
-            /** @description Only with `price_entry` `unit`; up to 3 decimals. */
+            /** @description Only with `price_entry` `unit`; up to 3 decimals. `0` as for `pump_total`. */
             pump_price_per_l?: string | null;
-            /** @description Only with `price_entry` `total`; up to the currency's decimals. */
+            /**
+             * @description Only with `price_entry` `total`; up to the currency's decimals. `0`: the fuel was free. Then
+             *     there is neither `coupon_per_l` nor a `paid_total` above 0 (`not_allowed`); `paid_entry` is
+             *     stored as `calculated`.
+             */
             pump_total?: string | null;
             /** @description Degrees, -90 to 90, up to 6 decimals; only together with `station_lon`. */
             station_lat?: string | null;
@@ -3220,7 +3317,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left" | "channel_stopped" | "channel_added";
+        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left" | "channel_stopped" | "channel_added" | "vehicle_archived" | "vehicle_reactivated";
         InboxPlan: {
             category: components["schemas"]["CostCategory"];
             /**
@@ -4025,6 +4122,13 @@ export interface components {
             rate_date?: string | null;
             reason?: components["schemas"]["NoRateReason"] | null;
         };
+        ReactivateVehicle: {
+            /**
+             * Format: int32
+             * @description The `version` of the vehicle as read.
+             */
+            version: number;
+        };
         Reauthenticate: {
             password: string;
         };
@@ -4157,12 +4261,20 @@ export interface components {
         /** @description A station of the vehicle. */
         StationResponse: {
             /** @description ISO 4217 code of `last_price_per_l`: the currency of that stop. */
-            last_currency: string;
+            last_currency?: string | null;
             last_fuel_type?: components["schemas"]["FuelType"] | null;
             /** @description Its name, when `last_fuel_type` is `other`. */
             last_fuel_type_other?: string | null;
-            /** @description What a litre cost at the pump on the newest stop (`last_visit`), before any discount. */
-            last_price_per_l: string;
+            /**
+             * Format: date
+             * @description The date as entered of that stop; before `last_visit` when the fuel was free since.
+             */
+            last_price_date?: string | null;
+            /**
+             * @description What a litre cost at the pump on the newest stop that was not free (often that of `last_visit`), before
+             *     any discount. `null`, with the four below: all of them were free.
+             */
+            last_price_per_l?: string | null;
             /**
              * Format: date
              * @description The date as entered on the newest stop.
@@ -4198,7 +4310,7 @@ export interface components {
             last_odometer?: components["schemas"]["LastOdometer"] | null;
             last_stop?: components["schemas"]["FuelStopResponse"] | null;
             /**
-             * @description Up to 6 of the newest stops in the currency of the last stop, oldest
+             * @description Up to 6 of the newest stops that were not free, in the currency of the last of them, oldest
              *     first.
              */
             recent_prices: components["schemas"]["RecentPrice"][];
@@ -4550,6 +4662,7 @@ export interface components {
         };
         /** @description A vehicle as the signed-in user sees it. */
         VehicleResponse: {
+            archived?: components["schemas"]["ArchivedInfo"] | null;
             /** Format: date-time */
             created_at: string;
             /**
@@ -5876,7 +5989,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `id_taken`: the ID belongs to another import */
+            /** @description `id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5996,6 +6109,15 @@ export interface operations {
             };
             /** @description `not_found`: as for reading it */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `vehicle_archived`: only parts on archived vehicles are left */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6661,7 +6783,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown` */
+            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8154,6 +8276,78 @@ export interface operations {
             };
         };
     };
+    archive_vehicle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveVehicle"];
+            };
+        };
+        responses: {
+            /** @description The vehicle with `archived` and a new `version` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner archives the vehicle */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict`: changed in the meantime (`current` holds the vehicle as it is now); `vehicle_archived`: it is archived already with other values, to change them reactivate it first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `date`: `invalid`, `out_of_range` (after today where the user is, or before 1886), `before_last_stop`; `odometer_km`: `invalid`, `too_many_decimals`, `out_of_range`, `below_last_stop`; `sale_price`: `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`, `not_allowed` (another reason than `sold`); `body`: `invalid` (also an unknown reason) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     create_cost: {
         parameters: {
             query?: never;
@@ -8930,7 +9124,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours` */
+            /** @description `stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8939,7 +9133,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
+            /** @description `id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives; `coupon_per_l` and `paid_total` for free fuel); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10106,6 +10300,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description `vehicle_archived`: a higher role in the archive */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description `body`: `invalid` (also another role than `member` or `read_only`) */
             422: {
                 headers: {
@@ -10826,6 +11029,78 @@ export interface operations {
             };
             /** @description `not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reactivate_vehicle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactivateVehicle"];
+            };
+        };
+        responses: {
+            /** @description The vehicle, `archived` is `null` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner reactivates the vehicle */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `version_conflict`: changed in the meantime (`current` holds the vehicle as it is now) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `body`: `invalid` */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT archived_on, archived_at FROM vehicles WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "archived_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "archived_on"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "archived_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "archived_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "ee72720ee7a4730f417c957a28d6372e1f55101ab4656a42598bc924057bd4c6"
+}

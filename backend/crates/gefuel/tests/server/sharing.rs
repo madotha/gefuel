@@ -1451,7 +1451,7 @@ async fn only_the_present_owner_cannot_be_deleted(pool: PgPool) {
 // --- At the same time ---------------------------------------------------------------------
 
 /// Waits until PostgreSQL reports a statement of this database waiting for a lock.
-async fn until_blocked(pool: &PgPool) {
+pub(super) async fn until_blocked(pool: &PgPool) {
     for _ in 0..600 {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity

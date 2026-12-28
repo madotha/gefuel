@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO inbox_entries (user_id, kind, vehicle_id, actor_id, created_at, updated_at)\n         SELECT u.id, 'vehicle_reactivated', $1, $3, now(), now() FROM unnest($2::uuid[]) AS u(id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "399d074e7f9eae692ba8adadff31693295d580d3d2fafc9322e134745ddc8427"
+}

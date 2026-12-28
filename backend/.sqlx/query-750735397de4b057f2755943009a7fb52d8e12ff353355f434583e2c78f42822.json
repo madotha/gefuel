@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM inbox_entries\n         WHERE vehicle_id = $1 AND (kind = 'vehicle_archived'\n                                    OR (kind = 'vehicle_reactivated' AND user_id = ANY($2)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "750735397de4b057f2755943009a7fb52d8e12ff353355f434583e2c78f42822"
+}

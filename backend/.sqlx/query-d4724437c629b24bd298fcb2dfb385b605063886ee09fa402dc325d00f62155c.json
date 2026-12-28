@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users u SET default_vehicle_id = d.vehicle_id\n             FROM archived_defaults d\n             JOIN vehicle_access a ON a.vehicle_id = d.vehicle_id AND a.user_id = d.user_id\n             WHERE d.vehicle_id = $1 AND u.id = d.user_id\n               AND u.default_vehicle_id IS NOT DISTINCT FROM d.instead",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d4724437c629b24bd298fcb2dfb385b605063886ee09fa402dc325d00f62155c"
+}

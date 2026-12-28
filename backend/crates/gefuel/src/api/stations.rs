@@ -52,10 +52,14 @@ pub struct StationResponse {
     pub last_visit: String,
     /// When stops were taken over from the map: the station of OpenStreetMap, e.g. `node/123`.
     pub osm_id: Option<String>,
-    /// What a litre cost at the pump on the newest stop (`last_visit`), before any discount.
-    pub last_price_per_l: String,
+    /// What a litre cost at the pump on the newest stop that was not free (often that of `last_visit`), before
+    /// any discount. `null`, with the four below: all of them were free.
+    pub last_price_per_l: Option<String>,
     /// ISO 4217 code of `last_price_per_l`: the currency of that stop.
-    pub last_currency: String,
+    pub last_currency: Option<String>,
+    /// The date as entered of that stop; before `last_visit` when the fuel was free since.
+    #[schema(format = Date)]
+    pub last_price_date: Option<String>,
     /// The fuel of that stop, only when it was not the vehicle's.
     pub last_fuel_type: Option<FuelType>,
     /// Its name, when `last_fuel_type` is `other`.
@@ -64,6 +68,7 @@ pub struct StationResponse {
 
 impl From<&Station> for StationResponse {
     fn from(station: &Station) -> Self {
+        let price = station.last_price.as_ref();
         Self {
             name: station.name.clone(),
             lat: station.position.map(|(lat, _)| decimal_text(lat)),
@@ -71,10 +76,13 @@ impl From<&Station> for StationResponse {
             visits: station.visits,
             last_visit: date_text(station.last_visit),
             osm_id: station.osm_id.clone(),
-            last_price_per_l: station.last_price.to_string(),
-            last_currency: station.last_currency.clone(),
-            last_fuel_type: station.last_fuel.as_deref().map(FuelType::parse),
-            last_fuel_type_other: station.last_fuel_other.clone(),
+            last_price_per_l: price.map(|price| price.per_l.to_string()),
+            last_currency: price.map(|price| price.currency.clone()),
+            last_price_date: price.map(|price| date_text(price.date)),
+            last_fuel_type: price
+                .and_then(|price| price.fuel.as_deref())
+                .map(FuelType::parse),
+            last_fuel_type_other: price.and_then(|price| price.fuel_other.clone()),
         }
     }
 }

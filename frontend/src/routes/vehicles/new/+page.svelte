@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import type { Vehicle } from '#lib/api/client.ts';
 	import AddVehicle from '#lib/vehicles/AddVehicle.svelte';
+	import { activeVehicles } from '#lib/vehicles/vehicles.ts';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo } from '#lib/nav.ts';
@@ -24,7 +25,7 @@
 		<TopBar title={m.vehicle_new_title()} onback={back} backLabel={m.action_cancel()} />
 		<AddVehicle
 			currency={data.me.default_currency ?? data.me.instance_currency}
-			askDefault={(data.vehicles?.length ?? 0) > 0}
+			askDefault={(activeVehicles(data.vehicles)?.length ?? 0) > 0}
 			onadded={added}
 		/>
 		<ListGroup>

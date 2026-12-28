@@ -1,6 +1,6 @@
 import type { VehicleSummary } from '#lib/api/client.ts';
 import { decimalsOf, formatFixed, regionLocale } from '#lib/number.ts';
-import { stopCount } from '#lib/history/stops.ts';
+import { isFreeFuel, stopCount } from '#lib/history/stops.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** What the dashboard shows, as texts. Numbers come from the server; nothing is calculated here but days. */
@@ -97,25 +97,28 @@ export function dashboardView(
 				};
 	const days = daysBetween(last.local_date, today);
 	const consumption = last.consumption.l_per_100km;
+	const free = isFreeFuel(last);
 
 	return {
 		last: {
 			id: last.id,
 			date: date(last.local_date),
-			amount: number(last.paid_total),
-			currency: last.currency,
+			amount: free ? m.stop_free() : number(last.paid_total),
+			currency: free ? '' : last.currency,
 			stats: [
 				{
 					label: last.is_full ? m.home_full_tank() : m.home_partial_fill(),
 					value: number(last.volume_l, Math.max(2, decimalsOf(last.volume_l))),
 					unit: 'L'
 				},
-				{
-					label: m.home_price_per_l(),
-					// The price paid, like in the history: it belongs to the amount above (coupon, typed amount).
-					value: number(last.paid_price_per_l),
-					unit: `${last.currency}/L`
-				},
+				free
+					? { label: m.home_price_per_l(), value: DASH, spoken: m.stop_free() }
+					: {
+							label: m.home_price_per_l(),
+							// The price paid, like in the history: it belongs to the amount above (coupon, typed amount).
+							value: number(last.paid_price_per_l),
+							unit: `${last.currency}/L`
+						},
 				consumption == null
 					? { label: m.home_consumption(), value: DASH, spoken: m.home_no_value() }
 					: { label: m.home_consumption(), value: number(consumption, 1), unit: PER_100_KM }

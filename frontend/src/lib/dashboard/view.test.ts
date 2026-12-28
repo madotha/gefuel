@@ -12,6 +12,7 @@ const stop = (changes: Partial<Stop> = {}) =>
 		is_full: true,
 		volume_l: '38.75',
 		pump_price_per_l: '1.889',
+		pump_total: '80.00',
 		paid_price_per_l: '1.839',
 		paid_total: '71.26',
 		currency: 'CHF',

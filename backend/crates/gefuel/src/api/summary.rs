@@ -111,7 +111,7 @@ pub struct SummaryResponse {
     pub averages: Averages,
     /// The 30 days up to and including `today`.
     pub last_30_days: RecentCost,
-    /// Up to 6 of the newest stops in the currency of the last stop, oldest
+    /// Up to 6 of the newest stops that were not free, in the currency of the last of them, oldest
     /// first.
     pub recent_prices: Vec<RecentPrice>,
 }
@@ -197,14 +197,15 @@ pub async fn summary(
         let facts = facts.get(&stop.id)?;
         Some((facts.coupon_per_l?, facts.currency.clone()))
     });
-    let mut recent_prices: Vec<RecentPrice> = newest_first
+    // Free fuel says nothing about prices.
+    let priced: Vec<_> = newest_first
         .iter()
         .filter_map(|stop| Some((stop, facts.get(&stop.id)?)))
-        .filter(|(_, facts)| {
-            last_stop
-                .as_ref()
-                .is_some_and(|last| last.currency == facts.currency)
-        })
+        .filter(|(_, facts)| !facts.pump_price_per_l.is_zero())
+        .collect();
+    let mut recent_prices: Vec<RecentPrice> = priced
+        .iter()
+        .filter(|(_, facts)| facts.currency == priced[0].1.currency)
         .take(RECENT_PRICES)
         .map(|(stop, facts)| RecentPrice {
             stop_id: stop.id,

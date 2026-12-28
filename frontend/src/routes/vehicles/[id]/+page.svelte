@@ -11,10 +11,15 @@
 	import { costsOffered } from '#lib/costs/offered.ts';
 	import ReminderSwitch from '#lib/plans/ReminderSwitch.svelte';
 	import Sharing from '#lib/sharing/Sharing.svelte';
+	import { leaveThen } from '#lib/leave.ts';
 	import { ownChange } from '#lib/vehicles/access.ts';
+	import ArchiveForm from '#lib/vehicles/ArchiveForm.svelte';
+	import { archivedOn, archiveRows } from '#lib/vehicles/archive.ts';
+	import { stopLooking } from '#lib/vehicles/looking.ts';
+	import { vehiclePick } from '#lib/vehicles/pick.svelte.ts';
 	import VehicleEditor from '#lib/vehicles/VehicleEditor.svelte';
 	import VehicleHead from '#lib/vehicles/VehicleHead.svelte';
-	import { vehicleChoice, vehicleRow } from '#lib/vehicles/vehicles.ts';
+	import { isArchived, vehicleChoice, vehicleRow } from '#lib/vehicles/vehicles.ts';
 	import { vehicleFields, fieldLabel, shownValue } from '#lib/vehicles/form.ts';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
 	import PlateEditor from '#lib/vehicles/PlateEditor.svelte';
@@ -38,11 +43,14 @@
 
 	const vehicle = $derived(data.vehicles?.find((other) => other.id === page.params.id) ?? null);
 	const owner = $derived(vehicle?.role === 'owner');
-	const choice = $derived(vehicle && vehicleChoice(vehicle, data.me?.default_vehicle_id));
-	const isDefault = $derived(vehicle !== null && vehicle.id === data.me?.default_vehicle_id);
+	const archived = $derived(isArchived(vehicle));
+	/** The owner has the controls, but not for a vehicle in the archive. */
+	const editable = $derived(owner && !archived);
+	const choice = $derived(vehicle && vehicleChoice(vehicle, data.defaultId));
+	const isDefault = $derived(vehicle !== null && vehicle.id === data.defaultId);
 	/** On the desktop the teal card has the name, the type and every plate. */
 	const wideRow = $derived(
-		vehicle !== null && desktop.current ? vehicleRow(vehicle, data.me?.default_vehicle_id) : null
+		vehicle !== null && desktop.current ? vehicleRow(vehicle, data.defaultId) : null
 	);
 	// An empty optional field is worth a row only to the owner, who can fill it in.
 	const rows = $derived(
@@ -51,11 +59,16 @@
 			: vehicleFields
 					.filter((field) => field !== 'name')
 					.map((field) => ({ field, value: shownValue(vehicle, field) }))
-					.filter(({ value }) => owner || value !== null)
+					.filter(({ value }) => editable || value !== null)
 	);
 
 	// What is open lives in the history entry, so "Back" and the back gesture close it.
-	const open = $derived(owner ? page.state.vehicle : undefined);
+	const open = $derived.by(() => {
+		const wanted = owner ? page.state.vehicle : undefined;
+		// Archived or back meanwhile, here or on another device: what is open may not fit any more.
+		const fits = wanted?.view === 'delete' || (wanted?.view === 'reactivate') === archived;
+		return fits ? wanted : undefined;
+	});
 	const plate = $derived(
 		open?.view === 'plate' ? (vehicle?.plates.find((p) => p.id === open.plate) ?? null) : null
 	);
@@ -74,11 +87,12 @@
 	let busy = $state(false);
 	let notice = $state('');
 	let message = $state('');
-	let deleteMessage = $state('');
-	let deleteButton = $state<HTMLElement | null>(null);
+	/** In the open sheet. */
+	let sheetMessage = $state('');
+	let sheetButton = $state<HTMLElement | null>(null);
 
 	function show(state: NonNullable<typeof page.state.vehicle>) {
-		notice = message = deleteMessage = '';
+		notice = message = sheetMessage = '';
 		pushState('', { vehicle: state });
 	}
 
@@ -118,10 +132,44 @@
 		notice = text;
 	}
 
-	/** The server did not find something: the vehicle, or only the plate. */
+	/** The server did not find something, the vehicle or only the plate; or the vehicle is archived by now. */
 	async function gone() {
 		await finish();
-		if (vehicle !== null) message = m.vehicle_plate_gone();
+		if (vehicle !== null) message = archived ? m.error_vehicle_archived() : m.vehicle_plate_gone();
+	}
+
+	/** Into the archive or back: the page is another one, and starts at its top. */
+	async function turned(text = '') {
+		await finish(text);
+		await tick();
+		const heading = document.querySelector<HTMLElement>('main h1');
+		if (!heading) return;
+		heading.tabIndex = -1;
+		heading.focus({ preventScroll: true });
+		window.scrollTo(0, 0);
+	}
+
+	async function reactivate(id: string, version: number, name: string) {
+		if (busy) return;
+		busy = true;
+		sheetMessage = '';
+		try {
+			await ownChange.during(id, () => api.reactivateVehicle(id, version));
+			await turned(m.vehicle_reactivated({ name }));
+		} catch (caught) {
+			const failure = failureOf(caught);
+			const target = redirectFor(failure);
+			const code = failure.kind === 'problem' ? failure.code : '';
+			if (target) await goto(resolve(target), { invalidateAll: true });
+			// Gone, or somebody else's by now: the page says so.
+			else if (code === 'not_found' || code === 'forbidden') await finish();
+			else if (code === 'version_conflict') {
+				await refreshAll();
+				sheetMessage = m.vehicle_reactivate_changed();
+			} else sheetMessage = failureMessage(failure);
+		} finally {
+			busy = false;
+		}
 	}
 
 	async function run(action: () => Promise<void>) {
@@ -137,7 +185,8 @@
 				await goto(resolve(target), { invalidateAll: true });
 				return;
 			}
-			if (failure.kind === 'problem' && failure.code === 'not_found') await gone();
+			if (failure.kind === 'problem' && ['not_found', 'vehicle_archived'].includes(failure.code))
+				await gone();
 			else message = failureMessage(failure);
 			// Handed over on another device: the page shows what is left to do.
 			if (failure.kind === 'problem' && failure.code === 'forbidden') await refreshAll();
@@ -149,6 +198,7 @@
 	const makeDefault = (id: string) =>
 		run(async () => {
 			await api.setDefaultVehicle(id);
+			stopLooking();
 			await refreshAll();
 			notice = m.vehicle_is_default_now();
 		});
@@ -176,7 +226,7 @@
 	async function remove(id: string, name: string) {
 		if (busy) return;
 		busy = true;
-		deleteMessage = '';
+		sheetMessage = '';
 		try {
 			await ownChange.during(id, () => api.deleteVehicle(id));
 			await leaveFor(m.vehicle_deleted({ name }));
@@ -186,7 +236,7 @@
 			if (target) await goto(resolve(target), { invalidateAll: true });
 			// Deleted already, on another device: the page says so.
 			else if (failure.kind === 'problem' && failure.code === 'not_found') await finish();
-			else deleteMessage = failureMessage(failure);
+			else sheetMessage = failureMessage(failure);
 		} finally {
 			busy = false;
 		}
@@ -238,33 +288,58 @@
 					? {
 							name: vehicle.name,
 							plates: vehicle.plates.map((other) => other.plate),
-							action: owner ? editButton : undefined
+							action: editable ? editButton : undefined
 						}
 					: undefined}
 			/>
+			{#if vehicle.archived}
+				<div class="archived">
+					<InfoCard
+						icon="box"
+						title={archivedOn(vehicle.archived)}
+						text={owner ? m.archive_card_text_owner() : m.archive_card_text()}
+					/>
+				</div>
+			{/if}
 			{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 			{#if message}<Notice>{message}</Notice>{/if}
 
 			<div class="columns level">
 				<div>
+					{#if archived}
+						<ListGroup header={m.archive_title()}>
+							{#each archiveRows(vehicle) as { label, value } (label)}<Cell
+									{label}
+									{value}
+								/>{/each}
+						</ListGroup>
+						<Button
+							size={desktop.current ? 'normal' : 'large'}
+							onclick={() => leaveThen(() => void vehiclePick.look(vehicle.id))}
+						>
+							{m.archive_look()}
+						</Button>
+					{/if}
 					<ListGroup
 						header={m.vehicle_details()}
-						footer={owner ? undefined : m.vehicle_only_owner({ name: vehicle.owner_display_name })}
+						footer={owner || archived
+							? undefined
+							: m.vehicle_only_owner({ name: vehicle.owner_display_name })}
 					>
 						{#each rows as { field, value } (field)}
 							<Cell label={fieldLabel[field]()} value={value ?? m.vehicle_value_none()} />
 						{/each}
 					</ListGroup>
-					{#if owner && !desktop.current}
+					{#if editable && !desktop.current}
 						<Button variant="tinted" onclick={() => show({ view: 'edit' })}>
 							{m.vehicle_edit()}
 						</Button>
 					{/if}
 
-					{#if owner || vehicle.plates.length > 0}
+					{#if editable || vehicle.plates.length > 0}
 						<PlateList
 							plates={vehicle.plates}
-							editable={owner}
+							{editable}
 							{busy}
 							onopen={(id) => show({ view: 'plate', plate: id })}
 							onmove={movePlate}
@@ -273,7 +348,7 @@
 				</div>
 				<div>
 					<Sharing {vehicle} me={data.me} onleft={leaveFor} />
-					{#if costsOffered(data.me)}<ReminderSwitch {vehicle} />{/if}
+					{#if costsOffered(data.me) && !archived}<ReminderSwitch {vehicle} />{/if}
 
 					<ListGroup header={m.export_section()} footer={m.export_csv_footer()}>
 						<ExportRow
@@ -293,7 +368,7 @@
 					</ListGroup>
 
 					<div class="end">
-						{#if !isDefault}
+						{#if !isDefault && !archived}
 							<Button
 								variant="tinted"
 								size={desktop.current ? 'normal' : 'large'}
@@ -304,12 +379,24 @@
 							</Button>
 						{/if}
 						{#if owner}
+							{#if desktop.current && !archived}<p>{m.vehicle_archive_hint()}</p>{/if}
+							<Button
+								variant="tinted"
+								size={desktop.current ? 'normal' : 'large'}
+								aria-haspopup="dialog"
+								onclick={(event) => {
+									sheetButton = event.currentTarget;
+									show({ view: archived ? 'reactivate' : 'archive' });
+								}}
+							>
+								{archived ? m.vehicle_reactivate() : m.vehicle_archive()}
+							</Button>
 							{#if desktop.current}<p>{m.vehicle_delete_text()}</p>{/if}
 							<Button
 								variant="danger"
 								size={desktop.current ? 'normal' : 'large'}
 								onclick={(event) => {
-									deleteButton = event.currentTarget;
+									sheetButton = event.currentTarget;
 									show({ view: 'delete' });
 								}}
 							>
@@ -325,10 +412,10 @@
 				title={m.vehicle_delete_title({ name: vehicle.name })}
 				closeLabel={m.action_close()}
 				onclose={() => void closeView()}
-				returnFocus={deleteButton}
+				returnFocus={sheetButton}
 			>
 				<p>{m.vehicle_delete_text()}</p>
-				{#if deleteMessage}<Notice>{deleteMessage}</Notice>{/if}
+				{#if sheetMessage}<Notice>{sheetMessage}</Notice>{/if}
 				<Button
 					variant="danger"
 					size="large"
@@ -341,11 +428,44 @@
 					{m.action_cancel()}
 				</Button>
 			</Sheet>
+			<Sheet
+				open={open?.view === 'archive'}
+				title={m.vehicle_archive_title({ name: vehicle.name })}
+				closeLabel={m.action_close()}
+				onclose={() => void closeView()}
+				returnFocus={sheetButton}
+			>
+				<ArchiveForm {vehicle} ondone={turned} oncancel={() => void closeView()} />
+			</Sheet>
+
+			<Sheet
+				open={open?.view === 'reactivate'}
+				title={m.vehicle_reactivate_title({ name: vehicle.name })}
+				closeLabel={m.action_close()}
+				onclose={() => void closeView()}
+				returnFocus={sheetButton}
+			>
+				<p>{m.vehicle_reactivate_text()}</p>
+				{#if sheetMessage}<Notice>{sheetMessage}</Notice>{/if}
+				<Button
+					size="large"
+					disabled={busy}
+					onclick={() => reactivate(vehicle.id, vehicle.version, vehicle.name)}
+				>
+					{m.vehicle_reactivate()}
+				</Button>
+				<Button variant="tinted" size="large" onclick={() => void closeView()}>
+					{m.action_cancel()}
+				</Button>
+			</Sheet>
 		{/if}
 	</main>
 {/if}
 
 <style>
+	.archived {
+		margin-block: var(--space-4);
+	}
 	.end {
 		display: flex;
 		flex-direction: column;

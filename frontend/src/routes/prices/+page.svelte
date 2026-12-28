@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { backTo } from '#lib/nav.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import LookingStrip from '#lib/vehicles/LookingStrip.svelte';
 	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
 	import { countryNow, priceCountry } from '#lib/prices/choice.svelte.ts';
 	import { copyText } from '#lib/prices/copy.ts';
@@ -73,6 +74,7 @@
 {#if data.me && pricesEnabled(data.me)}
 	<main class="page">
 		<TopBar title={m.prices_title()} onback={back} backLabel={m.more_title()} section />
+		<LookingStrip {vehicle} />
 
 		<div class="columns">
 			<div class="stack">

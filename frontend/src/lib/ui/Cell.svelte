@@ -17,6 +17,8 @@
 		icon?: IconName;
 		/** The icon stands on a tinted square, as in the lists of vehicles. */
 		slot?: boolean;
+		/** That square is grey. */
+		quiet?: boolean;
 		/** The whole row is a link (with a chevron). The caller passes a resolved address. */
 		href?: string;
 		/** The link leaves the app, in a new tab: what a screen reader hears about that. */
@@ -38,6 +40,7 @@
 		value,
 		icon,
 		slot = false,
+		quiet = false,
 		href,
 		external,
 		onfollow,
@@ -50,7 +53,7 @@
 {#snippet content()}
 	{#if icon}
 		<span class="icon">
-			{#if slot}<IconSlot name={icon} />{:else}<Icon name={icon} size={22} />{/if}
+			{#if slot}<IconSlot name={icon} {quiet} />{:else}<Icon name={icon} size={22} />{/if}
 		</span>
 	{/if}
 	{#if label}

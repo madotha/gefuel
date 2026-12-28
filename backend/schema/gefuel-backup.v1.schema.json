@@ -81,6 +81,10 @@
         "purchase_date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
         "purchase_odometer_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
         "purchase_full_tank": { "type": "boolean", "description": "The tank was full at purchase: with purchase_odometer_km a measuring point before the first stop; since 0.9.0" },
+        "archived": {
+          "description": "What was typed when the vehicle was sold or scrapped; null: in use. Since 0.15.0.",
+          "oneOf": [{ "$ref": "#/$defs/archive" }, { "type": "null" }]
+        },
         "plates": {
           "description": "In the order of the vehicle.",
           "type": "array",
@@ -112,6 +116,17 @@
           "type": "array",
           "items": { "$ref": "#/$defs/plan" }
         }
+      }
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason", "date", "odometer_km", "sale_price"],
+      "properties": {
+        "reason": { "description": "sold, scrapped or other. A later version may add some: a reader maps one it does not know to other.", "type": "string", "pattern": "^[a-z_]+$" },
+        "date": { "$ref": "#/$defs/date" },
+        "odometer_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "sale_price": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }], "description": "In the currency of the vehicle; only with sold" }
       }
     },
     "plan": {

@@ -11,6 +11,8 @@
 test about          browser-1  -
 test admin          browser-2  -
 test add-stop       browser-2  -
+test archive        browser-3  -
+test free-fuel      browser-3  -
 test channels       browser-1  -
 test costs          browser-1  -
 test dashboard      browser-1  -
@@ -70,7 +72,7 @@ when frontend/tests/areas.txt : none
 # Fuel stops
 when frontend/tests/finger.ts : history-select-phone offline costs
 when frontend/src/lib/offline/* : offline add-stop history dashboard stations vehicles vehicles-shared shell login
-when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop motion missing-stop stop-fields offline stations map history dashboard history-table
+when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop motion missing-stop stop-fields offline stations map history dashboard history-table free-fuel
 when frontend/src/routes/add/* : add-stop offline stations vehicles vehicles-shared shell news history-table
 when frontend/src/lib/history/* frontend/src/routes/history/* : history costs stop-fields offline stations shell history-table history-select history-select-phone
 when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard offline shell prices vehicles vehicles-shared news
@@ -100,8 +102,9 @@ when backend/crates/gefuel/src/api/map.rs backend/crates/gefuel/src/api/map_stat
 when frontend/src/lib/finder/* frontend/src/routes/stations/* : finder
 
 # Vehicles
-when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : vehicles vehicles-shared shell sharing dashboard add-stop export
-when backend/crates/gefuel/src/api/vehicles.rs backend/crates/gefuel/src/db/vehicles.rs : vehicles vehicles-shared shell sharing dashboard add-stop
+# The archive: what of it lies outside the pages of the vehicles has unit tests (looking, vehiclesFor, accessChanges).
+when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : archive vehicles vehicles-shared shell sharing dashboard add-stop export
+when backend/crates/gefuel/src/api/vehicles.rs backend/crates/gefuel/src/db/vehicles.rs : archive vehicles vehicles-shared shell sharing dashboard add-stop
 
 # Sharing and invitations: also with single sign-on, and what guards the sign-in
 when frontend/src/lib/sharing/* : sharing oidc-sharing vehicles vehicles-shared prices oidc-invite totp-recovery totp-settings

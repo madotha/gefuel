@@ -21,6 +21,8 @@
 		plan: Plan;
 		odometer: OdometerEstimate | null;
 		writable: boolean;
+		/** The vehicle is in the archive: its plans rest, and nobody is reminded. */
+		archived: boolean;
 		/** Costs are on for the instance: else nothing can be completed. */
 		enabled: boolean;
 		busy: boolean;
@@ -40,6 +42,7 @@
 		plan,
 		odometer,
 		writable,
+		archived,
 		enabled,
 		busy,
 		message,
@@ -117,7 +120,7 @@
 	{#if plan.owner_only}<Cell label={m.plan_owner_only()} hint={m.plan_owner_only_note()} />{/if}
 </ListGroup>
 
-{#if putOff && plan.snoozed_until}
+{#if putOff && plan.snoozed_until && !archived}
 	<div class="line">
 		<p>{m.plan_put_off({ date: dayText(plan.snoozed_until, today) })}</p>
 		<Button variant="plain" disabled={busy} onclick={onagain}>{m.plan_remind_again()}</Button>
@@ -132,10 +135,10 @@
 			{m.plan_done_free()}
 		</Button>
 		{#if next}<p>{m.plan_next_hint({ next })}</p>{/if}
-	{:else if entersItself(plan) && plan.due_date && !ended}
+	{:else if entersItself(plan) && plan.due_date && !ended && !archived}
 		<p>{m.plan_enters_on({ date: formatDate(plan.due_date) })}</p>
 	{/if}
-	{#if !ended}
+	{#if !ended && !archived}
 		<Button variant="tinted" size="large" disabled={busy} onclick={onlater}>
 			{m.plan_later()}
 		</Button>
@@ -150,7 +153,7 @@
 			</Button>
 		</div>
 	{:else}
-		<p>{m.detail_read_only()}</p>
+		<p>{archived ? m.detail_archived() : m.detail_read_only()}</p>
 	{/if}
 </div>
 

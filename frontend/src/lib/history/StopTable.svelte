@@ -9,7 +9,15 @@
 	import { columnsFor, visibleColumns, type Column, type ColumnKey } from './columns.ts';
 	import { isCost, nouns, type Entry } from './entry.ts';
 	import { rows } from './rows.svelte.ts';
-	import { formatDay, formatExact, formatLitres, formatMonth, type MonthGroup } from './stops.ts';
+	import {
+		formatDay,
+		formatExact,
+		formatLitres,
+		formatMonth,
+		isFreeFuel,
+		paidOf,
+		type MonthGroup
+	} from './stops.ts';
 
 	/**
 	 * The history on the desktop. One tab stop: the arrow keys move between the rows, Enter opens one. The link in the
@@ -81,6 +89,7 @@
 			return stop.amount_vehicle
 				? { amount: formatExact(stop.amount_vehicle), currency }
 				: { amount: '', currency: amountOf(stop) };
+		if (isFreeFuel(stop)) return paidOf(stop);
 		return rows.waitingOf(stop)?.rated === false
 			? { amount: formatExact(stop.paid_total), currency: stop.currency }
 			: { amount: formatExact(stop.paid_total_vehicle), currency };
@@ -89,7 +98,8 @@
 	const text: Record<Exclude<ColumnKey, 'station'>, (entry: Entry) => string> = {
 		day: (entry) => formatDay(entry.local_date),
 		litres: (entry) => (isCost(entry) ? '' : formatLitres(entry.volume_l)),
-		price: (entry) => (isCost(entry) ? '' : formatExact(entry.paid_price_per_l)),
+		price: (entry) =>
+			isCost(entry) ? '' : isFreeFuel(entry) ? '–' : formatExact(entry.paid_price_per_l),
 		odometer: (entry) => (entry.odometer_km ? formatNumber(entry.odometer_km) : '–'),
 		consumption: (entry) => rows.statusOf(entry).text,
 		paid: (entry) => `${paid(entry).amount} ${paid(entry).currency}`.trim()

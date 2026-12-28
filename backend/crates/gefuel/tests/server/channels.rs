@@ -650,6 +650,31 @@ async fn what_is_read_or_taken_away_is_not_sent(pool: PgPool) {
     assert_eq!(b.s.number(waiting).await, 0, "nothing is left behind");
 }
 
+/// Mail, Telegram and Discord ask the same as push messages (`push.rs` has the cases): once through.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn an_archived_vehicle_sends_nothing(pool: PgPool) {
+    let b = bench(pool).await;
+    b.add_discord(OWNER).await;
+    b.s.create(OWNER, "plans", &inspection()).await;
+    b.remind(EARLY).await;
+    let waiting = "SELECT count(*) FROM channel_outbox";
+    assert_eq!(b.s.number(waiting).await, 1);
+    let day = OffsetDateTime::now_utc().date().to_string();
+    let body = json!({ "version": 1, "reason": "scrapped", "date": day });
+    let reply = b.s.send(OWNER, Method::POST, "archive", Some(&body)).await;
+    let version = reply.assert(StatusCode::OK).json["version"].clone();
+    let later = at(EARLY) + Duration::MINUTE;
+    assert_eq!(b.send_at(later).await, sent(0));
+    assert_eq!(b.texts(), []);
+    assert_eq!(b.s.number(waiting).await, 1, "it stays where it is");
+    let body = json!({ "version": version });
+    let reply =
+        b.s.send(OWNER, Method::POST, "reactivate", Some(&body))
+            .await;
+    reply.assert(StatusCode::OK);
+    assert_eq!(b.send_at(later + Duration::MINUTE).await, sent(1));
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn failures_wait_longer_and_refusals_pause(pool: PgPool) {
     let b = bench(pool).await;

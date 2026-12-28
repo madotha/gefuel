@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT local_time_in(v.archived_at, o.time_zone)::date AS \"from!\",\n                  local_time_in($2, o.time_zone)::date AS \"today!\", v.archived_at AS \"archived_at!\"\n           FROM vehicles v JOIN users o ON o.id = v.owner_id\n           WHERE v.id = $1 AND v.archived_at IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "today!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "archived_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "archived_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "a76fd95bf5e0c05291d6bf1659d8030c6ca92ee703f0e9c8fc8079644eb9be0d"
+}

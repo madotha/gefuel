@@ -1,0 +1,258 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS \"vehicle_kind!\",\n                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS \"currency!\",\n                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS \"role!\",\n                  o.display_name AS owner_display_name,\n                  EXISTS (SELECT 1 FROM costs k WHERE k.vehicle_id = c.id AND k.deleted_at IS NULL) AS \"has_costs!\",\n                  a.enabled AS \"reminders!\", c.archived_on, c.archive_reason, c.archive_odometer_km,\n                  c.sale_price, c.created_at, c.updated_at\n           FROM vehicle_reminders a\n           JOIN vehicles c ON c.id = a.vehicle_id\n           JOIN users o ON o.id = c.owner_id\n           WHERE a.user_id = $1\n           ORDER BY lower(c.name), c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "vehicle_kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "fuel_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "fuel_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "fuel_type_other",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "fuel_type_other"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "tank_capacity_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "tank_capacity_l"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "currency!",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "purchase_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "purchase_date"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "purchase_odometer_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "purchase_odometer_km"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "purchase_full_tank",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "purchase_full_tank"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicle_reminders",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "owner_display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "has_costs!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "reminders!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "vehicle_reminders",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "archived_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "archived_on"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "archive_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "archive_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "archive_odometer_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "archive_odometer_km"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "sale_price",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "sale_price"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "c3be9f2c464f4eaeb2b4dc8b66326d5148936f027f0b6b09dc4e7401dc1bc747"
+}

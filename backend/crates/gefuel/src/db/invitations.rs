@@ -24,7 +24,7 @@ use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::access::vehicle::{MemberRole, Own, VehicleAccess, VehicleRole};
+use crate::access::vehicle::{MemberRole, Own, OwnerOnly, VehicleAccess, VehicleRole};
 
 /// An invitation is valid this long.
 pub const LIFETIME_DAYS: i32 = 7;
@@ -128,7 +128,7 @@ pub async fn find_open_by_token(
            JOIN users u ON u.id = i.created_by
            CROSS JOIN instance_settings s
            LEFT JOIN vehicles v ON v.id = i.vehicle_id AND v.deleted_at IS NULL
-                               AND v.owner_id = i.created_by
+                               AND v.archived_on IS NULL AND v.owner_id = i.created_by
            WHERE i.token_hash = $1
              AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
              AND u.disabled_at IS NULL
@@ -302,7 +302,7 @@ pub struct ListedForVehicle {
 /// The open invitations to the vehicle, newest first.
 pub async fn list_open_of_vehicle(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
 ) -> Result<Vec<ListedForVehicle>, sqlx::Error> {
     sqlx::query_as!(
         ListedForVehicle,
@@ -322,7 +322,7 @@ pub async fn list_open_of_vehicle(
 /// Revokes an open invitation to the vehicle. False when there is no such one.
 pub async fn revoke_of_vehicle(
     executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<Own>,
+    access: &VehicleAccess<impl OwnerOnly>,
     id: Uuid,
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query!(

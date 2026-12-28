@@ -103,7 +103,7 @@ pub async fn profile(
                   u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,
                   u.notify_detail,
                   (SELECT a.vehicle_id FROM vehicle_access a
-                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id) AS default_vehicle_id,
+                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id AND NOT a.archived) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency, u.news_seen,
                   u.install_hint_closed_at, u.created_at,
                   u.form_fields::text AS "form_fields!"

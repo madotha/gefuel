@@ -2,7 +2,7 @@
 	import type { Vehicle } from '#lib/api/client.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { VehiclePill } from '#lib/ui/index.ts';
-	import { activeVehicle, vehicleIcon } from './vehicles.ts';
+	import { activeVehicle, activeVehicles, vehicleIcon } from './vehicles.ts';
 	import { vehicleSheet } from './sheet.svelte.ts';
 
 	interface Props {
@@ -14,7 +14,7 @@
 
 	const active = $derived(activeVehicle(vehicles, defaultId));
 	const name = $derived(
-		active?.name ?? (vehicles?.length === 0 ? m.vehicle_none() : m.vehicle_choose())
+		active?.name ?? (activeVehicles(vehicles)?.length === 0 ? m.vehicle_none() : m.vehicle_choose())
 	);
 </script>
 

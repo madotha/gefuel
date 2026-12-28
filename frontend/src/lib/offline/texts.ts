@@ -1,5 +1,6 @@
 import { currencyDecimals } from '#lib/currency.ts';
 import { formatDecimals } from '#lib/number.ts';
+import { isFreeFuel } from '#lib/history/stops.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { readStopFailure } from '#lib/stops/answers.ts';
 import { valuesOfBody } from '#lib/stops/form.ts';
@@ -9,6 +10,7 @@ import type { OutboxEntry } from './store.ts';
 /** The amount paid of a waiting stop, as calculated here. */
 export function amountOf(entry: OutboxEntry): string {
 	const [{ stop }] = waitingStops([entry], null);
+	if (isFreeFuel(stop)) return m.stop_free();
 	return `${formatDecimals(stop.paid_total, currencyDecimals(stop.currency))} ${stop.currency}`;
 }
 
@@ -18,6 +20,7 @@ export function reasonText({ failure, body, vehicle_currency }: OutboxEntry): st
 	const code = failure.kind === 'problem' ? failure.code : '';
 	if (code === 'forbidden') return m.waiting_no_access();
 	if (code === 'not_found') return m.waiting_vehicle_gone();
+	if (code === 'vehicle_archived') return m.waiting_archived();
 	if (code === 'stop_exists') return m.waiting_exists();
 	if (code === 'stop_deleted') return m.waiting_deleted();
 	if (code === 'id_taken') return m.waiting_taken();

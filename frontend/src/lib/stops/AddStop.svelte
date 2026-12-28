@@ -23,7 +23,7 @@
 	import { Button, desktop, Notice, Sheet } from '#lib/ui/index.ts';
 	import { uuidv7 } from '#lib/uuid.ts';
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
-	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { canLog, isArchived } from '#lib/vehicles/vehicles.ts';
 	import { readStopFailure, type StopAnswer, type StopProblem } from './answers.ts';
 	import {
 		draftOf,
@@ -451,7 +451,9 @@
 		</div>
 	{/if}
 	{#if !writable}
-		<Notice tone="warning">{gone ? m.stop_vehicle_gone() : m.stop_read_only()}</Notice>
+		<Notice tone="warning">
+			{gone ? m.stop_vehicle_gone() : isArchived(vehicle) ? m.stop_archived() : m.stop_read_only()}
+		</Notice>
 		<div class="row"><Button onclick={chooseVehicle}>{m.vehicle_choose()}</Button></div>
 	{/if}
 {/snippet}
