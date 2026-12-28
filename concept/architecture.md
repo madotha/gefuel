@@ -171,7 +171,7 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 - On success with a clean working tree, `./dev ci` (short or `--full`) appends the checked tree hash (`git rev-parse HEAD^{tree}`) to
   `gefuel-ci-ok` in the git common directory (one line per tree, the newest 20, so worktrees can share it). With
   uncommitted changes it passes but records nothing. The `pre-push` hook (source versioned in `scripts/hooks/`,
-  installed by `./dev hooks`) has two rules: only `main` and tags may be pushed, and pushing `main` requires that the
+  installed by `./dev hooks`) has two rules: only `main` and tags may be pushed (a tag named `vX.Y.Z` on a commit that is on GitHub's `main` already), and pushing `main` requires that the
   pushed commit's tree hash is on record. *Why: no unchecked commit becomes public.*
 - Repo checks (`scripts/repo-check.sh`, host `sh` and `git`, no container): no secrets (private keys, token formats,
   passwords with real-looking values); no machine-specific strings (generic patterns for home paths and private
@@ -621,7 +621,7 @@ message made at sending time are those of push messages; the constants are share
 - **Undo**: the stops that are left are deleted like any others, also those changed since, and purged after 30 days. In the same transaction the stops that need it
   get the mark "a stop before this one is missing" (section 5, "Deleting several stops"). Whoever imported needs the right to change stops at that moment; the
   owner of a vehicle undoes the part on it. A vehicle that the import created goes too if the user owns it and nothing else is on it: no other stop and no cost (also none
-  that is deleted but not purged yet), no plate, nobody it is shared with. No time limit; a repeat changes nothing.
+  that is deleted but not purged yet), no date or contract, no plate, nobody it is shared with. No time limit; a repeat changes nothing.
 - The audit log gets one entry per import (`import_stored`, `import_undone`) with the vehicles' IDs and counts, none per stop; `vehicle_created` and
   `vehicle_deleted` as always. Neither it nor the log holds a text of the file.
 - When a vehicle is purged, its part of the import goes too; an import without parts is deleted by the purge. When an account is deleted, its imports stay for the owners of the vehicles.
@@ -936,6 +936,9 @@ For 0.6.0. The same question as for one stop, asked once, about the consumption 
   segment any more. If only a part comes back, for example because one stop no longer fits, the other marks stay. If a
   restored full tank then separates a missing stop from its mark, the restored stop after the missing one is marked instead.
   Marked stops that were changed since are left alone, as for one stop. The same rule serves the restore of a single stop.
+- **A second deletion in a segment that such a mark already voids** asks nothing (M3), so the mark stands for its stops too
+  (`settle_deletions`). When the first deletion is undone, those stops join it (they get its time): the mark stays, or moves,
+  until they are back as well. The marks of every later deletion are looked at in the same way, because a restored full tank can separate them, too.
 - **Limit, accepted:** where the deletion had nothing to ask (M3, M5, M6) or the answer was "just delete", a partial
   undo marks nothing, because nobody said that a real stop is missing. Undoing everything is always exact.
 - Tested against brute force: every line of up to five stops with every set of deleted stops, and every partial undo.
@@ -956,6 +959,7 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `stop_after_gap` (server only) | the vehicle's stops, the ID of the one to delete | the stop to mark as "a stop before this one is missing", or none when the deletion distorts nothing |
 | `stops_after_gaps` (server only) | the vehicle's stops, the IDs of those to delete together | the stops to mark, oldest first |
 | `flags_after_restore` (server only) | the stops as they are after a restore, those of the same deletion still missing, the stops with its marks, the restored ones | marks to take back, restored stops to mark |
+| `settle_deletions` (server only) | the stops as they are after a restore, the restored ones, every deletion since the oldest one undone (stops still missing, its marks) | marks to take back, restored stops to mark, stops that join an earlier deletion |
 | `check_odometer_order` | the vehicle's stops (`OdometerStop`: `id`, `occurred_at`, `odometer_km`; an entry with the ID of the stop itself is skipped), the stop | in order, or `previous` and `next` (each optional) |
 | `odometer_conflicts` | many stops in any order | every stop out of order with `previous` and `next`, as `check_odometer_order` says of each against the others; one pass over the sorted list |
 | `period_summary` | the vehicle's stops, `from` and `to` local dates (inclusive, each optional) | `PeriodSummary` as described above, with the number of measured segments |
@@ -1256,6 +1260,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Lifetime | 30 days without use (extended on use), 180 days at most | A phone at the pump must not ask for a login; stolen cookies still end |
 | Rotation | New ID at login, after the TOTP step, on password change, on linking a new single sign-on identity (the new session keeps the old step-up time). A password change ends all other sessions; so do switching TOTP on (confirm) and off (the current session stays). A TOTP reset by an admin or `gefuel admin reset-totp` ends all sessions of that user | No session fixation; a lost phone or a borrowed session does not outlive a change of the second factor |
 | Step-up | Password, TOTP, single sign-on links and tokens can be changed only within 10 minutes of typing the password or signing in anew at the identity provider: `sessions.authenticated_at` is set at password login and password change, from the ID token's `auth_time` at an OIDC login (none: no step-up, so a silent sign-in with an old provider session gives none), and anew by `POST /me/reauthenticate` (the password again, counted and paused like a wrong current password) or a `reauth` flow through the provider (`POST /me/oidc/reauthenticate`); otherwise `403 reauthentication_required` | A borrowed unlocked phone cannot take over the account |
+| Sign-out without a connection | The app sends it before anything else with the next connection, and lets nobody in before (section 8) | The cookie outlives the tap on "Sign out" |
 | Overview | Settings list the user's sessions (device, last use) with "sign out" | Lost phone |
 | Other cookies | Only one more, during an OIDC redirect: `__Host-gefuel_flow`, 10 minutes, deleted at the callback | Strictly necessary; binds the login to the browser that started it |
 
@@ -1378,8 +1383,8 @@ edge cases; `testdata/calc/*.json` is the full list.
 - Admin user list (`/admin`, `GET /admin/users`, 100 per page in username order): role, disabled, the sign-in
   methods (password, TOTP, number of linked identities) and the last activity; never anyone's vehicles. Admins can
   disable and enable a user (disabling ends their sessions), grant and remove admin rights, reset another user's
-  password to a generated one-time password (shown once; must be changed at the next sign-in; ends their sessions
-  and lifts their login pauses) and reset their TOTP. Not for other admins: the password and TOTP of another
+  password to a generated one-time password (shown once; must be changed at the next sign-in; ends their sessions,
+  removes their links to single sign-on and lifts their login pauses) and reset their TOTP. Not for other admins: the password and TOTP of another
   enabled admin are never reset through the API (`409 target_is_admin`; remove the role first, or use the host
   command line), so one admin cannot take over another's account; and an account that signs in only through
   single sign-on gets no password this way (`409 single_sign_on_only`). Every change needs the step-up and is
@@ -1392,9 +1397,13 @@ edge cases; `testdata/calc/*.json` is the full list.
 - `gefuel admin reset-password <user>` and `gefuel admin reset-totp <user>` run inside the container
   (`docker compose exec`). *Why: whoever controls the host can always get back in; nobody else can.*
 - `reset-password` sets a generated password (shown in the terminal only) or the first line of standard input
-  (`--password-stdin`), requires a change at the next login, ends the user's sessions, lifts their login pauses
+  (`--password-stdin`), requires a change at the next login, ends the user's sessions, revokes their open invitations,
+  removes their links to single sign-on, lifts their login pauses
   and writes `password_reset` to the audit log. `reset-totp` removes the user's TOTP and recovery codes, ends
-  their sessions, lifts the pauses from wrong codes and writes `totp_reset` to the audit log.
+  their sessions, revokes their open invitations, lifts the pauses from wrong codes and writes `totp_reset` to the audit log.
+  *Why the links go with a password reset: whoever knew the old password may have linked their own identity. Where password
+  login is limited to admins, the links of everyone else stay, because the new password would let nobody in.* Unlinking an
+  identity in the settings ends the user's other sessions that began at the provider.
   Both need only `DATABASE_URL` and print nothing about other users.
 
 ### First run
@@ -1714,6 +1723,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - "Back" goes up one level, never straight to the dashboard from a deeper view. A page opened from a tab goes back to
   that tab; opened directly (link, reload, return from the identity provider) it goes to its parent (`/vehicles`,
   `/prices`, `/stations`, `/settings`, `/install`, `/about` and `/admin` to `/more`, `/vehicles/[id]` and `/vehicles/new` to `/vehicles`).
+  The page of a stop or cost, the page of a vehicle and the inbox go back to whatever page of the app they were opened from (the parts, the inbox, a push
+  message over any page), and only opened directly to `/history`, `/vehicles` and `/`. On the desktop a stop or cost is a sheet beside the table: closing it shows the table.
   The app remembers in memory where each page was opened from (`src/lib/nav.ts`), so coming back to a page does not
   change where its "Back" leads. `/vehicles/new` returns to whatever page it was opened from. Saving a new stop always
   leads to the dashboard on the phone (on the desktop whoever saves stays). A view inside a page (an opened list item, such as a user in the
@@ -1744,7 +1755,8 @@ No UI framework and no CSS framework. *Why: an iOS-like look is a small set of o
 - The history (`src/lib/history/history.svelte.ts`) keeps the loaded rows in memory for one account and vehicle, so
   coming back from a stop finds the same rows and scroll position; they are loaded again in the background, also when
   the app comes to the foreground. Pages of 50 load shortly before the end scrolls into view, with a button as
-  fallback. Counts and totals of the months always come from `GET .../fuel-stops/months`, never from the loaded rows.
+  fallback. A page that could not be loaded is told there, at the end of the list; rows that could not be loaded again are told above it, and
+  what is on the screen stays in its place. Counts and totals of the months always come from `GET .../fuel-stops/months`, never from the loaded rows.
 - **Editing a stop** is a view inside its page with a history entry of its own and `StopForm`, on the phone without the
   navigation. With unsaved changes "Cancel" and the back gesture lead to the question whether to discard them. There is
   no draft for an edit.
@@ -2050,6 +2062,8 @@ counts only when trip A says nothing (no comparison possible); a trip A that mat
   form values), `warnings.ts` (plausibility), `answers.ts` (server answers and the message after saving as texts),
   `draft.ts`, and the component `StopForm` (fields, footer, warnings to confirm, errors), shared by adding and editing.
   `AddStop` around it holds what only a new stop has: draft, ID, and the way through the outbox (below).
+- **The time of a new stop or cost is now**, until the person changes it: it follows the clock when the app comes back to the foreground and at saving. A time that was
+  changed or sent (also in a draft) is never touched. *Why: a form left open for an hour would otherwise save the old time without a word.*
 - The preview is only a preview: after saving the app shows what the server answered.
 - **Draft**: `localStorage`, one entry per user and vehicle, written at every change: the typed values, the stop's UUIDv7
   and, once sending was tried, the exact instant that was sent. *Why: the server recognises a repeat by the ID and the
@@ -2174,6 +2188,13 @@ Built in step 14 (`src/lib/offline/`). First rule: a stop someone saved is never
   name, and only if they may write to that vehicle.*
 - **Signing out** clears the cache and the drafts. If stops wait, the app warns first; they stay on the device and are
   sent when the same person signs in there again. *Why not delete them: they may be the only copy.*
+- **Signing out without a connection** (`owed.ts`): the session cookie is `HttpOnly`, so only the server can end the session. What is on the device goes at once, and
+  `localStorage` keeps that a sign-out is owed (the account's ID, no secret). Until the server has answered `POST /auth/logout` (or `401`: there is no session any more) every start of
+  the app, in any tab, sends it first and lets nobody in, also without a connection. It is tried again with every start and when the browser is online.
+  - A sign-in in between pays the debt: the server ends the browser's old session with it. A sign-in at the provider starts only once nothing is owed, because its return cannot be
+    told from the old session. Sending and signing in never overlap (a Web Lock over all tabs). If the session is somebody else's by then, it stays.
+  - *Left over: a browser that throws its storage away (Safari does after a week without a visit, unless the app is on the home screen) forgets the debt; the session then ends by itself
+    after 30 days without use.*
 - **A stop that needs attention** has its reason as codes, not as text (the language may change). The user can correct it (the
   form of a new stop, with the errors at their fields; another vehicle can be chosen; the ID stays, so an earlier attempt
   that did arrive is found: `stop_exists` asks which values count, as in the form), or discard it, which asks first and says so if
@@ -2192,6 +2213,8 @@ Built in step 14 (`src/lib/offline/`). First rule: a stop someone saved is never
   cached account (`data.offline`) and asks again when the browser is online or the app comes back to the foreground. A `401`
   is an answer: then the login page is shown. A vehicle chosen without a connection counts on this device and is sent to the
   server with the next contact. *Why: else an open form would change its vehicle when the connection is back.*
+- **What the screens read** (summary, history, months, stations, years of costs) ends after 10 s without an answer, too (a page of 200 entries after 20 s). *Why: a
+  network that hangs must not hide the numbers that are on the device.* An import has 2 minutes, exports and the map's files have no limit.
 - A waiting stop shows a "not synced yet" icon in the history and the detail view, and a count on the dashboard, where
   every stop that needs attention stands with its reason, also one of a vehicle that is gone. Its consumption is calculated
   locally (`provisional.ts`, from the cached and the other waiting stops) and marked as provisional; if the last full tank is not
@@ -2399,7 +2422,8 @@ of the processor. Up to two changed or new test files run that way in the short 
     comes back with the name only. A picked station's place is not the phone's and is in the draft as before.
   - **The hour** counts from the moment of the location to the stop's time in the form, not from the clock. *Why: the place
     is right for that moment, however long the form stays open, and a retry later must not change the request.* Changing
-    the time drops the place; changing it back brings it back.
+    the time drops the place; changing it back brings it back. The time that follows the clock counts like a changed one: a stop saved more than an hour after the
+    location keeps only the name.
   - **Late answers**: every search has a number, only the newest counts. Picking a station, saving, or changing the vehicle
     ends a running search. Typing does not: the name and its suggestions stay, and the name gets the place. When the
     field was left meanwhile, nothing opens; the answer is there when it is reached again.

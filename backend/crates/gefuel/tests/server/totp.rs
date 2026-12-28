@@ -915,7 +915,10 @@ async fn the_operator_can_reset_totp_from_the_command_line(pool: PgPool) {
             .unwrap();
     assert_eq!(
         (target, detail),
-        (Some(bob), json!({ "via": "cli", "sessions_ended": 2 }))
+        (
+            Some(bob),
+            json!({ "via": "cli", "sessions_ended": 2, "invitations_revoked": 0 })
+        )
     );
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM totp_recovery_codes")
         .fetch_one(&pool)

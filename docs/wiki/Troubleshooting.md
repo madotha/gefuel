@@ -24,6 +24,14 @@ set `POSTGRES_PATH=postgres-data` to use a named volume.
 Docker says `Pool overlaps with other one on this address space`: another network uses the same range. Choose another
 `GEFUEL_SUBNET` or `GEFUEL_INTERNAL_SUBNET`.
 
+## The page does not open
+
+- **At the server's IP address or name:** without settings Gefuel answers only on the server itself, at `http://localhost:8080`. Set `PUBLIC_URL`
+  and `GEFUEL_BIND`, see [Try it at an IP address](Installation.md#try-it-at-an-ip-address-without-https), and run `docker compose up -d` again.
+- **Through the reverse proxy:** `docker compose ps` must show `app` as healthy, and the proxy must reach the address in `GEFUEL_BIND` with
+  the port in `GEFUEL_PORT`. See [Reverse proxy](Installation.md#reverse-proxy).
+- **"port is already allocated":** another program uses the port. Choose another `GEFUEL_PORT`, and change `PUBLIC_URL` with it.
+
 ## The page opens, but signing in does not work
 
 "Gefuel is not set up for this address" (before 0.13.2: "Something went wrong"): the address in the browser must be exactly `PUBLIC_URL`, and without that setting `http://localhost:8080`. To open it by IP address at home, see
@@ -32,6 +40,11 @@ IP address, or over `http://` instead of `https://`, the app refuses the sign-in
 
 No password found in the log? The line is there only until the first sign-in, and only without `INITIAL_ADMIN_PASSWORD`. Restart
 the app after a minute to get a new one, or see [Locked out](Users-and-Administration.md#locked-out).
+
+## The code from the authenticator app is refused
+
+The codes depend on the time. Compare the clocks of the phone and of the server (`date -u`): more than half a minute apart is too much. Let both set
+their time automatically. Until then a recovery code works.
 
 ## "Too many attempts", although nobody tried
 

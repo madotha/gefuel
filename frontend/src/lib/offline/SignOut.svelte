@@ -3,7 +3,6 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { pushState } from '#lib/step.ts';
-	import { api } from '#lib/api/client.ts';
 	import { pendingInvitation } from '#lib/invitations/pending.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
@@ -14,6 +13,7 @@
 	import { Button, Icon, Sheet } from '#lib/ui/index.ts';
 	import { clearCache } from './cache.ts';
 	import { waitingCount } from './outbox.svelte.ts';
+	import { oweSignOut, settleSignOut } from './owed.ts';
 
 	/**
 	 * "Sign out": nothing of the account stays on the device but the stops that wait to be sent, and about those the user is
@@ -43,8 +43,10 @@
 	async function leave() {
 		if (busy) return;
 		busy = true;
-		// Even if the server cannot be reached, leave: the login page says what is wrong.
-		await api.logout().catch(() => undefined);
+		// Even if the server cannot be reached, leave: the login page says what is wrong, and the server is told later. What is
+		// on the device goes at once, without waiting for the answer; the start on the login page does wait for it.
+		oweSignOut(userId ?? null);
+		void settleSignOut(true);
 		await endHere();
 		dropDrafts();
 		await clearCache();

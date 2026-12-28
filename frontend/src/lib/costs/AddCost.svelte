@@ -71,6 +71,7 @@
 			values: draft ? costDraft.restore(start, draft) : { ...start },
 			id: draft?.id ?? uuidv7(),
 			sentAt: draft?.sentAt ?? null,
+			timed: draft?.values.date !== undefined,
 			restored: draft
 		};
 	}
@@ -96,6 +97,8 @@
 	let id = $state(opened.id);
 	/** The instant as sent; while set, an earlier attempt may have arrived. */
 	let sentAt = $state(opened.sentAt);
+	/** The person has changed the date, or it was sent: the clock does not touch it any more. */
+	let timed = opened.timed;
 	let restored = $state.raw(opened.restored);
 	/** A restored draft is written again only once something changes: it keeps its date. */
 	let fresh = opened.restored !== null;
@@ -112,7 +115,7 @@
 	/** Another number draws the form anew. */
 	let round = $state(0);
 
-	const today = localDate(new Date());
+	let today = $state(localDate(new Date()));
 	const whenHint = (of: Plan) => nextText(of.next_if_done_today, today) || undefined;
 
 	const touched = $derived(isTouched(values, start));
@@ -124,7 +127,7 @@
 
 	function restart() {
 		const next = open(vehicle);
-		({ start, values, id, sentAt, restored } = next);
+		({ start, values, id, sentAt, timed, restored } = next);
 		fresh = next.restored !== null;
 		problem = null;
 		stored = null;
@@ -134,13 +137,29 @@
 	function keepDraft(target: string, current: CostValues, sent: string | null): boolean {
 		const kept: Partial<CostValues> = { ...current };
 		// Unless it was changed or sent, a new cost is of today.
-		if (sent === null && current.date === start.date) delete kept.date;
+		if (sent === null && !timed) delete kept.date;
 		return costDraft.write(userId, slot(target), {
 			id,
 			values: kept,
 			sentAt: sent,
 			savedAt: withOffset(localTime(new Date())) ?? ''
 		});
+	}
+
+	$effect(() => {
+		// Also when the old date is typed again afterwards.
+		if (values.date !== start.date) timed = true;
+	});
+
+	/** A new cost is of today: its date follows the clock when the app comes back to the foreground, and at saving. */
+	function followClock() {
+		today = localDate(new Date());
+		if (timed || values.date !== start.date || values.date === today) return;
+		if (sentAt !== null || stored || done) return;
+		// That is no change by the person: the draft keeps its date.
+		fresh = true;
+		start = { ...start, date: today };
+		values.date = today;
 	}
 
 	// Every change goes to the draft at once: a phone may close the app at any moment.
@@ -311,6 +330,8 @@
 
 	function saveAsNew() {
 		id = uuidv7();
+		// It was sent with this date.
+		timed = true;
 		sentAt = null;
 		stored = null;
 		void form?.submit();
@@ -347,6 +368,12 @@
 		form?.focus();
 	}
 </script>
+
+<svelte:document
+	onvisibilitychange={() => {
+		if (document.visibilityState === 'visible') followClock();
+	}}
+/>
 
 {#snippet before()}
 	{#if offline}<Notice tone="info">{m.cost_offline()}</Notice>{/if}
@@ -421,6 +448,7 @@
 		oncancel={desktop.current ? cancel : undefined}
 		saveLabel={problem === 'lost' ? m.action_retry() : undefined}
 		disabled={!writable}
+		onsubmitting={followClock}
 		onsend={send}
 		{before}
 		{choices}

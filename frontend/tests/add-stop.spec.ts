@@ -282,6 +282,61 @@ test('values are calculated live; per litre, coupon and the message with the con
 	await expectHome(page);
 });
 
+test('left open, a new stop takes the time of saving; a time that was typed stays', async ({
+	page,
+	guard
+}) => {
+	guard.allowFailedLoad(/^\/api\/v1\/vehicles\/[\w-]+\/fuel-stops$/);
+	await page.clock.install();
+	await start(page, '/add');
+	const time = field(page, 'Datum und Uhrzeit');
+	const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	await field(page, 'Liter').fill('20');
+	await field(page, 'Bezahlter Preis').fill('37');
+
+	// The phone was in the pocket for a while.
+	await page.clock.fastForward('30:00');
+	const due = await daysAgo(page, 0);
+	expect((await time.inputValue()) < due).toBe(true);
+	await comeBack();
+	await expect.poll(async () => (await time.inputValue()) >= due).toBe(true);
+
+	// Typed, and typed back again: it is the person's.
+	const typed = await time.inputValue();
+	await time.fill(await daysAgo(page, 1));
+	await time.fill(typed);
+	await page.clock.fastForward('10:00');
+	await comeBack();
+	await expect(field(page, 'Liter')).toHaveValue('20');
+	await expect(time).toHaveValue(typed);
+	await button(page, 'Abbrechen').click();
+	await button(page, 'Verwerfen').click();
+	await expectHome(page);
+
+	// Without leaving the app: what is sent has the time of the tap. It is refused, so nothing is stored.
+	await openForm(page);
+	await field(page, 'Liter').fill('20');
+	await field(page, 'Bezahlter Preis').fill('37');
+	await more(page);
+	await toggle(page, 'Kilometerstand unbekannt');
+	await page.clock.fastForward('20:00');
+	const now = await daysAgo(page, 0);
+	let sent = '';
+	await page.route('**/api/v1/vehicles/*/fuel-stops', async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		sent = route.request().postDataJSON().occurred_at.slice(0, 16);
+		const errors = [{ field: 'volume_l', code: 'too_large' }];
+		await route.fulfill({ status: 422, json: { code: 'validation', errors } });
+	});
+	await save(page).click();
+	await expect(field(page, 'Liter')).toHaveAttribute('aria-invalid', 'true');
+	expect(sent >= now, `${sent} is not before ${now}`).toBe(true);
+	await page.unroute('**/api/v1/vehicles/*/fuel-stops');
+	await button(page, 'Abbrechen').click();
+	await button(page, 'Verwerfen').click();
+	await expectHome(page);
+});
+
 test('partial fill, unknown odometer, foreign currency and the optional details', async ({
 	page,
 	guard

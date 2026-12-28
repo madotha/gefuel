@@ -12,6 +12,7 @@
 	import { isHeld, leadsBack, leaveThen } from '#lib/leave.ts';
 	import { costsOffered } from '#lib/costs/offered.ts';
 	import { stockUp } from '#lib/offline/cache.ts';
+	import { signOutOwed } from '#lib/offline/owed.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { reportText } from '#lib/offline/texts.ts';
 	import type { Report as SyncReport } from '#lib/offline/sync.ts';
@@ -175,9 +176,10 @@
 		);
 	});
 
-	/** The app runs on what is stored: look whether the server can be reached again. */
+	/** The app runs on what is stored, or the server has not heard of a sign-out: look whether it can be reached again. */
 	function reconnect() {
-		if (data.offline && document.visibilityState === 'visible') void refreshAll();
+		if ((data.offline || signOutOwed()) && document.visibilityState === 'visible')
+			void refreshAll();
 	}
 
 	/** Not where something is typed or open: what is pulled there is the form or the sheet. */

@@ -2,15 +2,15 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { swipe } from './finger.ts';
 import { checkPage, expect, isDesktop, test } from './fixtures.ts';
 import { newPassword, newUsername } from './flow.ts';
-import { expectHome, expectVehicle, freshInstance, openMore } from './totp-flow.ts';
+import { expectHome, expectVehicle, freshInstance, openMore, signOut } from './totp-flow.ts';
 
 // The app has to start without a connection, too.
 test.use({ serviceWorkers: 'allow' });
 
 /**
  * Logging fuel stops without a connection. What every answer of the server does to a waiting stop, two tabs, other accounts
- * and a full disk are tested in src/lib/offline/*.test.ts; here is what only a browser shows. Both tests use one database
- * and one session: the second logs its stops after those of the first.
+ * and a full disk are tested in src/lib/offline/*.test.ts; here is what only a browser shows. The tests use one database
+ * and one session: the second logs its stops after those of the first, the last one ends it.
  */
 
 let session: Awaited<ReturnType<BrowserContext['cookies']>> = [];
@@ -100,6 +100,19 @@ async function log(page: Page, litres: string, price: string, km: string): Promi
 	await expect(message(page).getByText(/^Auf diesem Gerät gespeichert: /)).toBeVisible();
 }
 
+/** Goes on with the session of the first test. */
+async function useFirstSession(page: Page, context: BrowserContext): Promise<void> {
+	if (session.length === 0) {
+		// A failed test starts a new worker, which knows nothing of the first test: only then sign in again.
+		await page.goto('/login');
+		const login = { username: newUsername, password: newPassword };
+		expect((await call(page, 'POST', '/auth/login', login)).status).toBe(200);
+		kombi = (await call(page, 'GET', '/vehicles')).json[0].id;
+	} else {
+		await context.addCookies(session);
+	}
+}
+
 test('logged without a connection, it is synced exactly once', async ({ page, context, guard }) => {
 	guard.allowFailedLoad(/^\/api\/v1\//, /^\/_app\/version\.json$/);
 	await freshInstance(page);
@@ -176,15 +189,7 @@ test('refused by the server, it stays with the reason until it is corrected', as
 	guard
 }) => {
 	guard.allowFailedLoad(/^\/api\/v1\//, /^\/_app\/version\.json$/);
-	if (session.length === 0) {
-		// A failed test starts a new worker, which knows nothing of the first test: only then sign in again.
-		await page.goto('/login');
-		const login = { username: newUsername, password: newPassword };
-		expect((await call(page, 'POST', '/auth/login', login)).status).toBe(200);
-		kombi = (await call(page, 'GET', '/vehicles')).json[0].id;
-	} else {
-		await context.addCookies(session);
-	}
+	await useFirstSession(page, context);
 	await readyForOffline(page);
 	const before = (await stops(page)).length;
 	await context.setOffline(true);
@@ -242,4 +247,31 @@ test('refused by the server, it stays with the reason until it is corrected', as
 	const all = await stops(page);
 	expect(all).toHaveLength(before + 1);
 	expect(all[0]).toMatchObject({ volume_l: '30', odometer_km: '1900' });
+});
+
+test('signed out without a connection, nobody is signed in again, and the server ends the session', async ({
+	page,
+	context,
+	guard
+}) => {
+	guard.allowFailedLoad(/^\/api\/v1\//, /^\/_app\/version\.json$/);
+	await useFirstSession(page, context);
+	await readyForOffline(page);
+	await context.setOffline(true);
+	await signOut(page);
+	const login = page.getByRole('heading', { level: 1, name: 'Anmelden', exact: true });
+	await expect(login).toBeVisible();
+	// The app was closed, and there still is no connection: it does not open with the copies.
+	await page.goto('/');
+	await expect(page.getByRole('alert')).toBeVisible();
+	await expect(page.getByRole('navigation')).toHaveCount(0);
+
+	// The browser still has the cookie, which no script can remove: the server hears of the sign-out before anything else.
+	expect((await context.cookies()).some(({ name }) => name.endsWith('session'))).toBe(true);
+	await context.setOffline(false);
+	await page.goto('/');
+	await expect(login).toBeVisible();
+	// Ended there, too, not only forgotten here.
+	await context.addCookies(session);
+	expect((await call(page, 'GET', '/me')).status).toBe(401);
 });

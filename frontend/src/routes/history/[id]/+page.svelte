@@ -57,7 +57,8 @@
 
 	let { data } = $props();
 
-	const leave = backTo('/history');
+	// From wherever it was opened: a list of parts, the inbox, the overview.
+	const leave = backTo('/history', { from: 'any' });
 
 	/** A fuel stop, or a cost: both have the same page, and the address says which one it is. */
 	const ref = $derived(page.params.id ?? '');
@@ -457,6 +458,9 @@
 		if (!next && by === 1 && stopHistory.next !== null) {
 			await stopHistory.more();
 			next = list[place() + 1];
+			// The end of the table, which says it too, is mostly not on the screen.
+			if (!next && stopHistory.older)
+				toast.show({ text: failureMessage(stopHistory.older), ms: 12_000 });
 		}
 		if (!next) return;
 		stepped = true;

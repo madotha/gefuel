@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH flows AS (DELETE FROM login_flows WHERE user_id = $1)\n         DELETE FROM auth_identities i USING users u\n         WHERE i.user_id = $1 AND u.id = i.user_id\n           AND (u.is_admin OR (SELECT password_login FROM instance_settings) = 'all')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af709699a81d6c762cde66e59d829d47230d6e926d6180233888b608e298f1a1"
+}

@@ -246,3 +246,34 @@ describe('several fuel stops', () => {
 		expect(failure).toMatchObject({ code: 'consumption_gap', nextStops: [next] });
 	});
 });
+
+describe('what the screens ask for', () => {
+	const reads: [string, () => Promise<unknown>][] = [
+		['the summary', () => api.vehicleSummary('v', '2026-12-28')],
+		['the history', () => api.history('v', 'all')],
+		['the months', () => api.historyMonths('v', 'all')],
+		['the stops', () => api.fuelStops('v')],
+		['the parts', () => api.parts('v')],
+		['the stations', () => api.stations('v', '', 5)],
+		['the years', () => api.costYears('v')]
+	];
+	it.each(reads)('%s: a network that hangs counts as none after 10 seconds', async (_, read) => {
+		const limit = new AbortController();
+		const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+		// Never answers by itself.
+		const hangs: typeof fetch = (_path, init) =>
+			new Promise((_done, reject) =>
+				init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+			);
+		vi.stubGlobal('fetch', hangs);
+		try {
+			const asked = read();
+			expect(timeout).toHaveBeenCalledWith(10_000);
+			limit.abort();
+			await expect(asked).rejects.toMatchObject({ failure: { kind: 'network' } });
+		} finally {
+			vi.unstubAllGlobals();
+			timeout.mockRestore();
+		}
+	});
+});

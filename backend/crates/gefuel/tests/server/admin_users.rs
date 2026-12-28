@@ -413,7 +413,10 @@ async fn a_password_reset_gives_a_one_time_password(pool: PgPool) {
         [(
             Some(admin),
             Some(user),
-            json!({ "via": "admin", "sessions_ended": 1, "invitations_revoked": 0 })
+            json!({
+                "via": "admin", "sessions_ended": 1, "invitations_revoked": 0,
+                "identities_removed": 0
+            })
         )]
     );
     let audit: String = sqlx::query_scalar("SELECT string_agg(detail::text, ' ') FROM audit_log")

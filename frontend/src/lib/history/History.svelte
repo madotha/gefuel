@@ -107,6 +107,22 @@
 		untrack(() => gaps.after(list, 'li'));
 	});
 
+	// The notice above the list comes and goes, often while nobody looks: what is on the screen stays where it is. Browsers do
+	// that by themselves (then nothing is left to correct), but not every one and not always.
+	let summary = $state<HTMLElement>();
+	const top = () => untrack(() => (list ?? summary)?.getBoundingClientRect().top);
+	let stood: number | undefined;
+	$effect.pre(() => {
+		void [stopHistory.failure, stopHistory.filtered];
+		stood = top();
+	});
+	$effect(() => {
+		void [stopHistory.failure, stopHistory.filtered];
+		const stands = top();
+		if (stood === undefined || stands === undefined || window.scrollY <= 0) return;
+		window.scrollBy(0, stands - stood);
+	});
+
 	const kindNames: Record<HistoryKind, () => string> = {
 		all: m.history_kind_all,
 		fuel: m.history_kind_fuel,
@@ -142,7 +158,7 @@
 	});
 
 	$effect(() => {
-		const failure = stopHistory.failure;
+		const failure = stopHistory.failure ?? stopHistory.older;
 		const target = failure && redirectFor(failure);
 		if (target) void goto(resolve(target), { invalidateAll: true });
 		// Deleted, or no longer shared: ask which vehicles there are now.
@@ -159,7 +175,7 @@
 
 	/** Loads the next page shortly before its place scrolls into view. After a failure only the button does. */
 	function whenNear(element: HTMLElement) {
-		if (stopHistory.loading || stopHistory.failure) return;
+		if (stopHistory.loading || stopHistory.failure || stopHistory.older) return;
 		const observer = new IntersectionObserver(
 			(entries) => {
 				if (entries.some((entry) => entry.isIntersecting)) void stopHistory.more();
@@ -198,7 +214,8 @@
 
 	/** Nothing answers, so a selection could not be used. */
 	const cut = $derived(
-		offline || (stopHistory.failure !== null && unreachable(stopHistory.failure))
+		offline ||
+			[stopHistory.failure, stopHistory.older].some((each) => each !== null && unreachable(each))
 	);
 	const tickable = $derived(!cut && batch.running === null);
 	/** What only waits on this device cannot be changed or exported on the server. */
@@ -578,6 +595,7 @@
 		<p
 			class={['found', { some: found !== '', 'visually-hidden': entries.length === 0 }]}
 			role="status"
+			bind:this={summary}
 		>
 			{found}
 		</p>
@@ -661,6 +679,7 @@
 			</div>
 		{/if}
 		{#if entries.length > 0 && stopHistory.next !== null}
+			{#if stopHistory.older}<Notice>{failureMessage(stopHistory.older)}</Notice>{/if}
 			<div class="more" {@attach whenNear}>
 				<Button variant="tinted" onclick={() => stopHistory.more()}>
 					{stopHistory.loading ? m.history_loading(words) : m.history_more()}

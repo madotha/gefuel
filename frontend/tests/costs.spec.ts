@@ -124,6 +124,17 @@ test('a cost is read, edited, deleted and brought back', async ({ page }) => {
 	await expect(entries(page)).toHaveCount(2);
 
 	if (isDesktop(page)) return;
+	// "Back" leads to where it was opened; only an address that was opened directly has the history above it.
+	await page.goto('/costs/parts');
+	await page.getByRole('main').getByRole('link').filter({ hasText: 'Batterie' }).click();
+	await expect(page).toHaveURL(/\/history\/cost-[\w-]+$/);
+	await button(page, 'Zurück').click();
+	await expect(page).toHaveURL(/\/costs\/parts$/);
+	await page.goForward();
+	await expect(page).toHaveURL(/\/history\/cost-[\w-]+$/);
+	await page.reload();
+	await button(page, 'Zurück').click();
+	await expect(page).toHaveURL(/\/history$/);
 	await swipe(link(page, 0), -160);
 	await button(page, 'Löschen').click();
 	await expect(message(page)).toContainText(/Kosten vom .* gelöscht/);
@@ -222,6 +233,28 @@ test('without an answer nothing typed is lost, and nothing is saved twice', asyn
 	await expect(message(page)).toContainText(/Gespeichert: Parken, 12[.,]00 CHF/);
 	await page.goto('/history');
 	await expect(entries(page)).toHaveCount(3);
+});
+
+test('left open over midnight, a new cost is of today; a date that was typed stays', async ({
+	page
+}) => {
+	await page.clock.install();
+	await open(page, '/add?kind=cost');
+	const costs = page.getByRole('dialog', { name: 'Neue Kosten' });
+	const date = costs.getByLabel('Datum', { exact: true });
+	const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	await costs.getByLabel('Betrag', { exact: true }).fill('12');
+	const opened = await date.inputValue();
+	await page.clock.fastForward('24:00:00');
+	await comeBack();
+	await expect(date).not.toHaveValue(opened);
+	await date.fill(opened);
+	await comeBack();
+	await expect(costs.getByLabel('Betrag', { exact: true })).toHaveValue('12');
+	await expect(date).toHaveValue(opened);
+	await button(page, 'Abbrechen').click();
+	await button(page, 'Verwerfen').click();
+	await expect(costs).toHaveCount(0);
 });
 
 test('whoever wants fuel only switches costs off; what is there stays', async ({ page }) => {

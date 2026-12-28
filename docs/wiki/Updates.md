@@ -25,7 +25,7 @@ cp compose.yaml compose.yaml.old
 curl -fsSLO https://github.com/madotha/gefuel/releases/latest/download/compose.yaml
 ```
 
-Your `.env` and the three folders stay as they are. Changes of your own belong into `compose.override.yaml`, see
+Your `.env` and the four folders stay as they are. Changes of your own belong into `compose.override.yaml`, see
 [Installation](Installation.md#your-own-changes-to-composeyaml).
 
 ## Which version you get

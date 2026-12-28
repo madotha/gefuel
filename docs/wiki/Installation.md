@@ -134,5 +134,5 @@ database is not published, and its network has no way out. The app stores nothin
 
 ## Remove it
 
-`docker compose --profile backup down` stops and removes the containers; the three folders stay. Delete them only when you no
+`docker compose --profile backup down` stops and removes the containers; the four folders stay. Delete them only when you no
 longer need the data.

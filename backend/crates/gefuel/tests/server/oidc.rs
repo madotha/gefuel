@@ -1041,6 +1041,77 @@ async fn linking_refuses_someone_elses_identity_and_an_ended_session(pool: PgPoo
     assert_eq!(linked, 0);
 }
 
+/// Signs "max" in and links an identity that is not theirs. Returns the new session.
+async fn link_intruder(app: &Router, provider: &Provider) -> String {
+    let session = login(app, "max", PASSWORD).await;
+    let reply = link_as(app, provider, &session, "intruder").await;
+    assert_redirect(&reply, "/settings?oidc=linked");
+    reply.token().unwrap()
+}
+
+/// Whoever linked their own identity to someone's account is out after a password reset by an admin.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_reset_by_an_admin_removes_linked_identities(pool: PgPool) {
+    let (app, provider) = setup(&pool).await;
+    let user = create_user(&pool, "max", PASSWORD, NewUser::default()).await;
+    let admin = NewUser {
+        admin: true,
+        ..NewUser::default()
+    };
+    create_user(&pool, "root", PASSWORD, admin).await;
+    let root = login(&app, "root", PASSWORD).await;
+    link_intruder(&app, &provider).await;
+    let path = format!("/api/v1/admin/users/{user}/password-reset");
+    let reset = call(Method::POST, &path).token(&root).send(&app).await;
+    reset.assert(StatusCode::OK);
+    let reply = sign_in_as(&app, &provider, "intruder", Tweak::default(), None).await;
+    assert_redirect(&reply, "/login?oidc_error=not_linked");
+}
+
+/// The same on the host. Where password login is limited to admins, the identity is the only way in
+/// for everyone else, and stays.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn a_reset_on_the_host_removes_linked_identities(pool: PgPool) {
+    use gefuel::{admin_cli::reset_password, auth::password::Hasher};
+    let (app, provider) = setup(&pool).await;
+    create_user(&pool, "max", PASSWORD, NewUser::default()).await;
+    link_intruder(&app, &provider).await;
+    for (mode, removed) in [("break_glass", 0), ("all", 1)] {
+        sqlx::query("UPDATE instance_settings SET password_login = $1")
+            .bind(mode)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let reset = reset_password(&pool, &Hasher::default(), "max", None).await;
+        assert_eq!(reset.unwrap().identities_removed, removed, "{mode}");
+        let reply = sign_in_as(&app, &provider, "intruder", Tweak::default(), None).await;
+        assert_eq!(reply.token().is_some(), removed == 0, "{mode}");
+    }
+}
+
+/// Unlinking ends the sessions that began at the provider; one's own stays, whatever it began with.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn unlinking_ends_the_sessions_of_the_identity(pool: PgPool) {
+    let (app, provider) = setup(&pool).await;
+    create_user(&pool, "max", PASSWORD, NewUser::default()).await;
+    let own = link_intruder(&app, &provider).await;
+    let reply = sign_in_as(&app, &provider, "intruder", Tweak::default(), None).await;
+    let theirs = reply.token().unwrap();
+    let phone = login(&app, "max", PASSWORD).await;
+    let id = get_as("/api/v1/me/oidc", &own).send(&app).await.json["identities"][0]["id"].clone();
+    let path = format!("/api/v1/me/oidc/{}", id.as_str().unwrap());
+    let unlink = call(Method::DELETE, &path).token(&own).send(&app).await;
+    unlink.assert(StatusCode::NO_CONTENT);
+    for (session, status) in [
+        (&own, StatusCode::OK),
+        (&phone, StatusCode::OK),
+        (&theirs, StatusCode::UNAUTHORIZED),
+    ] {
+        let me = get_as("/api/v1/me", session).send(&app).await;
+        me.assert(status);
+    }
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn the_last_way_in_cannot_be_unlinked(pool: PgPool) {
     let (app, provider) = setup(&pool).await;

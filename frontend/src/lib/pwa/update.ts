@@ -23,15 +23,15 @@ export function watchForUpdate(
 	onWaiting: (worker: WorkerLike) => void
 ): void {
 	if (registration.waiting && hasController()) onWaiting(registration.waiting);
-	registration.addEventListener('updatefound', () => {
-		const installing = registration.installing;
-		if (!installing) return;
-		installing.addEventListener('statechange', () => {
+	const watch = (installing: WorkerLike | null) =>
+		installing?.addEventListener('statechange', () => {
 			if (installing.state === 'installed' && hasController()) {
 				onWaiting(registration.waiting ?? installing);
 			}
 		});
-	});
+	// It may have started to load before anybody listened: then there is no event for it any more.
+	watch(registration.installing);
+	registration.addEventListener('updatefound', () => watch(registration.installing));
 }
 
 /** The message the service worker listens for (see src/service-worker.ts). */

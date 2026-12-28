@@ -127,6 +127,26 @@ describe('the loaded history', () => {
 		expect(shown()).toEqual(ids(3));
 		expect(stopHistory.failure).toEqual({ kind: 'network' });
 		expect(stopHistory.loading).toBe(false);
+
+		// Said until there is an answer: a message that goes and comes with every attempt moves the list.
+		const again = stopHistory.refresh();
+		expect(stopHistory.failure).toEqual({ kind: 'network' });
+		await again;
+		vi.mocked(api.historyMonths).mockResolvedValue([]);
+		await stopHistory.refresh();
+		expect(stopHistory.failure).toBeNull();
+	});
+
+	it('older ones that could not be loaded are told apart: that failure belongs to the end of the list', async () => {
+		stored = ids(60);
+		await stopHistory.open('me', 'v');
+		vi.mocked(api.history).mockRejectedValueOnce(new ApiError({ kind: 'network' }));
+		await stopHistory.more();
+		expect([stopHistory.failure, stopHistory.older]).toEqual([null, { kind: 'network' }]);
+		expect(shown()).toEqual(ids(50));
+		await stopHistory.more();
+		expect(shown()).toEqual(ids(60));
+		expect(stopHistory.older).toBeNull();
 	});
 });
 

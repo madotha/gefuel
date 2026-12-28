@@ -67,6 +67,15 @@ test('the numbers of a vehicle per year', async ({ page }) => {
 	// January to March, although nothing was paid in two of them.
 	await expect(card).toContainText(/Pro Monat im Schnitt\s*25[.,]62 CHF/);
 	await expect(main.getByText('Auch Service, Versicherung, Termine?')).toBeVisible();
+	// Left open into the next month, it counts that one, too.
+	const cameBack = async (day: string) => {
+		await page.clock.setFixedTime(new Date(day));
+		await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	};
+	await cameBack('2026-04-02T12:00:00Z');
+	await expect(card).toContainText(/Pro Monat im Schnitt\s*19[.,]21 CHF/);
+	await cameBack('2026-03-20T12:00:00Z');
+	await expect(card).toContainText(/Pro Monat im Schnitt\s*25[.,]62 CHF/);
 	await expectNoOverflow(page, 'the years');
 	await checkPage(page);
 

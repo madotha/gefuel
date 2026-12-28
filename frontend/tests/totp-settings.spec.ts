@@ -15,8 +15,10 @@ import { codeAt, nowStep, secretOf } from './otp.ts';
 
 // Needs a fresh database (./dev e2e recreates it before this file runs).
 test('TOTP: skipped in the wizard, set up later in the settings; new recovery codes', async ({
-	page
+	page,
+	guard
 }) => {
+	guard.allowFailedLoad(/^\/api\/v1\/me\/oidc$/);
 	await firstRunToTotpStep(page);
 	await page.getByRole('button', { name: 'Überspringen', exact: true }).click();
 	await skipVehicle(page);
@@ -68,6 +70,17 @@ test('TOTP: skipped in the wizard, set up later in the settings; new recovery co
 	await checkPage(page);
 	await page.getByRole('button', { name: 'Ich habe die Codes gespeichert', exact: true }).click();
 	await expect(page.getByText('10', { exact: true })).toBeVisible();
+
+	// The section for the password cannot be loaded: said, and tried again on a tap.
+	await page.route('**/api/v1/me/oidc', (route) => route.fulfill({ status: 500 }));
+	await page.reload();
+	await expect(page.getByText(/^Der Abschnitt „Passwort“ lässt sich nicht laden\./)).toBeVisible();
+	const change = page.getByRole('button', { name: 'Passwort ändern', exact: true });
+	await expect(change).toHaveCount(0);
+	await checkPage(page);
+	await page.unroute('**/api/v1/me/oidc');
+	await page.getByRole('button', { name: 'Erneut versuchen', exact: true }).click();
+	await expect(change).toBeVisible();
 
 	// "Back" on the code step ends the waiting login on the server too.
 	await backToMore(page);

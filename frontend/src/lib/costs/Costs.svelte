@@ -44,8 +44,12 @@
 	let request = 0;
 	let lookedAgain = false;
 
+	/** Asked anew with each loading: the app may stay open into the next month. */
+	let today = $state(localDate());
+
 	async function load(id: string) {
 		const mine = (request += 1);
+		today = localDate();
 		try {
 			const found = await api.costYears(id);
 			if (mine !== request) return;
@@ -90,7 +94,6 @@
 		};
 	});
 
-	const today = localDate();
 	const split = $derived(answer !== null && hasOther(answer));
 	const year = $derived(answer && yearOf(answer, page.url.searchParams.get('year')));
 	$effect(() => {

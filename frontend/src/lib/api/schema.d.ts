@@ -244,7 +244,8 @@ export interface paths {
         /**
          * Sets a new, generated one-time password for another user, which they must
          *     change at the next sign-in; ends all their sessions and lifts their login
-         *     pauses, and revokes their open invitations. Their TOTP stays (reset it
+         *     pauses, revokes their open invitations and removes their links to single sign-on (these stay
+         *     where password login is limited to admins). Their TOTP stays (reset it
          *     separately if the phone is lost). Not one's own (`409 own_account`: use
          *     the settings), not another enabled admin's (`409 target_is_admin`: remove
          *     the role first; `gefuel admin reset-password` on the host stays the way
@@ -982,7 +983,8 @@ export interface paths {
         /**
          * Removes a linked identity. Needs the step-up. The last one cannot be
          *     removed while it is the account's only way in: no password, or password
-         *     login limited to admins (break-glass) and the user is no admin.
+         *     login limited to admins (break-glass) and the user is no admin. The user's other sessions
+         *     that began at the provider end.
          */
         delete: operations["unlink"];
         options?: never;

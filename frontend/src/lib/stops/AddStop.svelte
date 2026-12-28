@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -83,6 +83,7 @@
 			values: draft && draft.sentAt === null ? { ...kept, ...at } : kept,
 			id: draft?.id ?? uuidv7(),
 			sentAt: draft?.sentAt ?? null,
+			timed: draft?.values.occurred_at !== undefined,
 			restored: draft
 		};
 	}
@@ -94,6 +95,8 @@
 	let id = $state(first.id);
 	/** The time as sent; while set, an earlier attempt may have arrived. */
 	let sentAt = $state(first.sentAt);
+	/** The person has changed the time, or it was sent: the clock does not touch it any more. */
+	let timed = first.timed;
 	let restored = $state.raw(first.restored);
 	/** A restored draft is written again only once something changes: it keeps its date. */
 	let fresh = first.restored !== null;
@@ -132,12 +135,32 @@
 		values = next.values;
 		id = next.id;
 		sentAt = next.sentAt;
+		timed = next.timed;
 		nearby.restore(phonePlaceOf(next.restored));
 		restored = next.restored;
 		fresh = next.restored !== null;
 		problem = null;
 		stored = null;
 		round += 1;
+	}
+
+	$effect(() => {
+		// Also when the old time is typed again afterwards.
+		if (values.occurred_at !== start.occurred_at) timed = true;
+	});
+
+	/** A new stop is now: its time follows the clock when the app comes back to the foreground, and at saving. */
+	function followClock() {
+		if (timed || values.occurred_at !== start.occurred_at) return;
+		if (sentAt !== null || stored || held || done) return;
+		const now = localTime(new Date());
+		if (now === start.occurred_at) return;
+		// That is no change by the person: the draft keeps its date.
+		fresh = true;
+		start = { ...start, occurred_at: now };
+		values.occurred_at = now;
+		// What depends on the time (the phone's place) has to follow before the stop is sent.
+		flushSync();
 	}
 
 	// Every change goes to the draft at once: a phone may close the app at any moment.
@@ -169,7 +192,7 @@
 				values: current,
 				sentAt: sent,
 				savedAt: withOffset(localTime(new Date())) ?? '',
-				timeChanged: current.occurred_at !== start.occurred_at,
+				timeChanged: timed,
 				locatedAt: place?.at ?? null
 			})
 		);
@@ -399,6 +422,8 @@
 
 	function saveAsNew() {
 		id = uuidv7();
+		// It was sent with this time.
+		timed = true;
 		sentAt = null;
 		stored = null;
 		void form?.submit();
@@ -438,6 +463,12 @@
 		form?.focus();
 	}
 </script>
+
+<svelte:document
+	onvisibilitychange={() => {
+		if (document.visibilityState === 'visible') followClock();
+	}}
+/>
 
 {#snippet before()}
 	{#if restored}
@@ -481,6 +512,7 @@
 		oncancel={desktop.current ? cancel : undefined}
 		saveLabel={problem === 'lost' ? m.action_retry() : undefined}
 		disabled={!writable}
+		onsubmitting={followClock}
 		onsend={send}
 		{before}
 		{choices}

@@ -35,6 +35,8 @@
 		saveLabel?: string;
 		/** Nothing can be saved, e.g. a vehicle the user may only read. */
 		disabled?: boolean;
+		/** Right before what is typed is checked and sent: a new entry takes the time of now. */
+		onsubmitting?: () => void;
 		/** Sends the checked body. Null: done; else what to show (`readStopFailure`). */
 		onsend: (body: StopBody) => Promise<StopAnswer | null>;
 		/** Above the fields. */
@@ -62,6 +64,7 @@
 		exactAt = null,
 		saveLabel = m.action_save(),
 		disabled = false,
+		onsubmitting,
 		onsend,
 		before,
 		choices,
@@ -204,6 +207,7 @@
 	/** What the save button does. */
 	export async function submit() {
 		if (busy || disabled) return;
+		onsubmitting?.();
 		clear();
 		const checked = checkStop(settled, {
 			vehicleCurrency: vehicle.currency,

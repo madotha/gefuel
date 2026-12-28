@@ -626,6 +626,34 @@ async fn marks_follow_a_partial_undo(pool: PgPool) {
     assert_eq!(s.marks(&stops[5..6]).await, [true]);
 }
 
+/// Two deletions one after the other in one segment: the first one's mark stands for the second
+/// too, about which nobody was asked. It stays when only the first comes back.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_mark_of_a_deletion_stands_for_a_later_one(pool: PgPool) {
+    let s = setup(pool).await;
+    let mut stops = vec![s.created(&stop(1, json!("10000"))).await];
+    for (day, km) in [(3, "10500"), (5, "11000")] {
+        let partial = with(stop(day, json!(km)), &json!({ "is_full": false }));
+        stops.push(s.created(&partial).await);
+    }
+    stops.push(s.created(&stop(7, json!("11500"))).await);
+    let marks = |at: usize| s.marks(&stops[at..=at]);
+
+    let mut delete = json!({ "action": "delete", "stops": named(&[&stops[2]]), "on_gap": "mark" });
+    delete["next_stops"] = named(&[&stops[3]]);
+    let first = done(&s.batch(&delete).await);
+    assert_eq!(marks(3).await, [true]);
+    let delete = json!({ "action": "delete", "stops": named(&[&stops[1]]), "on_gap": "ask" });
+    let second = done(&s.batch(&delete).await);
+
+    let reply = s.act("restore", &first).await;
+    assert_eq!(outcomes(&reply), [DONE]);
+    assert_eq!(marks(3).await, [true], "one is still missing");
+    let reply = s.act("restore", &second).await;
+    assert_eq!(outcomes(&reply), [DONE]);
+    assert_eq!(marks(3).await, [false], "everything is back");
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn the_station_is_set_and_nothing_else(pool: PgPool) {
     let s = setup(pool).await;

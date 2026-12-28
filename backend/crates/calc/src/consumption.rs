@@ -13,6 +13,7 @@
 //! | `stop_after_gap`    | (server only)      | The stop to mark when deleting one distorts consumption  |
 //! | `stops_after_gaps`  | (server only)      | The same for several stops deleted together              |
 //! | `flags_after_restore` | (server only)    | Which of those marks a restore takes back                |
+//! | `settle_deletions`  | (server only)      | The same with the deletions that came after it           |
 //!
 //! Every function takes the vehicle's stops (not deleted) in any order and sorts them itself, so
 //! the order they come in never changes a result. Sums (litres, km, money) are exact; only
@@ -270,8 +271,8 @@ struct Stretch<'a, Id> {
     stops: Vec<&'a ConsumptionStop<Id>>,
     /// Those of `stops` with a missing stop right before them.
     after_gap: Vec<&'a ConsumptionStop<Id>>,
-    /// A missing stop lies in it, also after the last of its stops.
-    has_gap: bool,
+    /// The missing stops in it, also those after the last of its stops.
+    missing: Vec<&'a ConsumptionStop<Id>>,
     /// It counts unless one of its stops is flagged: it has a start, and its distance is
     /// positive or not known yet.
     runs: bool,
@@ -294,7 +295,7 @@ fn stretches<'a, Id: Ord>(
     let begin = |has_start| Stretch {
         stops: Vec::new(),
         after_gap: Vec::new(),
-        has_gap: false,
+        missing: Vec::new(),
         runs: has_start,
     };
     let mut result = Vec::new();
@@ -304,7 +305,7 @@ fn stretches<'a, Id: Ord>(
     for (stop, is_missing) in all {
         if is_missing {
             gap = true;
-            stretch.has_gap = true;
+            stretch.missing.push(stop);
             continue;
         }
         stretch.stops.push(stop);
@@ -392,7 +393,7 @@ pub fn flags_after_restore<Id: Ord + Clone>(
         return changes;
     }
     for stretch in stretches(stops, missing, purchase) {
-        if !stretch.has_gap {
+        if stretch.missing.is_empty() {
             let ours = stretch.stops.iter().filter(|s| flagged.contains(&s.id));
             changes.take_back.extend(ours.map(|s| s.id.clone()));
         } else if stretch.runs && !stretch.stops.iter().any(|s| s.missed_previous) {
@@ -404,6 +405,122 @@ pub fn flags_after_restore<Id: Ord + Clone>(
         }
     }
     changes
+}
+
+/// Those of `later` (stops deleted after the deletion that set the flags `flagged`) that lie in a
+/// segment which only these flags void. Nobody was asked about them, because the segment did
+/// not count any more: the flags stand for them too, and have to stay until they are back.
+/// `stops`: the stops before the restore.
+fn covered_by_flags<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    later: &[ConsumptionStop<Id>],
+    flagged: &[Id],
+    purchase: Option<FullAtPurchase>,
+) -> Vec<Id> {
+    let flagged: BTreeSet<&Id> = flagged.iter().collect();
+    stretches(stops, later, purchase)
+        .iter()
+        .filter(|stretch| {
+            let mut marks = stretch
+                .stops
+                .iter()
+                .filter(|s| s.missed_previous)
+                .peekable();
+            stretch.runs && marks.peek().is_some() && marks.all(|s| flagged.contains(&s.id))
+        })
+        .flat_map(|stretch| stretch.missing.iter().map(|stop| stop.id.clone()))
+        .collect()
+}
+
+/// A deletion of which something is left: stops still deleted, or flags it set that nobody changed
+/// since. Only the stops and flags that are left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deletion<Id> {
+    pub missing: Vec<ConsumptionStop<Id>>,
+    pub flagged: Vec<Id>,
+}
+
+/// What a restore does to the flags of all deletions since the oldest one it undoes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settled<Id> {
+    pub take_back: Vec<Id>,
+    pub set: Vec<Id>,
+    /// Missing stops that belong to an earlier deletion from now on (its index), because its
+    /// flags stand for them as well.
+    pub joined: Vec<(Id, usize)>,
+}
+
+/// The flags after a restore, with every deletion that can have to do with them: `deletions` from
+/// the oldest one with a `restored` stop to the newest, in this order. `stops`: all stops as
+/// they are now, `restored` among them.
+///
+/// [`flags_after_restore`] for each deletion. Before that, the stops of later deletions that
+/// nobody was asked about, because a flag of this one voided their segment, join it.
+#[must_use]
+pub fn settle_deletions<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    restored: &[Id],
+    deletions: &[Deletion<Id>],
+    purchase: Option<FullAtPurchase>,
+) -> Settled<Id> {
+    let back: BTreeSet<&Id> = restored.iter().collect();
+    let before: Vec<_> = stops
+        .iter()
+        .filter(|stop| !back.contains(&stop.id))
+        .cloned()
+        .collect();
+    let mut now = stops.to_vec();
+    let mut missing: Vec<Vec<_>> = deletions.iter().map(|d| d.missing.clone()).collect();
+    let mut settled = Settled {
+        take_back: Vec::new(),
+        set: Vec::new(),
+        joined: Vec::new(),
+    };
+    for (at, deletion) in deletions.iter().enumerate() {
+        if deletion.flagged.is_empty() {
+            continue;
+        }
+        let mut may_get_one = restored.to_vec();
+        let later: Vec<_> = missing[at + 1..].iter().flatten().cloned().collect();
+        if !later.is_empty() {
+            let covered: BTreeSet<Id> =
+                covered_by_flags(&before, &later, &deletion.flagged, purchase)
+                    .into_iter()
+                    .collect();
+            for stops in &mut missing[at + 1..] {
+                stops.retain(|stop| !covered.contains(&stop.id));
+            }
+            let later: Vec<_> = later
+                .into_iter()
+                .filter(|stop| covered.contains(&stop.id))
+                .collect();
+            // Nobody was asked about these, so the stop after one may have no flag yet.
+            for stretch in stretches(&now, &later, purchase) {
+                may_get_one.extend(stretch.after_gap.iter().map(|stop| stop.id.clone()));
+            }
+            missing[at].extend(later);
+            settled
+                .joined
+                .extend(covered.into_iter().map(|id| (id, at)));
+        }
+        let changes = flags_after_restore(
+            &now,
+            &missing[at],
+            &deletion.flagged,
+            &may_get_one,
+            purchase,
+        );
+        for stop in &mut now {
+            if changes.take_back.contains(&stop.id) {
+                stop.missed_previous = false;
+            } else if changes.set.contains(&stop.id) {
+                stop.missed_previous = true;
+            }
+        }
+        settled.take_back.extend(changes.take_back);
+        settled.set.extend(changes.set);
+    }
+    settled
 }
 
 fn in_range(date: Date, from: Option<Date>, to: Option<Date>) -> bool {

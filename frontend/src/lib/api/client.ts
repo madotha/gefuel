@@ -374,8 +374,10 @@ const memberPath = (vehicle: string, user: string) =>
 /** Bad reception at a pump: nobody waits longer for an answer. Sending a stop again is safe. */
 const PUMP_TIMEOUT_MS = 20_000;
 
-/** What the app asks for at its start: after this the copies on the device stand in, or an error with "try again". */
+/** What the app asks for at its start and for its screens: after this the copies on the device stand in, or an error with "try again". */
 const START_TIMEOUT_MS = 10_000;
+/** A page of the history; one of up to 200 entries is larger, and weak reception takes longer for it. */
+const pageTimeout = (limit = 0) => (limit > 50 ? PUMP_TIMEOUT_MS : START_TIMEOUT_MS);
 
 /** Changing up to 200 stops takes the server longer than one. */
 const BATCH_TIMEOUT_MS = 60_000;
@@ -422,7 +424,8 @@ export const api = {
 		request<Me | SecondFactorRequired>('POST', '/api/v1/auth/login', body),
 	loginTotp: (code: string) => request<TotpLoginResponse>('POST', '/api/v1/auth/totp', { code }),
 	/** Also ends a login that waits for its TOTP code. */
-	logout: () => request<void>('POST', '/api/v1/auth/logout'),
+	logout: () =>
+		request<void>('POST', '/api/v1/auth/logout', undefined, undefined, START_TIMEOUT_MS),
 	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
 	/** The theme of the account: system, light or dark. */
 	setColorMode: (color_mode: ThemeMode) => request<Me>('PATCH', '/api/v1/me', { color_mode }),
@@ -521,7 +524,13 @@ export const api = {
 		request<void>('DELETE', `${vehiclePath(vehicle)}/plates/${encodeURIComponent(id)}`),
 	/** The dashboard's numbers. `today`: the user's local date, which the server cannot know. */
 	vehicleSummary: (id: string, today: string) =>
-		request<VehicleSummary>('GET', `${vehiclePath(id)}/summary?today=${today}`),
+		request<VehicleSummary>(
+			'GET',
+			`${vehiclePath(id)}/summary?today=${today}`,
+			undefined,
+			undefined,
+			START_TIMEOUT_MS
+		),
 	/** With an ID made by the app, sending it again never creates a second stop. */
 	createFuelStop: (vehicle: string, body: CreateFuelStop) =>
 		request<FuelStop>(
@@ -577,7 +586,13 @@ export const api = {
 		const query = filterQuery(filter);
 		if (before !== null) query.set('before', before);
 		if (limit !== undefined) query.set('limit', String(limit));
-		return request<FuelStopPage>('GET', withQuery(`${vehiclePath(vehicle)}/fuel-stops`, query));
+		return request<FuelStopPage>(
+			'GET',
+			withQuery(`${vehiclePath(vehicle)}/fuel-stops`, query),
+			undefined,
+			undefined,
+			pageTimeout(limit)
+		);
 	},
 	/**
 	 * Deletes up to `BATCH_MAX` stops; one result per stop. `onGap` as for one stop, for the consumption without all of
@@ -627,7 +642,10 @@ export const api = {
 	stations: (vehicle: string, query: string, limit: number) =>
 		request<Station[]>(
 			'GET',
-			`${vehiclePath(vehicle)}/stations?limit=${limit}${query.trim() === '' ? '' : `&q=${encodeURIComponent(query.trim())}`}`
+			`${vehiclePath(vehicle)}/stations?limit=${limit}${query.trim() === '' ? '' : `&q=${encodeURIComponent(query.trim())}`}`,
+			undefined,
+			undefined,
+			START_TIMEOUT_MS
 		),
 	/** What the map can show: its picture and the station data. */
 	mapInfo: () => request<MapInfo>('GET', '/api/v1/map', undefined, undefined, START_TIMEOUT_MS),
@@ -684,7 +702,13 @@ export const api = {
 		query.set('kind', kind);
 		if (before !== null) query.set('before', before);
 		if (limit !== undefined) query.set('limit', String(limit));
-		return request<HistoryPage>('GET', withQuery(`${vehiclePath(vehicle)}/history`, query));
+		return request<HistoryPage>(
+			'GET',
+			withQuery(`${vehiclePath(vehicle)}/history`, query),
+			undefined,
+			undefined,
+			pageTimeout(limit)
+		);
 	},
 	/** Count and totals of every month with such entries. */
 	historyMonths: (vehicle: string, kind: HistoryKind, filter: StopFilter = {}) => {
@@ -692,7 +716,10 @@ export const api = {
 		query.set('kind', kind);
 		return request<HistoryMonth[]>(
 			'GET',
-			withQuery(`${vehiclePath(vehicle)}/history/months`, query)
+			withQuery(`${vehiclePath(vehicle)}/history/months`, query),
+			undefined,
+			undefined,
+			START_TIMEOUT_MS
 		);
 	},
 	/** With an ID made by the app, sending it again never creates a second cost. */
@@ -723,7 +750,13 @@ export const api = {
 		const query = new URLSearchParams({ kind: 'parts' });
 		if (before !== null) query.set('before', before);
 		if (limit !== undefined) query.set('limit', String(limit));
-		return request<HistoryPage>('GET', withQuery(`${vehiclePath(vehicle)}/history`, query));
+		return request<HistoryPage>(
+			'GET',
+			withQuery(`${vehiclePath(vehicle)}/history`, query),
+			undefined,
+			undefined,
+			pageTimeout(limit)
+		);
 	},
 	/** All plans the person may know of, ended ones too, by the day they come due; and the odometer with its estimate. */
 	plans: (vehicle: string) =>
@@ -780,7 +813,14 @@ export const api = {
 			true
 		),
 	/** Everything paid per year and month, fuel apart from the rest. */
-	costYears: (vehicle: string) => request<CostYears>('GET', `${vehiclePath(vehicle)}/costs/years`),
+	costYears: (vehicle: string) =>
+		request<CostYears>(
+			'GET',
+			`${vehiclePath(vehicle)}/costs/years`,
+			undefined,
+			undefined,
+			START_TIMEOUT_MS
+		),
 	/**
 	 * Checks or stores fuel stops from a spreadsheet. Storing is all or nothing: refused with import_refused and what is wrong. With the ID
 	 * of a stored import it answers with that one and stores nothing again.

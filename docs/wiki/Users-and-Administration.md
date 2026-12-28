@@ -55,9 +55,10 @@ docker compose exec app /app/gefuel admin reset-totp <user>
 docker compose exec app /app/gefuel admin enable-password-login
 ```
 
-- `reset-password` shows a new password that must be changed at the next sign-in, signs the user out everywhere and ends pauses after
-  failed attempts.
-- `reset-totp` removes two-factor sign-in with its recovery codes.
+- `reset-password` shows a new password that must be changed at the next sign-in, signs the user out everywhere, revokes
+  their open invitations, removes their link to single sign-on (they can connect it again in the settings) and ends pauses after failed
+  attempts. While password sign-in is limited to admins, the link of anyone else stays.
+- `reset-totp` removes two-factor sign-in with its recovery codes, signs the user out everywhere and revokes their open invitations.
 - `enable-password-login` opens the password form to everyone again, if it was limited to admins.
 
 After several wrong passwords Gefuel pauses sign-ins for a while, at first for a minute. Waiting is enough then.

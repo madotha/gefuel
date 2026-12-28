@@ -11,6 +11,7 @@
 	import SourceLink from '#lib/about/SourceLink.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { leavingToSignIn, signingIn } from '#lib/offline/owed.ts';
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { providerName } from '#lib/sso/name.ts';
 	import { goToProvider } from '#lib/sso/provider.ts';
@@ -95,12 +96,14 @@
 		}
 		busy = true;
 		try {
-			const me = await api.acceptInvitation({
-				token,
-				username,
-				display_name: displayName.trim() || null,
-				password
-			});
+			const me = await signingIn(() =>
+				api.acceptInvitation({
+					token,
+					username,
+					display_name: displayName.trim() || null,
+					password
+				})
+			);
 			password = repeat = '';
 			token = '';
 			lastLogin.me = me;
@@ -118,11 +121,13 @@
 		errors = {};
 		busy = true;
 		try {
-			const { authorization_url } = await api.acceptInvitationWithProvider({
-				token,
-				username,
-				display_name: displayName.trim() || null
-			});
+			const { authorization_url } = await leavingToSignIn(() =>
+				api.acceptInvitationWithProvider({
+					token,
+					username,
+					display_name: displayName.trim() || null
+				})
+			);
 			// To the provider; the callback creates the account and signs it in.
 			if (!goToProvider(authorization_url)) message = m.error_provider_address();
 		} catch (caught) {

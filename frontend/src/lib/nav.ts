@@ -16,8 +16,11 @@ const openedFrom: Record<string, string | undefined> = {};
 /** The page this one was opened from, if it was opened inside the app. */
 export const origin = (): string | undefined => openedFrom[page.url.pathname];
 
+/** Pages before the app starts (src/lib/shell.ts): whoever is through with them does not go back there. */
+const DONE = ['/login', '/password', '/setup', '/invite'];
+
 export interface BackOptions {
-	/** Pages below the tabs that may open this one, besides the tabs; `any`: every page leads back to itself. */
+	/** Pages below the tabs that may open this one, besides the tabs; `any`: every page of the app leads back to itself. */
 	from?: string[] | 'any';
 	/** Go to the parent in place of this page (a form that is done with), not on top of it. */
 	replace?: boolean;
@@ -45,8 +48,9 @@ export function backTo(
 	});
 	return () => {
 		const opener = origin();
-		if (opener !== undefined && (others === 'any' || isTab(opener) || others.includes(opener)))
-			history.back();
+		const known = (path: string) =>
+			others === 'any' ? !DONE.includes(path) : isTab(path) || others.includes(path);
+		if (opener !== undefined && known(opener)) history.back();
 		else void goto(resolve(parent), { replaceState: replace });
 	};
 }

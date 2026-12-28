@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, occurred_at, local_date, odometer_km, is_full, missed_previous, volume_l,\n                  paid_total_vehicle, version, deleted_at AS \"deleted_at!\"\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NOT NULL\n             AND (id = ANY($2) OR deleted_at = ANY($3))",
+  "query": "SELECT id, occurred_at, local_date, odometer_km, is_full, missed_previous, volume_l,\n                  paid_total_vehicle, version, deleted_at AS \"deleted_at!\"\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NOT NULL AND id = ANY($2)",
   "describe": {
     "columns": [
       {
@@ -117,8 +117,7 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "UuidArray",
-        "TimestamptzArray"
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -134,5 +133,5 @@
       true
     ]
   },
-  "hash": "1802e6e76d5c0f3e5f72fa0a17fcd5bc6c90fbbab2c26906a479f87125d70b01"
+  "hash": "f7b6356790ff18ee3e90b3a5c6b574b696bdbeab16f2bf76063d15ddbf090b9e"
 }

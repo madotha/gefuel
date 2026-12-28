@@ -20,6 +20,7 @@ import {
 	unreachable,
 	vehicleChosenHere
 } from '#lib/offline/cache.ts';
+import { settleSignOut, signOutOwed } from '#lib/offline/owed.ts';
 import { pendingInvitation } from '#lib/invitations/pending.ts';
 import { resume, resumeTarget } from '#lib/sso/resume.ts';
 import { lookedAt, stopLooking } from '#lib/vehicles/looking.ts';
@@ -93,6 +94,19 @@ async function settleChoice(me: Me, fetch: typeof globalThis.fetch): Promise<Me>
 
 /** Loads the account and the instance facts, and sends the browser where it belongs. */
 export async function load({ url, fetch }: { url: URL; fetch: typeof globalThis.fetch }) {
+	// A sign-out the server has not heard of comes first, or its session would sign somebody in again without a word.
+	if (signOutOwed()) {
+		const [left, facts] = await Promise.all([
+			settleSignOut(),
+			api.instance(fetch).catch(() => null)
+		]);
+		if (left !== null) {
+			await clearCache();
+			const target = gate(url.pathname, null, left);
+			if (target !== null) redirect(307, resolve(target));
+			return withLook({ instance: facts, me: null, failure: left, vehicles: null, offline: false });
+		}
+	}
 	const ticket = cacheTicket();
 	const [instance, account] = await Promise.allSettled([api.instance(fetch), api.me(fetch)]);
 	let me = account.status === 'fulfilled' ? account.value : null;

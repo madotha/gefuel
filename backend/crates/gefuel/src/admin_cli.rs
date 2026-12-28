@@ -115,12 +115,14 @@ pub struct Reset {
     /// The generated password (`None` when it came from standard input).
     pub generated: Option<Secret<String>>,
     pub sessions_ended: u64,
+    /// Links to single sign-on.
+    pub identities_removed: u64,
     pub disabled: bool,
 }
 
 /// `reset-password`: sets `new` (or a generated password), requires a change
-/// at the next login, ends every session and every channel for reminders, removes the user's login failures
-/// (pauses) and writes the audit log, all in one transaction.
+/// at the next login, ends every session and every channel for reminders, revokes the open invitations,
+/// removes the links to single sign-on (`db::oidc::unlink_all_of`) and the user's login failures (pauses) and writes the audit log, all in one transaction.
 pub async fn reset_password(
     pool: &PgPool,
     hasher: &Hasher,
@@ -144,6 +146,8 @@ pub async fn reset_password(
     let mut tx = pool.begin().await?;
     db::users::reset_password(&mut *tx, user.id, &hash).await?;
     let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, user.id).await?;
+    let invitations_revoked = db::invitations::revoke_all_of(&mut *tx, user.id).await?;
+    let identities_removed = db::oidc::unlink_all_of(&mut *tx, user.id).await?;
     channels::end_all(&mut tx, user.id, None, OffsetDateTime::now_utc()).await?;
     db::login_failures::forget(&mut *tx, &[username_hash(&name), user_hash(user.id)]).await?;
     db::audit::record(
@@ -151,7 +155,12 @@ pub async fn reset_password(
         None,
         Action::PasswordReset,
         Some(("user", user.id)),
-        json!({ "via": "cli", "sessions_ended": sessions_ended }),
+        json!({
+            "via": "cli",
+            "sessions_ended": sessions_ended,
+            "invitations_revoked": invitations_revoked,
+            "identities_removed": identities_removed,
+        }),
     )
     .await?;
     tx.commit().await?;
@@ -159,6 +168,7 @@ pub async fn reset_password(
         username: name,
         generated,
         sessions_ended,
+        identities_removed,
         disabled: user.disabled,
     })
 }
@@ -179,12 +189,17 @@ pub async fn reset_totp(pool: &PgPool, typed_user: &str) -> Result<(String, bool
     if removed {
         // Whoever has the lost phone may have a session too.
         let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, id).await?;
+        let invitations_revoked = db::invitations::revoke_all_of(&mut *tx, id).await?;
         db::audit::record(
             &mut *tx,
             None,
             Action::TotpReset,
             Some(("user", id)),
-            json!({ "via": "cli", "sessions_ended": sessions_ended }),
+            json!({
+                "via": "cli",
+                "sessions_ended": sessions_ended,
+                "invitations_revoked": invitations_revoked,
+            }),
         )
         .await?;
     }
@@ -238,6 +253,12 @@ pub async fn run(
                  It must be changed at the next login.",
                 reset.username, reset.sessions_ended
             );
+            if reset.identities_removed > 0 {
+                let _ = writeln!(
+                    out,
+                    "Single sign-on was disconnected; they can connect it again in the settings."
+                );
+            }
             if let Some(password) = &reset.generated {
                 let _ = writeln!(
                     out,

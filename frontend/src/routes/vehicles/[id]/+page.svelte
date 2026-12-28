@@ -39,7 +39,7 @@
 
 	let { data } = $props();
 
-	const toVehicles = backTo('/vehicles', { from: ['/vehicles'] });
+	const toVehicles = backTo('/vehicles', { from: 'any' });
 
 	const vehicle = $derived(data.vehicles?.find((other) => other.id === page.params.id) ?? null);
 	const owner = $derived(vehicle?.role === 'owner');

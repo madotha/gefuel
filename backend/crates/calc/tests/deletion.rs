@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use gefuel_calc::{
-    ConsumptionStop, FullAtPurchase, Segment, flags_after_restore, segments, stop_after_gap,
-    stops_after_gaps,
+    ConsumptionStop, Deletion, FullAtPurchase, Segment, flags_after_restore, segments,
+    settle_deletions, stop_after_gap, stops_after_gaps,
 };
 use rust_decimal::Decimal;
 use time::{Duration, OffsetDateTime};
@@ -300,6 +300,93 @@ fn a_part_restored_leaves_nothing_wrong() {
         }
     }
     assert!(moved > 100 && kept > 100, "{moved} moved, {kept} kept");
+}
+
+/// Two deletions one after the other, then the first is undone, then the second: nothing wrong
+/// counts in between, and without a moved flag everything is as it was in the end.
+#[test]
+fn the_first_of_two_deletions_restored_leaves_nothing_wrong() {
+    let (mut joined, mut exact) = (0, 0);
+    for middle in lines(&["F", "P", "U"], 4) {
+        let line = format!("F {middle} F");
+        let before = stops(&line);
+        let right = counting(&before);
+        let inner = || (1..1_u32 << (before.len() - 1)).filter(|set| set & 1 == 0);
+        for (first, second) in inner().flat_map(|a| inner().map(move |b| (a, b))) {
+            if first & second != 0 {
+                continue;
+            }
+            let label = format!("{line}, without {first:b}, then {second:b}");
+            let chosen = |set: u32| -> Vec<usize> {
+                (0..before.len())
+                    .filter(|id| set & (1 << id) != 0)
+                    .collect()
+            };
+            let (first, second) = (chosen(first), chosen(second));
+            let part = |of: &[Stop], ids: &[usize]| -> (Vec<Stop>, Vec<Stop>) {
+                of.iter().cloned().partition(|stop| ids.contains(&stop.id))
+            };
+            let flags = stops_after_gaps(&before, &first, None);
+            let (gone, mut left) = part(&before, &first);
+            flag(&mut left, &flags, true);
+            let more = stops_after_gaps(&left, &second, None);
+            let (later, mut left) = part(&left, &second);
+            flag(&mut left, &more, true);
+            // A flagged stop that was deleted too: its flag is part of what was deleted.
+            let flagged: Vec<usize> = flags
+                .into_iter()
+                .filter(|id| !second.contains(id))
+                .collect();
+            let mut deletions = [
+                Deletion {
+                    missing: Vec::new(),
+                    flagged,
+                },
+                Deletion {
+                    missing: later.clone(),
+                    flagged: more,
+                },
+            ];
+
+            let mut now = [left, gone].concat();
+            let settled = settle_deletions(&now, &first, &deletions, None);
+            joined += settled.joined.len();
+            flag(&mut now, &settled.take_back, false);
+            flag(&mut now, &settled.set, true);
+            assert!(counting(&now).iter().all(|s| right.contains(s)), "{label}");
+
+            for (id, to) in &settled.joined {
+                assert_eq!(*to, 0, "{label}: {id}");
+            }
+            for deletion in &mut deletions {
+                deletion.missing.clear();
+                deletion
+                    .flagged
+                    .retain(|id| !settled.take_back.contains(id));
+            }
+            // Only the deletions of which a stop comes back now.
+            let own = settled.joined.len() < later.len();
+            let from = usize::from(settled.joined.is_empty());
+            let some = &deletions[from..if own { 2 } else { 1 }.max(from)];
+            now.extend(later.clone());
+            let last = settle_deletions(&now, &second, some, None);
+            flag(&mut now, &last.take_back, false);
+            flag(&mut now, &last.set, true);
+            let counted = counting(&now);
+            assert!(
+                counted.iter().all(|s| right.contains(s)),
+                "{label}, all back"
+            );
+            if settled.set.is_empty() && later.iter().all(|stop| !stop.missed_previous) {
+                assert_eq!(counted, right, "{label}, all back");
+                exact += 1;
+            }
+        }
+    }
+    assert!(
+        joined > 100 && exact > 100,
+        "{joined} joined, {exact} exact"
+    );
 }
 
 /// "Just delete" was the answer, or the flags were changed since: a restore flags nothing.

@@ -85,6 +85,12 @@ test('the number on the bell goes away once the inbox was seen', async ({ page, 
 	await bell(phone, 'Mitteilungen').click();
 	await expect(inbox.getByRole('heading', { name: 'Früher', exact: true })).toBeVisible();
 	await expect(inbox.getByRole('heading', { name: 'Neu', exact: true })).toHaveCount(0);
+	// To what it is about, and "Back" to the inbox: on the desktop beside the page it was opened on.
+	await inbox.getByRole('link', { name: 'Du hast Zugriff auf „Kombi“' }).click();
+	await expect(phone).toHaveURL(/\/vehicles\/[\w-]+$/);
+	await button(phone, 'Zurück').click();
+	await expect(phone).toHaveURL(isDesktop(phone) ? /\/$/ : /\/inbox$/);
+	await expect(inbox.getByRole('heading', { name: 'Früher', exact: true })).toBeVisible();
 	await theirs.close();
 });
 

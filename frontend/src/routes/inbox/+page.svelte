@@ -6,7 +6,8 @@
 
 	let { data } = $props();
 
-	const back = backTo('/');
+	// A push message opens it over any page.
+	const back = backTo('/', { from: 'any' });
 </script>
 
 {#if data.me}

@@ -28,6 +28,14 @@
 
 name: gefuel
 
+# Docker keeps logs without a limit by default, and the app writes a line per request: at most
+# three files of 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   # One-shot preparation before the database starts: gives postgres/, secrets/ and maps/ their
   # owners and writes a database password to secrets/db_password unless the file exists
@@ -35,6 +43,7 @@ services:
   # `up` and exits; it changes nothing once everything is in place.
   init:
     image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    logging: *logging
     restart: "no"
     network_mode: none
     environment:
@@ -96,6 +105,7 @@ services:
     # arrives with a plain pull. Pin a full version (GEFUEL_VERSION=0.1.0) to update on
     # purpose; GEFUEL_IMAGE replaces the whole image name.
     image: ${GEFUEL_IMAGE:-ghcr.io/madotha/gefuel:${GEFUEL_VERSION:-0}}
+    logging: *logging
     restart: unless-stopped
     depends_on:
       init:
@@ -168,6 +178,7 @@ services:
   db:
     # Same version and digest as the development database.
     image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    logging: *logging
     restart: unless-stopped
     depends_on:
       init:
@@ -209,6 +220,7 @@ services:
   # --profile backup run --rm --no-deps -e BACKUP_ONCE=1 backup`).
   backup:
     image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    logging: *logging
     profiles: [backup]
     restart: unless-stopped
     depends_on:
@@ -233,6 +245,12 @@ services:
       - |
         dir=/backups
         hour="$$BACKUP_HOUR"
+        case "$$hour" in
+          [0-9] | [01][0-9] | 2[0-3]) ;;
+          *) echo "backup: BACKUP_HOUR is not 0 to 23, using 3" >&2; hour=3 ;;
+        esac
+        hour="$${hour#0}" # printf takes 08 and 09 for wrong octal numbers
+        hour="$${hour:-0}"
         keep_daily="$$BACKUP_KEEP_DAILY"
         keep_monthly="$$BACKUP_KEEP_MONTHLY"
         PGPASSWORD="$${DB_PASSWORD:-$$(cat /secrets/db_password)}"
@@ -247,6 +265,8 @@ services:
         }
         dump() {
           target="$$dir/daily/gefuel-$$(date -u +%Y-%m-%d).dump"
+          # Unfinished dumps left by an interruption; nothing else ends in .dump.tmp.
+          rm -f -- "$$dir"/daily/gefuel-*.dump.tmp
           # Custom format (compressed, restorable with pg_restore). Written under a
           # temporary name first, so an interrupted dump never looks like a good one.
           # The stations and places of OpenStreetMap stay out: the app loads them again

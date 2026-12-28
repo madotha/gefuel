@@ -62,6 +62,8 @@
 	const oidcError = page.url.searchParams.get('oidc_error');
 	let ssoMessage = $state(oidcError ? oidcErrorMessage(oidcError) : '');
 	let ssoNotice = $state('');
+	/** Why the sections for the password and single sign-on are missing. */
+	let ssoProblem = $state('');
 	// An action that waits for the password typed again (step-up).
 	let pending = $state<{
 		section: 'sso' | 'password';
@@ -135,11 +137,15 @@
 	async function loadSso() {
 		try {
 			sso = await api.oidcStatus();
+			ssoProblem = '';
 			const back = page.url.searchParams.get('oidc');
 			if (back === 'linked') ssoNotice = m.sso_linked_notice({ provider });
 			if (back === 'reauthenticated') ssoNotice = m.sso_reauthenticated_notice();
 		} catch (caught) {
-			await fail(caught);
+			const failure = failureOf(caught);
+			const target = redirectFor(failure);
+			if (target) await goto(resolve(target), { invalidateAll: true });
+			else ssoProblem = failureMessage(failure);
 		}
 	}
 
@@ -382,6 +388,11 @@
 							oncancel={() => (pending = null)}
 						/>
 					{/if}
+				{:else if ssoProblem}
+					<Notice>{m.password_load_failed({ reason: ssoProblem })}</Notice>
+					<div class="actions">
+						<Button variant="tinted" onclick={loadSso}>{m.action_retry()}</Button>
+					</div>
 				{/if}
 			</div>
 			<div>

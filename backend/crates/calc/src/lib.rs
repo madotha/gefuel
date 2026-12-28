@@ -19,10 +19,10 @@ pub mod plans;
 pub mod pricing;
 
 pub use consumption::{
-    ConsumptionStop, FlagChanges, FullAtPurchase, PER_100_KM_DECIMALS, PeriodSummary, Segment,
-    StopConsumption, StopResult, YearSummary, flags_after_restore, per_100_km, period_summary,
-    segments, sort_stops, stop_after_gap, stop_consumptions, stop_order, stops_after_gaps,
-    year_summaries,
+    ConsumptionStop, Deletion, FlagChanges, FullAtPurchase, PER_100_KM_DECIMALS, PeriodSummary,
+    Segment, Settled, StopConsumption, StopResult, YearSummary, flags_after_restore, per_100_km,
+    period_summary, segments, settle_deletions, sort_stops, stop_after_gap, stop_consumptions,
+    stop_order, stops_after_gaps, year_summaries,
 };
 pub use costs::{
     CategorySum, CostPeriod, CostYear, DatedCost, PER_KM_DECIMALS, PER_KM_FROM_KM, cost_per_km,

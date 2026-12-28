@@ -30,7 +30,7 @@ Tap the round button in the middle of the bar at the bottom, then:
 3. **Full tank** is on. Switch it off if you filled up only partly.
 4. **Save**.
 
-Date and time are filled in. Everything under "More details" is optional: currency, fuel, tags, a note.
+Date and time are filled in: the moment of saving, unless you change them. Everything under "More details" is optional: currency, fuel, tags, a note.
 
 If something looks unusual, such as more litres than the tank holds or clearly more paid than calculated, the form says so and asks once. It never refuses because of
 that. What you typed and did not save is still there the next time.
@@ -216,6 +216,7 @@ reached, or with "Sync now". It is never stored twice.
   discard it there.
 - Changing and deleting stops needs a connection.
 - If you sign out, stops that are not synced stay on the device until you sign in there again.
+- You can sign out without a connection, too. Your data leaves the device at once; the server is told when you next open the app with a connection.
 
 ## Correct or delete a stop
 

@@ -44,6 +44,17 @@ describe('watchForUpdate', () => {
 		expect(seen).toHaveBeenCalledWith(installing);
 	});
 
+	it('reports a worker that was loading already when the watch began', () => {
+		const installing = worker();
+		const reg = registration({ installing });
+		const seen = vi.fn();
+		watchForUpdate(reg, () => true, seen);
+		installing.state = 'installed';
+		reg.waiting = installing;
+		installing.fire();
+		expect(seen).toHaveBeenCalledExactlyOnceWith(installing);
+	});
+
 	it('stays quiet at the very first install (nothing controls the page yet)', () => {
 		const installing = worker();
 		const reg = registration({ installing });

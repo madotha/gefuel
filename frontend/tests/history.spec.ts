@@ -166,8 +166,29 @@ test('history by month: states, paging with the totals of the server, scroll pos
 	// A page that cannot be loaded waits for a tap; afterwards scrolling loads by itself.
 	await page.route(/\/history\?.*before=/, (route) => route.fulfill({ status: 500 }));
 	await button(page, 'Ältere laden').scrollIntoViewIfNeeded();
-	await expect(page.getByRole('alert')).toContainText('vielleicht nicht aktuell');
+	await expect(page.getByRole('alert')).toBeInViewport();
+	await expect(page.getByText('vielleicht nicht aktuell')).toHaveCount(0);
 	await expect(rows(page)).toHaveCount(50);
+
+	// Loading again fails while somebody reads further down: said at the top, and nothing on the screen moves.
+	const read = rows(page).nth(30);
+	await read.evaluate((row) => row.scrollIntoView({ block: 'center' }));
+	const place = () => read.evaluate((row) => Math.round(row.getBoundingClientRect().top));
+	const stood = await place();
+	await page.route('**/history/months?*', (route) => route.fulfill({ status: 500 }));
+	const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+	const stale = page.getByText('vielleicht nicht aktuell');
+	await comeBack();
+	await expect(stale).toHaveCount(1);
+	expect(Math.abs((await place()) - stood)).toBeLessThan(3);
+	await page.unroute('**/history/months?*');
+	await comeBack();
+	await expect(stale).toHaveCount(0);
+	expect(Math.abs((await place()) - stood)).toBeLessThan(3);
+
+	// The answer has taken the message at the end away, too, so scrolling loads by itself again: it still fails.
+	await button(page, 'Ältere laden').scrollIntoViewIfNeeded();
+	await expect(page.getByRole('alert')).toBeInViewport();
 	await page.unroute(/\/history\?.*before=/);
 	await button(page, 'Ältere laden').click();
 	await expect(rows(page)).toHaveCount(60);

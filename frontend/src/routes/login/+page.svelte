@@ -8,6 +8,7 @@
 	import { pendingInvitation } from '#lib/invitations/pending.ts';
 	import SourceLink from '#lib/about/SourceLink.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import { leavingToSignIn, signingIn } from '#lib/offline/owed.ts';
 	import { lastLogin } from '#lib/session.svelte.ts';
 	import { providerName } from '#lib/sso/name.ts';
 	import { goToProvider } from '#lib/sso/provider.ts';
@@ -47,7 +48,7 @@
 		busy = true;
 		message = '';
 		try {
-			const { authorization_url } = await api.oidcStart();
+			const { authorization_url } = await leavingToSignIn(api.oidcStart);
 			// To the provider; it sends the browser back to the callback, which signs in.
 			if (!goToProvider(authorization_url)) {
 				message = m.error_provider_address();
@@ -70,7 +71,7 @@
 		busy = true;
 		message = '';
 		try {
-			const answer = await api.login({ username, password });
+			const answer = await signingIn(() => api.login({ username, password }));
 			password = '';
 			if (needsSecondFactor(answer)) {
 				code = '';

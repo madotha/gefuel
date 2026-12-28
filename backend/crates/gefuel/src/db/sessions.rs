@@ -231,6 +231,24 @@ pub async fn delete_others_of_user(
     Ok(done.rows_affected())
 }
 
+/// Ends the sessions of a user that began at the identity provider, but `keep` (an identity was
+/// unlinked: whoever signed in with it must not stay), with the push messages to them. Returns how
+/// many were ended.
+pub async fn delete_other_oidc_of_user(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+    keep: Option<Uuid>,
+) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query!(
+        "DELETE FROM sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2 AND auth_method = 'oidc'",
+        user_id,
+        keep
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Removes a user's expired sessions (they no longer work anyway; push messages to their browsers go on:
 /// nobody signed out), including password steps whose 5 minutes for the second factor are over.
 pub async fn purge_expired_of_user(

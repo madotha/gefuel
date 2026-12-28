@@ -13,7 +13,7 @@
 
 use std::{
     cmp::Ordering,
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
 };
 
 use axum::{
@@ -22,9 +22,9 @@ use axum::{
     http::StatusCode,
 };
 use gefuel_calc::{
-    EurRate, FullAtPurchase, Fx, FxSource, OdometerStop, PaidEntry, PriceEntry, Pricing,
+    Deletion, EurRate, FullAtPurchase, Fx, FxSource, OdometerStop, PaidEntry, PriceEntry, Pricing,
     PricingInput, StopConsumption, check_odometer_order, compute_pricing, convert_to_vehicle,
-    flags_after_restore, price_per_l, resolve_fx, round_half_away, stop_consumptions, stop_order,
+    price_per_l, resolve_fx, round_half_away, settle_deletions, stop_consumptions, stop_order,
     stops_after_gaps, validate_fx_rate, validate_pricing,
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
@@ -1459,7 +1459,7 @@ async fn restore_stop(
 }
 
 /// The marks after a restore: those that the deletions of the `restored` stops set go, except
-/// where another stop of the same deletion is still missing (`flags_after_restore`).
+/// where another stop is still missing for which they stand (`settle_deletions`).
 /// `timeline`: the stops as they are now, with the restored ones.
 async fn settle_marks(
     connection: &mut PgConnection,
@@ -1467,32 +1467,43 @@ async fn settle_marks(
     timeline: &mut [TimelineStop],
     restored: &[DeletedStop],
 ) -> Result<(), ApiError> {
-    let purchase = db::vehicles::full_at_purchase(&mut *connection, access).await?;
-    let times: BTreeSet<OffsetDateTime> = restored.iter().map(|stop| stop.deleted_at).collect();
-    for deleted_at in times {
-        let marked =
-            db::fuel_stops::marked_by_deletion(&mut *connection, access, deleted_at).await?;
-        if marked.is_empty() {
-            continue;
+    let Some(oldest) = restored.iter().map(|stop| stop.deleted_at).min() else {
+        return Ok(());
+    };
+    // Every deletion since then, by its time.
+    let mut since: BTreeMap<OffsetDateTime, Deletion<Uuid>> = BTreeMap::new();
+    let none = || Deletion {
+        missing: Vec::new(),
+        flagged: Vec::new(),
+    };
+    for stop in restored {
+        since.entry(stop.deleted_at).or_insert_with(none);
+    }
+    for row in db::fuel_stops::deleted_since(&mut *connection, access, oldest).await? {
+        let deletion = since.entry(row.deleted_at).or_insert_with(none);
+        deletion.missing.push(row.stop);
+    }
+    for (id, time) in db::fuel_stops::marked_since(&mut *connection, access, oldest).await? {
+        if let Some(deletion) = since.get_mut(&time) {
+            deletion.flagged.push(id);
         }
-        let missing: Vec<TimelineStop> =
-            db::fuel_stops::deleted(&mut *connection, access, &[], &[deleted_at])
-                .await?
-                .into_iter()
-                .map(|deleted| deleted.stop)
-                .collect();
-        let back: Vec<Uuid> = restored
-            .iter()
-            .filter(|stop| stop.deleted_at == deleted_at)
-            .map(|stop| stop.stop.id)
-            .collect();
-        let changes = flags_after_restore(timeline, &missing, &marked, &back, purchase);
-        for (ids, missed) in [(changes.take_back, false), (changes.set, true)] {
-            for id in ids {
-                set_mark(connection, access, id, missed).await?;
-                if let Some(stop) = timeline.iter_mut().find(|stop| stop.id == id) {
-                    stop.missed_previous = missed;
-                }
+    }
+    let (times, deletions): (Vec<_>, Vec<_>) = since.into_iter().unzip();
+    let purchase = db::vehicles::full_at_purchase(&mut *connection, access).await?;
+    let back: Vec<Uuid> = restored.iter().map(|stop| stop.stop.id).collect();
+    let settled = settle_deletions(timeline, &back, &deletions, purchase);
+    for (at, time) in times.iter().enumerate() {
+        let joined = settled.joined.iter().filter(|(_, to)| *to == at);
+        let joined: Vec<Uuid> = joined.map(|(id, _)| *id).collect();
+        if !joined.is_empty() {
+            db::fuel_stops::join_deletion(&mut *connection, access, &joined, *time).await?;
+        }
+    }
+    for (ids, missed) in [(settled.take_back, false), (settled.set, true)] {
+        for id in ids {
+            set_mark(connection, access, id, missed).await?;
+            if let Some(stop) = timeline.iter_mut().find(|stop| stop.id == id) {
+                stop.missed_previous = missed;
             }
         }
     }
@@ -2063,7 +2074,7 @@ pub async fn restore(
 ) -> Result<Json<FuelStopResponse>, ApiError> {
     let mut tx = state.pool.begin().await?;
     lock_for_write(&mut tx, &access).await?;
-    if let Some(deleted) = db::fuel_stops::deleted(&mut *tx, &access, &[stop_id], &[])
+    if let Some(deleted) = db::fuel_stops::deleted(&mut *tx, &access, &[stop_id])
         .await?
         .pop()
     {
@@ -2362,7 +2373,7 @@ impl Batch<'_> {
     async fn restore(&mut self, body: &BatchFuelStops) -> Result<Vec<Fate>, ApiError> {
         let present = self.present(&body.stops).await?;
         let ids: Vec<Uuid> = body.stops.iter().map(|stop| stop.id).collect();
-        let mut deleted = db::fuel_stops::deleted(&mut *self.tx, self.access, &ids, &[]).await?;
+        let mut deleted = db::fuel_stops::deleted(&mut *self.tx, self.access, &ids).await?;
         deleted.retain(|row| {
             body.stops
                 .iter()

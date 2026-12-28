@@ -809,7 +809,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Sets a new, generated one-time password for another user, which they must\nchange at the next sign-in; ends all their sessions and lifts their login\npauses, and revokes their open invitations. Their TOTP stays (reset it\nseparately if the phone is lost). Not one's own (`409 own_account`: use\nthe settings), not another enabled admin's (`409 target_is_admin`: remove\nthe role first; `gefuel admin reset-password` on the host stays the way\nback), and not for an account that signs in through single sign-on only\n(`409 single_sign_on_only`). Needs the step-up; audited (never the\npassword).",
+        "summary": "Sets a new, generated one-time password for another user, which they must\nchange at the next sign-in; ends all their sessions and lifts their login\npauses, revokes their open invitations and removes their links to single sign-on (these stay\nwhere password login is limited to admins). Their TOTP stays (reset it\nseparately if the phone is lost). Not one's own (`409 own_account`: use\nthe settings), not another enabled admin's (`409 target_is_admin`: remove\nthe role first; `gefuel admin reset-password` on the host stays the way\nback), and not for an account that signs in through single sign-on only\n(`409 single_sign_on_only`). Needs the step-up; audited (never the\npassword).",
         "operationId": "reset_password",
         "parameters": [
           {
@@ -3028,7 +3028,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Removes a linked identity. Needs the step-up. The last one cannot be\nremoved while it is the account's only way in: no password, or password\nlogin limited to admins (break-glass) and the user is no admin.",
+        "summary": "Removes a linked identity. Needs the step-up. The last one cannot be\nremoved while it is the account's only way in: no password, or password\nlogin limited to admins (break-glass) and the user is no admin. The user's other sessions\nthat began at the provider end.",
         "operationId": "unlink",
         "parameters": [
           {

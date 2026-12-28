@@ -498,24 +498,28 @@ pub async fn set_missed_previous(
     Ok(())
 }
 
-/// The stops that still have the mark which the deletion at `deleted_at` set.
+/// The marked stops that were last changed at this time or later, with the time.
 ///
-/// All rows of a deletion were written in one transaction, so a marked stop's `updated_at`
-/// (set by the trigger) is exactly the others' `deleted_at`. Any change since then moves
-/// it, and the mark stays: it is the user's now.
-pub async fn marked_by_deletion(
+/// All rows of a deletion were written in one transaction, so the `updated_at` (set by the
+/// trigger) of a stop that it marked is exactly the others' `deleted_at`. Any change since then
+/// moves it, and the mark stays: it is the user's now.
+pub async fn marked_since(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<Write>,
-    deleted_at: OffsetDateTime,
-) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar!(
-        "SELECT id FROM fuel_stops
-         WHERE vehicle_id = $1 AND deleted_at IS NULL AND missed_previous AND updated_at = $2",
+    time: OffsetDateTime,
+) -> Result<Vec<(Uuid, OffsetDateTime)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT id, updated_at FROM fuel_stops
+         WHERE vehicle_id = $1 AND deleted_at IS NULL AND missed_previous AND updated_at >= $2",
         access.vehicle_id(),
-        deleted_at,
+        time,
     )
     .fetch_all(executor)
-    .await
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.id, row.updated_at))
+        .collect())
 }
 
 /// A stop that is deleted but not purged yet.
@@ -527,23 +531,19 @@ pub struct DeletedStop {
     pub deleted_at: OffsetDateTime,
 }
 
-/// The vehicle's deleted stops with one of these IDs or deletion times, in no particular
-/// order.
+/// The vehicle's deleted stops with one of these IDs, in no particular order.
 pub async fn deleted(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<Write>,
     ids: &[Uuid],
-    times: &[OffsetDateTime],
 ) -> Result<Vec<DeletedStop>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"SELECT id, occurred_at, local_date, odometer_km, is_full, missed_previous, volume_l,
                   paid_total_vehicle, version, deleted_at AS "deleted_at!"
            FROM fuel_stops
-           WHERE vehicle_id = $1 AND deleted_at IS NOT NULL
-             AND (id = ANY($2) OR deleted_at = ANY($3))"#,
+           WHERE vehicle_id = $1 AND deleted_at IS NOT NULL AND id = ANY($2)"#,
         access.vehicle_id(),
         ids,
-        times,
     )
     .fetch_all(executor)
     .await?;
@@ -564,6 +564,61 @@ pub async fn deleted(
             deleted_at: row.deleted_at,
         })
         .collect())
+}
+
+/// The vehicle's stops that were deleted at this time or later, in no particular order.
+pub async fn deleted_since(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Write>,
+    time: OffsetDateTime,
+) -> Result<Vec<DeletedStop>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT id, occurred_at, local_date, odometer_km, is_full, missed_previous, volume_l,
+                  paid_total_vehicle, version, deleted_at AS "deleted_at!"
+           FROM fuel_stops
+           WHERE vehicle_id = $1 AND deleted_at >= $2"#,
+        access.vehicle_id(),
+        time,
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| DeletedStop {
+            stop: TimelineStop {
+                id: row.id,
+                occurred_at: row.occurred_at,
+                local_date: row.local_date,
+                odometer_km: row.odometer_km,
+                is_full: row.is_full,
+                missed_previous: row.missed_previous,
+                volume_l: row.volume_l,
+                paid_total_vehicle: row.paid_total_vehicle,
+            },
+            version: row.version,
+            deleted_at: row.deleted_at,
+        })
+        .collect())
+}
+
+/// Makes these deleted stops part of the deletion at `deleted_at`, so that its marks stand for
+/// them too. Not a new version: the undo of their own deletion still finds them.
+pub async fn join_deletion(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Write>,
+    ids: &[Uuid],
+    deleted_at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE fuel_stops SET deleted_at = $3
+         WHERE vehicle_id = $1 AND id = ANY($2) AND deleted_at IS NOT NULL",
+        access.vehicle_id(),
+        ids,
+        deleted_at,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 /// The versions of the vehicle's stops with these IDs, deleted ones included.

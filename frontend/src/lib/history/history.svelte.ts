@@ -44,7 +44,10 @@ class History {
 	/** Every year with entries, newest first, whatever the filter says. */
 	years = $state.raw<number[]>([]);
 	loading = $state(false);
+	/** Why the rows could not be loaded (again). It stays until there is an answer, or the list would jump with every attempt. */
 	failure = $state.raw<Failure | null>(null);
+	/** Why the next page could not be loaded: told at the end of the list, where it is missing. */
+	older = $state.raw<Failure | null>(null);
 	#account: string | null = null;
 	/** Counts the loads: an answer that a later load overtook is dropped. */
 	#run = 0;
@@ -80,7 +83,8 @@ class History {
 	clear(): void {
 		this.#run += 1;
 		selection.clear();
-		this.#account = this.vehicle = this.entries = this.next = this.failure = null;
+		this.#account = this.vehicle = this.entries = this.next = null;
+		this.failure = this.older = null;
 		this.hasCosts = false;
 		this.months = [];
 		this.years = [];
@@ -126,7 +130,8 @@ class History {
 		// Another filter starts with one page.
 		this.#count = wanted === this.#shown ? (this.entries?.length ?? 0) : 0;
 		this.loading = true;
-		this.failure = null;
+		// With nothing on the screen it says that it is loading.
+		if (this.entries === null) this.failure = null;
 		try {
 			const limit = this.#count > FIRST ? BATCH_MAX : undefined;
 			const { kind, months, first } = await this.#start(vehicle, wish, filter, limit);
@@ -150,6 +155,7 @@ class History {
 			this.hasCosts = first.has_costs;
 			this.filtered = true;
 			this.#shown = wanted;
+			this.failure = this.older = null;
 			const stops = stopsOf(entries).slice(0, FIRST);
 			// Only the fuel stops: what the next one at a pump without reception needs. A page of nothing but costs says nothing.
 			if (
@@ -230,17 +236,21 @@ class History {
 		const { vehicle, next, filter, kind } = this;
 		if (vehicle === null || next === null || this.loading) return;
 		// Below the newest stops of this device come those of the filter, not the next ones: start over.
-		if (!this.filtered) return this.refresh();
+		if (!this.filtered) {
+			await this.refresh();
+			this.older = this.failure;
+			return;
+		}
 		const run = (this.#run += 1);
 		this.loading = true;
-		this.failure = null;
 		try {
 			const page = await api.history(vehicle, kind, next, filter);
 			if (run !== this.#run) return;
 			this.entries = [...(this.entries ?? []), ...entriesOf(page)];
 			this.next = page.next_cursor ?? null;
+			this.older = null;
 		} catch (caught) {
-			if (run === this.#run) this.failure = failureOf(caught);
+			if (run === this.#run) this.older = failureOf(caught);
 		} finally {
 			if (run === this.#run) this.loading = false;
 		}

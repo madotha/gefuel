@@ -9,6 +9,7 @@ import {
 	vehicleChosenHere
 } from '#lib/offline/cache.ts';
 import { device } from '#lib/offline/device.ts';
+import { oweSignOut } from '#lib/offline/owed.ts';
 import { newEntry } from '#lib/offline/testing.ts';
 import { lookAt, lookedAt } from '#lib/vehicles/looking.ts';
 import { load } from './+layout.ts';
@@ -76,6 +77,26 @@ describe('the start of the app', () => {
 		// Nobody is let in without a connection now.
 		failing(network);
 		expect((await start()).me).toBeNull();
+	});
+
+	it('nobody is signed in while a sign-out is owed, and the server hears of it first', async () => {
+		await start();
+		await stored();
+		oweSignOut('mia');
+		const logout = vi.spyOn(api, 'logout').mockRejectedValue(network);
+		// Another tab may have left copies, and the session still answers: neither opens the app.
+		expect(await start()).toMatchObject({
+			me: null,
+			vehicles: null,
+			offline: false,
+			failure: { kind: 'network' }
+		});
+		expect(await savedAccount()).toBeNull();
+		const asked: string[] = [];
+		logout.mockImplementation(async () => void asked.push('sign out'));
+		vi.mocked(api.vehicles).mockImplementation(async () => (asked.push('vehicles'), vehicles));
+		await start();
+		expect(asked).toEqual(['sign out', 'vehicles']);
 	});
 
 	it('another account takes over the copies, and an answer from before signing out is not stored', async () => {

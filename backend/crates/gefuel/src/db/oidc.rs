@@ -233,6 +233,25 @@ pub async fn unlink(
     Ok(done.rows_affected() == 1)
 }
 
+/// Removes every identity of a user and ends their open flows, when the password is reset (whoever
+/// knew the old one may have linked their own). Where password login is limited to admins the
+/// identities of everyone else stay: the new password would let nobody in. Returns how many went.
+pub async fn unlink_all_of(
+    executor: impl PgExecutor<'_>,
+    user_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query!(
+        "WITH flows AS (DELETE FROM login_flows WHERE user_id = $1)
+         DELETE FROM auth_identities i USING users u
+         WHERE i.user_id = $1 AND u.id = i.user_id
+           AND (u.is_admin OR (SELECT password_login FROM instance_settings) = 'all')",
+        user_id
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Enabled users who are no instance admin and have no linked identity: with
 /// password login limited to admins (break-glass) they could not sign in any
 /// more.

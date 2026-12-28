@@ -334,7 +334,8 @@ impl std::fmt::Debug for OneTimePassword {
 
 /// Sets a new, generated one-time password for another user, which they must
 /// change at the next sign-in; ends all their sessions and lifts their login
-/// pauses, and revokes their open invitations. Their TOTP stays (reset it
+/// pauses, revokes their open invitations and removes their links to single sign-on (these stay
+/// where password login is limited to admins). Their TOTP stays (reset it
 /// separately if the phone is lost). Not one's own (`409 own_account`: use
 /// the settings), not another enabled admin's (`409 target_is_admin`: remove
 /// the role first; `gefuel admin reset-password` on the host stays the way
@@ -381,7 +382,8 @@ pub async fn reset_password(
     db::users::reset_password(&mut *tx, id, &hash).await?;
     let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, id).await?;
     let invitations_revoked = db::invitations::revoke_all_of(&mut *tx, id).await?;
-    // Whoever knew the old password may have set one up for themselves.
+    // Whoever knew the old password may have set these up for themselves.
+    let identities_removed = db::oidc::unlink_all_of(&mut *tx, id).await?;
     let now = OffsetDateTime::now_utc();
     channels::end_all(&mut tx, id, Some(admin_id), now).await?;
     db::login_failures::forget(&mut *tx, &[username_hash(&target.username), user_hash(id)]).await?;
@@ -394,6 +396,7 @@ pub async fn reset_password(
             "via": "admin",
             "sessions_ended": sessions_ended,
             "invitations_revoked": invitations_revoked,
+            "identities_removed": identities_removed,
         }),
     )
     .await?;

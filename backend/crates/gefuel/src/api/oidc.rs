@@ -1038,7 +1038,8 @@ pub async fn start_reauthenticate(
 
 /// Removes a linked identity. Needs the step-up. The last one cannot be
 /// removed while it is the account's only way in: no password, or password
-/// login limited to admins (break-glass) and the user is no admin.
+/// login limited to admins (break-glass) and the user is no admin. The user's other sessions
+/// that began at the provider end.
 #[utoipa::path(
     delete,
     path = "/me/oidc/{id}",
@@ -1080,12 +1081,14 @@ pub async fn unlink(
         return Err(ApiError::Conflict("last_sign_in_method"));
     }
     db::oidc::unlink(&mut *tx, id, user.id()).await?;
+    let sessions_ended =
+        db::sessions::delete_other_oidc_of_user(&mut *tx, user.id(), user.0.session_id()).await?;
     db::audit::record(
         &mut *tx,
         Some(user.id()),
         Action::OidcUnlinked,
         Some(("auth_identity", id)),
-        json!({}),
+        json!({ "sessions_ended": sessions_ended }),
     )
     .await?;
     tx.commit().await?;

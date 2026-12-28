@@ -85,7 +85,7 @@ export const inbox = {
 		fresh = [];
 		unread = id === null ? 0 : savedCount(id);
 		if (id === null) saveCount(null, 0);
-		// The page may have been opened by its address, and was there first.
+		// The page may have been opened by its address or by a push message, and was there first.
 		else void (open > 0 ? load() : count());
 	},
 	load,
@@ -96,7 +96,8 @@ export const inbox = {
 			fresh = [];
 			failure = null;
 		}
-		void load();
+		// Not known yet whose: `start` loads then, and once is enough.
+		if (user !== null) void load();
 		return () => {
 			open -= 1;
 			if (open === 0) void see();

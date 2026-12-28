@@ -8,6 +8,31 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.15.1] - 2026-12-28
+
+### Changed
+
+- "Back" from a fuel stop, a cost, a vehicle or the inbox returns to the page it was opened from.
+- `compose.yaml` limits the logs of each container to three files of 10 MB. Take the new file over to get this, see "Updates" in the wiki.
+
+### Fixed
+
+- Undoing an import no longer deletes the vehicle it created when dates or contracts have been added to it since.
+- After two deletions between the same two full tanks, restoring only one no longer shows a consumption that is too low.
+- With a server that does not answer, the overview, the history and the costs show the saved numbers after 10 seconds.
+- A form for a new fuel stop or cost that was left open takes the time of saving, unless the time was changed.
+- The history keeps its place when loading again fails, and says at its end when older entries could not be loaded.
+- "Costs" left open into a new month calculates with that month. A new version is announced in every case. The settings say when the section for the password could not be loaded.
+- `BACKUP_HOUR=08` and `09` run at that hour, no longer at midnight. The nightly backup clears away unfinished dumps.
+
+### Security
+
+- Signing out without a connection: the server is told before anybody gets in again on this device. Until now the next start with a connection was signed in again.
+- A password reset by an admin or on the command line also removes the person's links to single sign-on (while password sign-in is limited to admins, only those of admins). On the command line it also revokes their open invitations, as does a reset
+  of two-factor sign-in.
+- Disconnecting single sign-on ends the other sessions that began there.
+- The weekly rebuild of the image takes the newest release, never a tag whose checks failed.
+
 ## [0.15.0] - 2026-12-28
 
 ### Added

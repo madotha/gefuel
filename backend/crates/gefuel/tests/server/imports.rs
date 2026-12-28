@@ -836,7 +836,15 @@ async fn an_undo_takes_what_is_left_and_marks_the_gap(pool: PgPool) {
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn an_undo_deletes_only_a_vehicle_with_nothing_else(pool: PgPool) {
     let w = world(pool).await;
-    let names = ["alone", "stop", "deleted stop", "plate", "shared", "cost"];
+    let names = [
+        "alone",
+        "stop",
+        "deleted stop",
+        "plate",
+        "shared",
+        "cost",
+        "date",
+    ];
     let vehicles: Vec<Value> = names
         .iter()
         .map(|name| into_new(name, &rows(&[1000, 2000])))
@@ -872,6 +880,10 @@ async fn an_undo_deletes_only_a_vehicle_with_nothing_else(pool: PgPool) {
             "occurred_at": "2026-03-09T08:00:00+01:00", "category": "service", "amount": "80"
         }));
     cost.send(&w.app).await.assert(StatusCode::CREATED);
+    let plan = call(Method::POST, &format!("/api/v1/vehicles/{}/plans", id(6)))
+        .token(&w.owner.token)
+        .json(&json!({ "kind": "task", "category": "inspection", "due_date": "2027-03-31" }));
+    plan.send(&w.app).await.assert(StatusCode::CREATED);
 
     let removes = |reply: &Reply| -> Vec<bool> {
         let parts = reply.json["vehicles"].as_array().unwrap();
@@ -881,7 +893,10 @@ async fn an_undo_deletes_only_a_vehicle_with_nothing_else(pool: PgPool) {
             .collect()
     };
     let shown = w.show(&w.owner, &body).await;
-    assert_eq!(removes(&shown), [true, false, false, false, false, false]);
+    assert_eq!(
+        removes(&shown),
+        [true, false, false, false, false, false, false]
+    );
     w.undo(&w.owner, &body).await.assert(StatusCode::OK);
     let list = get_as("/api/v1/vehicles", &w.owner.token)
         .send(&w.app)
@@ -895,6 +910,7 @@ async fn an_undo_deletes_only_a_vehicle_with_nothing_else(pool: PgPool) {
         .collect();
     let expected = [
         "cost",
+        "date",
         "deleted stop",
         "plate",
         "shared",

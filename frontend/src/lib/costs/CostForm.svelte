@@ -46,6 +46,8 @@
 		exactAt?: string | null;
 		saveLabel?: string;
 		disabled?: boolean;
+		/** Right before what is typed is checked and sent: a new entry takes the time of now. */
+		onsubmitting?: () => void;
 		/** Sends the checked body. Null: done; else what to show (`readCostFailure`). */
 		onsend: (body: CostBody) => Promise<StopAnswer | null>;
 		/** Above the fields. */
@@ -67,6 +69,7 @@
 		exactAt = null,
 		saveLabel = m.action_save(),
 		disabled = false,
+		onsubmitting,
 		onsend,
 		before,
 		choices,
@@ -133,6 +136,7 @@
 	/** What the save button does. */
 	export async function submit() {
 		if (busy || disabled) return;
+		onsubmitting?.();
 		clear();
 		const checked = checkCost($state.snapshot(values), {
 			vehicleCurrency: vehicle.currency,
