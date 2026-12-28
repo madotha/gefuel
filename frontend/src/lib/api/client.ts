@@ -297,6 +297,14 @@ export type Fetch = typeof fetch;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** One API call. Throws ApiError for anything but a 2xx answer. */
+/** Counts requests that change something, when they are sent and again when they are through. */
+let writing = 0;
+export const writes = (): number => writing;
+
+/** Counts the answers "not signed in": what the server said about the account before one no longer holds. */
+let turnedAway = 0;
+export const refusals = (): number => turnedAway;
+
 export async function request<T>(
 	method: Method,
 	path: `/api/v1/${string}`,
@@ -316,6 +324,7 @@ export async function request<T>(
 	const headers: Record<string, string> = { accept: 'application/json' };
 	if (body !== undefined) headers['content-type'] = 'application/json';
 	let response: Response;
+	if (method !== 'GET') writing += 1;
 	try {
 		response = await fetchFn(path, {
 			method,
@@ -329,6 +338,8 @@ export async function request<T>(
 		});
 	} catch {
 		throw new ApiError({ kind: 'network' });
+	} finally {
+		if (method !== 'GET') writing += 1;
 	}
 	if (response.ok) {
 		if (response.status === 204) return undefined as T;
@@ -340,6 +351,7 @@ export async function request<T>(
 	} catch {
 		// Not JSON (e.g. a proxy's error page): the status alone decides.
 	}
+	if (response.status === 401) turnedAway += 1;
 	throw new ApiError(toFailure(response.status, response.headers, parsed));
 }
 

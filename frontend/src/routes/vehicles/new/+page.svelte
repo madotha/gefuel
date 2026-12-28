@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { Vehicle } from '#lib/api/client.ts';
 	import AddVehicle from '#lib/vehicles/AddVehicle.svelte';
@@ -10,11 +11,12 @@
 
 	let { data } = $props();
 
-	// Back to where "add a vehicle" was tapped: the dashboard, with the form for a stop over it, the list of vehicles. Every page loads the
-	// vehicles again when it opens, so the new one is there.
+	// Back to where "add a vehicle" was tapped: the dashboard, with the form for a stop over it, the list of vehicles.
 	const back = backTo('/vehicles', { from: ['/vehicles'], replace: true });
 
-	function added(vehicle: Vehicle) {
+	async function added(vehicle: Vehicle) {
+		// The page it goes back to opens with what the app knows: the new vehicle has to be part of that.
+		await refreshAll();
 		vehicleNotice.leave(m.vehicle_added({ name: vehicle.name }));
 		back();
 	}

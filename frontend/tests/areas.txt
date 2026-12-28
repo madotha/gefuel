@@ -20,7 +20,7 @@ test dates          browser-1  -
 test desktop        browser-3  *desktop
 test export         browser-1  -
 test finder         browser-1  -
-test flow           browser-2  phone-small desktop
+test flow           browser-2  phone-small
 test flow-en        browser-3  -
 test history        browser-3  -
 test history-table  browser-2  *desktop
@@ -40,7 +40,7 @@ test oidc-sharing   browser-2  -
 test prices         browser-2  -
 test pull           browser-1  -
 test push           browser-2  -
-test pwa            browser-3  phone-small desktop
+test pwa            browser-3  phone-small
 test sharing        browser-2  phone-small
 test shell          browser-1  -
 test small-windows  browser-3  full

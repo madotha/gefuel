@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, failureOf, redirectFor, type StoredImport } from '#lib/api/client.ts';
@@ -80,7 +80,7 @@
 			busy = false;
 			close();
 			onundone(id);
-			await Promise.all([load(), reloadEntries()]);
+			await Promise.all([load(), reloadEntries(), refreshAll()]);
 		} catch (caught) {
 			const failure = failureOf(caught);
 			const target = redirectFor(failure);

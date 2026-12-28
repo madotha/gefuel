@@ -46,7 +46,8 @@ function failing(error: Error) {
 	vi.spyOn(api, 'instance').mockRejectedValue(error);
 	vi.spyOn(api, 'me').mockRejectedValue(error);
 }
-const start = (path = '/') => load({ url: new URL(`http://localhost${path}`), fetch });
+const start = (path = '/') =>
+	load({ url: new URL(`http://localhost${path}`), fetch, untrack: (read) => read() });
 const stored = () => vi.waitFor(async () => expect(await savedAccount()).not.toBeNull());
 
 describe('the start of the app', () => {

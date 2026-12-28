@@ -215,7 +215,7 @@
 
 	/** To the list, past the entries of the dialog and of the vehicle, which the user no longer sees. */
 	async function leaveFor(text: string) {
-		vehicleNotice.leave(text);
+		vehicleNotice.leave(text, page.params.id);
 		if (origin() === '/vehicles') history.go(-2);
 		else {
 			await closeView();

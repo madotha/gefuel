@@ -59,7 +59,7 @@
 			const failure = failureOf(error);
 			const target = redirectFor(failure);
 			if (target) {
-				await goto(resolve(target));
+				await goto(resolve(target), { invalidateAll: true });
 				return;
 			}
 			message = failureMessage(failure);

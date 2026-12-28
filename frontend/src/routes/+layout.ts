@@ -20,6 +20,7 @@ import {
 	unreachable,
 	vehicleChosenHere
 } from '#lib/offline/cache.ts';
+import { answers, CHOICE, isReady, UNREACHABLE, wording } from '#lib/session/asking.ts';
 import { settleSignOut, signOutOwed } from '#lib/offline/owed.ts';
 import { pendingInvitation } from '#lib/invitations/pending.ts';
 import { resume, resumeTarget } from '#lib/sso/resume.ts';
@@ -41,6 +42,8 @@ export interface LayoutData {
 	vehicles: Vehicle[] | null;
 	/** The server could not be reached: account and vehicles are those of the last time, from this device. */
 	offline: boolean;
+	/** What the server's answers behind this said (`wording`); null: nobody is in yet, every page asks anew. */
+	said: string | null;
 }
 
 /** Puts the archived vehicle somebody looks at in the place of the default vehicle, for the app only. */
@@ -68,7 +71,8 @@ async function withoutConnection(failure: Failure): Promise<LayoutData | null> {
 		me,
 		failure,
 		vehicles: saved.vehicles,
-		offline: true
+		offline: true,
+		said: UNREACHABLE
 	});
 }
 
@@ -92,8 +96,28 @@ async function settleChoice(me: Me, fetch: typeof globalThis.fetch): Promise<Me>
 	}
 }
 
-/** Loads the account and the instance facts, and sends the browser where it belongs. */
-export async function load({ url, fetch }: { url: URL; fetch: typeof globalThis.fetch }) {
+interface LoadEvent {
+	url: URL;
+	fetch: typeof globalThis.fetch;
+	untrack: <T>(read: () => T) => T;
+}
+
+/**
+ * Loads the account and the instance facts, and sends the browser where it belongs. Once somebody is in, this does not run with every
+ * change of the address: a page would wait for the server with weak reception. The layout asks behind the page (`lookAgain`), and
+ * the few pages that are not for everybody have their own `entry` (src/lib/session/entry.ts).
+ */
+export async function load({ url: address, fetch, untrack }: LoadEvent) {
+	const data = await start(
+		untrack(() => new URL(address.href)),
+		fetch
+	);
+	// Nobody is in, or not through with the first steps: where they belong depends on the page.
+	if (!isReady(data.me)) void address.href;
+	return data;
+}
+
+async function start(url: URL, fetch: typeof globalThis.fetch): Promise<LayoutData> {
 	// A sign-out the server has not heard of comes first, or its session would sign somebody in again without a word.
 	if (signOutOwed()) {
 		const [left, facts] = await Promise.all([
@@ -104,11 +128,19 @@ export async function load({ url, fetch }: { url: URL; fetch: typeof globalThis.
 			await clearCache();
 			const target = gate(url.pathname, null, left);
 			if (target !== null) redirect(307, resolve(target));
-			return withLook({ instance: facts, me: null, failure: left, vehicles: null, offline: false });
+			return withLook({
+				instance: facts,
+				me: null,
+				failure: left,
+				vehicles: null,
+				offline: false,
+				said: null
+			});
 		}
 	}
 	const ticket = cacheTicket();
-	const [instance, account] = await Promise.allSettled([api.instance(fetch), api.me(fetch)]);
+	const asked = await answers(fetch);
+	const { instance, me: account } = asked;
 	let me = account.status === 'fulfilled' ? account.value : null;
 	const failure = account.status === 'rejected' ? failureOf(account.reason) : null;
 	if (failure !== null && unreachable(failure)) {
@@ -136,15 +168,13 @@ export async function load({ url, fetch }: { url: URL; fetch: typeof globalThis.
 		}
 	}
 	// "No vehicle" and "the vehicles could not be loaded" are different things: null is the second.
-	const ready = me !== null && !me.must_change_password && !me.setup_pending;
 	let vehicles: Vehicle[] | null = null;
 	let offline = false;
-	if (me !== null && ready) {
+	if (me !== null && asked.vehicles !== null) {
 		me = await settleChoice(me, fetch);
-		try {
-			vehicles = await api.vehicles(fetch);
-		} catch (caught) {
-			const saved = unreachable(failureOf(caught)) ? await savedAccount() : null;
+		if (asked.vehicles.status === 'fulfilled') vehicles = asked.vehicles.value;
+		else {
+			const saved = unreachable(failureOf(asked.vehicles.reason)) ? await savedAccount() : null;
 			if (saved?.me.id === me.id && saved.vehicles !== null) {
 				vehicles = saved.vehicles;
 				offline = true;
@@ -155,5 +185,9 @@ export async function load({ url, fetch }: { url: URL; fetch: typeof globalThis.
 	if (me !== null && vehicles !== null && !offline) {
 		void saveAccount({ me, instance: facts, vehicles }, ticket);
 	}
-	return withLook({ instance: facts, me, failure, vehicles, offline });
+	const waits = me !== null && vehicleChosenHere(me.id) !== null;
+	// With the account as it is after a choice was sent.
+	const now = me === null ? asked : { ...asked, me: { status: 'fulfilled' as const, value: me } };
+	const said = !isReady(me) ? null : waits ? CHOICE : wording(now);
+	return withLook({ instance: facts, me, failure, vehicles, offline, said });
 }

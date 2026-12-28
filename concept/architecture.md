@@ -2213,6 +2213,10 @@ Built in step 14 (`src/lib/offline/`). First rule: a stop someone saved is never
   cached account (`data.offline`) and asks again when the browser is online or the app comes back to the foreground. A `401`
   is an answer: then the login page is shown. A vehicle chosen without a connection counts on this device and is sent to the
   server with the next contact. *Why: else an open form would change its vehicle when the connection is back.*
+- **A page never waits for the account** (0.15.2, `src/lib/session/asking.ts`): the root layout's load runs at the start and when something asks for it (`refreshAll`, `invalidateAll`), not with
+  every change of the address. Another page opens with what the app has, and behind it the server is asked for account, instance and vehicles, one question at a time. Only if the answer
+  differs is the page drawn anew, from that answer. An answer from before a change of the app's own is thrown away. It is then asked for again, as after a refresh that another page overtook, at most three times in a row. Pages that are not for everybody (login, password, setup, administration)
+  check that themselves (`src/lib/session/entry.ts`). *Why: with weak reception every tap waited up to 10 s for each of two steps, and choosing a year or typing a search asked for everything again.*
 - **What the screens read** (summary, history, months, stations, years of costs) ends after 10 s without an answer, too (a page of 200 entries after 20 s). *Why: a
   network that hangs must not hide the numbers that are on the device.* An import has 2 minutes, exports and the map's files have no limit.
 - A waiting stop shows a "not synced yet" icon in the history and the detail view, and a count on the dashboard, where
@@ -2295,7 +2299,7 @@ of the processor. Up to two changed or new test files run that way in the short 
 | Run | Contents |
 |---|---|
 | While working | `./dev check`, the tests of the touched part, its browser file on one size (`E2E_ONLY='^history:phone-small$' ./dev e2e`) |
-| `./dev ci`, before every push | All linters, **all** backend and unit tests, audit, image, smoke and hardening checks, the update from the last release and back; the browser core (`flow`, `login`, `totp`, `oidc`, `invitations`, `sharing`, `add-stop`, `pwa`) and the files of changed areas on `phone-small`; first run and PWA on `desktop` |
+| `./dev ci`, before every push | All linters, **all** backend and unit tests, audit, image, smoke and hardening checks, the update from the last release and back; the browser core (`flow`, `login`, `totp`, `oidc`, `invitations`, `sharing`, `add-stop`, `pwa`) and the files of changed areas on `phone-small`; on `desktop` only what a change selects (first run and PWA there run on GitHub since 0.15.2) |
 | GitHub, every push | The full check: every browser test on every size (amd64); on arm64 the image, smoke and hardening checks and `phone-small` |
 | Release | Nothing new: it needs the green full check of exactly the tagged commit |
 | GitHub, weekly | The full check twice: drawn as on a real phone (glass blur, all pixels), and in slow mode with other pauses each time |

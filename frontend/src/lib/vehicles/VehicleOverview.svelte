@@ -38,8 +38,10 @@
 		onback?: () => void;
 	}
 
-	let { me, vehicles, defaultId, onback }: Props = $props();
+	let { me, vehicles: known, defaultId, onback }: Props = $props();
 
+	const gone = vehicleNotice.gone();
+	const vehicles = $derived(known?.filter(({ id }) => id !== gone) ?? null);
 	const notice = vehicleNotice.take();
 
 	const inUse = $derived(activeVehicles(vehicles) ?? []);

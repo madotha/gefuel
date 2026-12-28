@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import { tick, untrack } from 'svelte';
-	import { beforeNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { navigating, page } from '$app/state';
 	import { adoptAccount, followSystem } from '#lib/appearance/appearance.svelte.ts';
@@ -13,6 +13,7 @@
 	import { costsOffered } from '#lib/costs/offered.ts';
 	import { stockUp } from '#lib/offline/cache.ts';
 	import { signOutOwed } from '#lib/offline/owed.ts';
+	import { lookAgain, timesAsked } from '#lib/session/asking.ts';
 	import { outbox } from '#lib/offline/outbox.svelte.ts';
 	import { reportText } from '#lib/offline/texts.ts';
 	import type { Report as SyncReport } from '#lib/offline/sync.ts';
@@ -174,6 +175,18 @@
 					vehicles.filter(canLog).map(({ id }) => id)
 				)
 		);
+	});
+
+	// Another page: shown with what the app has, while the server is asked whether that is still so.
+	let askedBefore = 0;
+	beforeNavigate(() => void (askedBefore = timesAsked()));
+	afterNavigate(({ from, to, type, shallow }) => {
+		if (type === 'enter' || shallow || from?.url?.pathname === to?.url?.pathname) return;
+		// Unless the page change itself has asked (`invalidateAll`).
+		if (data.said === null) return;
+		// Signed out in another window without a connection: that comes first, here too.
+		if (signOutOwed()) void refreshAll();
+		else if (askedBefore === timesAsked()) void lookAgain(() => data.said);
 	});
 
 	/** The app runs on what is stored, or the server has not heard of a sign-out: look whether it can be reached again. */

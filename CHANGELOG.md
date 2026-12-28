@@ -8,6 +8,13 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.15.2] - 2026-12-28
+
+### Changed
+
+- With weak reception every page opens at once, with what the app already knows; the server is asked behind it, and the page changes only if something is new. Until now each page waited for the server, up to 20 seconds.
+- Choosing a year, typing a search or touching an entry no longer asks for the account and the vehicles again.
+
 ## [0.15.1] - 2026-12-28
 
 ### Changed

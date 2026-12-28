@@ -249,6 +249,115 @@ test('refused by the server, it stays with the reason until it is corrected', as
 	expect(all[0]).toMatchObject({ volume_l: '30', odometer_km: '1900' });
 });
 
+// The requests of a page that a service worker controls do not pass through the test, so nothing could hold them there.
+test.describe('weak reception', () => {
+	test.use({ serviceWorkers: 'block' });
+
+	test('a page opens at once while the server does not answer, and hears later what has changed', async ({
+		page,
+		context,
+		guard
+	}) => {
+		guard.allowFailedLoad(/^\/api\/v1\//, /^\/_app\/version\.json$/);
+		await useFirstSession(page, context);
+		await page.goto('/');
+		await expectHome(page);
+		await expectVehicle(page, 'Kombi');
+		const heading = (name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+		const accounts: string[] = [];
+		page.on('request', (request) => {
+			if (new URL(request.url()).pathname === '/api/v1/me') accounts.push(page.url());
+		});
+
+		// Weak reception: every request is on its way, and none comes back.
+		const held: string[] = [];
+		await context.route('**/api/v1/**', (route) => void held.push(route.request().url()));
+		// Far below the 10 seconds after which the app gives up.
+		const soon = { timeout: 3000 };
+		await go(page, 'Verlauf');
+		await expect(heading('Verlauf')).toBeVisible(soon);
+		await go(page, 'Kosten');
+		await expect(heading('Kosten')).toBeVisible(soon);
+		await go(page, 'Mehr');
+		await expect(page).toHaveURL(/\/more$/, soon);
+		await page.goBack();
+		await expect(heading('Kosten')).toBeVisible(soon);
+		// One question at a time is enough.
+		await expect.poll(() => held.filter((url) => url.endsWith('/api/v1/me')).length).toBe(1);
+		expect(accounts).toHaveLength(1);
+
+		// The reception is back, and the vehicle has another name by now: the next page says so.
+		await context.unrouteAll({ behavior: 'ignoreErrors' });
+		await page.reload();
+		const vehicle = (await call(page, 'GET', `/vehicles`)).json[0];
+		const renamed = await call(page, 'PUT', `/vehicles/${kombi}`, {
+			version: vehicle.version,
+			name: 'Kombi neu',
+			vehicle_kind: vehicle.vehicle_kind,
+			fuel_type: vehicle.fuel_type,
+			currency: vehicle.currency
+		});
+		expect(renamed.status).toBe(200);
+		await go(page, 'Übersicht');
+		await expectVehicle(page, 'Kombi neu');
+
+		// A vehicle that was just deleted is not in the list, although the server has not said so yet.
+		const extra = { name: 'Moped', fuel_type: 'petrol', currency: 'CHF' };
+		const moped = (await call(page, 'POST', '/vehicles', extra)).json.id;
+		await page.goto('/vehicles');
+		await page.getByRole('link', { name: /^Moped/ }).click();
+		await expect(page).toHaveURL(new RegExp(`/vehicles/${moped}$`));
+		await button(page, 'Fahrzeug löschen').click();
+		await expect(page.getByRole('dialog', { name: '„Moped“ löschen?' })).toBeVisible();
+		await context.route('**/api/v1/**', (route) =>
+			route.request().method() === 'GET' ? undefined : route.fallback()
+		);
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: 'Fahrzeug löschen', exact: true })
+			.click();
+		await expect(page).toHaveURL(/\/vehicles$/, soon);
+		await expect(page.getByRole('link', { name: /^Kombi neu/ })).toBeVisible(soon);
+		await expect(page.getByRole('link', { name: /^Moped/ })).toHaveCount(0);
+		await context.unrouteAll({ behavior: 'ignoreErrors' });
+
+		// A new one is there as soon as the list opens again, not only once the server has been asked behind it.
+		await page.goto('/vehicles');
+		await page.getByRole('main').getByRole('link', { name: 'Fahrzeug hinzufügen' }).click();
+		await field(page, 'Name').fill('Roller');
+		await field(page, 'Treibstoff').selectOption({ label: 'Benzin' });
+		await context.route('**/api/v1/vehicles', async (route) => {
+			if (route.request().method() === 'GET') await new Promise((done) => setTimeout(done, 1500));
+			await route.fallback();
+		});
+		await button(page, 'Fahrzeug hinzufügen').click();
+		await expect(page).toHaveURL(/\/vehicles$/);
+		await expect(page.getByText('„Roller“ ist angelegt.')).toBeVisible();
+		expect(
+			await page
+				.getByRole('main')
+				.getByRole('link', { name: /^Roller/ })
+				.count()
+		).toBe(1);
+		await context.unrouteAll({ behavior: 'ignoreErrors' });
+
+		// The pages for signing in are not for somebody who is in, also without a new start of the app.
+		const inApp = (path: string) =>
+			page.evaluate((href) => {
+				const link = document.body.appendChild(document.createElement('a'));
+				link.href = href;
+				link.click();
+				link.remove();
+			}, path);
+		await inApp('/login');
+		await expectHome(page);
+		// The session is over, and the app hears of it with the next page.
+		await context.clearCookies();
+		await go(page, 'Verlauf');
+		await expect(heading('Anmelden')).toBeVisible();
+	});
+});
+
 test('signed out without a connection, nobody is signed in again, and the server ends the session', async ({
 	page,
 	context,
@@ -273,5 +382,19 @@ test('signed out without a connection, nobody is signed in again, and the server
 	await expect(login).toBeVisible();
 	// Ended there, too, not only forgotten here.
 	await context.addCookies(session);
+	expect((await call(page, 'GET', '/me')).status).toBe(401);
+
+	// Signed out in another window without a connection: this one is out with its next page.
+	const again = { username: newUsername, password: newPassword };
+	expect((await call(page, 'POST', '/auth/login', again)).status).toBe(200);
+	await page.goto('/');
+	await expectHome(page);
+	const user = (await call(page, 'GET', '/me')).json.id;
+	await page.evaluate(
+		(id) => localStorage.setItem('gefuel.sign-out-owed', JSON.stringify({ user: id })),
+		user
+	);
+	await go(page, 'Verlauf');
+	await expect(login).toBeVisible();
 	expect((await call(page, 'GET', '/me')).status).toBe(401);
 });
