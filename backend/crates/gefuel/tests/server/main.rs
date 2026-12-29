@@ -36,6 +36,7 @@ mod sharing;
 mod static_app;
 mod station_finder;
 mod stations;
+mod stats;
 mod summary;
 mod totp;
 mod vehicles;

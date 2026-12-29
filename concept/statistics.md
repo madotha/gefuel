@@ -4,10 +4,10 @@
 
 | Statistic | Period |
 |---|---|
-| Price per litre over time (line; pump and paid price) | Week, month, year, 2 years, 3 years, all time |
-| Fuel cost per month | Month, year, all time |
-| Fuel stops per month, days between stops | Month, year |
-| Consumption L/100 km over time, average, best, worst | Same periods |
+| Price per litre over time (line; pump and paid price) | 3 months, 12 months, a year, all time |
+| Fuel cost per month | Same periods |
+| Fuel stops per month, days between stops | Same periods |
+| Consumption L/100 km over time, average, lowest, highest | Same periods |
 | Cost per 100 km | Same periods |
 | Distance per month or year | Month, year |
 | Cheapest / most expensive station | All time, per period |
@@ -34,7 +34,98 @@ number of stops. Cards on the phone, a table on the desktop. The current year is
   nothing changes: the first full stop has no consumption. It does not count either while a stop is dated before the purchase or has a lower
   odometer, because then nobody knows what was in the tank.
 - Without a stop the page says what will be here, with the button to log the first one. It needs a connection.
-- *Later (M3):* tiles that each user can choose, on the overview; full statistics have their own pages below `/stats/`.
+- *Later (M3):* tiles that each user can choose, on the overview. Full statistics have their own pages below `/stats/`, and `/stats/all` lists them (0.16.0, next section).
+
+### The history behind each number (0.16.0)
+
+Four statistics, one behind each tile of the overview: consumption, fuel costs, price per litre, fuel stops. All rules are functions of
+`gefuel-calc` (`stats.rs`, see [architecture.md](architecture.md), section 5); the day comes from the user, as for the overview. A week and a
+month are no periods: they hold too few stops to show anything.
+
+**Periods**
+
+| Period | Dates (both included) | Compared with | Shown by |
+|---|---|---|---|
+| 3 months | the same day three months ago to today | the same period as it was on the same day a year before | single stops and stretches |
+| 12 months | the same day a year ago to today: the span of the overview's averages | the 12 months that end the day before | months |
+| A year | 1 January to 31 December | running: the year before up to the same day ("so far"); over: the whole year before | its twelve months |
+| All | the first stop to today (to the last stop when that is dated later) | nothing | years; months while the stops touch fewer than three calendar years |
+
+- A day that a month does not have is its last day: three months before 31 May is 28 or 29 February, a year before 29 February is 28 February.
+- The last 12 months touch 13 calendar months; the first is cut at the period's first day and the last at today. *Why not twelve whole months: the
+  number at the top has to be the tile's number, and that one runs from day to day.*
+- A stop dated after today counts in its year and in "all", not in the last 3 or 12 months.
+- Each month or year says where it lies: before the vehicle's first stop (nothing was logged, which is not "nothing paid"), over, running, still to
+  come, or after the archive. A period before the first stop has its dates and no number.
+- A month after today that has a stop already (dated ahead, or the device's clock is behind) is running: its numbers are in the total, so they are shown.
+- **An archived vehicle** has nothing after the day it was sold or scrapped, or after its last stop when that is dated later: "All" ends there, the months
+  of a mean are counted up to there, and bars and table show nothing after it. The month and the year in which it ended are over, never "so far";
+  that year is compared up to the same day of the year before, as half a year does not stand beside a whole one. 3 and 12 months stay counted from today. *Why: the page has to begin with the number of its tile.*
+
+**Rules for every statistic**
+
+- Totals and means are those of the overview and of "Numbers per year", added up by the same code: litres, money and stops of a month are those of
+  every stop dated in it; consumption and fuel per 100 km are litres (money) by kilometres of the measured stretches that end in it, never a mean of
+  stops or of months. A stretch belongs to the month and year in which it ends.
+- A month without a stop is zero money and zero stops, and a gap in a line of consumption, not zero.
+- One stretch is noise (the pump's cut-off differs by 1 to 2 litres, which is 0.2 L/100 km on 700 km and 1 on 150 km). So a chart shows every stretch
+  as a point and a line through the mean of three: litres by kilometres of the stretch and the two measured ones before it, also when those end
+  before the period. The vehicle's first two stretches have no line. A stretch that does not count is skipped, it does not break the line.
+- A comparison in words needs 3 measured stretches and 1,000 km on both sides and a difference of at least 3 % of the earlier value (from the
+  exact sums, not from the rounded numbers). With enough on both sides and a smaller difference the page says "about the same"; with too little both
+  numbers stand side by side without a word. Money is never given a verdict.
+- Nothing is predicted. Where data is too little the number that can be proven is given with its base (stretches, kilometres, how many values).
+
+**Consumption**
+
+- The page draws every stretch in every period, and the mean of each year instead of the line from three years with a stretch on; the months of the
+  answer are not drawn. *Why: [ux.md](ux.md), "The page behind a tile".*
+- Lowest and highest stretch from two stretches on, by the exact value; of equal ones the newest.
+- Summer are the stretches of the period that end from April to September, winter those from October to March; each mean needs 3 stretches.
+- What does not count is listed with its reason: a stretch with a stop marked "a stop before this one is missing" (its litres are not all known;
+  its kilometres were driven, its money counts), a stretch without distance, the stops up to and including the first full tank with a reading
+  (nothing to measure from), and the stops after the last one (they count once the next full tank closes their stretch).
+
+**Fuel costs**
+
+- The page shows the sum paid as its number, beside it the sum of the span before (never with a verdict, and not at all where logging began inside that span),
+  and as facts the fuel per 100 km (with the server's words), the mean per month, the mean price paid per litre and what was not counted. The bars are one for
+  each stop for 3 months, else one for each month, and one for each year from three years on. The chart begins with the first month that was logged:
+  what lies before it is not "nothing paid". *Why a sum above a mean: the sum is what the person remembers; the mean is the answer to "what does it cost
+  me", and says so.*
+- Paid per month or year, and stop by stop for 3 months; beside it the amount of the span compared with.
+- **Mean per month**: paid by the calendar months from the vehicle's first stop (not before the period) to the period's end (not after today or the
+  archive, but up to the last stop when that is dated later). A month that has begun counts as one, the running one too, as on the page "Costs". The last
+  3 and 12 months never count more than 3 and 12: their two cut months make one. Months without a stop count. Below 3 months there is no mean.
+- **Mean price paid per litre**: paid by the litres it was paid for, 3 decimals, in the vehicle's currency. Stops with nothing paid (free fuel, a
+  voucher) are left out of the litres and counted beside it; in every other number they stay.
+
+**Price per litre**
+
+- Two lines, both stop by stop and joined from one stop to the next: the pump as a solid line with round marks, the price paid dotted with square marks, so
+  they differ by their shape and not by colour alone. Where the price paid was always that of the pump there is one line and the page says so. The lines
+  say which fuel and currency they show, and each stop that is not in them is named with its reason. No comparison with another period.
+- Price at the pump (3 decimals) and price paid (paid by litres, as a stop shows it), stop by stop in every period. *Why no mean per month: it
+  would be a price nobody saw.*
+- The lines are in the currency and of the fuel of the period's last stop that was not free. Left out and counted, each stop once: free fuel,
+  another currency, another fuel. The page names the fuel. A stop names its fuel only when it is not that of the vehicle, so one without is of the
+  vehicle's fuel, as everywhere in the app: after the vehicle's fuel is changed, of the new one. "Other" without a name and a named one ("E85") are
+  two fuels; upper and lower case make no difference.
+- A stop paid with 0 at a normal price at the pump (a voucher for the whole amount) has no price paid: it stays on the line of the pump, leaves a
+  gap in the line of the price paid, and is never the lowest or highest price paid. *Why: 0.000 per litre is no price anybody asked for.*
+- Lowest and highest of each line from two prices of that line on; of equal ones the newest.
+
+**Fuel stops**
+
+- The number is the count of stops, with the litres; the span before stands beside it without a verdict. A median that is missing says why instead of
+  a number: fewer than three fuel stops in the period, a missing stop between them each time, or no two in a row with a reading and a distance between
+  them. Bars: the litres of each stop for 3 months, else the stops of each month or year.
+- Stops per month or year. Three medians, from 3 stops in the period: days from one stop to the next (by their dates; two on one day are 0), litres
+  per stop (partial fills too), and kilometres from one stop to the next where both have a reading and something was driven. The last is called
+  "distance per tank", never "range": it says how the person fills up.
+- The way to a stop belongs to the period that holds this stop, like a stretch. The way to a stop marked "a stop before this one is missing" counts
+  for neither days nor kilometres, and the page says how many there are.
+- A median is exact: the middle value, or the half between the two in the middle.
 
 ### Costs per year (0.10.0)
 

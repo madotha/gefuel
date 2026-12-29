@@ -9,11 +9,14 @@
 		/** Newest first. */
 		years: number[];
 		shown: number | null;
+		/** Another page keeps the year in its own way. */
+		onchoose?: (year: number) => void;
 	}
 
-	let { years, shown }: Props = $props();
+	let { years, shown, onchoose }: Props = $props();
 
 	function choose(year: string) {
+		if (onchoose) return onchoose(Number(year));
 		const query = year === String(years[0]) ? '' : `?year=${year}`;
 		// One step in the browser's history, however many years are looked at.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- the page's own address

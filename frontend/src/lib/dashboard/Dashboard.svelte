@@ -123,6 +123,18 @@
 	// While loading, the same cards without visible numbers, so nothing moves when they arrive.
 	const shown = $derived(view ?? placeholderView(vehicle.currency));
 	const loading = $derived(summary === null);
+	/** A tile without a number opens nothing. */
+	const itsHistory = $derived(
+		summary?.averages.l_per_100km == null ? undefined : resolve('/stats/consumption')
+	);
+	const itsCosts = $derived(
+		summary?.averages.cost_per_100km == null ? undefined : resolve('/stats/fuel-costs')
+	);
+	/** Every vehicle with a stop has days since it, and a sum. */
+	const itsStops = $derived(view === null ? undefined : resolve('/stats/stops'));
+	const itsMoney = $derived(view === null ? undefined : resolve('/stats/fuel-costs'));
+	/** The line has two prices at least: before that there is no line to open. */
+	const itsPrices = $derived(shown.prices ? resolve('/stats/price') : undefined);
 	/** Without a connection the numbers are those of the last time: no news worth an alarm. */
 	const old = $derived(summary !== null && page.data.offline === true);
 	/** The card of the waiting stops says it too, and its button tries again: one notice is enough. */
@@ -186,6 +198,7 @@
 				values={shown.prices.values}
 				readings={shown.prices.readings}
 				description={shown.prices.description}
+				href={loading ? undefined : itsPrices}
 			/>
 		{/if}
 	</div>
@@ -196,16 +209,22 @@
 {/if}
 
 {#snippet consumption()}
-	{@render tile('drop', m.home_average(), shown.consumption, m.home_average_spoken())}
+	{@render tile('drop', m.home_average(), shown.consumption, m.home_average_spoken(), itsHistory)}
 {/snippet}
 {#snippet fuelPer100()}
-	{@render tile('route', m.home_fuel_per_100(), shown.cost, m.home_fuel_per_100_spoken())}
+	{@render tile('route', m.home_fuel_per_100(), shown.cost, m.home_fuel_per_100_spoken(), itsCosts)}
 {/snippet}
 {#snippet sinceLast()}
-	{@render tile('calendar', m.home_since_last(), {
-		note: desktop.current ? shown.wide.since : undefined,
-		...shown.since
-	})}
+	{@render tile(
+		'calendar',
+		m.home_since_last(),
+		{
+			note: desktop.current ? shown.wide.since : undefined,
+			...shown.since
+		},
+		undefined,
+		itsStops
+	)}
 {/snippet}
 {#snippet last30Days()}
 	{@render tile(
@@ -215,7 +234,8 @@
 			note: desktop.current ? shown.wide.recent : undefined,
 			...shown.recent
 		},
-		m.home_last_30_days_spoken()
+		m.home_last_30_days_spoken(),
+		itsMoney
 	)}
 {/snippet}
 
@@ -228,6 +248,7 @@
 			readings={shown.prices.readings}
 			latest={shown.prices.latest}
 			description={shown.prices.description}
+			href={loading ? undefined : itsPrices}
 		/>
 	{/if}
 {/snippet}
@@ -236,7 +257,8 @@
 	icon: 'drop' | 'route' | 'calendar' | 'chart',
 	label: string,
 	part: Shown,
-	spokenLabel?: string
+	spokenLabel?: string,
+	href?: string
 )}
 	<StatTile
 		{icon}
@@ -246,6 +268,7 @@
 		unit={part.unit}
 		note={part.note}
 		spokenValue={part.spoken}
+		{href}
 	/>
 {/snippet}
 

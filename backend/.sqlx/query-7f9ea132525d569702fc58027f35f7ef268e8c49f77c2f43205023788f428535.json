@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, occurred_at, local_date, odometer_km, volume_l, pump_price_per_l, paid_total,\n                  currency AS \"currency!\", fuel_type, fuel_type_other, station_name\n           FROM fuel_stops WHERE vehicle_id = $1 AND deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "occurred_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "local_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "local_date"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "odometer_km",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "odometer_km"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "volume_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "volume_l"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "pump_price_per_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "pump_price_per_l"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "paid_total",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "paid_total"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "currency!",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "fuel_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fuel_type"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "fuel_type_other",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "fuel_type_other"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "station_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "station_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7f9ea132525d569702fc58027f35f7ef268e8c49f77c2f43205023788f428535"
+}

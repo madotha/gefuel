@@ -259,10 +259,13 @@ pub struct FuelStopResponse {
     pub updated_at: OffsetDateTime,
 }
 
+pub(super) fn money_decimals(code: &str) -> u32 {
+    currency::decimals(code).unwrap_or(gefuel_calc::pricing::MAX_CURRENCY_DECIMALS)
+}
+
 /// Money with its currency's decimals.
 pub(super) fn money(value: Decimal, code: &str) -> String {
-    let decimals = currency::decimals(code).unwrap_or(gefuel_calc::pricing::MAX_CURRENCY_DECIMALS);
-    round_half_away(value, decimals).to_string()
+    round_half_away(value, money_decimals(code)).to_string()
 }
 
 /// An instant with the offset it was entered in.

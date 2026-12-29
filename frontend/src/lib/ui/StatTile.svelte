@@ -13,14 +13,15 @@
 		spokenLabel?: string;
 		/** Read instead of a value that says nothing aloud, e.g. a dash. */
 		spokenValue?: string;
+		/** Makes the tile a link to the history behind its number. The caller passes a resolved address. */
+		href?: string;
 	}
 
-	let { icon, label, value, unit, note, spokenLabel, spokenValue }: Props = $props();
+	let { icon, label, value, unit, note, spokenLabel, spokenValue, href }: Props = $props();
 	const id = $props.id();
 </script>
 
-<!-- Put tiles into a .tiles grid (app.css): two columns, one with very large text. -->
-<div class="card tile" role="group" aria-labelledby="{id}-label">
+{#snippet content()}
 	<span class="label">
 		<Icon name={icon} size={16} />
 		{#if spokenLabel}
@@ -28,6 +29,9 @@
 			<span class="visually-hidden" id="{id}-label">{spokenLabel}</span>
 		{:else}
 			<span id="{id}-label">{label}</span>
+		{/if}
+		{#if href !== undefined}
+			<span class="chevron"><Icon name="right" size={12} weight={2.8} /></span>
 		{/if}
 	</span>
 	<span class="main">
@@ -42,7 +46,15 @@
 		{#if unit}<span class="unit">{unit}</span>{/if}
 	</span>
 	{#if note}<span class="note">{note}</span>{/if}
-</div>
+{/snippet}
+
+<!-- Put tiles into a .tiles grid (app.css): two columns, one with very large text. -->
+{#if href !== undefined}
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
+	<a class="card tile" {href}>{@render content()}</a>
+{:else}
+	<div class="card tile" role="group" aria-labelledby="{id}-label">{@render content()}</div>
+{/if}
 
 <style>
 	.tile {
@@ -52,6 +64,19 @@
 		gap: var(--space-2);
 		min-width: 0;
 		padding: 0.875rem var(--space-4);
+	}
+	a {
+		color: inherit;
+		text-decoration: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+	/* In the padding of the tile, so the name keeps all its room and a link is no taller than a tile that is not one. */
+	.chevron {
+		position: absolute;
+		inset-block-start: 1.1rem;
+		inset-inline-end: 0.5625rem;
+		display: flex;
+		color: var(--accent-text);
 	}
 	.label {
 		display: flex;

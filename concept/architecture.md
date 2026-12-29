@@ -945,7 +945,7 @@ For 0.6.0. The same question as for one stop, asked once, about the consumption 
 
 ### Functions
 
-In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`), mirrored in camelCase in
+In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`; server only: `costs.rs`, `plans.rs`, `stats.rs`), mirrored in camelCase in
 `frontend/src/lib/calc/` (dates as ISO strings there, instants as RFC 3339 strings, IDs as strings). Steps 5, 8 and
 13 call them directly.
 
@@ -970,6 +970,13 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `next_due`, `renewed_until`, `notice_deadline`, `add_months` (server only, `plans.rs`) | what is due, the interval, when and at which reading it was done; the term of a contract | what is due next, or nothing; the end of the running term; the last day to give notice |
 | `Odometer` (server only) | the readings of stops and costs, the day | the last reading, km per day, the estimate for a day and the day of a reading |
 | `due_stage`, `notice_stage`, `due_standing`, `notice_standing` (server only) | what is due or the deadline, the lead, the `Odometer`, the day | the stage a reminder is at and since when; how a list shows it |
+| `Period::range` (server only, `stats.rs`) | a period (`Last3Months`, `Last12Months`, `Year`, `All`), the day as a `Clock` (today, and when the vehicle was archived; also for the functions below), the dates of the first and last stop (`stop_dates`) | `PeriodRange`: its dates, the span to compare with, whether it is the running year, how it is cut (`Entries`, `Months`, `Years`); `buckets()` with each month or year, its dates in the period and its state (before the first stop, over, running, ahead, after the archive); `months()` for a mean per month |
+| `totals` (server only) | the vehicle's stops, a period, the day | `Totals`: `period_summary` of the period and of the span compared with, and one of each bucket, all by the same code |
+| `compare` (server only) | two sides (`Measured`: stretches, kilometres, litres or money) | `TooLittle`, `Same`, `Less` or `More`: 3 stretches and 1,000 km on both sides, 3 % |
+| `consumption_stats` (server only) | the vehicle's stops, a period, the day | `Totals`, the comparison, every measured stretch as a point with the mean of three, lowest and highest, summer and winter half, the stretches that do not count with the reason, stops before the first and after the last measuring point |
+| `fuel_cost_stats` (server only) | the same, the decimals of the vehicle's currency | `Totals`, the comparison of fuel per 100 km, the months that count and the mean per month, the stops as entries for 3 months |
+| `stop_stats` (server only) | the vehicle's stops, a period, the day | `Totals`, the medians of days between stops, litres per stop and kilometres per tank with how many values each has, stops after a missing one |
+| `price_stats` (server only) | the vehicle's stops as `PriceStop` (`id`, `occurred_at`, `local_date`, `odometer_km`, `currency`, `fuel` (that of the vehicle for a stop that names none), `pump_price_per_l`, `paid_total`, `volume_l`), a period, the day | currency and fuel of the lines, pump and paid price per stop, lowest and highest of each, how many stops are left out as free, another currency, another fuel |
 
 ### Plans
 
@@ -983,10 +990,25 @@ Rules of 0.12.0, tested as a table of cases in `calc/tests/plans.rs`.
 - **Lead**: the plan's, else the person's, else 30 days and 1000 km. One that is not the plan's own is at most 7 days per month of the interval and a fifth of its kilometres. *Why: 30 days ahead of a monthly payment would be always.* A contract's own lead is for its notice deadline, not for its payments.
 - A list says "overdue" from the first day after the date, a reminder after a week.
 
+### Statistics
+
+Rules of 0.16.0 in [statistics.md](statistics.md), "The history behind each number"; tested as tables of cases in `calc/tests/stats.rs`.
+
+- **No second rule for a number.** `period_summary` and the statistics add up through the same three steps (`PeriodSummary::add_stop`, `add_segment`,
+  `finish`), and "the last 12 months" is one function (`months_until`). A test compares every period and every bucket with `period_summary`,
+  `year_summaries` and the months of `cost_years`.
+- **The clock comes in** as `today`, the user's date. The functions take the stops in any order.
+- **Linear.** The stretches are calculated once per call, then every stop and stretch goes into its bucket by its date (the number of its month or
+  year), without searching. A test runs everything over 1,000 and over 5,000 stops and counts how often an ID is compared or copied: five times the
+  stops may not cost eight times the work. No clock in the test.
+- **Exact.** Sums and medians are exact; values per 100 km (2 decimals), prices (3) and the mean per month (the currency's decimals) are rounded once.
+  The 3 % of a comparison are checked on the sums, without a division.
+- **No text.** A comparison is a kind, a reason is a kind, a bucket is a key with dates; the page words them.
+
 ### Summary and month totals (API)
 
 Calculated for every answer from the vehicle's stops, all read in one snapshot; nothing derived is stored. Everyone with
-a role for the vehicle may read both. Periods go by the stops' `local_date`.
+a role for the vehicle may read them, also in the archive. Periods go by the stops' `local_date`.
 
 - `GET /vehicles/{vehicle_id}/summary?today=YYYY-MM-DD`. The client sends the user's date, because the server does not know the
   time zone; accepted from 1886 to tomorrow in UTC (`422` on `today`: `required`, `invalid`, `out_of_range`).
@@ -1005,6 +1027,19 @@ a role for the vehicle may read both. Periods go by the stops' `local_date`.
 - `GET /vehicles/{vehicle_id}/costs/years` (0.10.0): for every year with a stop or a cost `total`, `fuel_total`, `other_total`, `stop_count`, `volume_l`,
   `cost_count` and `groups` with their categories (only those with a cost), the same for each of its twelve `months`, `cost_per_km`, and in `fuel` the year exactly as `/years` gives it (`null`
   without a stop). `/summary` and `/years` stay about fuel. *Why its own endpoint: the released app reads the others.* Whatever needs these numbers later calls `api::costs::load_years`.
+- `GET /vehicles/{vehicle_id}/stats/consumption`, `/stats/fuel-costs`, `/stats/price`, `/stats/stops` (0.16.0): the history behind each tile. Rules in
+  [statistics.md](statistics.md); every one is a function of `gefuel_calc::stats`, `api/stats.rs` only asks and words the answer.
+  - Query: `today` as for the summary, and `period=3m|12m|all` or `year=YYYY` (1886 to 9999); neither: `12m`. `422` on `today`, `period` (`invalid`,
+    `not_allowed` beside `year`) and `year` (`invalid`, `out_of_range`). Any other name below `/stats/` is a `404`.
+  - *Why four routes and not one with a tagged answer: the page knows which statistic it asks for, so its answer has one type and nothing to tell apart.*
+    What is the same has the same type in each: `StatPeriod`, `StatTotals`, `StatBucket`.
+  - `period`: the dates (`span`), those compared with, `running`, the grain, the dates of the first and last stop, and the `years` with a stop.
+  - `totals`, `compared` and every bucket hold the same numbers: stops, litres, paid, mean price paid per litre, and the measured stretches with their
+    kilometres, consumption and fuel per 100 km. `totals` or `compared` is `null` when its dates end before the first stop: nothing was logged, which is not
+    "nothing paid". A verdict is a code (`too_little`, `same`, `less`, `more`) and `null` without `compared`; `paid_total` and the number of stops have none.
+  - Prices are shown stop by stop in every period, without buckets and without a comparison; their currency is that of the lines, not always the vehicle's.
+  - What does not count is given as numbers or entries with a reason, stops with their ID, so that the page can lead to them.
+  - The admin's switch for costs changes nothing here: this is fuel.
 - `GET /vehicles/{vehicle_id}/fuel-stops/months`: stops and amount paid per calendar month, newest first. *Why from the
   server: the history is paged, so the client cannot add up a month.* It takes the filters `year` and `q` of the list
   (0.6.0); the months then count only the stops that match, and months without any are left out. *Why: a head that says

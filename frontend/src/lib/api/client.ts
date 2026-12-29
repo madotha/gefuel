@@ -87,6 +87,28 @@ export type UpdateCost = Schemas['UpdateCost'];
 export type CostPeriod = Schemas['CostPeriodResponse'];
 export type CostYear = Schemas['CostYearResponse'];
 export type CostYears = Schemas['CostYearsResponse'];
+/** The history behind each number of the overview, by the name in its address; each further page adds its answer. */
+export interface StatAnswers {
+	consumption: Schemas['ConsumptionStatResponse'];
+	'fuel-costs': Schemas['FuelCostStatResponse'];
+	price: Schemas['PriceStatResponse'];
+	stops: Schemas['StopStatResponse'];
+}
+export type StatName = keyof StatAnswers;
+export type ConsumptionStat = StatAnswers['consumption'];
+export type FuelCostStat = StatAnswers['fuel-costs'];
+export type PriceStat = StatAnswers['price'];
+export type StopStat = StatAnswers['stops'];
+export type StatBucket = Schemas['StatBucket'];
+export type StatMedian = Schemas['StatMedian'];
+export type StatPrice = Schemas['StatPrice'];
+export type StatPriceMark = Schemas['StatPriceMark'];
+export type StatTotals = Schemas['StatTotals'];
+export type StatStretch = Schemas['StatStretch'];
+export type StatPeriod = Schemas['StatPeriod'];
+export type StatVerdict = Schemas['StatVerdict'];
+/** The period of a statistic: one of the names, or a calendar year. */
+export type PeriodChoice = Schemas['StatPeriodName'] | number;
 /** A page of the history: fuel stops and costs in one list. */
 export type HistoryPage = Schemas['HistoryPage'];
 export type HistoryMonth = Schemas['HistoryMonth'];
@@ -823,6 +845,15 @@ export const api = {
 			undefined,
 			undefined,
 			true
+		),
+	/** The history behind a number of the overview. `today`: the user's date. */
+	stat: <N extends StatName>(vehicle: string, name: N, today: string, period: PeriodChoice) =>
+		request<StatAnswers[N]>(
+			'GET',
+			`${vehiclePath(vehicle)}/stats/${name}?today=${today}&${typeof period === 'number' ? 'year' : 'period'}=${period}`,
+			undefined,
+			undefined,
+			START_TIMEOUT_MS
 		),
 	/** Everything paid per year and month, fuel apart from the rest. */
 	costYears: (vehicle: string) =>

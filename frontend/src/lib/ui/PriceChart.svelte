@@ -2,6 +2,7 @@
 	import { drawIn, fadeIn } from '#lib/motion/index.ts';
 	import ChartNote from './ChartNote.svelte';
 	import ChartPicker, { type Reading } from './ChartPicker.svelte';
+	import Icon from './Icon.svelte';
 	import { sparkline } from './sparkline.ts';
 
 	interface Props {
@@ -16,9 +17,11 @@
 		latest: string;
 		/** The same in words, for screen readers. */
 		description: string;
+		/** The history behind the line; only the title is the link. The caller passes a resolved address. */
+		href?: string;
 	}
 
-	let { label, note, points, readings, latest, description }: Props = $props();
+	let { label, note, points, readings, latest, description, href }: Props = $props();
 
 	const HEIGHT = 130;
 	const PAD = 12;
@@ -49,7 +52,12 @@
 <!-- On the teal card only: white on the accent surface. -->
 <div class="chart">
 	<div class="top">
-		<span class="label">{label}</span>
+		{#if href !== undefined}
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves it -->
+			<a class="label link" {href}>{label}<Icon name="right" size={12} weight={2.8} /></a>
+		{:else}
+			<span class="label">{label}</span>
+		{/if}
 		<span class="note"><ChartNote {note} {readings} {at} /></span>
 	</div>
 	<div class="drawing" bind:clientWidth={width}>
@@ -101,6 +109,17 @@
 	.label {
 		font-size: var(--text-callout);
 		font-weight: 700;
+	}
+	.link {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+		min-height: 2.75rem;
+		/* 44 px to touch, without taking more room. */
+		margin-block: calc((1lh - 2.75rem) / 2);
+		color: inherit;
+		text-decoration: none;
+		-webkit-tap-highlight-color: transparent;
 	}
 	.note,
 	.days {

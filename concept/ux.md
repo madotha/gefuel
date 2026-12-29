@@ -249,7 +249,7 @@ Movement shows where something comes from and where it goes, and that a tap has 
 
 ## Reading a chart
 
-From 0.8.0, for the line of the prices per litre on the dashboard, the only chart so far.
+From 0.8.0, for the line of the prices per litre on the dashboard, from 0.10.0 for the months of the page "Costs", and from 0.16.0 for the pages behind the tiles.
 
 - **Touch it to read the date and the price** of the nearest fuel stop: they stand in the chart's title line in place of "last 6 fuel stops
   in ...", and a line marks the point. *Why there and not beside the finger: no finger covers them, they never stick out of the card, and
@@ -262,6 +262,40 @@ From 0.8.0, for the line of the prices per litre on the dashboard, the only char
 - **Keyboard and screen readers:** the chart takes the focus and starts at the newest stop; the arrow keys go from point to point, Home and End
   to the ends, Escape ends it. A screen reader reads date and price each time.
 - Nothing of it is animated.
+
+## The page behind a tile (0.16.0)
+
+A tile of the overview with a number opens the history behind it; one without a number opens nothing and has no arrow. There are four such pages:
+consumption (`/stats/consumption`), fuel costs (`/stats/fuel-costs`, behind "Fuel / 100 km" and "Last 30 days"), price per litre (`/stats/price`, behind the pump price) and fuel
+stops (`/stats/stops`, behind "Since the last fill-up"). All of them follow one pattern (`src/lib/stats/StatPage.svelte`); the rules of the numbers are
+in [statistics.md](statistics.md), "The history behind each number".
+
+- **"Back"** leads to where the person came from, after a reload to the overview, which stays marked in the navigation.
+- **The period** stands below the title, on the desktop at the end of its line: "3 months | 12 months | Year | All". "Year" opens the newest year with a
+  stop; the others are beside the title. The period is in the address (`?period=3m`, `?year=2025`, nothing for 12 months) and is no step of its own for "Back".
+- **One number**, with its dates and what it is made of ("from 16 stretches, 9,554 km"), below it that of the span before. "0.2 less" or "about
+  the same" only by the verdict of the server, never with an arrow, red or green; with too little data both numbers stand there without a word. The difference
+  is that of the numbers as shown. If logging began inside the span before, a mean says since when, and a sum is not compared.
+- **The chart** (`src/lib/ui/LineChart.svelte`) is read as described above; its key is text, and its edges are round values that do not make small differences look
+  large. Consumption shows every stretch as a point where it ends and the line of three through them, for 3 months, 12 months and a year alike.
+  *Why no means per month: a month holds one to three stretches, so its mean is the same noise as a point, but looks like more.* The line stops at a
+  calendar month without a measured stretch. The dashed line is the mean of the span before, only where the two may be compared.
+- **"All" with three or more years** has a column per year: its mean as a line, the stretches as small points behind it. Only the means can be read.
+  *Why: hundreds of points cannot be told apart by a finger, and the question is whether the years differ.* Two years are shown like a shorter period.
+- **The price tile** has its own touch reading in its chart, so only its title line is the link, at least 44 px high. On the phone that is the tile below the
+  tiles, on the desktop the chart in the teal card.
+- **Fuel costs and fuel stops** show bars with `MonthBars`: one bar for each stop for 3 months (its day below it), else one for each month, one for each year
+  from three years on ("’24" where there are more than six). The chart begins with the first month that was logged; months still to come have a name and
+  nothing to read, as months after the archive of a vehicle. The first of the 12 months is cut where something was logged before it, and the page says from
+  which day it counts; the last one is "so far". Each of these pages reads one bar in the line of the title.
+- **Price** draws the pump as a solid line with round marks and the price paid dotted with square marks. Touching a stop reads both, and marks both.
+- **All statistics** (`/stats/all`, a row below the tiles of the overview, "Back" leads there): a list of the four pages, each with one short line.
+- **Facts, notes, table:** a few facts, then what the page does not count and why, then "As a table" with the numbers of the chart, newest first; closed on
+  the phone, open on the desktop, where facts and table stand at the right.
+- **Too little data:** without a stop the page offers to log one; without a measured stretch it says what is missing.
+- **Another period:** the old numbers step back until the new ones are there, also while a problem is shown; they have their own dates, so nothing is said wrongly.
+- **Without a connection** the last answer for this vehicle and period is shown with "As of ...", else the page says that it could not load. The device keeps
+  the 24 newest answers; they go with the sign-out.
 
 ## Phone rules
 

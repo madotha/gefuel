@@ -30,7 +30,7 @@ use std::{
 use rust_decimal::Decimal;
 use time::{Date, Month, OffsetDateTime};
 
-use crate::pricing::round_half_away;
+use crate::pricing::{price_per_l, round_half_away};
 
 /// Decimals of a value per 100 km (L/100 km, cost/100 km) as the API returns it.
 pub const PER_100_KM_DECIMALS: u32 = 2;
@@ -71,7 +71,7 @@ pub struct FullAtPurchase {
 
 /// The reading the first stretch starts with. None when a stop contradicts the purchase (it is
 /// dated before it, or its reading is lower): then nobody knows what was in the tank.
-fn start_reading<Id>(
+pub(crate) fn start_reading<Id>(
     purchase: Option<FullAtPurchase>,
     stops: &[ConsumptionStop<Id>],
 ) -> Option<Decimal> {
@@ -144,11 +144,15 @@ pub struct StopResult<Id> {
 /// in the range (void or not, before the first anchor or not); consumption and cost per
 /// 100 km use only the non-void segments whose end anchor's `local_date` is in the range:
 /// sums first, then one division (never a mean of per-segment values).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PeriodSummary {
     pub stop_count: usize,
     pub volume_l: Decimal,
     pub cost_vehicle: Decimal,
+    /// Stops of the range that nothing was paid for (free fuel, a voucher), and their litres: they
+    /// are in the numbers above, and in no price per litre.
+    pub unpaid_stop_count: usize,
+    pub unpaid_volume_l: Decimal,
     /// Non-void segments ending in the range.
     pub segment_count: usize,
     pub distance_km: Decimal,
@@ -156,6 +160,46 @@ pub struct PeriodSummary {
     pub segment_cost_vehicle: Decimal,
     pub l_per_100km: Option<Decimal>,
     pub cost_per_100km: Option<Decimal>,
+}
+
+impl PeriodSummary {
+    /// A stop of the range.
+    pub(crate) fn add_stop<Id>(&mut self, stop: &ConsumptionStop<Id>) {
+        self.stop_count += 1;
+        self.volume_l += stop.volume_l;
+        self.cost_vehicle += stop.paid_total_vehicle;
+        if stop.paid_total_vehicle.is_zero() {
+            self.unpaid_stop_count += 1;
+            self.unpaid_volume_l += stop.volume_l;
+        }
+    }
+
+    /// The mean price paid per litre: everything paid by the litres it was paid for, 3 decimals.
+    /// `None` when nothing was paid.
+    #[must_use]
+    pub fn paid_price_per_l(&self) -> Option<Decimal> {
+        let volume = self.volume_l - self.unpaid_volume_l;
+        (volume > Decimal::ZERO).then(|| price_per_l(self.cost_vehicle, volume))
+    }
+
+    /// A segment that ends in the range; a void one adds nothing.
+    pub(crate) fn add_segment<Id>(&mut self, segment: &Segment<Id>) {
+        if segment.void {
+            return;
+        }
+        self.segment_count += 1;
+        self.distance_km += segment.distance_km;
+        self.segment_volume_l += segment.volume_l;
+        self.segment_cost_vehicle += segment.cost_vehicle;
+    }
+
+    /// The values per 100 km, once everything is added.
+    #[must_use]
+    pub(crate) fn finish(mut self) -> Self {
+        self.l_per_100km = per_100_km(self.segment_volume_l, self.distance_km);
+        self.cost_per_100km = per_100_km(self.segment_cost_vehicle, self.distance_km);
+        self
+    }
 }
 
 /// `amount / distance_km x 100`, rounded to 2 decimals; `None` unless the distance is positive.
@@ -179,13 +223,23 @@ fn odometer_order(a: Option<Decimal>, b: Option<Decimal>) -> Ordering {
     }
 }
 
+/// [`stop_order`] for anything that has the three values: instant, odometer, `id`.
+pub(crate) fn order_of<Id: Ord>(
+    a: (OffsetDateTime, Option<Decimal>, &Id),
+    b: (OffsetDateTime, Option<Decimal>, &Id),
+) -> Ordering {
+    a.0.cmp(&b.0)
+        .then_with(|| odometer_order(a.1, b.1))
+        .then_with(|| a.2.cmp(b.2))
+}
+
 /// The order of stops: `occurred_at`, then the odometer (unknown last), then `id`.
 #[must_use]
 pub fn stop_order<Id: Ord>(a: &ConsumptionStop<Id>, b: &ConsumptionStop<Id>) -> Ordering {
-    a.occurred_at
-        .cmp(&b.occurred_at)
-        .then_with(|| odometer_order(a.odometer_km, b.odometer_km))
-        .then_with(|| a.id.cmp(&b.id))
+    order_of(
+        (a.occurred_at, a.odometer_km, &a.id),
+        (b.occurred_at, b.odometer_km, &b.id),
+    )
 }
 
 /// The stops in [`stop_order`].
@@ -535,34 +589,27 @@ pub fn period_summary<Id: Ord + Clone>(
     to: Option<Date>,
     purchase: Option<FullAtPurchase>,
 ) -> PeriodSummary {
-    let mut summary = PeriodSummary {
-        stop_count: 0,
-        volume_l: Decimal::ZERO,
-        cost_vehicle: Decimal::ZERO,
-        segment_count: 0,
-        distance_km: Decimal::ZERO,
-        segment_volume_l: Decimal::ZERO,
-        segment_cost_vehicle: Decimal::ZERO,
-        l_per_100km: None,
-        cost_per_100km: None,
-    };
+    summary_in(stops, &segments(stops, purchase), from, to)
+}
+
+/// [`period_summary`] with the vehicle's [`segments`] at hand, for whoever needs several ranges.
+pub(crate) fn summary_in<Id>(
+    stops: &[ConsumptionStop<Id>],
+    segments: &[Segment<Id>],
+    from: Option<Date>,
+    to: Option<Date>,
+) -> PeriodSummary {
+    let mut summary = PeriodSummary::default();
     for stop in stops.iter().filter(|s| in_range(s.local_date, from, to)) {
-        summary.stop_count += 1;
-        summary.volume_l += stop.volume_l;
-        summary.cost_vehicle += stop.paid_total_vehicle;
+        summary.add_stop(stop);
     }
-    for segment in segments(stops, purchase)
+    for segment in segments
         .iter()
-        .filter(|s| !s.void && in_range(s.end_local_date, from, to))
+        .filter(|s| in_range(s.end_local_date, from, to))
     {
-        summary.segment_count += 1;
-        summary.distance_km += segment.distance_km;
-        summary.segment_volume_l += segment.volume_l;
-        summary.segment_cost_vehicle += segment.cost_vehicle;
+        summary.add_segment(segment);
     }
-    summary.l_per_100km = per_100_km(summary.segment_volume_l, summary.distance_km);
-    summary.cost_per_100km = per_100_km(summary.segment_cost_vehicle, summary.distance_km);
-    summary
+    summary.finish()
 }
 
 /// The totals of one calendar year (local dates).

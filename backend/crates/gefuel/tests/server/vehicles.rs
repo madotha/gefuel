@@ -201,6 +201,26 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
     ("GET", "/api/v1/vehicles/{vehicle_id}/years", Need::Read),
     (
         "GET",
+        "/api/v1/vehicles/{vehicle_id}/stats/consumption",
+        Need::Read,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/stats/fuel-costs",
+        Need::Read,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/stats/price",
+        Need::Read,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/stats/stops",
+        Need::Read,
+    ),
+    (
+        "GET",
         "/api/v1/vehicles/{vehicle_id}/invitations",
         Need::Own,
     ),
@@ -397,7 +417,7 @@ fn fill(template: &str, ids: &Ids) -> String {
         .replace("{user_id}", &ids.member.to_string())
         .replace("{invitation_id}", &ids.invitation.to_string());
     assert!(!path.contains('{'), "an ID is missing: {path}");
-    if template.ends_with("/summary") {
+    if template.ends_with("/summary") || template.contains("/stats/") {
         path + "?today=2026-03-08"
     } else if template.ends_with("/map-stations") {
         path + "?south=47&west=8&north=48&east=9"

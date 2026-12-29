@@ -2086,6 +2086,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/stats/consumption": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The consumption of a period: the stretches, a line through them, and what does not count. */
+        get: operations["consumption_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/stats/fuel-costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What was paid for fuel in a period, the mean per month and per litre, and the fuel per 100 km. */
+        get: operations["fuel_cost_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/stats/price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The price at the pump and the price paid per litre in a period. */
+        get: operations["price_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}/stats/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How often the vehicle was fuelled in a period, and the usual days, litres and kilometres between. */
+        get: operations["stop_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/summary": {
         parameters: {
             query?: never;
@@ -2428,6 +2496,31 @@ export interface components {
             /** @description Decimal string with 2 decimals; only when `state` is `known`. */
             l_per_100km?: string | null;
             state: components["schemas"]["ConsumptionState"];
+        };
+        /** @description What the vehicle uses. Decimals are strings. */
+        ConsumptionStatResponse: {
+            /** @description Oldest first; empty when the period is shown by entries. */
+            buckets: components["schemas"]["StatBucket"][];
+            compared?: components["schemas"]["StatTotals"] | null;
+            /** @description ISO 4217 code of the vehicle. */
+            currency: string;
+            highest?: components["schemas"]["StatStretch"] | null;
+            lowest?: components["schemas"]["StatStretch"] | null;
+            /** @description The stretches of the period that do not count, oldest first. */
+            not_measured: components["schemas"]["StatVoidStretch"][];
+            period: components["schemas"]["StatPeriod"];
+            /** @description Stops of the period up to and including the first full tank with a reading: nothing to measure from. */
+            stops_before_first: number;
+            /** @description Stops of the period after the last full tank with a reading: the next one closes their stretch. */
+            stops_open: number;
+            /** @description Every measured stretch that ends in the period, oldest first, whatever the grain. */
+            stretches: components["schemas"]["StatStretch"][];
+            /** @description Ending from April to September. */
+            summer: components["schemas"]["StatHalfYear"];
+            totals?: components["schemas"]["StatTotals"] | null;
+            verdict?: components["schemas"]["StatVerdict"] | null;
+            /** @description Ending from October to March. */
+            winter: components["schemas"]["StatHalfYear"];
         };
         /** @enum {string} */
         ConsumptionState: "none" | "void" | "known";
@@ -2942,6 +3035,27 @@ export interface components {
             fuel_stop: {
                 [key: string]: components["schemas"]["FieldPlace"];
             };
+        };
+        /** @description What fuel cost. Decimals are strings. */
+        FuelCostStatResponse: {
+            /** @description Oldest first; empty when the period is shown by entries. */
+            buckets: components["schemas"]["StatBucket"][];
+            compared?: components["schemas"]["StatTotals"] | null;
+            cost_per_100km_verdict?: components["schemas"]["StatVerdict"] | null;
+            /** @description ISO 4217 code of the vehicle; every amount is in it. */
+            currency: string;
+            /** @description The stops, oldest first, when the period is shown by entries; empty otherwise. */
+            entries: components["schemas"]["StatStop"][];
+            /**
+             * Format: int32
+             * @description The calendar months `per_month` is taken over: from the first stop on, months without a stop
+             *     and the running one included; for an archived vehicle up to the archive.
+             */
+            month_count: number;
+            /** @description `paid_total` by `month_count`; `null` below 3 months. */
+            per_month?: string | null;
+            period: components["schemas"]["StatPeriod"];
+            totals?: components["schemas"]["StatTotals"] | null;
         };
         FuelStopPage: {
             matching: components["schemas"]["Matching"];
@@ -4036,6 +4150,27 @@ export interface components {
          * @enum {string}
          */
         PriceEntryKind: "total" | "unit";
+        /** @description The price per litre, stop by stop in every period. Decimals are strings. */
+        PriceStatResponse: {
+            /**
+             * @description The currency of the lines: that of the period's last stop that was not free, not always the
+             *     vehicle's. `null`: there is none.
+             */
+            currency?: string | null;
+            fuel_type?: components["schemas"]["FuelType"] | null;
+            /** @description Only with `fuel_type` `other`. */
+            fuel_type_other?: string | null;
+            last?: components["schemas"]["StatPrice"] | null;
+            left_out: components["schemas"]["StatPricesLeftOut"];
+            paid: components["schemas"]["StatPriceMarks"];
+            /** @description `grain` is always `entries`, and there is no `compared`. */
+            period: components["schemas"]["StatPeriod"];
+            /** @description Oldest first. */
+            prices: components["schemas"]["StatPrice"][];
+            pump: components["schemas"]["StatPriceMarks"];
+            /** @description How many of `prices` have no price paid. */
+            unpaid_stop_count: number;
+        };
         /**
          * @description The error body as documented in the `OpenAPI` document
          *     (`application/problem+json`, RFC 9457). Only for the documentation; the
@@ -4251,6 +4386,208 @@ export interface components {
             /** @description Default `settings`. */
             return_to?: components["schemas"]["LinkReturn"];
         };
+        /** @description A month or a year of the period. */
+        StatBucket: components["schemas"]["StatTotals"] & {
+            /**
+             * Format: date
+             * @description The dates of it that lie in the period: the first and the last month of the last 12 months are cut.
+             */
+            from: string;
+            /**
+             * @description `YYYY-MM` or `YYYY`, as `period.grain` says.
+             * @example 2026-12
+             */
+            key: string;
+            state: components["schemas"]["StatBucketState"];
+            /** Format: date */
+            to: string;
+        };
+        /**
+         * @description Where a bucket lies.
+         * @enum {string}
+         */
+        StatBucketState: "before_first" | "after_archive" | "ahead" | "running" | "over";
+        /**
+         * @description How the period is shown.
+         * @enum {string}
+         */
+        StatGrain: "entries" | "months" | "years";
+        /** @description The stretches of the period that end in one half of the year. */
+        StatHalfYear: {
+            distance_km: string;
+            /** @description 2 decimals; `null` below 3 stretches. */
+            l_per_100km?: string | null;
+            segment_count: number;
+        };
+        /** @description The middle of some values. */
+        StatMedian: {
+            /** @description How many values there are. */
+            count: number;
+            /**
+             * @description The middle value, or the half between the two in the middle (not rounded). `null` without a value
+             *     and below 3 stops in the period.
+             */
+            value?: string | null;
+        };
+        /** @enum {string} */
+        StatNotMeasured: "missed_stop" | "no_distance";
+        /** @description The period of an answer. */
+        StatPeriod: {
+            compared?: components["schemas"]["StatSpan"] | null;
+            grain: components["schemas"]["StatGrain"];
+            name?: components["schemas"]["StatPeriodName"] | null;
+            /**
+             * @description The calendar year that holds `today`: its numbers are "so far", and `compared` ends on the same
+             *     day of the year before. Never for an archived vehicle: its last year is over.
+             */
+            running: boolean;
+            span?: components["schemas"]["StatSpan"] | null;
+            stops?: components["schemas"]["StatSpan"] | null;
+            /**
+             * Format: date
+             * @description As sent.
+             */
+            today: string;
+            /**
+             * Format: int32
+             * @example 2026
+             */
+            year?: number | null;
+            /**
+             * @description Every year with a stop, newest first: what `year` can be asked for.
+             * @example [
+             *       2026,
+             *       2025
+             *     ]
+             */
+            years: number[];
+        };
+        /**
+         * @description A period that is no calendar year.
+         * @enum {string}
+         */
+        StatPeriodName: "3m" | "12m" | "all";
+        /** @description A stop in the two lines of the prices. */
+        StatPrice: {
+            /** Format: date */
+            local_date: string;
+            /**
+             * @description What the stop shows as its price paid, 3 decimals. `null`: nothing was paid (a voucher), a gap in this
+             *     line.
+             */
+            paid_price_per_l?: string | null;
+            /** @description 3 decimals. */
+            pump_price_per_l: string;
+            /** Format: uuid */
+            stop_id: string;
+        };
+        /** @description The lowest or the highest price of a line, and where it was. */
+        StatPriceMark: {
+            /** Format: date */
+            local_date: string;
+            /** @description 3 decimals. */
+            price_per_l: string;
+            station_name?: string | null;
+            /** Format: uuid */
+            stop_id: string;
+        };
+        /** @description Of equal prices the newest; both `null` below 2 prices of the line. */
+        StatPriceMarks: {
+            highest?: components["schemas"]["StatPriceMark"] | null;
+            lowest?: components["schemas"]["StatPriceMark"] | null;
+        };
+        /** @description Stops of the period that are not in the lines, each counted once, by the first reason that fits. */
+        StatPricesLeftOut: {
+            free: number;
+            other_currency: number;
+            other_fuel: number;
+        };
+        /** @description Local dates, both included. */
+        StatSpan: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        /** @description A stop of a period that is shown by entries. */
+        StatStop: {
+            /** Format: date */
+            local_date: string;
+            /** @description Amount paid, in the vehicle's currency. */
+            paid_total: string;
+            /** Format: uuid */
+            stop_id: string;
+            volume_l: string;
+        };
+        /** @description A measured stretch between two full tanks. */
+        StatStretch: {
+            distance_km: string;
+            /** @description 2 decimals. */
+            l_per_100km: string;
+            /**
+             * @description The line: this stretch and the two measured ones before it together, also those from before the
+             *     period. `null` for the vehicle's first two.
+             */
+            line_l_per_100km?: string | null;
+            /**
+             * Format: date
+             * @description The date of the stop that ends it.
+             */
+            local_date: string;
+            /**
+             * Format: uuid
+             * @description The full tank it starts with; `null`: the purchase with a full tank.
+             */
+            start_stop_id?: string | null;
+            /**
+             * Format: uuid
+             * @description The stop that ends it.
+             */
+            stop_id: string;
+            volume_l: string;
+        };
+        /**
+         * @description The numbers of some dates, by the rules of `/summary` and `/years`. A stop counts on its date, a
+         *     measured stretch between two full tanks where it ends.
+         */
+        StatTotals: {
+            /** @description In the vehicle's currency, 2 decimals; `null` without a measured stretch. */
+            cost_per_100km?: string | null;
+            /** @description Of the measured stretches. */
+            distance_km: string;
+            /** @description 2 decimals; `null` without a measured stretch: a gap in a line, not zero. */
+            l_per_100km?: string | null;
+            /**
+             * @description The mean price paid per litre, in the vehicle's currency, 3 decimals: `paid_total` by the litres
+             *     it was paid for. `null`: nothing was paid.
+             */
+            paid_price_per_l?: string | null;
+            /** @description In the vehicle's currency. */
+            paid_total: string;
+            /** @description Measured stretches: with `distance_km` the base of the two values per 100 km. */
+            segment_count: number;
+            stop_count: number;
+            /** @description Stops that nothing was paid for (free fuel, a voucher): not in `paid_price_per_l`. */
+            unpaid_stop_count: number;
+            volume_l: string;
+        };
+        /**
+         * @description What may be said about two means.
+         * @enum {string}
+         */
+        StatVerdict: "too_little" | "same" | "less" | "more";
+        /** @description A stretch that ends in the period and does not count for the consumption. */
+        StatVoidStretch: {
+            distance_km: string;
+            /** Format: date */
+            local_date: string;
+            reason: components["schemas"]["StatNotMeasured"];
+            /**
+             * Format: uuid
+             * @description The stop that ends it.
+             */
+            stop_id: string;
+        };
         StationData: {
             /**
              * Format: date
@@ -4291,6 +4628,32 @@ export interface components {
             osm_id?: string | null;
             /** @description Stops of the group, not deleted ones. */
             visits: number;
+        };
+        /** @description How often the vehicle is fuelled. Decimals are strings. */
+        StopStatResponse: {
+            /** @description Oldest first; empty when the period is shown by entries. */
+            buckets: components["schemas"]["StatBucket"][];
+            compared?: components["schemas"]["StatTotals"] | null;
+            /** @description ISO 4217 code of the vehicle. */
+            currency: string;
+            /** @description From one stop to the next, by their dates. */
+            days_between: components["schemas"]["StatMedian"];
+            /** @description The stops, oldest first, when the period is shown by entries; empty otherwise. */
+            entries: components["schemas"]["StatStop"][];
+            /**
+             * @description From one stop to the next where both have a reading: how the person fills up, not how far a tank
+             *     reaches.
+             */
+            km_per_tank: components["schemas"]["StatMedian"];
+            /** @description Partial fills too. */
+            litres_per_stop: components["schemas"]["StatMedian"];
+            period: components["schemas"]["StatPeriod"];
+            /**
+             * @description Stops of the period marked "a stop before this one is missing": the way to them is in neither
+             *     `days_between` nor `km_per_tank`.
+             */
+            stops_after_missing: number;
+            totals?: components["schemas"]["StatTotals"] | null;
         };
         /** @description A stop as the client saw it. */
         StopVersion: {
@@ -11214,6 +11577,234 @@ export interface operations {
                 };
             };
             /** @description `q`: `too_long`; `limit`: `invalid`, `out_of_range` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    consumption_stats: {
+        parameters: {
+            query: {
+                /** @description The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC). */
+                today: string;
+                /** @description Not together with `year`. */
+                period?: components["schemas"]["StatPeriodName"];
+                /** @description A calendar year (dates as entered). */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The statistic */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsumptionStatResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `today`: `required`, `invalid` (also for an unknown or repeated parameter), `out_of_range`; `period`: `invalid`, `not_allowed` (together with `year`); `year`: `invalid`, `out_of_range` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    fuel_cost_stats: {
+        parameters: {
+            query: {
+                /** @description The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC). */
+                today: string;
+                /** @description Not together with `year`. */
+                period?: components["schemas"]["StatPeriodName"];
+                /** @description A calendar year (dates as entered). */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The statistic */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FuelCostStatResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As for `stats/consumption` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    price_stats: {
+        parameters: {
+            query: {
+                /** @description The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC). */
+                today: string;
+                /** @description Not together with `year`. */
+                period?: components["schemas"]["StatPeriodName"];
+                /** @description A calendar year (dates as entered). */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The statistic */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceStatResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As for `stats/consumption` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stop_stats: {
+        parameters: {
+            query: {
+                /** @description The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC). */
+                today: string;
+                /** @description Not together with `year`. */
+                period?: components["schemas"]["StatPeriodName"];
+                /** @description A calendar year (dates as entered). */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The statistic */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopStatResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description As for `stats/consumption` */
             422: {
                 headers: {
                     [name: string]: unknown;

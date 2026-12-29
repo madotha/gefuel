@@ -17,7 +17,8 @@
 	import { vehicleSheet } from '#lib/vehicles/sheet.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { lastLogin } from '#lib/session.svelte.ts';
-	import { Button, desktop, EmptyState, Notice, TopBar } from '#lib/ui/index.ts';
+	import { Button, desktop, EmptyState, Notice, RowCard, TopBar } from '#lib/ui/index.ts';
+	import { resolve } from '$app/paths';
 
 	let { data } = $props();
 
@@ -34,6 +35,15 @@
 <!-- Without an account (server not reachable) the layout says what is wrong. -->
 {#if data.me}
 	{#snippet around()}
+		<!-- The list of the statistics belongs to a vehicle, as each of them does. -->
+		{#if vehicle}
+			<RowCard
+				icon="chart"
+				label={m.stat_all_row()}
+				line={m.stat_all_row_line()}
+				href={resolve('/stats/all')}
+			/>
+		{/if}
 		{#if finder}<FinderRow />{/if}
 		{#if priced}<PricesRow currency={vehicle?.currency} />{/if}
 	{/snippet}
@@ -78,7 +88,7 @@
 						{vehicle}
 						dates={costsOffered(data.me) && !isArchived(vehicle)}
 						onstops={() => (hasStop = true)}
-						around={(priced || finder) && inside ? around : undefined}
+						around={inside ? around : undefined}
 					/>{/key}
 			{/if}
 			<!-- Under every state, also without a vehicle or a stop: it needs neither, and it is there from the first frame. -->

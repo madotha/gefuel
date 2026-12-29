@@ -9,6 +9,9 @@ import {
 	type MapInfo,
 	type Me,
 	type MonthTotal,
+	type PeriodChoice,
+	type StatAnswers,
+	type StatName,
 	type Station,
 	type Vehicle,
 	type VehicleSummary
@@ -25,7 +28,7 @@ import { verdictOf } from './sync.ts';
 
 /**
  * What the screens need without a connection, for the account that used the app last: who it is, its vehicles, and per
- * vehicle the numbers of the dashboard, the newest stops, the stations and the last exchange rates. Everything here is a
+ * vehicle the numbers of the dashboard, the statistics that were looked at, the newest stops, the stations and the last exchange rates. Everything here is a
  * copy of an answer of the server, is written only while that account is signed in, and goes when it signs out. A device
  * that stores nothing works as before, only not without a connection: no function here throws.
  */
@@ -83,6 +86,30 @@ export const saveSummary = (user: string, vehicle: string, summary: VehicleSumma
 	write(user, summaryKey(vehicle), summary);
 export const savedSummary = (user: string, vehicle: string) =>
 	read<VehicleSummary>(user, summaryKey(vehicle));
+
+const STATS = 'stats:';
+/** So many answers of statistics stay, the newest: one is some KB, and a vehicle has a page and a period for each. */
+export const KEPT_STATS = 24;
+const statKey = (vehicle: string, name: StatName, period: PeriodChoice) =>
+	`${vehicle}:${name}:${period}`;
+
+export const saveStat = <N extends StatName>(
+	user: string,
+	vehicle: string,
+	name: N,
+	period: PeriodChoice,
+	answer: StatAnswers[N]
+) => quietly(device.setOneOf(user, STATS, statKey(vehicle, name, period), answer, KEPT_STATS));
+/** The last answer, and when it came (milliseconds since 1970). */
+export async function savedStat<N extends StatName>(
+	user: string,
+	vehicle: string,
+	name: N,
+	period: PeriodChoice
+): Promise<{ answer: StatAnswers[N]; at: number } | null> {
+	const record = await quietly(device.cached(STATS + statKey(vehicle, name, period), user));
+	return record && { answer: record.value as StatAnswers[N], at: record.at };
+}
 
 export interface SavedStops {
 	/** The newest ones, newest first. */

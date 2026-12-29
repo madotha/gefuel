@@ -7,6 +7,11 @@ export type TabPath = (typeof tabPaths)[number];
 /** Pages below a tab, which keep the navigation. */
 const parents: Record<string, TabPath> = {
 	'/inbox': '/',
+	'/stats/all': '/',
+	'/stats/consumption': '/',
+	'/stats/fuel-costs': '/',
+	'/stats/price': '/',
+	'/stats/stops': '/',
 	'/costs/plans': '/costs',
 	'/costs/contracts': '/costs',
 	'/costs/parts': '/costs',

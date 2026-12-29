@@ -15,6 +15,11 @@ describe('navigation of the app shell', () => {
 			'/costs/contracts',
 			'/costs/parts',
 			'/inbox',
+			'/stats/all',
+			'/stats/consumption',
+			'/stats/fuel-costs',
+			'/stats/price',
+			'/stats/stops',
 			'/more',
 			'/vehicles',
 			'/vehicles/0190f5d4',
@@ -42,9 +47,9 @@ describe('navigation of the app shell', () => {
 			'/password',
 			'/invite',
 			'/unknown',
-			// It only leads to the page "Costs"; what may lie below it later is not there yet.
+			// It only leads to the page "Costs"; no statistic has the name of another.
 			'/stats',
-			'/stats/price',
+			'/stats/unknown',
 			'/admin/unknown'
 		]) {
 			expect(hasNavigation(path, true), path).toBe(false);

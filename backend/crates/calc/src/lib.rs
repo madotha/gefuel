@@ -17,6 +17,7 @@ pub mod fx;
 pub mod odometer;
 pub mod plans;
 pub mod pricing;
+pub mod stats;
 
 pub use consumption::{
     ConsumptionStop, Deletion, FlagChanges, FullAtPurchase, PER_100_KM_DECIMALS, PeriodSummary,
@@ -38,4 +39,11 @@ pub use pricing::{
     ErrorCode, Field, PaidEntry, PriceEntry, Pricing, PricingError, PricingInput, Savings,
     compute_pricing, paid_total_with_coupon, price_per_l, pump_total_before_coupon,
     round_half_away, savings, total_from_price_per_l, validate_pricing,
+};
+pub use stats::{
+    Bucket, BucketKey, BucketState, BucketSummary, Clock, Comparison, ConsumptionStats,
+    FuelCostStats, Grain, HalfYear, Measured, Median, NotMeasured, Period, PeriodRange,
+    PriceLeftOut, PricePoint, PriceStats, PriceStop, Span, StopEntry, StopStats, StretchPoint,
+    Totals, VoidStretch, compare, consumption_stats, fuel_cost_stats, months_until, price_stats,
+    stop_dates, stop_stats, totals, year_before,
 };

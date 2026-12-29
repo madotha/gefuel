@@ -13,7 +13,9 @@ use axum::{
     Json,
     extract::{Query, State, rejection::QueryRejection},
 };
-use gefuel_calc::{StopConsumption, YearSummary, period_summary, sort_stops, year_summaries};
+use gefuel_calc::{
+    StopConsumption, YearSummary, period_summary, sort_stops, year_before, year_summaries,
+};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
@@ -127,13 +129,8 @@ pub struct MonthResponse {
     pub paid_total: String,
 }
 
-/// The same day a year earlier; 28 February for a leap day.
-fn year_before(date: Date) -> Date {
-    date.replace_year(date.year() - 1)
-        .unwrap_or_else(|_| date.saturating_sub(Duration::days(366)))
-}
-
-fn parse_today(typed: Option<&str>, now: OffsetDateTime) -> Result<Date, &'static str> {
+/// The user's date, as every route takes it.
+pub(super) fn parse_today(typed: Option<&str>, now: OffsetDateTime) -> Result<Date, &'static str> {
     let today = parse_date(typed.ok_or("required")?).ok_or("invalid")?;
     if today < earliest_date() || today > (now + Duration::DAY).date() {
         return Err("out_of_range");

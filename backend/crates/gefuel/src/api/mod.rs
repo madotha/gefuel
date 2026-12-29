@@ -45,6 +45,7 @@ mod plans;
 mod push;
 mod sharing;
 mod stations;
+mod stats;
 mod summary;
 pub mod totp;
 mod users;
@@ -71,6 +72,7 @@ mod vehicles;
         (name = "vehicles", description = "The user's vehicles (owned or shared) and their plates; access per vehicle role"),
         (name = "fuel-stops", description = "The fuel stops of a vehicle, with the consumption each full stop closes"),
         (name = "costs", description = "What a vehicle cost besides fuel, the history of fuel stops and costs together, and all costs per year"),
+        (name = "stats", description = "The history behind each number of the summary, over a period: consumption, fuel costs, price per litre, fuel stops"),
         (name = "plans", description = "What comes due on a vehicle: services, inspections, repeating payments, contracts; completed by a cost"),
         (name = "inbox", description = "What the app said to the signed-in user: plans that come due, payments it entered, changes of sharing"),
         (name = "imports", description = "Many fuel stops at once from a spreadsheet the browser has read: check, store all or nothing, undo"),
@@ -189,6 +191,10 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(map_stations::search))
         .routes(routes!(summary::summary))
         .routes(routes!(summary::years))
+        .routes(routes!(stats::consumption))
+        .routes(routes!(stats::fuel_costs))
+        .routes(routes!(stats::price))
+        .routes(routes!(stats::stops))
         .routes(routes!(export::vehicle_csv, export::selection_csv))
         .routes(routes!(export::costs_csv, export::selected_costs_csv))
         .routes(routes!(export::backup))

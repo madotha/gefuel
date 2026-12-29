@@ -299,6 +299,28 @@ export class OfflineStore {
 		});
 	}
 
+	/** The same for one of many keys with a common start: only the `most` newest of them stay. */
+	setOneOf(user: string, start: string, key: string, value: unknown, most: number): Promise<void> {
+		return this.#with(async (db) => {
+			const tx = db.transaction('cache', 'readwrite');
+			if ((await tx.store.get(ACCOUNT))?.user === user) {
+				const at = Date.now();
+				const others: { key: string; at: number }[] = [];
+				const range = IDBKeyRange.bound(start, `${start}\uffff`);
+				for (
+					let cursor = await tx.store.openCursor(range);
+					cursor;
+					cursor = await cursor.continue()
+				)
+					if (cursor.key !== start + key) others.push({ key: cursor.key, at: cursor.value.at });
+				others.sort((a, b) => b.at - a.at);
+				for (const old of others.slice(most - 1)) await tx.store.delete(old.key);
+				await tx.store.put({ user, at, value }, start + key);
+			}
+			await tx.done;
+		});
+	}
+
 	/** `user` left out: whoever used the app last. */
 	async cached(key: string, user?: string): Promise<CacheRecord | null> {
 		const record = await this.#with((db) => db.get('cache', key));

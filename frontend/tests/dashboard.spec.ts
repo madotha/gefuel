@@ -60,7 +60,11 @@ const foreground = (page: Page) =>
 	page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 const hero = (page: Page) =>
 	page.getByRole('link', { name: /^(Letzter Tankstopp|Last fuel stop)/ });
-const tile = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
+/** The one of the consumption is a link to its history as soon as it has a number. */
+const tile = (page: Page, name: string) =>
+	page
+		.getByRole('group', { name, exact: true })
+		.or(page.getByRole('main').locator('a.tile').filter({ hasText: name }));
 /** What is on screen, without line breaks and the texts for screen readers. */
 const seen = async (page: Page, name: string) =>
 	(await tile(page, name).innerText()).replace(/\s+/g, ' ');

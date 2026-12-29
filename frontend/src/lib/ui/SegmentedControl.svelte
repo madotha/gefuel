@@ -24,9 +24,19 @@
 		error?: string;
 		/** The name is for screen readers only: what is around the control says it already. */
 		quiet?: boolean;
+		/** Each choice only takes the room of its words: four of them stand in one row of a phone. */
+		tight?: boolean;
 	}
 
-	let { label, options, value = $bindable(''), name, error, quiet = false }: Props = $props();
+	let {
+		label,
+		options,
+		value = $bindable(''),
+		name,
+		error,
+		quiet = false,
+		tight = false
+	}: Props = $props();
 
 	const id = $props.id();
 
@@ -42,7 +52,7 @@
 <!-- Native radio buttons: keyboard and screen readers work without extra code. -->
 <fieldset aria-describedby={error ? `${id}-error` : undefined}>
 	<legend class={{ 'visually-hidden': quiet }}>{label}</legend>
-	<div class="segments">
+	<div class={['segments', { tight }]}>
 		<span class="marker" bind:this={marker}></span>
 		{#each options as option (option.value)}
 			<label
@@ -97,6 +107,9 @@
 		font-weight: 500;
 		text-align: center;
 		cursor: pointer;
+	}
+	.tight label {
+		flex: 1 1 auto;
 	}
 	.small {
 		flex: 1 0 var(--tap);

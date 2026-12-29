@@ -1,8 +1,9 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import type { Me, Vehicle } from '#lib/api/client.ts';
 	import { backTo } from '#lib/nav.ts';
+	import type { TabPath } from '#lib/shell.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button, desktop, EmptyState, Notice, TopBar } from '#lib/ui/index.ts';
 	import NoVehicle from '#lib/vehicles/NoVehicle.svelte';
@@ -11,19 +12,40 @@
 	import LookingStrip from '#lib/vehicles/LookingStrip.svelte';
 	import VehicleSwitcher from '#lib/vehicles/VehicleSwitcher.svelte';
 
-	/** A page below "Costs", about the vehicle that is shown; the vehicle can be changed at its top. */
+	/** A page below a tab ("Costs" if nothing else is said), about the vehicle that is shown; the vehicle can be changed at its top. */
 	interface Props {
 		me: Me;
 		vehicles: Vehicle[] | null;
 		title: string;
-		/** At the end of the title's line. */
+		/** The tab it lies below; "Back" leads there when the page was not opened from another one. */
+		parent?: TabPath;
+		/** Pages below the tabs that may open this one: "Back" leads to them too. */
+		from?: string[];
+		/** On the desktop as wide as the pages with cards side by side. */
+		wide?: boolean;
+		/** On the phone at the end of the title's line. */
+		aside?: Snippet;
+		/** On the desktop at the end of the title's line. */
 		action?: Snippet<[vehicle: Vehicle]>;
 		content: Snippet<[vehicle: Vehicle]>;
 	}
 
-	let { me, vehicles, title, action, content }: Props = $props();
+	let {
+		me,
+		vehicles,
+		title,
+		parent = '/costs',
+		from,
+		wide = false,
+		aside,
+		action,
+		content
+	}: Props = $props();
 
-	const back = backTo('/costs');
+	const back = backTo(
+		untrack(() => parent),
+		untrack(() => ({ from }))
+	);
 	const vehicle = $derived(activeVehicle(vehicles, me.default_vehicle_id));
 </script>
 
@@ -32,11 +54,12 @@
 {/snippet}
 {#snippet end()}{#if vehicle && action}{@render action(vehicle)}{/if}{/snippet}
 
-<main class="page">
+<main class={['page', { wide }]}>
 	<TopBar
 		{title}
 		onback={back}
 		backLabel={m.action_back()}
+		{aside}
 		trailing={desktop.current ? undefined : switcher}
 		action={action ? end : undefined}
 	/>

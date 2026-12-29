@@ -8,6 +8,16 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.16.0] - 2026-12-29
+
+### Added
+
+- The tiles of the overview open the history behind their number: consumption, fuel costs, price per litre and fuel stops. Each page has a chart to read by touch, mouse or keyboard, the numbers that matter, and everything as a table, for the last 3 or
+  12 months, a year or all of it. Where it is fair, it is compared with the period before.
+- "All statistics" at the end of the overview lists these pages.
+- What was looked at last opens without a connection, too.
+- API: `GET /vehicles/{id}/stats/consumption`, `/fuel-costs`, `/price` and `/stops`, with `period` (`3m`, `12m`, `all`) or `year`.
+
 ## [0.15.2] - 2026-12-28
 
 ### Changed

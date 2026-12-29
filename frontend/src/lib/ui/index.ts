@@ -11,6 +11,7 @@ export type { IconName } from './icons.ts';
 export { default as IconSlot } from './IconSlot.svelte';
 export { default as InfoCard } from './InfoCard.svelte';
 export { default as LanguageSwitch } from './LanguageSwitch.svelte';
+export { default as LineChart, type Drawing, type Spot } from './LineChart.svelte';
 export { default as ListGroup } from './ListGroup.svelte';
 export { default as Logo } from './Logo.svelte';
 export { default as Movable } from './Movable.svelte';

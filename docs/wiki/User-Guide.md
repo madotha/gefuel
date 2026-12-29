@@ -142,6 +142,30 @@ you never logged. Both are under "More details".
 The average covers the last 12 months. It adds up litres and kilometres of all stretches, so a short stretch does not count as much as a
 long one. Costs count every stop, also those without a consumption.
 
+### How the consumption changes
+
+Tap "Ø Consumption" on the overview to see the history behind the number: for 3 months, 12 months, one year or everything. The tile opens it as soon as there is
+a number.
+
+- Each point is one stretch from one full tank to the next. Single points go up and down, because the pump does not always stop at the same level. Trust the line, the mean of
+  three stretches. With three or more years, "All" shows the mean of each year instead.
+- Tap a point to read it, or open "As a table".
+- The span before stands beside the number. "Less" or "more" is only said when there is enough data and the difference is more than chance.
+- Below the chart you read what does not count and why, for example a stretch with a missing fuel stop.
+- Without a connection you see the numbers of the last time, with their date.
+
+### What fuelling costs, how often you fill up, what a litre cost
+
+The same way, each tile of the overview opens the history behind its number, and "All statistics" below the tiles lists them. The period is chosen as above.
+
+- **Fuel costs** ("Fuel / 100 km"): what you paid, with the span before beside it, the fuel per 100 km, the mean per month and the mean price per litre. The bars
+  show each stop for 3 months, else each month, each year from three years on. Money per month jumps around, so rely on the mean. Nothing is said about
+  the months before your first logged stop.
+- **Fuel stops** ("Since the last fill-up"): how many stops, and the middle of the days between two stops, the litres per stop and the distance per tank. The
+  distance per tank shows how you fill up, not how far the tank reaches. With fewer than three stops the page says what it still needs.
+- **Price per litre** (the line of the pump price): the price at the pump as a solid line, what you paid dotted. Stops that were free, in another currency or
+  with another fuel than the last one are not in the lines, and the page says how many. A stop paid with a voucher for the whole amount has no price paid.
+
 ## Costs: the year, the months and all years
 
 The page "Costs" (up to 0.9.0 "Statistics") shows what a year cost and of what, and its months as bars: tap one to read it. Another year is chosen beside
