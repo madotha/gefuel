@@ -26,7 +26,6 @@ under the Open Database License 1.0: https://opendatacommons.org/licenses/odbl/1
 """
 
 import gzip
-import json
 import math
 import os
 import subprocess
@@ -121,10 +120,8 @@ def objects(pbf, folder, *filters):
     run("osmium", "tags-filter", "--overwrite", "-o", kept, pbf, *filters)
     run("osmium", "export", "--overwrite", "-f", "geojsonseq", "-x", "print_record_separator=false",
         "-u", "type_id", "-o", lines, kept)
-    with open(lines, encoding="utf-8") as file:
-        for line in file:
-            feature = json.loads(line)
-            yield osm_id(feature["id"]), feature["properties"], *middle(feature["geometry"]["coordinates"])
+    for feature in motorway.features(lines):
+        yield osm_id(feature["id"]), feature["properties"], *middle(feature["geometry"]["coordinates"])
 
 
 def fetch(address, path):

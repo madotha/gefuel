@@ -152,6 +152,14 @@ class WithOsmium(unittest.TestCase):
             "On the motorway": (2, ON), "In the village": (2, OFF), "Deep in the area": (2, ON), "Truck stop": (2, OFF),
             "Road cut off": (1, UNKNOWN), "Far away": (0, OFF)})
 
+    def test_an_extract_without_motorways_and_areas(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        extract = Path(folder.name) / "island.osm"
+        extract.write_text('<osm version="0.6"><node id="1" version="1" lat="49.45" lon="-2.55"/></osm>', encoding="utf-8")
+        found = motorway.marks(extract, None, folder.name, {"Harbour": (49.45, -2.55)})
+        self.assertEqual(found, {"Harbour": (0, OFF)})
+
 
 if __name__ == "__main__":
     unittest.main()

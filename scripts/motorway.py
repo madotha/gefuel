@@ -293,6 +293,14 @@ def run(*command):
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
 
 
+def features(path):
+    """The objects of a file from osmium's export, which writes one empty line where there are none."""
+    with open(path, encoding="utf-8") as file:
+        for line in file:
+            if line.strip():
+                yield json.loads(line)
+
+
 def ways(source, folder):
     """The objects of a file, the ways with their points' places."""
     placed = f"{folder}/placed.osm.pbf"
@@ -319,18 +327,16 @@ def marks(pbf, outline, folder, stations):
         "--geometry-types=polygon", "-o", areas, motorways)
     # The areas with a station in them: {number of the area: its stations}, and the points on their borders.
     everywhere, filled, borders = Grid(stations, 0), {}, {}
-    with open(areas, encoding="utf-8") as file:
-        for line in file:
-            feature = json.loads(line)
-            # Roads through it that form a ring come along.
-            if feature["properties"].get("highway") not in ("services", "rest_area"):
-                continue
-            shape = feature["geometry"]
-            for rings in shape["coordinates"] if shape["type"] == "MultiPolygon" else [shape["coordinates"]]:
-                found = everywhere.within(rings)
-                if found:
-                    filled[len(filled)] = found
-                    borders.update(((len(filled) - 1, n), at) for n, at in enumerate(border(rings)))
+    for feature in features(areas):
+        # Roads through it that form a ring come along.
+        if feature["properties"].get("highway") not in ("services", "rest_area"):
+            continue
+        shape = feature["geometry"]
+        for rings in shape["coordinates"] if shape["type"] == "MultiPolygon" else [shape["coordinates"]]:
+            found = everywhere.within(rings)
+            if found:
+                filled[len(filled)] = found
+                borders.update(((len(filled) - 1, n), at) for n, at in enumerate(border(rings)))
 
     run("osmium", "tags-filter", "--overwrite", "-o", motorways, roads, "w/highway=" + ",".join(sorted(MOTOR)), "w/motorroad=yes")
     grid, area_grid, near = Grid(stations, NEAR_M), Grid(borders, NEAR_M), set()
