@@ -43,6 +43,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "reminders_sent",
             "sessions",
             "station_data",
+            "station_motorway",
             "stations",
             "totp_credentials",
             "totp_recovery_codes",

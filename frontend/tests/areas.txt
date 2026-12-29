@@ -69,7 +69,7 @@ when frontend/src/*.test.ts : none
 when concept/* docs/* testdata/* *.md LICENSE NOTICE .github/* .gitignore .env.example : none
 when backend/crates/gefuel/tests/* backend/crates/calc/tests/* backend/.sqlx/* backend/deny.toml : none
 when backend/openapi.json frontend/src/lib/api/schema.d.ts : none
-when stations/* scripts/station-file.py scripts/map-countries.py : none
+when stations/* scripts/station-file.py scripts/motorway.py scripts/test_motorway.py scripts/map-countries.py : none
 when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-check.sh scripts/upgrade-api.sh scripts/wiki.sh : none
 when frontend/tests/areas.txt : none
 
@@ -162,8 +162,17 @@ when frontend/src/routes/install/* : news
 when frontend/tests/limits.ts : sharing oidc-sharing
 
 # What no line above knows can touch everything, and so can a change that selects more than a dozen files. Both run
-# this set, a wide change instead of what it selects. Besides the core (signing in, invitations, sharing, updates of
+# this set, a wide change instead of what it selects (then without the files of "sign-in", see below, when nothing of it changed). Besides the core (signing in, invitations, sharing, updates of
 # the app) it holds the rest of the sign-in, access rights, and that no fuel stop gets lost on its way (add-stop, offline);
 # tests of these always belong to one of the two. The rules of the history and of the vehicles have their API tests, which
 # always run. The full check on GitHub runs all others, and a release needs it green.
+# A wide change (more than twelve test files) gets the line "else" instead of its own long list. Of that line these files are
+# about sign-in and access alone, and then they run only when the change touches one of the files named here; on GitHub they
+# always run, so no release goes out without them. The core holds sign-in, invitations and sharing in every short check.
+# The line must cover every "when" line that selects one of these files (`check` insists). A "!" takes away what a "when" line of
+# its own sends elsewhere. scripts/browser-tests.sh looks into the files that nearly every release changes: a migration counts when
+# it names one of the tables of sign-in and access; api/mod.rs, db/mod.rs and lib.rs always, except for lines that only add a
+# module or a route that has nothing to do with them. frontend/src/lib/api/client.ts is left out: every release changes it, and
+# its lines do not tell. Signing in through it is in the core, which always runs.
+sign-in backend/crates/gefuel/src/auth/* backend/crates/gefuel/src/csrf.rs backend/crates/gefuel/src/access/* backend/crates/gefuel/src/api/auth_routes.rs backend/crates/gefuel/src/api/totp.rs backend/crates/gefuel/src/api/oidc.rs backend/crates/gefuel/src/api/sharing.rs backend/crates/gefuel/src/api/invitations.rs backend/crates/gefuel/src/db/sessions.rs backend/crates/gefuel/src/db/totp.rs backend/crates/gefuel/src/db/oidc.rs backend/crates/gefuel/src/db/login_failures.rs backend/crates/gefuel/src/db/members.rs backend/crates/gefuel/src/db/invitations.rs backend/crates/gefuel/src/db/users.rs backend/crates/gefuel/src/web.rs backend/Cargo.toml backend/Cargo.lock frontend/package.json frontend/package-lock.json frontend/src/lib/gate.ts frontend/src/lib/session* frontend/src/routes/+layout* frontend/src/lib/sso/* frontend/src/lib/totp/* frontend/src/lib/sharing/* frontend/src/lib/invitations/* frontend/src/routes/login/* frontend/src/routes/password/* frontend/src/routes/setup/* frontend/src/routes/invite/* frontend/tests/oidc-provider.ts frontend/tests/totp-flow.ts dev scripts/browser-tests.sh backend/crates/gefuel/src/api/me.rs backend/crates/gefuel/src/api/users.rs backend/crates/gefuel/src/api/admin.rs backend/crates/gefuel/src/api/instance.rs backend/crates/gefuel/src/api/extract.rs backend/crates/gefuel/src/config.rs backend/crates/gefuel/src/db/instance.rs backend/crates/gefuel/src/first_run.rs backend/crates/gefuel/src/admin_cli.rs backend/crates/gefuel/src/client_ip.rs backend/crates/gefuel/src/error.rs backend/crates/gefuel/src/main.rs backend/crates/gefuel/src/sealed.rs backend/crates/gefuel/src/secret.rs backend/crates/gefuel/src/secrets_dir.rs backend/crates/gefuel/src/security.rs frontend/src/lib/admin/* frontend/src/routes/admin/* frontend/src/routes/settings/* !frontend/src/routes/settings/board/* !frontend/src/routes/settings/fields/* !frontend/src/routes/settings/import/* frontend/tests/fixtures.ts frontend/tests/limits.ts frontend/tests/otp.ts : oidc-invite oidc-sharing totp-recovery totp-settings
 else add-stop offline oidc-invite oidc-sharing totp-recovery totp-settings desktop

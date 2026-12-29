@@ -20,6 +20,8 @@ MANY=12 # so many selected files: the change is a wide one, and the short check 
 SLOW_MOST=2 # so many changed test files run in slow mode in the short check: it takes about twice as long
 SIZES="phone-small phone-large desktop phone-landscape" # the projects of playwright.config.ts
 WORKFLOW=.github/workflows/checks.yml
+# Texts that have nothing to do with sign-in or access, by the first word of their names.
+ELSEWHERE='^\? (board|column|cost|costs|csv|finder|fuel|gap|gaps|history|import|map|news|plan|plans|prices|report|stat|stats|stop|tile|trip)_'
 
 die() { echo "browser-tests: $*" >&2; exit 1; }
 
@@ -49,18 +51,20 @@ cmd_check() {
       for (i = 4; i <= NF; i++) { size = $i; sub(/^\*/, "", size); if (size != "-" && !(size == "full" && NF == 4) && !index(sizes, " " size " ")) { print "unknown size " $i ": " $0; bad = 1 } }
       known[$2] = 1; next
     }
-    $1 == "when" {
+    $1 == "when" || $1 == "sign-in" {
+      if ($1 == "sign-in") signs++
       colon = 0
       for (i = 2; i <= NF; i++) if ($i == ":") colon = i
-      if (colon < 3 || colon == NF) { print "a when line needs <files> : <tests>: " $0; bad = 1; next }
+      if (colon < 3 || colon == NF) { print "a when or sign-in line needs <files> : <tests>: " $0; bad = 1; next }
       for (i = colon + 1; i <= NF; i++) if ($i != "none") used[$i] = 1
       next
     }
     $1 == "else" { others++; for (i = 2; i <= NF; i++) used[$i] = 1; next }
-    { print "a line starts with test, when, else or #: " $0; bad = 1 }
+    { print "a line starts with test, when, sign-in, else or #: " $0; bad = 1 }
     END {
       for (n in used) if (!(n in known)) { print "a line names " n ", which is no test"; bad = 1 }
       if (others != 1) { print "there must be one line with else"; bad = 1 }
+      if (signs != 1) { print "there must be one line with sign-in"; bad = 1 }
       exit bad
     }' "$TABLE" | sed 's/^/browser-tests: /' >&2 || bad=1
   # A test in the table that neither the core nor any line selects would never run before a push.
@@ -74,10 +78,31 @@ cmd_check() {
   set -f
   while read -r line; do
     for pattern in $line; do
+      pattern="${pattern#!}"
       [[ -n "$(git ls-files --cached --others --exclude-standard -- "$pattern" | sed -n 1p)" ]] \
         || { echo "browser-tests: no file matches $pattern ($TABLE)" >&2; bad=1; }
     done
-  done <<<"$(sed -n 's/^when \(.*\) : .*/\1/p' "$TABLE")"
+  done <<<"$(sed -nE 's/^(when|sign-in) (.*) : .*/\2/p' "$TABLE")"
+  # What selects a test of the line "sign-in" must be in that line, or a wide change would leave the test out.
+  local tests signs
+  signs=" $(sed -n 's/^sign-in .* : //p' "$TABLE") "
+  WHEN="$(sed -n 's/^when //p' "$TABLE")"
+  while read -r line; do
+    tests=""
+    for n in ${line#* : }; do [[ "$signs" != *" $n "* ]] || tests+=" $n"; done
+    [[ -n "$tests" ]] || continue
+    for pattern in ${line%% : *}; do
+      in_sign_in_line "$pattern" || { echo "browser-tests: $pattern selects$tests, but the line sign-in does not cover it ($TABLE)" >&2; bad=1; }
+    done
+  done <<<"$WHEN"
+  for pattern in $(sed -n 's/^sign-in \(.*\) : .*/\1/p' "$TABLE"); do
+    [[ "$pattern" == !* ]] || continue
+    tests=" $(tests_for "${pattern#!}") "
+    [[ "$tests" != " else " ]] || { echo "browser-tests: $pattern in the line sign-in has no when line of its own ($TABLE)" >&2; bad=1; }
+    for n in $signs; do
+      [[ "$tests" != *" $n "* ]] || { echo "browser-tests: $pattern in the line sign-in, but its when line selects $n ($TABLE)" >&2; bad=1; }
+    done
+  done
   set +f
   local in_workflow
   in_workflow="$(grep -oE 'browser-[0-9]+' "$WORKFLOW" | sort -u || true)"
@@ -106,7 +131,38 @@ tests_for() { # <path>
   echo else
 }
 
-# The source files that use the texts changed since <ref>; "?" when that cannot be told.
+# Whether the line "sign-in" names the path (or covers the pattern) and no "!" in it takes it away.
+in_sign_in_line() { # <path or pattern>
+  local pattern found=1
+  for pattern in $(sed -n 's/^sign-in \(.*\) : .*/\1/p' "$TABLE"); do
+    # shellcheck disable=SC2254 # it is a pattern
+    case "$1" in ${pattern#!}) [[ "$pattern" != !* ]] || return 1; found=0 ;; esac
+  done
+  return "$found"
+}
+
+# Whether a changed file is about sign-in or access. Nearly every release changes some files for other reasons: their
+# content decides, and whatever is not clearly harmless counts.
+is_sign_in() { # <path> <ref>
+  local changed
+  case "$1" in
+    backend/migrations/*)
+      [[ -f "$1" ]] || return 0
+      { cat "$1"; git show "$2:$1" 2>/dev/null || true; } \
+        | grep -ciE 'user|session|totp|oidc|invitation|member|login|password|token|secret|credential|recovery|first_run|instance_settings' >/dev/null ;;
+    backend/crates/gefuel/src/api/mod.rs|backend/crates/gefuel/src/db/mod.rs|backend/crates/gefuel/src/lib.rs)
+      changed="$(git diff --no-ext-diff --no-color -U0 "$2" -- "$1" | sed '1,/^+++ /d')"
+      [[ -n "$changed" ]] || return 0
+      # The routes for everybody and for admins, by the function git names after the place.
+      grep -E '^@@' <<<"$changed" | grep -cE 'fn (public|admin)' >/dev/null && return 0
+      changed="$(grep -E '^[+-]' <<<"$changed" || true)"
+      grep -cvE '^[+-][[:space:]]*((pub(\([a-z]+\))? )?mod [a-z_]+;|\.routes\(routes!\([a-z_:, ]+\)\)|//.*)?$' <<<"$changed" >/dev/null && return 0
+      grep -ciE 'access|admin|auth|client_ip|config|csrf|first_run|guard|instance|invit|login|me::|member|mod me;|oidc|password|policy|public|sealed|secret|security|session|sharing|token|totp|user' <<<"$changed" >/dev/null ;;
+    *) in_sign_in_line "$1" ;;
+  esac
+}
+
+# The source files that use the texts changed since <ref>; "? <text>" when that cannot be told.
 text_users() { # <ref>
   local changed key users
   changed="$(git diff -U0 "$1" -- frontend/messages | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)"
@@ -116,7 +172,7 @@ text_users() { # <ref>
     users="$(grep -rlw --include='*.svelte' --include='*.ts' --exclude='*.test.ts' --exclude-dir=paraglide -e "$key" frontend/src || true)"
     if [[ -n "$users" ]]; then echo "$users"
     # Not used by name: put together at run time, unless the text is gone from the files.
-    elif grep -rq "\"$key\":" frontend/messages; then echo '?'; fi
+    elif grep -rq "\"$key\":" frontend/messages; then echo "? $key"; fi
   done <<<"$(sed -E 's/^.."([A-Za-z0-9_]+)".*/\1/' <<<"$changed" | sort -u)" | sort -u
 }
 
@@ -133,7 +189,7 @@ only_version() { # <path> <ref>
 }
 
 cmd_short() {
-  local ref="${1:-origin/main}" files="" file tests n picked=" " unknown="" changed=" " dropped
+  local ref="${1:-origin/main}" files="" file tests n picked=" " unknown="" changed=" " dropped sign_in="" kept
   WHEN="$(sed -n 's/^when //p' "$TABLE")"
   set -f # the patterns are not for the files here
   if ! git rev-parse -q --verify "$ref^{commit}" >/dev/null; then
@@ -147,10 +203,16 @@ cmd_short() {
   fi
   while read -r file; do
     [[ -n "$file" ]] || continue
-    if [[ "$file" == '?' ]]; then unknown="changed texts whose use is not clear"; continue; fi
+    if [[ "$file" == '?'* ]]; then
+      unknown="changed texts whose use is not clear"
+      # Any of them may belong to signing in, unless its name says where it belongs.
+      [[ "$file" =~ $ELSEWHERE ]] || sign_in="${sign_in:-a changed text whose use is not clear${file#?}}"
+      continue
+    fi
     tests="$(tests_for "$file")"
     [[ "$file" != frontend/tests/*.spec.ts || "$tests" == none ]] || changed+="$tests "
     if [[ "$tests" == else ]] && only_version "$file" "$ref"; then continue; fi
+    if [[ -z "$sign_in" ]] && is_sign_in "$file" "$ref"; then sign_in="$file"; fi
     case "$tests" in
       none) ;;
       else) unknown="${unknown:-$file is not in the table}" ;;
@@ -161,6 +223,13 @@ cmd_short() {
   done <<<"$files"
   tests="$(sed -n 's/^else //p' "$TABLE")"
   if (($(wc -w <<<"$picked") > MANY)); then
+    if [[ -n "$sign_in" ]]; then
+      echo "  sign-in and access, all of it: $sign_in" >&2
+    else
+      kept=""
+      for n in $tests; do [[ " $(sed -n 's/^sign-in .* : //p' "$TABLE") " == *" $n "* ]] || kept+="$n "; done
+      tests="${kept% }"
+    fi
     echo "  that is a wide change: instead only the changed test files, and $tests" >&2
     dropped=""
     for n in $picked; do [[ " $changed$tests $(core | sed 's/:.*$//' | tr '\n' ' ') " == *" $n "* ]] || dropped+="$(at_size "$n")|"; done

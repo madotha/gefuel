@@ -12,6 +12,7 @@
 	import { pick } from '#lib/stops/stations.ts';
 	import { Button, Cell, Icon, ListGroup } from '#lib/ui/index.ts';
 	import { canLog } from '#lib/vehicles/vehicles.ts';
+	import { motorwayOf } from './motorway.ts';
 	import { remembered } from './remembered.svelte.ts';
 	import { osmNote, osmPage, routeTo } from './routes.ts';
 	import { appName, priceText } from './texts.ts';
@@ -77,6 +78,9 @@
 	{#if away}<p class="away">{away}</p>{/if}
 	{#if otherMapName(spot)}<p>{m.map_other_name({ name: otherMapName(spot) ?? '' })}</p>{/if}
 	{#if addressOf(spot.map)}<p>{addressOf(spot.map)}</p>{/if}
+	{#if motorwayOf(spot) === 'on'}
+		<p class="motorway"><Icon name="route" size={16} />{m.finder_motorway_on()}</p>
+	{/if}
 	{#if there}<p class="there"><Icon name="target" size={16} />{m.finder_there()}</p>{/if}
 </div>
 
@@ -143,11 +147,18 @@
 		color: var(--text);
 		font-weight: 600;
 	}
+	.motorway,
 	.there {
 		display: flex;
 		align-items: center;
 		gap: 0.375rem;
 		margin-top: var(--space-1);
+	}
+	.motorway {
+		color: var(--text);
+		font-weight: 600;
+	}
+	.there {
 		color: var(--accent-text);
 		font-weight: 700;
 	}

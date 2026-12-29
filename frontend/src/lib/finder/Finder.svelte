@@ -49,10 +49,12 @@
 	import { COMPARED, distanceM, distanceText } from '#lib/stops/nearby.ts';
 	import { Button, desktop, Icon, Notice, SegmentedControl, Sheet } from '#lib/ui/index.ts';
 	import MapApps from './MapApps.svelte';
+	import { asked, isMotorwayChoice, matching } from './motorway.ts';
 	import {
 		boxAround,
 		coarseView,
 		ENOUGH,
+		holds,
 		inside,
 		isThere,
 		nearby,
@@ -114,18 +116,22 @@
 	const cut = $derived(offline || lost);
 	/** The map's stations can be asked for. */
 	const known = $derived(!cut && info !== null && info.stations !== null);
+	/** The data says which stations lie on a motorway; before 0.19.0 no server says so. */
+	const marked = $derived(info?.stations?.motorway === true);
+	const motorway = $derived(marked ? remembered.motorway : 'all');
 
 	const areas = new Newest();
 	const views = new Newest();
 	const details = new Newest();
 	const search = new StationSearch((wanted, cancel) => {
 		const near = from ?? lastPlace(own ?? []);
-		return api.searchMap(vehicle.id, wanted, near && rounded(near), cancel);
+		return api.searchMap(vehicle.id, wanted, near && rounded(near), cancel, asked(motorway));
 	});
 
 	// ---- The list ----
 
-	const spots = $derived(merge(own ?? [], around?.stations ?? []));
+	const all = $derived(merge(own ?? [], around?.stations ?? []));
+	const spots = $derived(matching(all, motorway));
 	const sorted = $derived(from ? byDistance(spots, from) : spots);
 	const near = $derived(from ? nearby(sorted, from, around?.km ?? RINGS_KM[0]) : []);
 	const mine = $derived(
@@ -133,7 +139,8 @@
 	);
 	const everything = $derived(near.slice(0, ROWS));
 	const found = $derived.by(() => {
-		const list = search.spots(own ?? []);
+		const every = search.spots(own ?? []);
+		const list = every && matching(every, motorway);
 		return list && (from ? byDistance(list, from) : list).slice(0, ROWS);
 	});
 
@@ -153,7 +160,9 @@
 		try {
 			for (const km of RINGS_KM) {
 				const box = boxAround(point, km);
-				const answer = await areas.ask((cancel) => api.mapStations(vehicle.id, box, cancel));
+				const answer = await areas.ask((cancel) =>
+					api.mapStations(vehicle.id, box, cancel, asked(motorway))
+				);
 				if (!answer) return;
 				if (answer.stations.length >= ENOUGH || km === RINGS_KM.at(-1)) {
 					around = { ...answer, km, box };
@@ -176,18 +185,36 @@
 		});
 	});
 
-	/** `asked`: on a tap. */
-	async function findMe(asked: boolean) {
+	/** The server is asked again: it gives only the nearest 300, and of another choice others. */
+	function setMotorway(next: string) {
+		if (!isMotorwayChoice(next) || next === remembered.motorway) return;
+		remembered.motorway = next;
+		message = '';
+		if (from) void lookAround(from);
+	}
+	// Also when newer data with or without marks was loaded meanwhile: `load` asks for the list, and this for the rest.
+	$effect(() => {
+		void motorway;
+		void marked;
+		untrack(() => {
+			viewed = [];
+			if (shown) void moved(shown);
+			if (search.searching) void look(0);
+		});
+	});
+
+	/** `tapped`: on a tap. */
+	async function findMe(tapped: boolean) {
 		if (locating.busy) return;
 		message = '';
-		const outcome = await locating.find(asked);
+		const outcome = await locating.find(tapped);
 		if (gone) return;
 		if (outcome !== 'found') {
-			if (asked) message = problemText(outcome);
+			if (tapped) message = problemText(outcome);
 			return;
 		}
 		// Meanwhile a place was chosen: the location only adds how far that is.
-		if (asked) place = null;
+		if (tapped) place = null;
 	}
 
 	/** Back to where the user was a moment ago; a new location only on "Update". */
@@ -292,7 +319,10 @@
 	const pins = $derived.by(() => {
 		const listed = around?.stations ?? [];
 		const there = new Set(listed.map(({ osm_id }) => osm_id));
-		return merge(own ?? [], [...listed, ...viewed.filter(({ osm_id }) => !there.has(osm_id))]);
+		return matching(
+			merge(own ?? [], [...listed, ...viewed.filter(({ osm_id }) => !there.has(osm_id))]),
+			motorway
+		);
 	});
 
 	function setView(next: string) {
@@ -311,9 +341,21 @@
 		if (!picture.choice) message = noMapText(why);
 	}
 
+	/** What the map shows, and whether its stations are there. */
+	let shown = $state.raw<MapArea | null>(null);
+	let settled = $state(false);
+	const bare = $derived(
+		motorway !== 'all' &&
+			settled &&
+			!crowded &&
+			shown !== null &&
+			!pins.some(({ at }) => shown && holds(shown, at))
+	);
 	async function moved(area: MapArea | null) {
-		const asked = area && coarseView(area);
-		if (!asked) {
+		shown = area;
+		settled = false;
+		const box = area && coarseView(area);
+		if (!box) {
 			views.stop();
 			viewed = [];
 			crowded = true;
@@ -324,17 +366,19 @@
 			views.stop();
 			viewed = [];
 			crowded = false;
+			settled = true;
 			return;
 		}
 		if (!known) return;
 		try {
 			const answer = await views.ask(
-				(cancel) => api.mapStations(vehicle.id, asked, cancel),
+				(cancel) => api.mapStations(vehicle.id, box, cancel, asked(motorway)),
 				MOVING_MS
 			);
 			if (!answer) return;
 			viewed = answer.stations;
 			crowded = answer.more;
+			settled = true;
 		} catch (caught) {
 			await refused(caught);
 		}
@@ -504,8 +548,22 @@
 	{/if}
 {/snippet}
 
+{#snippet noMatch()}
+	<section class="card without">
+		<h2>{m.finder_motorway_none()}</h2>
+		<p>
+			{motorway === 'on' ? m.finder_motorway_none_on() : m.finder_motorway_none_off()}
+		</p>
+		<Button variant="tinted" onclick={() => setMotorway('all')}>
+			{m.finder_motorway_show_all()}
+		</Button>
+	</section>
+{/snippet}
+
 {#snippet results(stations: Spot[], places: MapPlace[])}
-	{#if stations.length + places.length === 0}<p class="quiet">{m.map_found_none()}</p>{/if}
+	{#if stations.length + places.length === 0 && motorway === 'all'}
+		<p class="quiet">{m.map_found_none()}</p>
+	{/if}
 	{#if places.length > 0}
 		<section>
 			<h2 class="group">{m.map_places()}</h2>
@@ -521,14 +579,18 @@
 			</ul>
 		</section>
 	{/if}
-	{#if stations.length > 0}{@render group(m.map_others_found(), stations)}{/if}
+	{#if stations.length > 0}
+		{@render group(m.map_others_found(), stations)}
+	{:else if motorway !== 'all'}
+		{@render noMatch()}
+	{/if}
 {/snippet}
 
 {#snippet list()}
 	{#if found}
 		{@render results(found, search.found?.places ?? [])}
 	{:else if own !== null}
-		{#if from && known && spots.some(({ station }) => station)}
+		{#if from && known && all.some(({ station }) => station)}
 			<label class="only">
 				<input type="checkbox" bind:checked={onlyOwn} />
 				<span>{m.finder_only_own()}</span>
@@ -545,12 +607,16 @@
 							: m.finder_own_near(),
 				mine
 			)}
+		{:else if motorway !== 'all' && all.some(({ station }) => station) && (onlyOwn || !from || !known)}
+			{@render noMatch()}
 		{:else if !from || !known}
 			<p class="quiet">{m.finder_own_none({ vehicle: vehicle.name })}</p>
 		{/if}
 		{#if from && !onlyOwn && known}
 			{#if around === null}
 				{#if !message}<p class="quiet" role="status">{m.finder_loading()}</p>{/if}
+			{:else if around.stations.length === 0 && motorway !== 'all'}
+				{@render noMatch()}
 			{:else if around.stations.length === 0}
 				<section class="card without">
 					<h2>{m.finder_none_here()}</h2>
@@ -561,7 +627,16 @@
 					</Button>
 				</section>
 			{:else}
-				{@render group(place ? m.finder_all_at({ place: place.name }) : m.finder_all(), everything)}
+				{@render group(
+					motorway === 'all'
+						? place
+							? m.finder_all_at({ place: place.name })
+							: m.finder_all()
+						: place
+							? m.finder_by_distance_at({ place: place.name })
+							: m.finder_by_distance(),
+					everything
+				)}
 			{/if}
 		{/if}
 	{:else}
@@ -580,7 +655,7 @@
 	/>
 {/snippet}
 
-<div class={['finder', { both }]}>
+<div class={['finder', { both, marked, hinted: motorway !== 'all' }]}>
 	<div class="side">
 		{#if cut}
 			<Notice tone="info">{m.finder_offline()}</Notice>
@@ -589,6 +664,22 @@
 			<Notice tone="info">{m.finder_not_loaded()}</Notice>
 		{:else}
 			<SearchBox bind:text={search.text} onsearch={(wait) => void look(wait)} />
+		{/if}
+		{#if marked}
+			<div>
+				<SegmentedControl
+					label={m.finder_motorway()}
+					quiet
+					tight
+					options={[
+						{ value: 'all', label: m.finder_motorway_all() },
+						{ value: 'on', label: m.finder_motorway_on() },
+						{ value: 'off', label: m.finder_motorway_off() }
+					]}
+					bind:value={() => motorway, setMotorway}
+				/>
+				{#if motorway !== 'all'}<p class="hint">{m.finder_motorway_hint()}</p>{/if}
+			</div>
 		{/if}
 		{#if picture.choice && !both}
 			<SegmentedControl
@@ -638,7 +729,13 @@
 					onchoose={(spot) => void choose(spot, null)}
 					onfail={noMap}
 				/>
-				{#if crowded}<p class="zoom-in">{m.map_zoom()}</p>{/if}
+				{#if crowded}
+					<p class="zoom-in">{m.map_zoom()}</p>
+				{:else if bare}
+					<p class="zoom-in">
+						{motorway === 'on' ? m.finder_motorway_none_on_map() : m.finder_motorway_none_off_map()}
+					</p>
+				{/if}
 				{#if open && onMap && chosen}
 					<div class="panel" role="group" aria-labelledby="{id}-panel" bind:this={panel}>
 						<div class="line">
@@ -750,6 +847,11 @@
 		list-style: none;
 		overflow: hidden;
 	}
+	.hint {
+		padding-inline: var(--space-1);
+		color: var(--text-secondary);
+		font-size: var(--text-footnote);
+	}
 	.quiet {
 		padding-inline: var(--space-1);
 		color: var(--text-secondary);
@@ -797,10 +899,20 @@
 		color: var(--text-secondary);
 		font-size: var(--text-footnote);
 	}
+	/* The room the choice about the motorway takes above the map. */
+	.marked {
+		--choice: 4.25rem;
+	}
+	.marked.hinted {
+		--choice: 6.75rem;
+	}
 	.map {
 		position: relative;
 		/* The line that credits OpenStreetMap stays in view above the tab bar. */
-		height: max(18rem, calc(100dvh - 28rem - var(--safe-top) - var(--safe-bottom)));
+		height: max(
+			18rem,
+			calc(100dvh - 28rem - var(--choice, 0rem) - var(--safe-top) - var(--safe-bottom))
+		);
 		border: 1px solid var(--separator);
 		border-radius: var(--radius);
 		background: var(--surface);

@@ -712,6 +712,11 @@ vehicle yet", from "New vehicle" and from an empty history: the import makes the
 - **The list first, on the phone too.** "List | Map" switches, and the device remembers the last view. *Why not the map first as in the form's dialog:
   there one looks for one known station, here the question is which ones and how far, which rows answer; and it needs no picture and no library.*
   On the desktop the list stands at the left and the map at the right. Without a picture there is the list alone.
+- **"All | On the motorway | Off it" (0.19.0)** stands under the search and holds for the list, the map, the own stations and what is searched; the device
+  remembers it. A line under it says that expressways count as motorways and that stations nobody can place are only under "All". *Why say it: the
+  marks are worked out from the roads in OpenStreetMap, and a wrong promise costs a detour.* With nothing to show, a card in the list says so and offers "Show all", and a line on the map.
+  A station on the motorway says so in its details, but never on which side: the data does not tell. When the server's data has no marks the choice is
+  not there. The dialog in the form stays without it.
 - **The location** is asked for when the page opens, by the same rules as in the dialog. Refused or without an answer: a card says so, and the
   vehicle's stations stand there by visits, without distances. It is not followed: "Update" asks again. When the device knows its place only to more than
   1 km, the distances say "about".

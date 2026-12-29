@@ -3805,6 +3805,10 @@ export interface components {
             /** Format: date-time */
             linked_at: string;
         };
+        /** @description A station of the vehicle, with what the map tells of it. */
+        ListedStation: components["schemas"]["StationResponse"] & {
+            motorway?: components["schemas"]["Motorway"] | null;
+        };
         LoginRequest: {
             password: string;
             username: string;
@@ -3878,6 +3882,7 @@ export interface components {
             /** @description Degrees. */
             lat: string;
             lon: string;
+            motorway?: components["schemas"]["Motorway"] | null;
             /** @description The name, else the brand or the operator; `null` when the map knows none. */
             name?: string | null;
             /** @description The nearest place; only when the map does not know the town. */
@@ -4102,6 +4107,11 @@ export interface components {
             /** Format: int64 */
             stop_count: number;
         };
+        /**
+         * @description Where a station lies, as worked out from the roads in the map. Expressways (`motorroad`) count as motorways.
+         * @enum {string}
+         */
+        Motorway: "on" | "off";
         /** @description The browser's subscription (`PushSubscription.toJSON()`), and the language of the app there. */
         NewPushDevice: {
             /** @description `https`, at one of the push services of Apple, Google, Mozilla and Microsoft. */
@@ -4994,6 +5004,8 @@ export interface components {
              * @description The date of the data.
              */
             date: string;
+            /** @description The data says which stations lie on a motorway: `motorway` can be asked for. An older server leaves it out. */
+            motorway: boolean;
             /** Format: int32 */
             stations: number;
         };
@@ -10928,6 +10940,8 @@ export interface operations {
                 north: string;
                 /** @description At most 6 degrees east of `west`. */
                 east: string;
+                /** @description Only the stations `on` or `off` the motorway. Those of which the map does not tell come only without it. */
+                motorway?: components["schemas"]["Motorway"];
             };
             header?: never;
             path: {
@@ -10965,7 +10979,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `south`, `west`, `north`, `east`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `north`, `east`: `too_large` */
+            /** @description `south`, `west`, `north`, `east`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `north`, `east`: `too_large`; `motorway`: `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10991,6 +11005,8 @@ export interface operations {
                  */
                 lat?: string;
                 lon?: string;
+                /** @description Only the stations `on` or `off` the motorway; the places stay. As for an area. */
+                motorway?: components["schemas"]["Motorway"];
             };
             header?: never;
             path: {
@@ -11028,7 +11044,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `q`: `required`, `too_long`; `lat`, `lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range` */
+            /** @description `q`: `required`, `too_long`; `lat`, `lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `motorway`: `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12170,7 +12186,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StationResponse"][];
+                    "application/json": components["schemas"]["ListedStation"][];
                 };
             };
             /** @description `unauthorized`: not signed in */

@@ -68,18 +68,26 @@ impl From<std::io::Error> for LoadError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Head {
     pub version: Date,
+    /// The stations say whether they lie on a motorway (format 2, since 0.19.0).
+    pub motorway: bool,
     pub stations: usize,
     pub places: usize,
 }
 
 fn parse_head(line: &str) -> Option<Head> {
     let mut columns = line.trim_end().split('\t');
-    if columns.next()? != "gefuel-stations" || columns.next()? != "1" {
+    if columns.next()? != "gefuel-stations" {
         return None;
     }
+    let motorway = match columns.next()? {
+        "1" => false,
+        "2" => true,
+        _ => return None,
+    };
     let format = time::macros::format_description!("[year]-[month]-[day]");
     Some(Head {
         version: Date::parse(columns.next()?, format).ok()?,
+        motorway,
         stations: columns.next()?.parse().ok()?,
         places: columns.next()?.parse().ok()?,
     })
@@ -122,10 +130,15 @@ fn is_micro(text: &str, degrees: i32) -> bool {
         .is_ok_and(|micro| micro.abs() <= degrees * 1_000_000)
 }
 
-/// Turns a line into a row of its table.
-fn convert(line: &str) -> Result<(Table, Vec<u8>), &'static str> {
+/// Turns a line into a row of its table. `motorway`: a station has one more column.
+fn convert(line: &str, motorway: bool) -> Result<(Table, Vec<u8>), &'static str> {
     let mut row = Vec::with_capacity(line.len() * 2);
-    let columns: Vec<&str> = line.split('\t').collect();
+    let mut columns: Vec<&str> = line.split('\t').collect();
+    let mark = if motorway && columns[0] == "S" {
+        columns.pop()
+    } else {
+        None
+    };
     match columns[..] {
         [
             "S",
@@ -143,12 +156,21 @@ fn convert(line: &str) -> Result<(Table, Vec<u8>), &'static str> {
             if id.is_empty() || country.is_empty() || !is_micro(lat, 90) || !is_micro(lon, 180) {
                 return Err("a station without its ID, country or place");
             }
+            // Unknown is NULL; an old file knows nothing about any station.
+            let mark: &[u8] = match mark {
+                Some("on") => b"t",
+                Some("off") => b"f",
+                Some("") | None => b"\\N",
+                _ => return Err("a station with an unknown mark"),
+            };
             let search = search_words(&[name, brand, street, postcode, town, nearby].join(" "));
             push_row(&mut row, &columns[1..]);
             // Never NULL, also for a station of which nothing is known.
             row.truncate(row.len() - 1);
             row.push(b'\t');
             row.extend_from_slice(search.as_bytes());
+            row.push(b'\t');
+            row.extend_from_slice(mark);
             row.push(b'\n');
             Ok((Table::Stations, row))
         }
@@ -193,7 +215,8 @@ fn read_rows(
         if reader.read_line(&mut line)? == 0 {
             break;
         }
-        let (to, row) = convert(line.trim_end_matches('\n')).map_err(|p| error(p, number))?;
+        let (to, row) = convert(line.trim_end_matches('\n'), head.motorway)
+            .map_err(|problem| error(problem, number))?;
         if (to != table || chunk.len() > CHUNK)
             && rows
                 .blocking_send((table, std::mem::take(&mut chunk)))
@@ -215,15 +238,17 @@ fn read_rows(
     Ok(())
 }
 
-/// Loads the file if it is newer than what is loaded. True when it was.
+/// Loads the file if it is newer than what is loaded, or as new and only it knows the motorways. True when it was.
 pub async fn load(pool: &PgPool, path: &Path) -> Result<bool, LoadError> {
     let opened = path.to_owned();
     let blocking = |error: tokio::task::JoinError| std::io::Error::other(error);
     let (head, reader) = tokio::task::spawn_blocking(move || open(&opened))
         .await
         .map_err(blocking)??;
-    let loaded = db::map_stations::version(pool).await?;
-    if loaded.is_some_and(|loaded| loaded >= head.version) {
+    let loaded = db::map_stations::loaded(pool).await?;
+    if loaded
+        .is_some_and(|loaded| (loaded.version, loaded.motorway) >= (head.version, head.motorway))
+    {
         return Ok(false);
     }
     let started = std::time::Instant::now();
@@ -248,6 +273,7 @@ pub async fn load(pool: &PgPool, path: &Path) -> Result<bool, LoadError> {
         version = %head.version,
         stations = head.stations,
         places = head.places,
+        motorway = head.motorway,
         seconds = started.elapsed().as_secs(),
         "stations loaded"
     );
@@ -277,17 +303,41 @@ mod tests {
 
     #[test]
     fn rows_are_escaped_and_checked() {
-        let (table, row) =
-            convert("S\tnode/1\tA\\B\t\tMain 1\t\t\tTown\tCH\t47000000\t-8000000").unwrap();
+        let (table, row) = convert(
+            "S\tnode/1\tA\\B\t\tMain 1\t\t\tTown\tCH\t47000000\t-8000000",
+            false,
+        )
+        .unwrap();
         assert_eq!(table, Table::Stations);
         assert_eq!(
             String::from_utf8(row).unwrap(),
-            "node/1\tA\\\\B\t\\N\tMain 1\t\\N\t\\N\tTown\tCH\t47000000\t-8000000\ta b main 1 town\n"
+            "node/1\tA\\\\B\t\\N\tMain 1\t\\N\t\\N\tTown\tCH\t47000000\t-8000000\ta b main 1 town\t\\N\n"
         );
-        let (_, row) = convert("S\tway/2\t\t\t\t\t\t\tCH\t1\t1").unwrap();
-        assert!(row.ends_with(b"CH\t1\t1\t\n"));
-        let (table, row) =
-            convert("P\tnode/3\t1\tGenève\tGenf|Geneva\tCH\t46000000\t6000000\t").unwrap();
+        let (_, row) = convert("S\tway/2\t\t\t\t\t\t\tCH\t1\t1", false).unwrap();
+        assert!(row.ends_with(b"CH\t1\t1\t\t\\N\n"));
+        for (mark, stored) in [("on", "t"), ("off", "f"), ("", "\\N")] {
+            let line = format!("S\tway/2\t\t\t\t\t\t\tCH\t1\t1\t{mark}");
+            let (_, row) = convert(&line, true).unwrap();
+            assert!(
+                String::from_utf8(row)
+                    .unwrap()
+                    .ends_with(&format!("\t\t{stored}\n")),
+                "{mark}"
+            );
+            // With a column more or less than its first line promises.
+            assert!(convert(&line, false).is_err(), "{mark}");
+        }
+        for line in [
+            "S\tway/2\t\t\t\t\t\t\tCH\t1\t1",
+            "S\tway/2\t\t\t\t\t\t\tCH\t1\t1\tyes",
+        ] {
+            assert!(convert(line, true).is_err(), "{line:?}");
+        }
+        let (table, row) = convert(
+            "P\tnode/3\t1\tGenève\tGenf|Geneva\tCH\t46000000\t6000000\t",
+            true,
+        )
+        .unwrap();
         assert_eq!(table, Table::Places);
         assert!(
             String::from_utf8(row)
@@ -303,17 +353,19 @@ mod tests {
             "P\tnode/3\t4\tName\t\tCH\t1\t1\t",
             "P\tnode/3\t1\t!\t\tCH\t1\t1\t",
         ] {
-            assert!(convert(line).is_err(), "{line:?}");
+            assert!(convert(line, false).is_err(), "{line:?}");
         }
     }
 
     #[test]
     fn the_first_line() {
         let head = parse_head("gefuel-stations\t1\t2026-12-23\t2\t3\tODbL\n").unwrap();
-        assert_eq!((head.stations, head.places), (2, 3));
+        assert_eq!((head.stations, head.places, head.motorway), (2, 3, false));
+        let head = parse_head("gefuel-stations\t2\t2026-12-23\t2\t3\tODbL\n").unwrap();
+        assert!(head.motorway);
         for line in [
             "",
-            "gefuel-stations\t2\t2026-12-23\t2\t3",
+            "gefuel-stations\t3\t2026-12-23\t2\t3",
             "gefuel-stations\t1\tnew\t2\t3",
         ] {
             assert_eq!(parse_head(line), None);

@@ -23,6 +23,7 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | Statistics charts and periods | Later (M3) |
 | Gas stations from OpenStreetMap, picked on a map | 0.8.0, before M2 |
 | Page for finding fuel stations, around the user or somewhere else, own visits first | 0.11.0 |
+| In that page: only the stations on the motorway, or off it | 0.19.0 |
 | The same with opening hours and rare fuels (LPG, CNG, AdBlue) from OpenStreetMap; never "open now" | Later |
 | Station prices from all users of the instance, on a map | Later (M3) |
 | Page with links to fuel price services per country (e.g. the TCS radar) | Being worked out |

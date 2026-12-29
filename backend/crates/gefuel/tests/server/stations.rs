@@ -105,7 +105,7 @@ fn entry(name: &str, visits: u64, last: &str, pin: Option<(&str, &str)>) -> Valu
         "name": name, "visits": visits, "last_visit": last,
         "lat": pin.map(|p| p.0), "lon": pin.map(|p| p.1), "osm_id": null,
         "last_price_per_l": "2.000", "last_currency": "CHF", "last_price_date": last, "last_fuel_type": null,
-        "last_fuel_type_other": null
+        "last_fuel_type_other": null, "motorway": null
     })
 }
 

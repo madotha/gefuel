@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { MapStation, Station } from '#lib/api/client.ts';
 import { merge, type Spot } from '#lib/map/spots.ts';
-import { boxAround, coarseView, inside, isThere, nearby, ownFirst, rounded } from './point.ts';
+import {
+	boxAround,
+	coarseView,
+	holds,
+	inside,
+	isThere,
+	nearby,
+	ownFirst,
+	rounded
+} from './point.ts';
 
 const HERE = { lat: '47.123456', lon: '8.654321' };
 
@@ -27,6 +36,8 @@ describe('what the server learns of the location', () => {
 		expect(asked).toEqual({ south: '47.12', west: '8.65', north: '47.13', east: '8.66' });
 		expect(asked && inside(view, asked)).toBe(true);
 		expect(asked && inside(asked, view)).toBe(false);
+		expect(holds(view, { lat: view.south, lon: view.east })).toBe(true);
+		expect(holds(view, { lat: '0', lon: view.east })).toBe(false);
 		expect(coarseView({ south: '40', west: '1', north: '45.999', east: '7.001' })).toBeNull();
 	});
 });

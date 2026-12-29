@@ -391,7 +391,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `tags`, `note` | text[] (max 10, each 1 to 30), text (1 to 1000, line breaks allowed) | Tags: trimmed, runs of spaces as one, repeated ones (ignoring case) dropped |
 | `created_by`, `updated_by`, `version`, `deleted_at` | FK users, set null | Index (`vehicle_id`, `occurred_at`) where not deleted |
 
-Since 0.8.0 also `stations`, `places` and `station_data`: public data of OpenStreetMap that comes with the image, see section 10. Nothing
+Since 0.8.0 also `stations`, `places` and `station_data`, since 0.19.0 `station_motorway`: public data of OpenStreetMap that comes with the image, see section 10. Nothing
 refers to them, and the nightly dump leaves their rows out.
 
 `fuel_stops` does not refer to `exchange_rates`: a stop keeps its own copy of the rate and its date. *Why: nothing that
@@ -2391,6 +2391,10 @@ of the processor. Up to two changed or new test files run that way in the short 
   2026-12-26: the short check took 28 minutes; they run when their folders or they themselves change). A change that selects more than a
   dozen files runs this set and the changed test files instead. The others run on GitHub, before any release.
 - Sign-in, sharing and invitation code also selects `oidc-invite`, `oidc-sharing`, `totp-recovery` and `totp-settings`.
+  A wide change runs them only when it touches such code (the line `sign-in` in `areas.txt`, since 0.19.0). *Why: with every release of new pages they
+  took minutes for code nobody had changed; GitHub runs them on every push, and no release goes out without them.*
+  `scripts/browser-tests.sh check` fails when something selects one of the four and the line does not cover it. Migrations, the list of the routes and
+  changed texts count by their content, and in doubt they count.
 - Each run prints its times and the five slowest tests, and the short one what it left out and where that runs. It
   warns above 15 minutes of test time and loudly above 20 (`DEV_CI_WARN_MIN`, `DEV_CI_MOST_MIN`), together with the machine's load; builds
   and the wait for the build lock do not count. The time alone never fails it (changed 2026-12-23). *Why: a run that passed proves
@@ -2431,7 +2435,7 @@ of the processor. Up to two changed or new test files run that way in the short 
 | `release.yml` | Tag `vX.Y.Z`; manual (dry run: build and test only) | Check that the tag is on `main` and matches `Cargo.toml`, the changelog section `## [X.Y.Z] - date` and the major tag `compose.yaml` follows; repo checks; wait for the green full check of this commit (below); then `image.yml`; then the GitHub release with the changelog section and the assets `compose.yaml` and `env.example` (the quick start downloads them from `releases/latest`, so releases are never marked as pre-releases). `X` and `latest` move only for the newest release of their line |
 | `image.yml` | Called by the two above | Build natively on `ubuntu-26.04` (amd64) and `ubuntu-26.04-arm` (arm64); `./dev quickstart` on each (compose.yaml alone, no settings: smoke checks, generated secrets, restart, backup); push by digest to GHCR with provenance and SBOM attestations; join into one manifest with the given tags |
 | `wiki.yml` | Called by `release.yml` after the GitHub release, only for the newest release; manual | Copies `docs/wiki/` to the wiki repository (`<repo>.wiki.git`) with the built-in token |
-| `stations.yml` | Monthly, manual | Makes the file with Europe's fuel stations and place names (section 10) and puts it as `stations.tsv.gz` on the pre-release `stations`, from where `image.yml` takes the newest one; without it the image is built all the same |
+| `stations.yml` | Monthly, manual | Makes the file with Europe's fuel stations and place names (section 10) and puts it on the pre-release `stations` as `stations-2.tsv.gz` (with the motorways) and `stations.tsv.gz` (without, for releases before 0.19.0), from where `image.yml` takes the newest one its release can read; without it the image is built all the same |
 | `rebuild.yml` | Weekly, manual | Rebuild the newest release on the newest digest of its distroless base (`ARG RUNTIME_BASE` in the Dockerfile; the label `org.opencontainers.image.base.name` records it; a scheduled run skips when it did not change); move `X.Y`, `X`, `latest` and add `X.Y.Z-<date>`; `X.Y.Z` itself never changes |
 
 - Every action is pinned by commit SHA with the version as a comment; workflows start with `permissions: {}` and
@@ -2518,16 +2522,41 @@ of the processor. Up to two changed or new test files run that way in the short 
     head describes the format): stations without those marked `access=private` or `no`, with the name (else brand, else operator),
     address and, where the town is unknown, the nearest place within 15 km. Measured for CH, AT, LU and LI: 6,945 stations and 10,498
     places in 0.42 MB; scaled up about 14 MB for Europe. Russia is left out, its extract has no European part.
-  - *Into the image.* `stations.yml` makes it, `image.yml` copies the newest one. A missing or slow source never holds a release up.
+  - *Into the image.* `stations.yml` makes it, `image.yml` copies the newest one. A missing or slow source never holds a release
+    up: the files of the last month stay. Only a release that cannot find the file it needs is stopped (below).
     The data stays under the ODbL, apart from our code: `stations/NOTICE` goes with it, and everyone can download file and script.
   - *Into the database.* A job loads it when its date is newer than that in `station_data` (at the start, then daily): copied into
     temporary tables, then only what differs is written, in one transaction. A broken file changes nothing. What has left
     OpenStreetMap leaves the tables; stops keep their own copy of name and place. Another file (`STATIONS_FILE`) can hold other regions.
+  - *On the motorway (0.19.0).* `scripts/motorway.py` says for each station `on`, `off` or nothing (the map does not tell). On: within
+    400 m of a motorway, a slip road or a road with `motorroad=yes`, or in a mapped service area that is that near, and the public road beside it belongs to a network of less than
+    10 km, without motorways, closed roads and what lies behind gates, that touches the motorway; or in a mapped service or rest area
+    whose service roads alone touch it, not where a slip road ends at an ordinary one, though a lane at the back leads out. *Not every mapped area: in Germany 277 stations
+    in one lie at an exit, on an ordinary road, most of them truck stops.* Unknown: as near, but without a public road within 150 m, or with
+    a small network that does not touch the motorway or leaves the extract. Off: all others. The rule sees no carriageway, so nothing says on which side a station lies.
+    osmium cuts out the roads around the few stations near a motorway, 1, 3 and 10 km far as needed; a country's whole road network
+    never gets into Python. At a border the extract that holds the whole network decides. Measured: Switzerland 69 on,
+    14 unknown of 3,761; Germany 460 on, 38 unknown of 17,998, in 7:19 minutes (2:07 without the marks); France, the largest extract, 557 on, 12 unknown
+    of 12,093 in 8:09. At most 3.9 GB of memory and 0.9 GB of disk beside the extract (4 processors, without the download).
+  - *Two files.* Releases before 0.19.0 refuse a station with another number of columns, so the file with the marks has a name of its
+    own and a 2 in its first line; the old one is still made. `rebuild.yml` builds older releases with the newest `image.yml`: that one
+    looks whether the release reads the marks (`scripts/motorway.py` is in it). The server reads both formats, and takes a file of the same date when only it has marks.
+  - *The order of a release that needs new data*, as 0.19.0 does: push `main`; run `stations` by hand and wait until `stations-2.tsv.gz` is on the
+    release `stations`; then push the tag. Without the file the image job of a release fails and says so, also when the download
+    fails or the file is broken, after four tries. *Why not go on with the old file: the release would lack what it announces, and nobody would
+    see it.* A build that publishes nothing only warns. `stations.yml` refuses data with implausible numbers, tries an
+    invented extract first (`testdata/stations`), and uploads the new file before the old one.
+  - *The marks beside the stations.* `station_motorway` has a row for each station that is on (true) or unknown (NULL), and
+    `station_data.motorway_version` says which data they belong to. *Why no column in `stations`: release 0.18.0 copies its file into a
+    table made like that one, and would refuse to load after a way back. It leaves the marks as they are; the version then differs, and they
+    count for nothing until a file brings new ones.* `GET /map` tells with `stations.motorway` whether they count.
+    With Europe's size the largest area takes about 20 ms instead of 6, one of a degree 1 ms: no further index.
   - *Searching* (`GET /vehicles/{vehicle_id}/map-stations`, every role for the vehicle): `south`, `west`, `north`, `east`, at most 6
     degrees each way, gives up to 300 stations, those nearest to the middle first, and `more`. `/map-stations/search?q=&lat=&lon=` gives
     up to 6 places (whole words first, then by size) and up to 30 stations (the nearest first) with words that begin like all typed ones,
-    without accents and case; a full-text index over plain words, no extension. With Europe's size (scaled up, 172,505 stations and
-    439,141 places): loaded in 17 s, 123 MB with indexes, 95 % of the searches within 22 ms, of the areas within 12 ms.
+    without accents and case. Both take `motorway=on` or `off`, which counts before the limit; a station nobody can place comes only without it.
+    Each station tells its `motorway`, those of `GET /vehicles/{id}/stations` with an OSM ID too. A full-text index over plain words, no
+    extension. With Europe's size (scaled up, 172,505 stations and 439,141 places): loaded in 17 s, 123 MB with indexes, 95 % of the searches within 22 ms, of the areas within 12 ms.
   - *Own names.* Each station has `own`: with `same: true` the vehicle's station with this OSM ID, whose name is shown; with `same: false`
     a station of the vehicle without an ID within about 100 m, about which the app asks. Nothing old is rewritten by itself.
     *Why the vehicle is in the address: its stops hold the names, and its access rule is the right one.*
@@ -2536,6 +2565,8 @@ of the processor. Up to two changed or new test files run that way in the short 
   - *Asking.* `/map-stations` for 15 km to each side of the point, then 60 and 250 (at most the 6 degrees) while fewer than five stations come back. The middle
     is the point with two decimals; what the map shows is asked for with its edges moved outwards to hundredths of a degree, because the map stands on the
     location. What lies in the area the list has already is not asked for again.
+  - *On or off the motorway (0.19.0)* (`motorway.ts`): sent only when `GET /map` says that the data has marks, because an older server refuses the
+    parameter. The own stations are filtered on the device by their own `motorway`. The choice stays on the device like the view.
   - *Own stations* are marked by the server as before and sorted on the device, up to 100. `GET /vehicles/{id}/stations` and `own` tell the last pump price
     (`last_price_per_l`, `last_currency`) and, when it was not the vehicle's, the fuel (`last_fuel_type`, `last_fuel_type_other`), all of the newest stop that was not free.
   - *Links out* (`routes.ts`): Apple's older `daddr` form, which every iOS knows, Google's directions without a key, `geo:` on Android only.

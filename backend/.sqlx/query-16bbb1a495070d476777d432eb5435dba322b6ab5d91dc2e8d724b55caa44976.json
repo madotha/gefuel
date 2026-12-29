@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT osm_id, name, brand, street, postcode, town, nearby, country, lat, lon\n         FROM stations\n         WHERE array_to_tsvector(string_to_array(search, ' ')) @@ $1::text::tsquery\n         ORDER BY (lat - $2)::bigint * (lat - $2)\n             + (lon - $3) * $4::bigint / 10000 * ((lon - $3) * $4::bigint / 10000), name, osm_id\n         LIMIT $5",
+  "query": "SELECT osm_id, name, brand, street, postcode, town, nearby, country, lat, lon,\n                  motorway AS \"motorway?\"\n           FROM (SELECT stations.*, CASE WHEN data.id IS NULL THEN NULL\n                                          WHEN mark.osm_id IS NULL THEN false\n                                          ELSE mark.motorway END AS motorway\n                 FROM stations\n                 LEFT JOIN station_motorway AS mark ON mark.osm_id = stations.osm_id\n                 LEFT JOIN station_data AS data ON data.motorway_version = data.version) AS station\n           WHERE lat BETWEEN $1 AND $2 AND lon BETWEEN $3 AND $4\n             AND ($9::boolean IS NULL OR motorway = $9)\n           ORDER BY (lat - $5)::bigint * (lat - $5)\n               + (lon - $6) * $7::bigint / 10000 * ((lon - $6) * $7::bigint / 10000), osm_id\n           LIMIT $8",
   "describe": {
     "columns": [
       {
@@ -112,15 +112,25 @@
             "name": "lon"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "motorway?",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
         "Int4",
         "Int4",
         "Int8",
-        "Int8"
+        "Int8",
+        "Bool"
       ]
     },
     "nullable": [
@@ -133,8 +143,9 @@
       true,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "8cfdbf64c071de494659d8ae4c6e786edec9079b18d4fcbd634aeadc0d73c116"
+  "hash": "16bbb1a495070d476777d432eb5435dba322b6ab5d91dc2e8d724b55caa44976"
 }

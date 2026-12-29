@@ -6649,6 +6649,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "motorway",
+            "in": "query",
+            "description": "Only the stations `on` or `off` the motorway. Those of which the map does not tell come only without it.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Motorway"
+            }
           }
         ],
         "responses": {
@@ -6683,7 +6692,7 @@
             }
           },
           "422": {
-            "description": "`south`, `west`, `north`, `east`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `north`, `east`: `too_large`",
+            "description": "`south`, `west`, `north`, `east`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `north`, `east`: `too_large`; `motorway`: `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6738,6 +6747,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "motorway",
+            "in": "query",
+            "description": "Only the stations `on` or `off` the motorway; the places stay. As for an area.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Motorway"
+            }
           }
         ],
         "responses": {
@@ -6772,7 +6790,7 @@
             }
           },
           "422": {
-            "description": "`q`: `required`, `too_long`; `lat`, `lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`",
+            "description": "`q`: `required`, `too_long`; `lat`, `lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `motorway`: `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8306,7 +8324,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/StationResponse"
+                    "$ref": "#/components/schemas/ListedStation"
                   }
                 }
               }
@@ -13095,6 +13113,30 @@
           }
         }
       },
+      "ListedStation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StationResponse"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "motorway": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Motorway",
+                    "description": "`null`: without an `osm_id`, or the map does not tell."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A station of the vehicle, with what the map tells of it."
+      },
       "LoginRequest": {
         "type": "object",
         "required": [
@@ -13321,6 +13363,17 @@
           },
           "lon": {
             "type": "string"
+          },
+          "motorway": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Motorway",
+                "description": "`null`: the map does not tell, or the data has no such marks (`GET /map`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": [
@@ -13745,6 +13798,14 @@
             "format": "int64"
           }
         }
+      },
+      "Motorway": {
+        "type": "string",
+        "description": "Where a station lies, as worked out from the roads in the map. Expressways (`motorroad`) count as motorways.",
+        "enum": [
+          "on",
+          "off"
+        ]
       },
       "NewPushDevice": {
         "type": "object",
@@ -16036,13 +16097,18 @@
         "type": "object",
         "required": [
           "date",
-          "stations"
+          "stations",
+          "motorway"
         ],
         "properties": {
           "date": {
             "type": "string",
             "format": "date",
             "description": "The date of the data."
+          },
+          "motorway": {
+            "type": "boolean",
+            "description": "The data says which stations lie on a motorway: `motorway` can be asked for. An older server leaves it out."
           },
           "stations": {
             "type": "integer",

@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
-"""Makes the file with the fuel stations and place names that the image contains.
+"""Makes the files with the fuel stations and place names that the image contains.
 
-    scripts/station-file.py <output.tsv.gz>                        all of Europe
-    scripts/station-file.py <output.tsv.gz> switzerland austria    only these
+    scripts/station-file.py <folder>                        all of Europe
+    scripts/station-file.py <folder> switzerland austria    only these
 
 Fetches Geofabrik's country extracts of OpenStreetMap one after the other (each is deleted
 before the next one, so the disk never holds more than the largest, about 5 GB), keeps fuel stations and place names,
-and writes one compressed text file. Any failure ends it without a file: never half of Europe.
+marks the stations on a motorway (scripts/motorway.py tells how), and writes two compressed text files with the same
+data. Any failure ends it without a file: never half of Europe.
 Needs osmium (Debian: osmium-tool), curl and Python 3; run by .github/workflows/stations.yml.
-STATIONS_PBF_DIR: a folder with <country>.osm.pbf files that are used instead and kept.
+STATIONS_PBF_DIR: a folder with <country>.osm.pbf and <country>.poly files that are used instead and kept.
 
-The file, UTF-8, columns separated by tabs, empty for unknown, coordinates in millionths of a degree:
+stations-2.tsv.gz, UTF-8, columns separated by tabs, empty for unknown, coordinates in millionths of a degree:
 
-    gefuel-stations  1  <date of the oldest extract>  <number of stations>  <number of places>  <licence>
-    S  <OSM ID>  <name>  <brand>  <street and number>  <postcode>  <town>  <place nearby>  <country>  <lat>  <lon>
+    gefuel-stations  2  <date of the oldest extract>  <number of stations>  <number of places>  <licence>
+    S  <OSM ID>  <name>  <brand>  <street and number>  <postcode>  <town>  <place nearby>  <country>  <lat>  <lon>  <motorway>
     P  <OSM ID>  <kind>  <name>  <other names, separated by |>  <country>  <lat>  <lon>  <population>
 
-"Place nearby" stands only where OSM has no town. Kinds: 1 city, 2 town, 3 village.
-backend/crates/gefuel/src/station_file.rs reads it.
+"Place nearby" stands only where OSM has no town. Motorway: on, off. Kinds: 1 city, 2 town, 3 village.
+stations.tsv.gz is the same with a 1 in its first line and without the motorway, for releases before 0.19.0: they refuse
+a line with another number of columns. backend/crates/gefuel/src/station_file.rs reads both.
 
 The result is a database made from OpenStreetMap, (c) OpenStreetMap contributors, and stays
 under the Open Database License 1.0: https://opendatacommons.org/licenses/odbl/1-0/
@@ -31,6 +33,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import motorway
 
 SOURCE = "https://download.geofabrik.de"
 LICENCE = "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright"
@@ -123,16 +127,22 @@ def objects(pbf, folder, *filters):
             yield osm_id(feature["id"]), feature["properties"], *middle(feature["geometry"]["coordinates"])
 
 
-def country(extract, code, folder, stations, places):
-    """Adds one country's stations and places, and returns the date of its data."""
+def fetch(address, path):
+    # The source refuses a connection now and then: tried again for about four minutes, with longer and longer pauses.
+    run("curl", "--fail", "--silent", "--show-error", "--location", "--connect-timeout", "30",
+        "--retry", "8", "--retry-all-errors", "--user-agent", "gefuel-stations", "--output", path, f"{SOURCE}/{address}")
+
+
+def country(extract, code, folder, stations, places, marks):
+    """Adds one country's stations, places and motorway marks, and returns the date of its data.
+
+    marks: {OSM ID: what motorway.marks says}."""
     saved = os.environ.get("STATIONS_PBF_DIR")
-    pbf = f"{saved or folder}/{extract}.osm.pbf"
+    pbf, poly = f"{saved or folder}/{extract}.osm.pbf", f"{saved or folder}/{extract}.poly"
     if not saved:
         parent = "africa" if extract == "canary-islands" else "europe"
-        # The source refuses a connection now and then: tried again for about four minutes, with longer and longer pauses.
-        run("curl", "--fail", "--silent", "--show-error", "--location", "--connect-timeout", "30",
-            "--retry", "8", "--retry-all-errors",
-            "--user-agent", "gefuel-stations", "--output", pbf, f"{SOURCE}/{parent}/{extract}-latest.osm.pbf")
+        fetch(f"{parent}/{extract}-latest.osm.pbf", pbf)
+        fetch(f"{parent}/{extract}.poly", poly)
     date = run("osmium", "fileinfo", "-g", "header.option.osmosis_replication_timestamp", pbf).strip()[:10]
     if len(date) != 10:
         sys.exit(f"{extract}: the extract does not tell its date")
@@ -152,13 +162,16 @@ def country(extract, code, folder, stations, places):
         population = "".join(c for c in tags.get("population", "") if c.isdigit())[:9]
         places.setdefault(key, (str(KINDS[tags["place"]]), name, "|".join(others[:6]), code,
                                 str(round(lat * 1e6)), str(round(lon * 1e6)), population))
-    count = 0
+    here = {}
     for key, tags, lat, lon in objects(pbf, folder, "nwr/amenity=fuel"):
         # Nodes of an area come along without the tag.
         # A closed way comes twice, as a line and as an area.
-        if key in stations or tags.get("amenity") != "fuel" or tags.get("access") in ("private", "no"):
+        if key in here or tags.get("amenity") != "fuel" or tags.get("access") in ("private", "no"):
             continue
-        count += 1
+        here[key] = (lat, lon)
+        # In two extracts at the border: the first one counts.
+        if key in stations:
+            continue
         brand = clean(tags.get("brand"))
         name = clean(tags.get("name")) or brand or clean(tags.get("operator"))
         street = clean(f'{tags.get("addr:street", "")} {tags.get("addr:housenumber", "")}')
@@ -167,9 +180,17 @@ def country(extract, code, folder, stations, places):
                                   street if tags.get("addr:street") else "", clean(tags.get("addr:postcode"), 20), town,
                                   "" if town else near.nearest(lat, lon), code,
                                   str(round(lat * 1e6)), str(round(lon * 1e6)))
-    print(f"{extract}: {count} stations, data of {date}", file=sys.stderr, flush=True)
+    with open(poly, encoding="utf-8") as lines:
+        outline = motorway.Outline(lines)
+    found = motorway.marks(pbf, outline, folder, here)
+    for key, mark in found.items():
+        marks[key] = motorway.better(marks[key], mark) if key in marks else mark
+    counts = [sum(mark == one for _, mark in found.values()) for one in (motorway.ON, motorway.UNKNOWN)]
+    print(f"{extract}: {len(here)} stations, {counts[0]} on a motorway, {counts[1]} perhaps, data of {date}",
+          file=sys.stderr, flush=True)
     if not saved:
         os.unlink(pbf)
+        os.unlink(poly)
     return date
 
 
@@ -178,23 +199,26 @@ def main():
         sys.exit(__doc__)
     target = Path(sys.argv[1])
     wanted = sys.argv[2:] or list(EUROPE)
-    stations, places, dates = {}, {}, []
-    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+    stations, places, marks, dates = {}, {}, {}, []
+    with tempfile.TemporaryDirectory(dir=target) as folder:
         for extract in wanted:
-            dates.append(country(extract, EUROPE[extract], folder, stations, places))
-        written = Path(folder) / "stations"
-        # Without a time in it, the same data gives the same bytes.
-        with open(written, "wb") as raw, gzip.GzipFile("", "wb", 9, raw, mtime=0) as file:
-            def line(*columns):
-                file.write(("\t".join(columns) + "\n").encode())
+            dates.append(country(extract, EUROPE[extract], folder, stations, places, marks))
+        names = {"1": "stations.tsv.gz", "2": "stations-2.tsv.gz"}
+        for version, name in names.items():
+            # Without a time in it, the same data gives the same bytes.
+            with open(f"{folder}/{name}", "wb") as raw, gzip.GzipFile("", "wb", 9, raw, mtime=0) as file:
+                def line(*columns):
+                    file.write(("\t".join(columns) + "\n").encode())
 
-            line("gefuel-stations", "1", min(dates), str(len(stations)), str(len(places)), LICENCE)
-            for key, columns in stations.items():
-                line("S", key, *columns)
-            for key, columns in places.items():
-                line("P", key, *columns)
-        os.replace(written, target)
-    print(f"{len(stations)} stations, {len(places)} places, {target.stat().st_size} bytes", file=sys.stderr)
+                line("gefuel-stations", version, min(dates), str(len(stations)), str(len(places)), LICENCE)
+                for key, columns in stations.items():
+                    line("S", key, *columns, *([marks[key][1]] if version == "2" else []))
+                for key, columns in places.items():
+                    line("P", key, *columns)
+        for name in names.values():
+            os.replace(f"{folder}/{name}", target / name)
+            print(f"{name}: {len(stations)} stations, {len(places)} places, {(target / name).stat().st_size} bytes",
+                  file=sys.stderr)
 
 
 if __name__ == "__main__":

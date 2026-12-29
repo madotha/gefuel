@@ -32,6 +32,31 @@ const SEARCH_PLACES: i64 = 6;
 const SEARCH_MAX: usize = 100;
 const SEARCH_WORDS: usize = 6;
 
+/// Where a station lies, as worked out from the roads in the map. Expressways (`motorroad`) count as motorways.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Motorway {
+    /// Reached from the motorway, or in a service or rest area on it. Which carriageway leads there is not known.
+    On,
+    Off,
+}
+
+impl From<bool> for Motorway {
+    fn from(on: bool) -> Self {
+        if on { Self::On } else { Self::Off }
+    }
+}
+
+/// Reads the filter: `true` on the motorway, `false` off it.
+fn filter(typed: Option<&str>) -> Result<Option<bool>, ApiError> {
+    match typed {
+        None => Ok(None),
+        Some("on") => Ok(Some(true)),
+        Some("off") => Ok(Some(false)),
+        Some(_) => Err(ApiError::field("motorway", "invalid")),
+    }
+}
+
 /// What the vehicle knows of a station of the map.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OwnStation {
@@ -62,6 +87,8 @@ pub struct MapStationResponse {
     /// Degrees.
     pub lat: String,
     pub lon: String,
+    /// `null`: the map does not tell, or the data has no such marks (`GET /map`).
+    pub motorway: Option<Motorway>,
     pub own: Option<OwnStation>,
 }
 
@@ -94,6 +121,7 @@ fn response(station: MapStation, own: &Own) -> MapStationResponse {
         country: station.country,
         lat: degrees(station.lat),
         lon: degrees(station.lon),
+        motorway: station.motorway.map(Motorway::from),
         own,
     }
 }
@@ -130,6 +158,9 @@ pub struct AreaQuery {
     /// At most 6 degrees east of `west`.
     #[param(required = true)]
     pub east: Option<String>,
+    /// Only the stations `on` or `off` the motorway. Those of which the map does not tell come only without it.
+    #[param(value_type = Option<Motorway>)]
+    pub motorway: Option<String>,
 }
 
 /// Reads coordinates (name, text, limit in degrees), or names every rejected one.
@@ -197,7 +228,7 @@ pub struct AreaStations {
         (status = 200, description = "The stations", body = AreaStations),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`south`, `west`, `north`, `east`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `north`, `east`: `too_large`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`south`, `west`, `north`, `east`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `north`, `east`: `too_large`; `motorway`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn list(
@@ -207,11 +238,13 @@ pub async fn list(
 ) -> Result<Json<AreaStations>, ApiError> {
     let Query(query) = query.map_err(|_| ApiError::field("query", "invalid"))?;
     let area = query.area()?;
+    let motorway = filter(query.motorway.as_deref())?;
     let middle = near(
         i32::midpoint(area.south, area.north),
         i32::midpoint(area.west, area.east),
     );
-    let mut found = db::map_stations::in_area(&state.pool, area, middle, AREA_LIMIT + 1).await?;
+    let mut found =
+        db::map_stations::in_area(&state.pool, area, middle, motorway, AREA_LIMIT + 1).await?;
     let limit = usize::try_from(AREA_LIMIT).unwrap_or(usize::MAX);
     let more = found.len() > limit;
     found.truncate(limit);
@@ -236,6 +269,9 @@ pub struct SearchQuery {
     /// Both or neither.
     pub lat: Option<String>,
     pub lon: Option<String>,
+    /// Only the stations `on` or `off` the motorway; the places stay. As for an area.
+    #[param(value_type = Option<Motorway>)]
+    pub motorway: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -278,7 +314,7 @@ pub struct SearchResults {
         (status = 200, description = "What was found", body = SearchResults),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`q`: `required`, `too_long`; `lat`, `lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`q`: `required`, `too_long`; `lat`, `lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `motorway`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn search(
@@ -300,6 +336,7 @@ pub async fn search(
         ])?;
         Some(near(lat, lon))
     };
+    let motorway = filter(query.motorway.as_deref())?;
     let phrase = search_words(&text);
     if phrase.chars().filter(|c| *c != ' ').count() < 2 {
         return Ok(Json(SearchResults {
@@ -317,7 +354,8 @@ pub async fn search(
     let places =
         db::map_stations::search_places(&state.pool, &words, &phrase, SEARCH_PLACES).await?;
     let found =
-        db::map_stations::search_stations(&state.pool, &words, near, SEARCH_STATIONS).await?;
+        db::map_stations::search_stations(&state.pool, &words, near, motorway, SEARCH_STATIONS)
+            .await?;
     let own = own_stations(&state, &access).await?;
     let own = Own::new(&own);
     Ok(Json(SearchResults {

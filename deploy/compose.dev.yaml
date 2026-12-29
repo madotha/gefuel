@@ -66,7 +66,7 @@ services:
       SOURCE_URL: ${SOURCE_URL:-}
       STATIC_DIR: /work/frontend/build
       # Made with scripts/station-file.py; without it there are no stations on the map.
-      STATIONS_FILE: /work/stations/stations.tsv.gz
+      STATIONS_FILE: /work/stations/stations-2.tsv.gz
       # Create the folder data/maps to try the maps of countries (git-ignored).
       MAP_DIR: /work/data/maps
       MAP_PICTURE: ${MAP_PICTURE:-}

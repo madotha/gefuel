@@ -273,6 +273,7 @@ services:
           # from its image.
           pg_dump --format=custom --no-owner --exclude-table-data=stations \
             --exclude-table-data=places --exclude-table-data=station_data \
+            --exclude-table-data=station_motorway \
             --file="$$target.tmp" || return 1
           mv "$$target.tmp" "$$target" || return 1
           # The first dump of a month is also kept as the monthly one.

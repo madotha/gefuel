@@ -58,7 +58,7 @@ LABEL org.opencontainers.image.title="Gefuel" \
 COPY --from=server /out/gefuel /app/gefuel
 COPY --from=web /src/frontend/build /app/public
 # The notice, and stations.tsv.gz when it is there (made by .github/workflows/stations.yml;
-# by hand: scripts/station-file.py).
+# by hand: scripts/station-file.py, its stations-2.tsv.gz under this name).
 COPY --chmod=a+rX stations/ /app/stations/
 
 ENV STATIC_DIR=/app/public \

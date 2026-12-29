@@ -41,6 +41,9 @@ export const inside = (area: MapArea, box: MapArea): boolean =>
 	Number(area.north) <= Number(box.north) &&
 	Number(area.east) <= Number(box.east);
 
+export const holds = (area: MapArea, { lat, lon }: Point): boolean =>
+	inside({ south: lat, north: lat, west: lon, east: lon }, area);
+
 /** What the list is about, nearest first: the stations of the area, and of the vehicle's own ones those that are as near. */
 export const nearby = (sorted: readonly Spot[], from: Point, km: number): Spot[] =>
 	sorted.filter((spot) => spot.map !== null || distanceTo(spot, from) <= km * 1000);

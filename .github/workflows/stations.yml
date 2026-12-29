@@ -1,7 +1,8 @@
 # The file with the fuel stations and place names of Europe (scripts/station-file.py), published
-# as the asset stations.tsv.gz of the GitHub release "stations". image.yml puts the newest one into
-# the image. Apart from the releases, so a slow or missing source never holds one up: the
-# file from before stays until a new one is complete.
+# as assets of the GitHub release "stations": stations-2.tsv.gz, which also says which stations lie on
+# a motorway, and stations.tsv.gz, the same without that for releases before 0.19.0. image.yml puts
+# the newest one its release can read into the image. Apart from the releases, so a slow or missing
+# source never holds one up: the files from before stay until new ones are complete.
 name: stations
 
 on:
@@ -31,15 +32,25 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends osmium-tool
 
       - name: Make the file
-        run: python3 scripts/station-file.py stations/stations.tsv.gz
+        run: |
+          python3 scripts/test_motorway.py
+          python3 scripts/station-file.py stations
 
       # A source that suddenly lacks a lot must not reach the installs.
       - name: Check its size
         run: |
           set -eu
-          zcat stations/stations.tsv.gz | head -n 1
-          count="$(zcat stations/stations.tsv.gz | grep -c '^S' || true)"
-          [ "$count" -ge 120000 ] || { echo "::error::only $count stations"; exit 1; }
+          for file in stations.tsv.gz stations-2.tsv.gz; do
+            zcat "stations/$file" | sed -n 1p
+            count="$(zcat "stations/$file" | grep -c '^S' || true)"
+            [ "$count" -ge 120000 ] || { echo "::error::$file: only $count stations"; exit 1; }
+          done
+          # Measured in three countries: 1.8 to 4.6 % of the stations on a motorway, at most 0.4 % unknown.
+          read -r on unknown <<<"$(zcat stations/stations-2.tsv.gz \
+            | awk -F '\t' '$1 == "S" && $12 == "on" {on++} $1 == "S" && $12 == "" {none++} END {print on + 0, none + 0}')"
+          echo "$on on a motorway, $unknown unknown"
+          { [ "$on" -ge 1000 ] && [ "$((on * 100))" -le "$((count * 8))" ]; } || { echo "::error::$on of $count on a motorway is not plausible"; exit 1; }
+          [ "$((unknown * 100))" -le "$((count * 2))" ] || { echo "::error::$unknown of $count unknown is not plausible"; exit 1; }
 
       - name: Publish
         env:
@@ -49,4 +60,6 @@ jobs:
           set -eu
           gh release view stations >/dev/null 2>&1 || gh release create stations --prerelease --latest=false \
             --title "Fuel stations (data)" --notes-file stations/NOTICE
+          # The new one first: when the second upload fails, the older releases keep what they had.
+          gh release upload stations stations/stations-2.tsv.gz --clobber
           gh release upload stations stations/stations.tsv.gz --clobber

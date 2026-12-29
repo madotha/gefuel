@@ -43,6 +43,7 @@ TODO.md
 /stations/*.gz
 
 # Build output and dependencies (the dev containers keep these in Docker volumes)
+__pycache__/
 backend/target/
 frontend/node_modules/
 frontend/build/

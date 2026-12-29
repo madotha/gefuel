@@ -55,17 +55,50 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Made by stations.yml. Without it the image has no stations, and the app works as before.
+      # Made by stations.yml. A release since 0.19.0 (it has scripts/motorway.py) reads the file with the
+      # motorways and is not published without it. Older ones, which rebuild.yml builds too, get the old
+      # file; without that the image has no stations, and the app works as before.
       - name: Station file
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PUBLISH: ${{ inputs.tags != '' }}
         run: |
+          set -eu
           mkdir -p stations
-          if gh release download stations --pattern stations.tsv.gz --dir stations && gzip -t stations/stations.tsv.gz; then
+          file=stations/stations.tsv.gz
+          fetch() {
+            rm -f "$file"
+            gh release download stations --pattern "$1" --output "$file" && gzip -t "$file"
+          }
+          if [ -f scripts/motorway.py ]; then
+            # Which files there are: a question without an answer is no "none".
+            assets="" asked=no
+            for pause in 5 20 60 0; do
+              if assets="$(gh release view stations --json assets --jq '.assets[].name' 2>"$RUNNER_TEMP/asked")"; then asked=yes; break; fi
+              cat "$RUNNER_TEMP/asked"
+              if grep -qi 'release not found' "$RUNNER_TEMP/asked"; then asked=yes; break; fi
+              sleep "$pause"
+            done
+            [ "$asked" = yes ] || { echo "::error::GitHub does not tell which station files there are: run this job again"; exit 1; }
+            if grep -qx 'stations-2.tsv.gz' <<<"$assets"; then
+              for pause in 5 20 60 0; do
+                if fetch stations-2.tsv.gz; then ls -l stations; exit 0; fi
+                sleep "$pause"
+              done
+              echo "::error::stations-2.tsv.gz cannot be fetched or is broken: run this job again, or the workflow stations"
+              exit 1
+            fi
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::there is no stations-2.tsv.gz on the release \"stations\": run the workflow stations first, then this job again"
+              exit 1
+            fi
+            echo "::warning::no station file with motorways: this image cannot filter by them"
+          fi
+          if fetch stations.tsv.gz; then
             ls -l stations
           else
-            rm -f stations/stations.tsv.gz
+            rm -f "$file"
             echo "::warning::no station file: this image knows no stations"
           fi
 

@@ -8,6 +8,18 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.19.0] - 2026-12-29
+
+### Added
+
+- "Find fuel stations" can show only the stations directly on the motorway, or only those off it. Expressways count as motorways; a station that cannot be placed is only under "All".
+- A station's details say when it is on the motorway.
+- API: `motorway=on` or `off` for `GET /vehicles/{id}/map-stations` and the search, `motorway` in each station, and `stations.motorway` in `GET /map`.
+
+### Changed
+
+- The backup in `compose.yaml` leaves out the new table with the motorway stations, like the other station data: it comes from the image. Take over the new `compose.yaml` with this update; with the old one the dumps are only a little larger.
+
 ## [0.18.0] - 2026-12-29
 
 ### Added

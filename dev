@@ -651,7 +651,7 @@ compare_counts() {
   while read -r table before; do
     after="$(awk -v t="$table" '$1 == t {print $2}' <<<"$2")"
     [[ "$after" != "$before" ]] || continue
-    if [[ -n "$after" && "$table" =~ ^(stations|places|station_data)$ ]]; then continue; fi
+    if [[ -n "$after" && "$table" =~ ^(stations|places|station_data|station_motorway)$ ]]; then continue; fi
     if grep -qx "$table" <<<"$announced"; then
       echo "  ok   $table: $before rows before, ${after:-table gone} after (announced by a migration)"
     elif [[ "$table" == audit_log && -n "$after" ]] && (( after > before )); then

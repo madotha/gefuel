@@ -54,6 +54,8 @@ pub struct StationData {
     #[schema(format = Date)]
     pub date: String,
     pub stations: i32,
+    /// The data says which stations lie on a motorway: `motorway` can be asked for. An older server leaves it out.
+    pub motorway: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -103,9 +105,10 @@ pub async fn info(
     };
     let stations = db::map_stations::loaded(&state.pool)
         .await?
-        .map(|(date, stations)| StationData {
-            date: date_text(date),
-            stations,
+        .map(|loaded| StationData {
+            date: date_text(loaded.version),
+            stations: loaded.stations,
+            motorway: loaded.motorway,
         });
     Ok(Json(MapInfo {
         picture,

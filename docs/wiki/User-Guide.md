@@ -253,6 +253,9 @@ The map needs a connection. Without one you still have your own stations.
 
 - It shows the stations around you: first those your vehicle was at, with the last price you paid at the pump, then all others by distance, as the crow flies. "Only
   mine" leaves the others out.
+- "All | On the motorway | Off it" chooses which stations you see. Expressways count as motorways. Gefuel works this out from the roads in OpenStreetMap; a station
+  it cannot place for certain is only under "All". It does not know on which side of the motorway a station is. If the choice is missing, your server's
+  station data is older: it comes with a later update.
 - For another place, type it into the search. "Back to me" returns.
 - Tap a station for its address and your visits. **Open route** hands it to your map app; the first time you choose which one, and each station lets you change
   it. When you stand there, **Log a fuel stop here** comes first and fills in the station.

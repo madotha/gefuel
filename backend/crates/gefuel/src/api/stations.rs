@@ -2,6 +2,8 @@
 //! visited first, for picking one instead of typing it. Derived from the stops
 //! (see [`crate::stations`]); everyone who sees the vehicle sees the same list.
 
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::{Query, State, rejection::QueryRejection},
@@ -13,6 +15,7 @@ use crate::{
     access::vehicle::{Read, VehicleAccess},
     api::{
         fuel_stops::STATION_NAME_MAX,
+        map_stations::Motorway,
         vehicles::{FuelType, date_text, decimal_text},
     },
     db,
@@ -87,6 +90,15 @@ impl From<&Station> for StationResponse {
     }
 }
 
+/// A station of the vehicle, with what the map tells of it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListedStation {
+    #[serde(flatten)]
+    pub station: StationResponse,
+    /// `null`: without an `osm_id`, or the map does not tell.
+    pub motorway: Option<Motorway>,
+}
+
 fn parse_limit(typed: Option<&str>) -> Result<usize, &'static str> {
     let Some(typed) = typed else {
         return Ok(DEFAULT_LIMIT);
@@ -110,7 +122,7 @@ fn parse_limit(typed: Option<&str>) -> Result<usize, &'static str> {
     tag = "fuel-stops",
     params(("vehicle_id" = Uuid, Path, description = "The vehicle"), StationsQuery),
     responses(
-        (status = 200, description = "The stations; the same `osm_id` is one whatever its name, else the same name at places more than about 500 m apart is several", body = Vec<StationResponse>),
+        (status = 200, description = "The stations; the same `osm_id` is one whatever its name, else the same name at places more than about 500 m apart is several", body = Vec<ListedStation>),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`q`: `too_long`; `limit`: `invalid`, `out_of_range`", body = ProblemDoc, content_type = "application/problem+json"),
@@ -120,7 +132,7 @@ pub async fn list(
     State(state): State<AppState>,
     access: VehicleAccess<Read>,
     query: Result<Query<StationsQuery>, QueryRejection>,
-) -> Result<Json<Vec<StationResponse>>, ApiError> {
+) -> Result<Json<Vec<ListedStation>>, ApiError> {
     let Query(query) = query.map_err(|_| ApiError::field("q", "invalid"))?;
     let query_text = query.q.unwrap_or_default();
     if query_text.chars().count() > STATION_NAME_MAX {
@@ -129,10 +141,24 @@ pub async fn list(
     let limit =
         parse_limit(query.limit.as_deref()).map_err(|code| ApiError::field("limit", code))?;
     let stops = db::fuel_stops::station_stops(&state.pool, &access).await?;
+    let found = stations(stops, &query_text, limit);
+    let ids: Vec<String> = found.iter().filter_map(|one| one.osm_id.clone()).collect();
+    let known = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        db::map_stations::motorway(&state.pool, &ids).await?
+    };
     Ok(Json(
-        stations(stops, &query_text, limit)
+        found
             .iter()
-            .map(StationResponse::from)
+            .map(|one| ListedStation {
+                station: one.into(),
+                motorway: one
+                    .osm_id
+                    .as_ref()
+                    .and_then(|id| known.get(id))
+                    .map(|on| (*on).into()),
+            })
             .collect(),
     ))
 }

@@ -61,6 +61,9 @@ export type VehicleSummary = Schemas['SummaryResponse'];
 export type TileId = Schemas['TileId'];
 export type SummaryTiles = Schemas['SummaryTiles'];
 export type Station = Schemas['StationResponse'];
+/** A station in the vehicle's own list. */
+export type ListedStation = Schemas['ListedStation'];
+export type Motorway = Schemas['Motorway'];
 export type MapInfo = Schemas['MapInfo'];
 export type MapTiles = Schemas['MapTiles'];
 export type MapPicture = Schemas['MapPicture'];
@@ -699,11 +702,14 @@ export const api = {
 		),
 	/** What the map can show: its picture and the station data. */
 	mapInfo: () => request<MapInfo>('GET', '/api/v1/map', undefined, undefined, START_TIMEOUT_MS),
-	/** The stations of OpenStreetMap in an area of at most 6 degrees each way, with the vehicle's own names. */
-	mapStations: (vehicle: string, area: MapArea, cancel?: AbortSignal) =>
+	/**
+	 * The stations of OpenStreetMap in an area of at most 6 degrees each way, with the vehicle's own names. `motorway` only when
+	 * `/map` says that the data has it: a server before 0.19.0 refuses it.
+	 */
+	mapStations: (vehicle: string, area: MapArea, cancel?: AbortSignal, motorway?: Motorway) =>
 		request<AreaStations>(
 			'GET',
-			`${vehiclePath(vehicle)}/map-stations?${new URLSearchParams({ ...area })}`,
+			`${vehiclePath(vehicle)}/map-stations?${new URLSearchParams({ ...area, ...(motorway && { motorway }) })}`,
 			undefined,
 			undefined,
 			undefined,
@@ -714,11 +720,12 @@ export const api = {
 		vehicle: string,
 		text: string,
 		near: { lat: string; lon: string } | null,
-		cancel?: AbortSignal
+		cancel?: AbortSignal,
+		motorway?: Motorway
 	) =>
 		request<FoundOnMap>(
 			'GET',
-			`${vehiclePath(vehicle)}/map-stations/search?${new URLSearchParams({ q: text, ...near })}`,
+			`${vehiclePath(vehicle)}/map-stations/search?${new URLSearchParams({ q: text, ...near, ...(motorway && { motorway }) })}`,
 			undefined,
 			undefined,
 			undefined,

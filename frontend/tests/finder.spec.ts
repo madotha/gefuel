@@ -52,11 +52,27 @@ async function withStations(
 	{
 		tiles = false,
 		more = false,
-		stations = STATIONS
-	}: { tiles?: boolean; more?: boolean; stations?: typeof STATIONS } = {}
+		stations = STATIONS,
+		motorway
+	}: {
+		tiles?: boolean;
+		more?: boolean;
+		stations?: typeof STATIONS;
+		/** The stations on the motorway and off it; left out: the data does not say, like that of an older server. */
+		motorway?: { on: string[]; off: string[] };
+	} = {}
 ): Promise<URL[]> {
 	const asked: URL[] = [];
-	const found = stations.map((one) => ({ country: 'CH', own: null, ...one }));
+	const mark = (id: string) =>
+		motorway?.on.includes(id) ? 'on' : motorway?.off.includes(id) ? 'off' : null;
+	const found = stations.map((one) => ({
+		country: 'CH',
+		own: null,
+		motorway: mark(one.osm_id),
+		...one
+	}));
+	const wanted = (url: URL, one: (typeof found)[number]) =>
+		[null, one.motorway].includes(url.searchParams.get('motorway'));
 	await page.route(/\/api\/v1\/map$/, (route) =>
 		route.fulfill({
 			json: {
@@ -64,7 +80,7 @@ async function withStations(
 				tiles: tiles
 					? { kind: 'vector', url: '/api/v1/map/{z}/{x}/{y}', max_zoom: 13, countries: ['CH'] }
 					: null,
-				stations: { date: '2026-12-01', stations: 5 }
+				stations: { date: '2026-12-01', stations: 5, ...(motorway && { motorway: true }) }
 			}
 		})
 	);
@@ -77,11 +93,12 @@ async function withStations(
 			json: {
 				more,
 				stations: found.filter(
-					({ lat, lon }) =>
-						Number(lat) >= side('south') &&
-						Number(lat) <= side('north') &&
-						Number(lon) >= side('west') &&
-						Number(lon) <= side('east')
+					(one) =>
+						wanted(url, one) &&
+						Number(one.lat) >= side('south') &&
+						Number(one.lat) <= side('north') &&
+						Number(one.lon) >= side('west') &&
+						Number(one.lon) <= side('east')
 				)
 			}
 		});
@@ -95,7 +112,7 @@ async function withStations(
 				places: 'tannwies'.startsWith(text)
 					? [{ name: 'Tannwies', kind: 'village', country: 'CH', lat: '30.02', lon: '40.02' }]
 					: [],
-				stations: found.filter(({ name }) => name?.toLowerCase().includes(text))
+				stations: found.filter((one) => wanted(url, one) && one.name?.toLowerCase().includes(text))
 			}
 		});
 	});
@@ -339,6 +356,100 @@ test('where the data has no stations, the map app is one tap away', async ({ pag
 		/[?&]q(uery)?=Tankstelle$/
 	);
 	await expect(button(page, /^Dorfpumpe/).first()).toBeVisible();
+});
+
+test('on the motorway or off it: list and search, remembered, and only offered when the data says it', async ({
+	page
+}) => {
+	const choice = (name: string) => page.getByRole('radio', { name, exact: true });
+	await location(page, HERE);
+	// An older server: no choice, and nothing it would refuse, though the device remembers one.
+	await page.addInitScript(() => (localStorage['gefuel.finder-motorway'] ??= 'on'));
+	const before = await withStations(page);
+	await page.goto('/stations');
+	await expect(button(page, /^Gamma Tank/)).toBeVisible();
+	await expect(choice('An der Autobahn')).toHaveCount(0);
+	expect(before.some((url) => url.searchParams.has('motorway'))).toBe(false);
+	await page.unrouteAll({ behavior: 'ignoreErrors' });
+
+	const asked = await withStations(page, {
+		motorway: { on: ['node/1'], off: ['node/3', 'node/4', 'node/5'] }
+	});
+	await page.reload();
+	await expect(choice('An der Autobahn')).toBeChecked();
+	await expect(button(page, /^Alpha Fuel/).first()).toBeVisible();
+	await expect(button(page, /^Gamma Tank/)).toHaveCount(0);
+	// Typed by hand: nobody knows where it lies.
+	await expect(button(page, /^Dorfpumpe/)).toHaveCount(0);
+	expect(asked.every((url) => url.searchParams.get('motorway') === 'on')).toBe(true);
+	await checkPage(page);
+	await button(page, /^Alpha Fuel/)
+		.first()
+		.click();
+	const mark = page.locator('.where').getByText('An der Autobahn', { exact: true });
+	await expect(mark).toBeVisible();
+	await checkPage(page);
+	await page.goBack();
+	await expect(mark).toHaveCount(0);
+
+	await choice('Abseits').check({ force: true });
+	await expect(button(page, /^Gamma Tank/)).toBeVisible();
+	await expect(button(page, /^Alpha Fuel/)).toHaveCount(0);
+	// One nobody can place is only among all.
+	await expect(button(page, /^Tankstelle Tannwies/)).toHaveCount(0);
+	await page.getByRole('searchbox', { name: 'Ort oder Tankstelle' }).fill('alpha');
+	await expect(heading(page, 'Keine passende Tankstelle')).toBeVisible();
+	await checkPage(page);
+	await button(page, 'Alle zeigen').click();
+	await expect(button(page, /^Alpha Fuel/).first()).toBeVisible();
+	await page.getByRole('searchbox', { name: 'Ort oder Tankstelle' }).fill('');
+	await expect(button(page, /^Tankstelle Tannwies/)).toBeVisible();
+	await page.reload();
+	await expect(choice('Alle')).toBeChecked();
+
+	// The map shows the same, and says when it has nothing to show.
+	await page.unrouteAll({ behavior: 'ignoreErrors' });
+	await withStations(page, { tiles: true, motorway: { on: [], off: ['node/1'] } });
+	await page.reload();
+	if (!(await canDraw(page))) return;
+	if (!isDesktop(page)) await choice('Karte').check({ force: true });
+	await expect(page.locator('canvas')).toBeVisible();
+	const none = main(page).getByText('Im Ausschnitt ist keine an der Autobahn bekannt.');
+	await expect(none).toHaveCount(0);
+	await choice('An der Autobahn').check({ force: true });
+	await expect(none).toBeVisible();
+	await checkPage(page);
+	await choice('Abseits').check({ force: true });
+	await expect(none).toHaveCount(0);
+
+	// The data comes while the page is open: then the map asks again, too, and not only the list.
+	await page.unrouteAll({ behavior: 'ignoreErrors' });
+	const all = STATIONS.map(({ osm_id }) => osm_id);
+	const late = await withStations(page, {
+		tiles: true,
+		more: true,
+		motorway: { on: [], off: all }
+	});
+	const empty = /\/api\/v1\/map$/;
+	await page.route(empty, async (route) => {
+		const answer = { picture: 'own', stations: null };
+		const tiles = { kind: 'vector', url: '/api/v1/map/{z}/{x}/{y}', max_zoom: 13, countries: [] };
+		await route.fulfill({ json: { ...answer, tiles } });
+	});
+	await page.reload();
+	await expect(main(page).getByText(/auf diesem Server noch nicht geladen/)).toBeVisible();
+	await expect(page.locator('canvas')).toBeVisible();
+	await expect(button(page, 'Näher heran')).toBeVisible();
+	expect(late).toEqual([]);
+	await page.unroute(empty);
+	await withStations(page, { tiles: true, more: true, motorway: { on: [], off: all } }).then(
+		async (again) => {
+			await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+			// Five are enough for the list, so the second question is the map's.
+			await expect.poll(() => again.length).toBeGreaterThan(1);
+			expect(again.every((url) => url.searchParams.get('motorway') === 'off')).toBe(true);
+		}
+	);
 });
 
 test('without a connection: the own stations with their distances', async ({ page, guard }) => {
