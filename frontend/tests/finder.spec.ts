@@ -423,6 +423,8 @@ test('on the motorway or off it: list and search, remembered, and only offered w
 	await expect(none).toHaveCount(0);
 
 	// The data comes while the page is open: then the map asks again, too, and not only the list.
+	// Another page first: this one's map may still be about to ask, and that would count as a question of the new one.
+	await page.goto('/more');
 	await page.unrouteAll({ behavior: 'ignoreErrors' });
 	const all = STATIONS.map(({ osm_id }) => osm_id);
 	const late = await withStations(page, {
@@ -436,7 +438,7 @@ test('on the motorway or off it: list and search, remembered, and only offered w
 		const tiles = { kind: 'vector', url: '/api/v1/map/{z}/{x}/{y}', max_zoom: 13, countries: [] };
 		await route.fulfill({ json: { ...answer, tiles } });
 	});
-	await page.reload();
+	await page.goto('/stations');
 	await expect(main(page).getByText(/auf diesem Server noch nicht geladen/)).toBeVisible();
 	await expect(page.locator('canvas')).toBeVisible();
 	await expect(button(page, 'Näher heran')).toBeVisible();
