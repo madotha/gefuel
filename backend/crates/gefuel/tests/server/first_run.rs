@@ -686,3 +686,93 @@ async fn the_fields_of_the_form_are_the_users_choice(pool: PgPool) {
     let me = get_as("/api/v1/me", &token).send(&app).await;
     assert_eq!(me.json["form_fields"], json!({ "fuel_stop": {} }));
 }
+
+/// The tiles of the overview: a choice of this account, always the whole list.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_tiles_of_the_overview_are_the_users_choice(pool: PgPool) {
+    create_user(&pool, "driver", "correct horse battery", NewUser::default()).await;
+    create_user(&pool, "other", "correct horse battery", NewUser::default()).await;
+    let app = app(pool.clone());
+    let token = login(&app, "driver", "correct horse battery").await;
+    let board = |token: String| {
+        let app = &app;
+        async move {
+            let me = get_as("/api/v1/me", &token).send(app).await;
+            me.assert(StatusCode::OK);
+            me.json["board"].clone()
+        }
+    };
+    let patch = |body: Value| {
+        call(Method::PATCH, "/api/v1/me/board")
+            .token(&token)
+            .json(&body)
+            .send(&app)
+    };
+    let standard = json!({ "tiles": null });
+    assert_eq!(board(token.clone()).await, standard);
+
+    // An empty list is a choice, not the standard.
+    for tiles in [
+        json!(["price", "cost_per_km", "consumption"]),
+        json!([]),
+        json!(["year_compare", "fuel_month"]),
+    ] {
+        let chosen = json!({ "tiles": tiles });
+        let reply = patch(chosen.clone()).await;
+        reply.assert(StatusCode::OK);
+        assert_eq!(reply.json["board"], chosen);
+        assert_eq!(board(token.clone()).await, chosen);
+    }
+    let chosen = json!({ "tiles": ["year_compare", "fuel_month"] });
+
+    // Refused as a whole.
+    for (tiles, field, code) in [
+        (json!(["price", "from_the_future"]), "tiles", "unknown"),
+        (json!(["price", "price"]), "tiles", "duplicate"),
+        (json!(vec!["price"; 17]), "tiles", "too_many"),
+        (json!("price"), "body", "invalid"),
+        (json!([1]), "body", "invalid"),
+    ] {
+        let refused = patch(json!({ "tiles": tiles })).await;
+        refused.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            refused.json["errors"],
+            json!([{ "field": field, "code": code }]),
+            "{tiles}"
+        );
+    }
+    patch(json!({ "user_id": null }))
+        .await
+        .assert(StatusCode::UNPROCESSABLE_ENTITY);
+    // Left out: as it is.
+    assert_eq!(patch(json!({})).await.json["board"], chosen);
+    assert_eq!(board(token.clone()).await, chosen);
+
+    // Nobody else's, and nobody's without a session.
+    let other = login(&app, "other", "correct horse battery").await;
+    assert_eq!(board(other).await, standard);
+    call(Method::PATCH, "/api/v1/me/board")
+        .json(&json!({ "tiles": [] }))
+        .send(&app)
+        .await
+        .assert(StatusCode::UNAUTHORIZED);
+    assert_eq!(board(token.clone()).await, chosen);
+
+    // What a newer release stored: the tiles this one knows.
+    sqlx::query("UPDATE users SET board = $1::text::jsonb WHERE username = 'driver'")
+        .bind(r#"{"tiles":["from_the_future","price"]}"#)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(board(token.clone()).await, json!({ "tiles": ["price"] }));
+
+    let back = patch(standard.clone()).await;
+    back.assert(StatusCode::OK);
+    assert_eq!(back.json["board"], standard);
+    let stored: String =
+        sqlx::query_scalar("SELECT board::text FROM users WHERE username = 'driver'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, "{}");
+}

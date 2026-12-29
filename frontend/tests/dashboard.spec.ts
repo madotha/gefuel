@@ -102,7 +102,9 @@ async function readTheLine(page: Page): Promise<void> {
 	await expect(page.locator('.reading:visible')).toHaveCount(0);
 
 	// Tab leads to the newest one.
-	await (isDesktop(page) ? hero(page) : page.getByRole('link', { name: 'Übersicht' })).focus();
+	await (
+		isDesktop(page) ? hero(page) : page.getByRole('link', { name: 'Übersicht', exact: true })
+	).focus();
 	for (let i = 0; i < 12 && !(await chart.evaluate((c) => c === document.activeElement)); i += 1)
 		await page.keyboard.press(isDesktop(page) ? 'Tab' : 'Shift+Tab');
 	await expect(reading(last)).toBeVisible();

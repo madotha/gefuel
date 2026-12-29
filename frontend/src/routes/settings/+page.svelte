@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasBoard } from '#lib/dashboard/board.ts';
 	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -303,6 +304,14 @@
 					hint={m.fields_entry_hint()}
 					href={resolve('/settings/fields')}
 				/>
+				{#if hasBoard(data.me)}
+					<Cell
+						icon="chart"
+						label={m.board_title()}
+						hint={m.board_entry_hint()}
+						href={resolve('/settings/board')}
+					/>
+				{/if}
 			</ListGroup>
 			<HideSwitch me={data.me} />
 			<ReminderDefaults me={data.me} />

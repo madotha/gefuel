@@ -353,7 +353,7 @@ async fn begin(
     Ok((tx, vehicle))
 }
 
-fn clock(today: Date, vehicle: &Vehicle) -> Clock {
+pub(super) fn clock(today: Date, vehicle: &Vehicle) -> Clock {
     Clock {
         today,
         archived_on: vehicle.archived_on,
@@ -799,9 +799,9 @@ fn fuel_of<'a>(stop: &'a PricedStop, vehicle: &'a Vehicle) -> (&'a str, Option<&
 }
 
 /// A fuel to compare: a name typed as `E85` and as `e85` is one.
-type FuelKey<'a> = (&'a str, Option<String>);
+pub(super) type FuelKey<'a> = (&'a str, Option<String>);
 
-fn price_stop<'a>(
+pub(super) fn price_stop<'a>(
     stop: &'a PricedStop,
     vehicle: &'a Vehicle,
 ) -> PriceStop<Uuid, &'a str, FuelKey<'a>> {

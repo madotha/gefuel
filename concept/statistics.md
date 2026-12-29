@@ -34,7 +34,7 @@ number of stops. Cards on the phone, a table on the desktop. The current year is
   nothing changes: the first full stop has no consumption. It does not count either while a stop is dated before the purchase or has a lower
   odometer, because then nobody knows what was in the tank.
 - Without a stop the page says what will be here, with the button to log the first one. It needs a connection.
-- *Later (M3):* tiles that each user can choose, on the overview. Full statistics have their own pages below `/stats/`, and `/stats/all` lists them (0.16.0, next section).
+- Full statistics have their own pages below `/stats/`, and `/stats/all` lists them (0.16.0, next section).
 
 ### The history behind each number (0.16.0)
 
@@ -127,6 +127,44 @@ month are no periods: they hold too few stops to show anything.
   for neither days nor kilometres, and the page says how many there are.
 - A median is exact: the middle value, or the half between the two in the middle.
 
+### The tiles each user chooses (0.17.0)
+
+The tiles of the overview are the choice of each user: which ones, and in which order. One choice for all vehicles. How it is stored and sent:
+[architecture.md](architecture.md), "The tiles each user chooses". A tile is the preview of a page and never has a number of its own: it is the page's number, from
+the same function and for the same dates (`tiles.rs` in `gefuel-calc`).
+
+| Tile | Number | Dates | Page |
+|---|---|---|---|
+| `consumption` | L/100 km | last 12 months | consumption |
+| `fuel_per_100` | fuel per 100 km | last 12 months | fuel costs |
+| `since_last` | days since the last stop | | fuel stops |
+| `last_30_days` | paid for fuel | 30 days, today included | fuel costs |
+| `price` | newest price at the pump, and a line of 6 at most | however old they are | price per litre |
+| `fuel_month` | mean per month, and 12 bars | last 12 months | fuel costs |
+| `per_tank` | median of the kilometres from one stop to the next | last 12 months | fuel stops |
+| `year_compare` | paid for fuel, this year and last | the year so far, and up to the same day a year before | "Fuel costs" of this year |
+| `costs_year` | everything paid, and how much of it was fuel | the year so far | "Costs" |
+| `cost_per_km` | everything paid by the kilometres | the year so far | "Costs" |
+
+- **The standard** are the first five, in this order. Who chose nothing follows it, also when a later release changes it; a new tile never comes by itself
+  onto a board that somebody chose. No sizes to choose: small or wide belongs to the tile.
+- **Two ways to have no number.** Not enough logged yet: the tile stays, with a dash and what is missing. Not possible for this vehicle: the tile is left
+  out there and says nothing. That is only so for the two tiles about all costs, on a vehicle without a cost besides fuel (one without an amount is one,
+  too; which year does not matter). *Why: one choice counts for all vehicles, and on a vehicle that is only fuelled these tiles would say what the tiles about fuel
+  say already.* A reading, a full tank or a month can still come, so their lack is never "not possible".
+- What is missing is one of: a stop at all, two full tanks, two prices, three months, three stops in the period, two readings, a log that goes back to 1 January of last
+  year, 1,000 km in the year, a cost. The limits are those of the pages.
+- **When the log began inside the dates** of a tile its number is from there on, and the tile gets that date to say so ("since September").
+- **`fuel_month`**: the last 12 months touch 13 calendar months. The tile has the newest twelve bars; the oldest, a cut month, is only on the page. The mean is the
+  page's and holds its days, too. Months before the first stop have no bar.
+- **`price`** follows the rules of its page: one currency and one fuel. (The older field `recent_prices` of the summary looks at the currency only.)
+- **`year_compare` is about fuel**, like every tile that says "paid". *Why not all costs: other costs are often logged from some later day on, and then this year with an
+  insurance would stand beside a last year without one.* Both amounts stand side by side without a verdict. When the log began after 1 January of last year
+  there is no second amount, because it would miss something; this year's stays.
+- In a year without an entry yet the sums are 0, which is true. For an archived vehicle "this year" is the year of its archive.
+- Archived and shared vehicles, free fuel, vouchers, stops in another currency: as on the pages. A tile is about the vehicle, so every role sees the same number.
+  The switches for costs (the admin's and one's own) hide no cost that is there.
+
 ### Costs per year (0.10.0)
 
 Everything paid for the vehicle, fuel apart from the rest. For each year with a fuel stop or a cost, newest first: the total, fuel, the
@@ -165,7 +203,8 @@ other costs by group and category ([data-model.md](data-model.md), "Cost"), cost
 ## Dashboard
 
 - First screen: add button, last stop's cost, last price per litre.
-- MVP: a fixed set of parts, in the order of the list in `src/lib/dashboard/parts.ts`. Later each person chooses them; the overview is that board.
+- Up to 0.16.0 a fixed set of parts, in the order of the list in `src/lib/dashboard/parts.ts`; from 0.17.0 the standard, and each person chooses the tiles (above). The
+  last stop stays where it is.
 
 | Part | Shows |
 |---|---|
@@ -178,7 +217,7 @@ other costs by group and category ([data-model.md](data-model.md), "Cost"), cost
 - Consumption is shown with one decimal. Tiles use the vehicle's currency.
 - Never an invented number: without a stretch between two full tanks the averages show a dash and what is missing; the
   line needs two prices; without a stop there are no tiles, only the button to log the first one.
-- The tiles are about fuel; all costs are on the page "Costs".
+- The tiles of the standard are about fuel; all costs are on the page "Costs", and since 0.17.0 in two tiles to choose.
 
 ## Dashboard widget API (M3)
 

@@ -808,6 +808,26 @@ export interface paths {
         patch: operations["update_me"];
         trace?: never;
     };
+    "/api/v1/me/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Chooses the tiles of the overview and their order, for all vehicles of the signed-in user; `"tiles": null`
+         *     goes back to the standard. Not audited: it is a display preference.
+         */
+        patch: operations["update_board"];
+        trace?: never;
+    };
     "/api/v1/me/channels": {
         parameters: {
             query?: never;
@@ -2437,12 +2457,25 @@ export interface components {
              */
             version?: number | null;
         };
+        /** @description The user's choice of tiles. */
+        Board: {
+            /** @description The chosen tiles in their order; empty: none. `null`: nothing chosen, the standard counts. */
+            tiles?: components["schemas"]["TileId"][] | null;
+        };
         /** @description Costs of one category in a year. */
         CategoryResponse: {
             category: components["schemas"]["CostCategory"];
             /** @description Those without an amount included. */
             cost_count: number;
             total: string;
+        };
+        /** @description A new choice. */
+        ChangeBoard: {
+            /**
+             * @description Every tile in its order, each once; it replaces the whole list, and an empty one is a choice, too.
+             *     `null`: back to the standard. Left out: nothing changes.
+             */
+            tiles?: components["schemas"]["TileId"][] | null;
         };
         /** @description A change of the choice: only what is sent changes. */
         ChangeFormFields: {
@@ -2565,6 +2598,18 @@ export interface components {
          * @enum {string}
          */
         CostGroup: "upkeep" | "fixed" | "on_the_road" | "other";
+        /** @description The same by the kilometres of the year, as `/costs/years` has it. */
+        CostPerKmTile: components["schemas"]["TileHead"] & {
+            /** @description `null`: no two readings. */
+            driven_km?: string | null;
+            /** @description In the vehicle's currency, 2 decimals. */
+            value?: string | null;
+            /**
+             * Format: int32
+             * @example 2026
+             */
+            year: number;
+        };
         /** @description Counts and sums of a month or a year, both by the same rule. Money in the vehicle's currency. */
         CostPeriodResponse: {
             /** @description Costs besides fuel, those without an amount included. */
@@ -2677,6 +2722,18 @@ export interface components {
             currency: string;
             /** @description Every year with a fuel stop or a cost, newest first. */
             years: components["schemas"]["CostYearResponse"][];
+        };
+        /** @description Everything paid in the year that holds today, as `/costs/years` has it. */
+        CostsYearTile: components["schemas"]["TileHead"] & {
+            fuel_total: string;
+            other_total: string;
+            /** @description Fuel and other costs, in the vehicle's currency. */
+            value?: string | null;
+            /**
+             * Format: int32
+             * @example 2026
+             */
+            year: number;
         };
         /** @description The map of a country that is there. */
         CountryMap: {
@@ -3056,6 +3113,21 @@ export interface components {
             per_month?: string | null;
             period: components["schemas"]["StatPeriod"];
             totals?: components["schemas"]["StatTotals"] | null;
+        };
+        /** @description Fuel per month in the last 12 months. */
+        FuelMonthTile: components["schemas"]["TileHead"] & {
+            /**
+             * Format: int32
+             * @description The months the mean is taken over.
+             */
+            month_count: number;
+            /**
+             * @description Oldest first, from the month of the first stop on, also with `too_little`. The 12 calendar months up
+             *     to this one: the mean also holds the last days of the month before them.
+             */
+            points: components["schemas"]["TileMonth"][];
+            /** @description The mean per month, in the vehicle's currency. */
+            value?: string | null;
         };
         FuelStopPage: {
             matching: components["schemas"]["Matching"];
@@ -3739,6 +3811,11 @@ export interface components {
              */
             app_version: string;
             /**
+             * @description The tiles the user chose for the overview, for all vehicles. A server that sends this also knows
+             *     `tiles` of `/vehicles/{vehicle_id}/summary`; an older one refuses that parameter.
+             */
+            board: components["schemas"]["Board"];
+            /**
              * @description May create invitations (`POST /invitations`): an instance admin, or
              *     anyone while the instance lets everyone invite.
              */
@@ -3862,6 +3939,17 @@ export interface components {
              */
             time_zone?: string | null;
             username: string;
+        };
+        /**
+         * @description A mean over the measured stretches that end in the last 12 months, as `/stats/consumption` and
+         *     `/stats/fuel-costs` have it.
+         */
+        MeanTile: components["schemas"]["TileHead"] & {
+            distance_km: string;
+            /** @description Measured stretches: with `distance_km` the base of the number. */
+            segment_count: number;
+            /** @description Per 100 km, 2 decimals: litres, or money in the vehicle's currency. */
+            value?: string | null;
         };
         /** @description An account the vehicle can be shared with. */
         MemberCandidate: {
@@ -4010,6 +4098,13 @@ export interface components {
          * @enum {string}
          */
         PasswordLoginMode: "all" | "break_glass";
+        /** @description The way from one stop to the next in the last 12 months, as `/stats/stops` has it. */
+        PerTankTile: components["schemas"]["TileHead"] & {
+            /** @description How many ways it is taken over. */
+            count: number;
+            /** @description The median in kilometres, not rounded. */
+            value?: string | null;
+        };
         /** @enum {string} */
         PlaceKind: "city" | "town" | "village";
         /** @description A city, town or village. */
@@ -4172,6 +4267,18 @@ export interface components {
             unpaid_stop_count: number;
         };
         /**
+         * @description The end of the line of `/stats/price`: one currency and one fuel, those of the last stop that was not
+         *     free, however old its points are.
+         */
+        PriceTile: components["schemas"]["TileHead"] & {
+            /** @description Of the prices, not always the vehicle's. */
+            currency?: string | null;
+            /** @description The newest ones, oldest first; the last one is `value`. */
+            points: components["schemas"]["TilePrice"][];
+            /** @description The newest price at the pump, 3 decimals. There also with `too_little`, when it is the only one. */
+            value?: string | null;
+        };
+        /**
          * @description The error body as documented in the `OpenAPI` document
          *     (`application/problem+json`, RFC 9457). Only for the documentation; the
          *     response itself is built from [`Problem`].
@@ -4283,6 +4390,12 @@ export interface components {
             /** Format: uuid */
             stop_id: string;
         };
+        /** @description Paid for fuel in the 30 days up to today. */
+        RecentTile: components["schemas"]["TileHead"] & {
+            stop_count: number;
+            /** @description In the vehicle's currency. */
+            value?: string | null;
+        };
         /** @description The recovery codes, shown once. */
         RecoveryCodes: {
             /**
@@ -4360,6 +4473,14 @@ export interface components {
         };
         SetMemberRole: {
             role: components["schemas"]["MemberRole"];
+        };
+        /** @description Days since the last stop; `period` runs from it to today. */
+        SinceTile: components["schemas"]["TileHead"] & {
+            /**
+             * Format: int64
+             * @description 0: today.
+             */
+            value?: number | null;
         };
         /** @description Single sign-on as the signed-in user sees it. */
         SingleSignOn: {
@@ -4681,9 +4802,82 @@ export interface components {
             recent_prices: components["schemas"]["RecentPrice"][];
             /** @description All stops. */
             stop_count: number;
+            /** @description Only when the request has `tiles`: an entry for each ID asked for that this server knows. */
+            tiles?: components["schemas"]["SummaryTiles"];
         };
+        /**
+         * @description One entry for each tile asked for, by its ID; one that was not asked for is not there. Decimals are
+         *     strings.
+         */
+        SummaryTiles: {
+            consumption?: components["schemas"]["MeanTile"];
+            cost_per_km?: components["schemas"]["CostPerKmTile"];
+            costs_year?: components["schemas"]["CostsYearTile"];
+            fuel_month?: components["schemas"]["FuelMonthTile"];
+            fuel_per_100?: components["schemas"]["MeanTile"];
+            last_30_days?: components["schemas"]["RecentTile"];
+            per_tank?: components["schemas"]["PerTankTile"];
+            price?: components["schemas"]["PriceTile"];
+            since_last?: components["schemas"]["SinceTile"];
+            year_compare?: components["schemas"]["YearCompareTile"];
+        };
+        /** @description What every entry begins with. */
+        TileHead: {
+            missing?: components["schemas"]["TileMissing"] | null;
+            period?: components["schemas"]["TilePeriod"] | null;
+            state: components["schemas"]["TileState"];
+        };
+        /**
+         * @description A tile of the overview.
+         * @enum {string}
+         */
+        TileId: "consumption" | "fuel_per_100" | "since_last" | "last_30_days" | "price" | "fuel_month" | "per_tank" | "year_compare" | "costs_year" | "cost_per_km";
         /** @enum {string} */
         TileKind: "vector" | "raster";
+        /**
+         * @description What a tile needs that is not there.
+         * @enum {string}
+         */
+        TileMissing: "stop" | "full_tanks" | "prices" | "months" | "stops" | "readings" | "year_before" | "distance" | "costs";
+        /** @description What was paid for fuel in a month, as `/stats/fuel-costs` has it. */
+        TileMonth: {
+            /**
+             * @description `YYYY-MM`.
+             * @example 2026-12
+             */
+            month: string;
+            paid_total: string;
+            /** @description It holds today and does not end with it: "so far". */
+            running: boolean;
+        };
+        /** @description The dates a tile's number is about, both included. */
+        TilePeriod: components["schemas"]["StatSpan"] & {
+            /**
+             * Format: date
+             * @description The date of the first entry, when the log began after `from`: the number is from there on.
+             *     `null`: the log covers the whole period.
+             */
+            since?: string | null;
+        };
+        /** @description A price of the line. */
+        TilePrice: {
+            /** Format: date */
+            local_date: string;
+            /** @description At the pump, 3 decimals. */
+            price_per_l: string;
+            /** Format: uuid */
+            stop_id: string;
+        };
+        /**
+         * @description Whether a tile has its number.
+         * @enum {string}
+         */
+        TileState: "ok" | "too_little" | "not_possible";
+        /** @description The same span of the year before. */
+        TileYearBefore: components["schemas"]["StatSpan"] & {
+            paid_total: string;
+            stop_count: number;
+        };
         /** @description A code from the authenticator app (6 digits) or one of the recovery codes. */
         TotpCode: {
             /** @description Spaces and hyphens are ignored; recovery codes are not case-sensitive. */
@@ -5093,6 +5287,13 @@ export interface components {
          * @enum {string}
          */
         VehicleType: "car" | "motorbike" | "moped" | "van" | "other";
+        /** @description Paid for fuel in the year that holds today, as `/stats/fuel-costs` has it. Two amounts, never a verdict. */
+        YearCompareTile: components["schemas"]["TileHead"] & {
+            compared?: components["schemas"]["TileYearBefore"] | null;
+            stop_count: number;
+            /** @description Paid this year so far, in the vehicle's currency. There also with `too_little`, unless there is no stop at all. */
+            value?: string | null;
+        };
         /** @description One month of a year. */
         YearMonthResponse: components["schemas"]["CostPeriodResponse"] & {
             /**
@@ -7149,6 +7350,57 @@ export interface operations {
                 };
             };
             /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    update_board: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeBoard"];
+            };
+        };
+        responses: {
+            /** @description The account as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `password_change_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `tiles`: `too_many` (more than 16), `unknown` (a tile this server does not know), `duplicate`; `body`: `invalid`; nothing was changed */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11820,6 +12072,12 @@ export interface operations {
             query: {
                 /** @description The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC). */
                 today: string;
+                /**
+                 * @description IDs of tiles, separated by commas: what the answer's `tiles` holds. An ID this server does not know is
+                 *     left out of the answer and is no error, so an app of another release always gets the rest.
+                 * @example consumption,fuel_month
+                 */
+                tiles?: string;
             };
             header?: never;
             path: {
@@ -11857,7 +12115,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `today`: `required`, `invalid`, `out_of_range` */
+            /** @description `today`: `required`, `invalid` (also for an unknown or repeated parameter), `out_of_range` */
             422: {
                 headers: {
                     [name: string]: unknown;

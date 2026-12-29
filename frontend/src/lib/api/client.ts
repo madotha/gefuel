@@ -58,6 +58,8 @@ export type FuelStop = Schemas['FuelStopResponse'];
 export type CreateFuelStop = Schemas['CreateFuelStop'];
 export type UpdateFuelStop = Schemas['UpdateFuelStop'];
 export type VehicleSummary = Schemas['SummaryResponse'];
+export type TileId = Schemas['TileId'];
+export type SummaryTiles = Schemas['SummaryTiles'];
 export type Station = Schemas['StationResponse'];
 export type MapInfo = Schemas['MapInfo'];
 export type MapTiles = Schemas['MapTiles'];
@@ -466,6 +468,9 @@ export const api = {
 	/** Where one field of the form for a fuel stop stands from now on; null: all of them as in the standard. */
 	setStopFields: (fuel_stop: Schemas['ChangeFormFields']['fuel_stop']) =>
 		request<Me>('PATCH', '/api/v1/me', { form_fields: { fuel_stop } }),
+	/** The tiles of the overview, always the whole list in its order; `null`: back to the standard. */
+	setBoard: (tiles: readonly TileId[] | null) =>
+		request<Me>('PATCH', '/api/v1/me/board', { tiles: tiles === null ? null : [...tiles] }),
 	/** The person closed the list of changes of this release (`X.Y.Z`); an older one than the stored one changes nothing. */
 	setNewsSeen: (news_seen: string) => request<Me>('PATCH', '/api/v1/me', { news_seen }),
 	/** No hint to install the app any more, on every device. */
@@ -557,10 +562,10 @@ export const api = {
 	deletePlate: (vehicle: string, id: string) =>
 		request<void>('DELETE', `${vehiclePath(vehicle)}/plates/${encodeURIComponent(id)}`),
 	/** The dashboard's numbers. `today`: the user's local date, which the server cannot know. */
-	vehicleSummary: (id: string, today: string) =>
+	vehicleSummary: (id: string, today: string, tiles?: readonly TileId[]) =>
 		request<VehicleSummary>(
 			'GET',
-			`${vehiclePath(id)}/summary?today=${today}`,
+			`${vehiclePath(id)}/summary?today=${today}${tiles && tiles.length > 0 ? `&tiles=${tiles.join(',')}` : ''}`,
 			undefined,
 			undefined,
 			START_TIMEOUT_MS

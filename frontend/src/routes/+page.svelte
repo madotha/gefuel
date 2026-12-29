@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasBoard } from '#lib/dashboard/board.ts';
 	import { invalidateAll } from '$app/navigation';
 	import Dashboard from '#lib/dashboard/Dashboard.svelte';
 	import Extras from '#lib/dashboard/Extras.svelte';
@@ -43,6 +44,14 @@
 				line={m.stat_all_row_line()}
 				href={resolve('/stats/all')}
 			/>
+			{#if hasBoard(data.me)}
+				<RowCard
+					icon="list"
+					label={m.board_title()}
+					line={m.board_row_line()}
+					href={resolve('/settings/board')}
+				/>
+			{/if}
 		{/if}
 		{#if finder}<FinderRow />{/if}
 		{#if priced}<PricesRow currency={vehicle?.currency} />{/if}

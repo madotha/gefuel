@@ -30,6 +30,7 @@ use crate::{
         throttle::user_hash,
         username,
     },
+    board::{Board, ChangeBoard},
     client_ip::ClientIp,
     config::{Config, DEFAULT_SOURCE_URL},
     currency,
@@ -125,6 +126,9 @@ pub struct MeResponse {
     /// Where the user wants the fields of the forms: only what differs from the standard. The
     /// choice counts for all vehicles.
     pub form_fields: FormFields,
+    /// The tiles the user chose for the overview, for all vehicles. A server that sends this also knows
+    /// `tiles` of `/vehicles/{vehicle_id}/summary`; an older one refuses that parameter.
+    pub board: Board,
     /// The version of the running server. Only here, for signed-in users:
     /// nothing public names it (see `/instance` and `/health`).
     pub app_version: String,
@@ -166,6 +170,7 @@ impl MeResponse {
             install_hint_closed_at: profile.install_hint_closed_at,
             created_at: profile.created_at,
             form_fields: FormFields::stored(&profile.form_fields),
+            board: Board::stored(&profile.board),
             app_version: version::FULL.to_owned(),
             source_url: config
                 .source_url
@@ -452,6 +457,39 @@ pub async fn update(
         .await?
         .ok_or(ApiError::Unauthorized)?;
     tx.commit().await?;
+    Ok(Json(MeResponse::new(profile, &state.config)))
+}
+
+/// Chooses the tiles of the overview and their order, for all vehicles of the signed-in user; `"tiles": null`
+/// goes back to the standard. Not audited: it is a display preference.
+#[utoipa::path(
+    patch,
+    path = "/me/board",
+    operation_id = "update_board",
+    tag = "me",
+    request_body = ChangeBoard,
+    responses(
+        (status = 200, description = "The account as it is now", body = MeResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`tiles`: `too_many` (more than 16), `unknown` (a tile this server does not know), `duplicate`; `body`: `invalid`; nothing was changed", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn update_board(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiJson(body): ApiJson<ChangeBoard>,
+) -> Result<Json<MeResponse>, ApiError> {
+    if let Some(typed) = body.tiles {
+        let board = match typed {
+            Some(ids) => Board::choose(&ids).map_err(|code| ApiError::field("tiles", code))?,
+            None => Board::default(),
+        };
+        db::users::set_board(&state.pool, user.id(), &board.to_stored().to_string()).await?;
+    }
+    let profile = db::users::profile(&state.pool, user.id())
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
     Ok(Json(MeResponse::new(profile, &state.config)))
 }
 

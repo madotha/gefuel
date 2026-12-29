@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,\n                  s.station_finder, s.push_enabled,\n                  (s.mail_reminders OR s.telegram_reminders OR s.discord_reminders\n                   OR EXISTS (SELECT 1 FROM notify_channels c WHERE c.user_id = u.id)) AS \"reminder_channels!\",\n                  u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,\n                  u.notify_detail,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id AND NOT a.archived) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
+  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,\n                  s.station_finder, s.push_enabled,\n                  (s.mail_reminders OR s.telegram_reminders OR s.discord_reminders\n                   OR EXISTS (SELECT 1 FROM notify_channels c WHERE c.user_id = u.id)) AS \"reminder_channels!\",\n                  u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,\n                  u.notify_detail,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id AND NOT a.archived) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\", u.board::text AS \"board!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
   "describe": {
     "columns": [
       {
@@ -296,6 +296,12 @@
         "name": "form_fields!",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 29,
+        "name": "board!",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -332,8 +338,9 @@
       true,
       true,
       false,
+      null,
       null
     ]
   },
-  "hash": "5c5de2fbe1ed28650b2a5b3ece29124da05695c48abf0f44333b305d7da22ec8"
+  "hash": "e4b6fbac44838bb0bde72c89ec4605dfdc768b0378e739c3cf3b8eefea5ffd08"
 }

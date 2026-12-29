@@ -47,6 +47,7 @@ mod sharing;
 mod stations;
 mod stats;
 mod summary;
+mod tiles;
 pub mod totp;
 mod users;
 mod vehicles;
@@ -113,6 +114,7 @@ fn authenticated() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(auth_routes::logout))
         .routes(routes!(me::me, me::update))
+        .routes(routes!(me::update_board))
         .routes(routes!(me::change_password))
         .routes(routes!(me::sessions))
         .routes(routes!(me::revoke_session))

@@ -417,7 +417,10 @@ fn fill(template: &str, ids: &Ids) -> String {
         .replace("{user_id}", &ids.member.to_string())
         .replace("{invitation_id}", &ids.invitation.to_string());
     assert!(!path.contains('{'), "an ID is missing: {path}");
-    if template.ends_with("/summary") || template.contains("/stats/") {
+    if template.ends_with("/summary") {
+        // The tiles that read more than the stops.
+        path + "?today=2026-03-08&tiles=price,costs_year"
+    } else if template.contains("/stats/") {
         path + "?today=2026-03-08"
     } else if template.ends_with("/map-stations") {
         path + "?south=47&west=8&north=48&east=9"

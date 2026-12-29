@@ -36,7 +36,7 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | Wiki, step 2: the full user guide with screenshots, and German | With 1.0.0 (M4) |
 | Webhooks / notifications | Later |
 | Custom colours | Later |
-| Editable dashboard: each person chooses the tiles, statistics among them | With M3 |
+| Editable dashboard: each person chooses the tiles, statistics among them | With M3 (0.17.0) |
 | Planner, supplies | Later |
 
 ## Milestones

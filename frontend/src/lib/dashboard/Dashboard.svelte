@@ -17,7 +17,7 @@
 	import Pressing from '#lib/plans/Pressing.svelte';
 	import { planList } from '#lib/plans/plans.svelte.ts';
 	import Beside from './Beside.svelte';
-	import { canLog, noStopText } from '#lib/vehicles/vehicles.ts';
+	import { canLog, isArchived, noStopText } from '#lib/vehicles/vehicles.ts';
 	import {
 		Button,
 		desktop,
@@ -29,8 +29,11 @@
 		SparklineTile,
 		StatTile
 	} from '#lib/ui/index.ts';
-	import { dashboardParts, isTile, type TilePart } from './parts.ts';
-	import { dashboardView, localDate, placeholderView, type Shown } from './view.ts';
+	import { askSummary } from './ask.ts';
+	import BarsTile from './BarsTile.svelte';
+	import { boardFor, isClassic, tilesAhead, tilesToAsk } from './board.ts';
+	import { classicTiles, placeholderTile, tilesShown, type Link, type TileShown } from './tiles.ts';
+	import { dashboardView, localDate, placeholderView } from './view.ts';
 
 	interface Props {
 		/** Another vehicle needs another instance ({#key}): numbers never stand under the wrong name. */
@@ -58,7 +61,11 @@
 		const mine = request;
 		const plans = dates ? planList.load(id) : Promise.resolve();
 		try {
-			const answer = await api.vehicleSummary(id, localDate());
+			const today = localDate();
+			const answer = await askSummary(
+				(tiles) => api.vehicleSummary(id, today, tiles),
+				tilesToAsk(page.data.me)
+			);
 			// They stand above the tiles: both come at once, so nothing moves. The numbers do not wait for long.
 			if (summary === null && planList.of(id) === null) await Promise.race([plans, pause()]);
 			if (mine !== request) return;
@@ -109,13 +116,6 @@
 		else void load(vehicle.id);
 	}
 
-	const tiles: Record<TilePart, Snippet> = {
-		consumption,
-		fuel_per_100: fuelPer100,
-		since_last: sinceLast,
-		last_30_days: last30Days
-	};
-
 	const view = $derived(summary && dashboardView(summary));
 	$effect(() => {
 		if (view !== null) onstops?.();
@@ -123,18 +123,24 @@
 	// While loading, the same cards without visible numbers, so nothing moves when they arrive.
 	const shown = $derived(view ?? placeholderView(vehicle.currency));
 	const loading = $derived(summary === null);
-	/** A tile without a number opens nothing. */
-	const itsHistory = $derived(
-		summary?.averages.l_per_100km == null ? undefined : resolve('/stats/consumption')
+	/** The tiles of the board, made from the entries of the answer; before it, the ones that will be there. */
+	const classic = $derived(summary !== null && isClassic(page.data.me, summary.tiles));
+	const entries = $derived(summary === null ? {} : (summary.tiles ?? classicTiles(summary)));
+	const shownTiles = $derived<TileShown[]>(
+		summary === null
+			? tilesAhead(page.data.me).map((id) => placeholderTile(id, vehicle.currency))
+			: tilesShown(boardFor(page.data.me, entries, classic), entries, {
+					today: summary.averages.to,
+					currency: summary.currency,
+					archived: isArchived(vehicle)
+				})
 	);
-	const itsCosts = $derived(
-		summary?.averages.cost_per_100km == null ? undefined : resolve('/stats/fuel-costs')
-	);
-	/** Every vehicle with a stop has days since it, and a sum. */
-	const itsStops = $derived(view === null ? undefined : resolve('/stats/stops'));
-	const itsMoney = $derived(view === null ? undefined : resolve('/stats/fuel-costs'));
-	/** The line has two prices at least: before that there is no line to open. */
-	const itsPrices = $derived(shown.prices ? resolve('/stats/price') : undefined);
+	/** On the desktop the line of the price stands in the green card, beside the last stop. */
+	const inCard = $derived(desktop.current ? shownTiles.find(({ prices }) => prices) : undefined);
+	const inGrid = $derived(shownTiles.filter((tile) => tile !== inCard));
+	const hrefOf = ({ path, query }: Link) => `${resolve(path)}${query ?? ''}`;
+	/** Without a number a tile opens nothing, and while loading none. */
+	const linkOf = (tile: TileShown) => (loading || !tile.link ? undefined : hrefOf(tile.link));
 	/** Without a connection the numbers are those of the last time: no news worth an alarm. */
 	const old = $derived(summary !== null && page.data.offline === true);
 	/** The card of the waiting stops says it too, and its button tries again: one notice is enough. */
@@ -184,22 +190,19 @@
 			unit={shown.last.currency}
 			stats={shown.last.stats}
 			href={loading ? undefined : `${resolve('/history')}/${shown.last.id}`}
-			beside={desktop.current && shown.prices ? chart : undefined}
+			beside={inCard ? chart : undefined}
 		/>
 		{#if dates && !loading}<Pressing vehicle={vehicle.id} />{/if}
-		<div class="tiles">
-			{#each dashboardParts.filter(isTile) as part (part)}{@render tiles[part]()}{/each}
-		</div>
-		{#if dashboardParts.includes('price') && shown.prices && !desktop.current}
-			<SparklineTile
-				icon="tag"
-				label={m.home_pump_price()}
-				note={shown.prices.note}
-				values={shown.prices.values}
-				readings={shown.prices.readings}
-				description={shown.prices.description}
-				href={loading ? undefined : itsPrices}
-			/>
+		{#if inGrid.length > 0}
+			<div class={['tiles', 'dense', { four: desktop.current }]}>
+				{#each inGrid as tile (tile.id)}
+					{#if tile.wide}
+						<div class="wide">{@render cell(tile)}</div>
+					{:else}
+						{@render cell(tile)}
+					{/if}
+				{/each}
+			</div>
 		{/if}
 	</div>
 {/if}
@@ -208,72 +211,77 @@
 	<Beside {vehicle} empty={view === null} {around} />
 {/if}
 
-{#snippet consumption()}
-	{@render tile('drop', m.home_average(), shown.consumption, m.home_average_spoken(), itsHistory)}
-{/snippet}
-{#snippet fuelPer100()}
-	{@render tile('route', m.home_fuel_per_100(), shown.cost, m.home_fuel_per_100_spoken(), itsCosts)}
-{/snippet}
-{#snippet sinceLast()}
-	{@render tile(
-		'calendar',
-		m.home_since_last(),
-		{
-			note: desktop.current ? shown.wide.since : undefined,
-			...shown.since
-		},
-		undefined,
-		itsStops
-	)}
-{/snippet}
-{#snippet last30Days()}
-	{@render tile(
-		'chart',
-		m.home_last_30_days(),
-		{
-			note: desktop.current ? shown.wide.recent : undefined,
-			...shown.recent
-		},
-		m.home_last_30_days_spoken(),
-		itsMoney
-	)}
-{/snippet}
-
 {#snippet chart()}
-	{#if shown.prices}
+	{#if inCard?.prices}
 		<PriceChart
 			label={m.home_pump_price()}
-			note={shown.prices.note}
-			points={shown.prices.points}
-			readings={shown.prices.readings}
-			latest={shown.prices.latest}
-			description={shown.prices.description}
-			href={loading ? undefined : itsPrices}
+			note={inCard.prices.note}
+			points={inCard.prices.points}
+			readings={inCard.prices.readings}
+			latest={inCard.prices.latest}
+			description={inCard.prices.description}
+			href={linkOf(inCard)}
 		/>
 	{/if}
 {/snippet}
 
-{#snippet tile(
-	icon: 'drop' | 'route' | 'calendar' | 'chart',
-	label: string,
-	part: Shown,
-	spokenLabel?: string,
-	href?: string
-)}
-	<StatTile
-		{icon}
-		{label}
-		{spokenLabel}
-		value={part.value}
-		unit={part.unit}
-		note={part.note}
-		spokenValue={part.spoken}
-		{href}
-	/>
+{#snippet cell(tile: TileShown)}
+	{#if tile.prices}
+		<SparklineTile
+			icon={tile.icon}
+			label={tile.label}
+			note={tile.prices.note}
+			values={tile.prices.values}
+			readings={tile.prices.readings}
+			description={tile.prices.description}
+			href={linkOf(tile)}
+		/>
+	{:else if tile.bars}
+		<BarsTile
+			icon={tile.icon}
+			label={tile.label}
+			value={tile.value}
+			unit={tile.unit}
+			note={tile.note}
+			spoken={tile.spoken}
+			months={tile.bars.months}
+			description={tile.bars.description}
+			href={linkOf(tile)}
+		/>
+	{:else}
+		<StatTile
+			icon={tile.icon}
+			label={tile.label}
+			spokenLabel={tile.spokenLabel}
+			value={tile.value}
+			unit={tile.unit}
+			note={desktop.current && tile.more ? tile.more : tile.note}
+			spokenValue={tile.spoken}
+			href={linkOf(tile)}
+		/>
+	{/if}
 {/snippet}
 
 <style>
 	/* A quick answer shows no intermediate state at all. */
+	.dense {
+		grid-auto-flow: row dense;
+	}
+	/* On the desktop four columns, as the first four tiles of the standard have always had. */
+	.four {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+	/* A wide tile takes the width of two small ones. */
+	.wide {
+		grid-column: span 2;
+		min-width: 0;
+	}
+	/* On a phone, also with large text, one tile in a row. */
+	@media (max-width: 40em) {
+		.wide {
+			grid-column: 1 / -1;
+		}
+	}
 	.loading {
 		animation: appear 0.2s 0.15s both;
 	}

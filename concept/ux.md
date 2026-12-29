@@ -297,6 +297,40 @@ in [statistics.md](statistics.md), "The history behind each number".
 - **Without a connection** the last answer for this vehicle and period is shown with "As of ...", else the page says that it could not load. The device keeps
   the 24 newest answers; they go with the sign-out.
 
+## The tiles each user chooses (0.17.0)
+
+Which tiles stand on the overview, and in which order, is the choice of each person. What each tile says and what the server does: [statistics.md](statistics.md),
+"The tiles each user chooses". The standard is the five tiles of 0.16.0 in their order; nobody who changes nothing sees another overview, except that a vehicle
+with a cost besides fuel gets the two tiles about all costs after the others.
+
+- **The board** (`src/lib/dashboard/board.ts`, `tiles.ts`): the last stop, the card of what is due and the right column of the desktop are fixed; below them stand the
+  chosen tiles in their order. A tile is small (half the width of a phone) or wide (the whole width, two columns on the desktop): `price` and `fuel_month` are wide, and
+  that belongs to the tile, not to the person. A wide tile after an odd number of small ones leaves no hole: the next small tile takes the place (`grid-auto-flow: dense`).
+  *Why no sizes and no dragging: dragging fails on a page that scrolls, and the buttons need no second way for the keyboard.*
+- **A tile without a number** stays with a dash and what is missing ("needs three months"), and opens nothing. A tile that is not possible for this vehicle (the two
+  about all costs, without a cost) is left out without a word. A tile the server does not know is not shown either.
+- **On the desktop the price** stands in the green card beside the last stop when it is chosen (it is its line); the other tiles stand in the grid.
+- **The year comparison** says in its name that it is fuel ("Fuel 2026"), opens the fuel page of that year and has no "so far" for an archived vehicle.
+- **Before the numbers are there** the tiles of the choice stand there without visible numbers, so nothing moves. The two cost tiles of the standard are not known
+  before: they come at the end.
+- **The page "Adjust the overview"** (`/settings/board`): a row at the end of the overview and a cell in the settings (on the phone) and in the list of "More" (on the
+  desktop, where the page stands beside that list, like the fields of the form). One list "On the overview" with up, down and remove for each tile, one list
+  "More tiles" with a hint and add for each, and "Back to the standard". On the standard the first list has the two cost tiles, too, and so has the first list that is
+  saved: a first change never takes a tile away that nobody removed. A vehicle without a cost still leaves them out.
+  - A server that has no tiles yet (after a way back to 0.16.0): the row and the entries are not there, and the page itself says what it needs.
+  - A change counts at once and is saved at once, one request after the other, each with the whole list; the last state is the one that stays. When a request fails
+    the ones behind it are dropped, the page shows what the server has and says so. Without a connection the buttons are disabled and the page says it needs one.
+  - The buttons are ordinary buttons with the name of the tile ("Move pump price up"). After a move the focus stays on the same button of the moved row, and a line says
+    "Pump price, place 4 of 5" (`role="status"`); at the ends the button is disabled, not gone, and the focus goes to the other move button. After "remove" the
+    focus is on the add button of that tile in the other list, after "add" on its remove button.
+  - On the standard the page says so; the first change turns the standard into a list.
+- **The switch "Show on the overview"** at the end of each statistic that has tiles: with one tile one switch; with several (the fuel costs have four, the fuel
+  stops two) a list with one switch for each, named after the tile. On adds the tile at the end, off removes it. *The costs page has none: it is no statistic with
+  a page of its own, and its two tiles are chosen in the list.*
+- **Older servers** (up to 0.16.0) have no `board` in `GET /me` and refuse `tiles` in the summary. The app asks for tiles only when `board` is there, asks once more
+  without them after such a `422`, and builds the five tiles from the older fields of the answer. A copy of an older answer without `tiles` does the same.
+- **"New" marks** for tiles of a later release are not built: the list of changes does not say which tile came with which release.
+
 ## Phone rules
 
 - Mobile-first, installable PWA from the first version (own icon, no browser bars).

@@ -28,7 +28,7 @@ use std::{
 };
 
 use rust_decimal::Decimal;
-use time::{Date, Month, OffsetDateTime};
+use time::{Date, OffsetDateTime};
 
 use crate::pricing::{price_per_l, round_half_away};
 
@@ -631,32 +631,30 @@ pub fn year_summaries<Id: Ord + Clone>(
     stops: &[ConsumptionStop<Id>],
     purchase: Option<FullAtPurchase>,
 ) -> Vec<YearSummary> {
-    let mut driven: BTreeMap<i32, Option<Decimal>> = BTreeMap::new();
+    // One pass over the stops and one over the segments, however many years there are.
+    let mut years: BTreeMap<i32, (Option<Decimal>, PeriodSummary)> = BTreeMap::new();
     let mut last = start_reading(purchase, stops);
     for stop in sort_stops(stops) {
-        let year = driven.entry(stop.local_date.year()).or_default();
+        let (driven_km, summary) = years.entry(stop.local_date.year()).or_default();
+        summary.add_stop(stop);
         if let Some(odometer) = stop.odometer_km {
             if let Some(before) = last {
-                *year = Some(year.unwrap_or_default() + (odometer - before));
+                *driven_km = Some(driven_km.unwrap_or_default() + (odometer - before));
             }
             last = Some(odometer);
         }
     }
-    driven
+    for segment in segments(stops, purchase) {
+        let (_, summary) = years.entry(segment.end_local_date.year()).or_default();
+        summary.add_segment(&segment);
+    }
+    years
         .into_iter()
         .rev()
-        .map(|(year, driven_km)| {
-            let day = |month, day| Date::from_calendar_date(year, month, day).ok();
-            YearSummary {
-                year,
-                driven_km,
-                summary: period_summary(
-                    stops,
-                    day(Month::January, 1),
-                    day(Month::December, 31),
-                    purchase,
-                ),
-            }
+        .map(|(year, (driven_km, summary))| YearSummary {
+            year,
+            driven_km,
+            summary: summary.finish(),
         })
         .collect()
 }

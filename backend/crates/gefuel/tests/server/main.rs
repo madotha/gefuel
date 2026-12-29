@@ -38,5 +38,6 @@ mod station_finder;
 mod stations;
 mod stats;
 mod summary;
+mod tiles;
 mod totp;
 mod vehicles;

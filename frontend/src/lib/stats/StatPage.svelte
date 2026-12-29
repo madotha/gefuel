@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import type { Me, PeriodChoice, StatAnswers, StatName, Vehicle } from '#lib/api/client.ts';
 	import YearChoice from '#lib/costs/YearChoice.svelte';
+	import BoardSwitch from '#lib/dashboard/BoardSwitch.svelte';
 	import { localDate } from '#lib/dashboard/view.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import SubPage from '#lib/plans/SubPage.svelte';
@@ -99,6 +100,7 @@
 			{empty}
 			onyears={(years) => (told = { of: vehicle.id, years })}
 		/>
+		<div class="board"><BoardSwitch {me} path="/stats/{name}" /></div>
 	{/snippet}
 </SubPage>
 
@@ -114,6 +116,9 @@
 		display: flex;
 		width: 25rem;
 		max-width: 100%;
+	}
+	.board {
+		margin-top: var(--space-4);
 	}
 	.above {
 		display: flex;

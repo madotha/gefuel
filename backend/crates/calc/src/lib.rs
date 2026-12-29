@@ -18,6 +18,7 @@ pub mod odometer;
 pub mod plans;
 pub mod pricing;
 pub mod stats;
+pub mod tiles;
 
 pub use consumption::{
     ConsumptionStop, Deletion, FlagChanges, FullAtPurchase, PER_100_KM_DECIMALS, PeriodSummary,
@@ -46,4 +47,9 @@ pub use stats::{
     PriceLeftOut, PricePoint, PriceStats, PriceStop, Span, StopEntry, StopStats, StretchPoint,
     Totals, VoidStretch, compare, consumption_stats, fuel_cost_stats, months_until, price_stats,
     stop_dates, stop_stats, totals, year_before,
+};
+pub use tiles::{
+    CostTile, FuelMonthTile, MeanTile, PerTankTile, PriceTile, RecentTile, SinceTile, TileMissing,
+    TilePeriod, YearCompareTile, cost_tile, fuel_month_tile, mean_tile, per_tank_tile, price_tile,
+    recent_tile, since_tile, year_compare_tile,
 };

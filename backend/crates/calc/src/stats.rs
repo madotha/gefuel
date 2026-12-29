@@ -74,8 +74,14 @@ impl Clock {
     /// The last day that belongs to the vehicle's log: today, for an archived vehicle the day of the
     /// archive; the last stop when that is dated later.
     fn log_end(self, stops: Option<Span>) -> Date {
-        let end = self.archived_on.map_or(self.today, |on| on.min(self.today));
+        let end = self.last_day();
         stops.map_or(end, |stops| stops.to.max(end))
+    }
+
+    /// Today, for an archived vehicle the day of the archive.
+    #[must_use]
+    pub fn last_day(self) -> Date {
+        self.archived_on.map_or(self.today, |on| on.min(self.today))
     }
 }
 
@@ -315,6 +321,12 @@ impl PeriodRange {
     #[must_use]
     pub fn is_logged(&self, span: Span) -> bool {
         self.stops.is_some_and(|stops| stops.from <= span.to)
+    }
+
+    /// Whether the log goes back to the first day of `span`: a sum over it misses nothing.
+    #[must_use]
+    pub fn covers(&self, span: Span) -> bool {
+        self.stops.is_some_and(|stops| stops.from <= span.from)
     }
 
     /// The number of the bucket that holds `date`: a month or a year.

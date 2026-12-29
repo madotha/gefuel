@@ -115,6 +115,8 @@ case "$mode" in
         expect "a stop with more paid than at the pump is stored" 201 user POST "/vehicles/$(get vehicle.id)/fuel-stops" \
           '{"id":"0195f000-0000-7000-8000-000000000001","occurred_at":"2026-03-10T08:00:00+01:00","odometer_km":"11000","trip_a_km":"1000.4","volume_l":"40","price_entry":"total","pump_total":"80","paid_entry":"typed","paid_total":"81.5"}' || true
         expect "a choice of fields is stored" 200 user PATCH /me '{"form_fields":{"fuel_stop":{"trip_a":"form"}}}' || true
+        # The tiles of the overview (0.17.0): looked at again after the way back.
+        expect "a choice of tiles is stored" 200 user PATCH /me/board '{"tiles":["price","cost_per_km"]}' || true
       fi
       if expect "that stop can be read" 200 user GET "/vehicles/$above"; then
         has "with the amount paid as typed" '"paid_total":"81.50"'
@@ -168,6 +170,9 @@ case "$mode" in
     if expect "the plan can be read again" 200 user GET "/vehicles/$(get vehicle.id)/plans/0195f000-0000-7000-8000-000000000003"; then
       has "the plan survived the way back" '"title":"Upgrade Contract"'
       has "with its deadline" '"notice_deadline":"2199-09-30"'
+    fi
+    if expect "the account can be read again" 200 user GET /me; then
+      has "the choice of tiles survived the way back" '"board":{"tiles":["price","cost_per_km"]}'
     fi
     if expect "the inbox can be read again" 200 admin GET /inbox; then
       has "its entry survived the way back" '"kind":"access_granted"'

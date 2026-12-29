@@ -14,7 +14,9 @@ use axum::{
     extract::{Query, State, rejection::QueryRejection},
 };
 use gefuel_calc::{
-    StopConsumption, YearSummary, period_summary, sort_stops, year_before, year_summaries,
+    StopConsumption, YearSummary, period_summary, sort_stops,
+    tiles::{PRICE_POINTS, RECENT_DAYS},
+    year_before, year_summaries,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -26,17 +28,13 @@ use crate::{
     access::vehicle::{Read, VehicleAccess},
     api::{
         fuel_stops::{Filter, FuelStopResponse, as_entered, consumptions, money},
+        tiles::SummaryTiles,
         vehicles::{date_text, decimal_text, earliest_date, parse_date},
     },
     db::{self, fuel_stops::StopFacts},
     error::{ApiError, ProblemDoc},
     web::AppState,
 };
-
-/// Stops in the price line.
-const RECENT_PRICES: usize = 6;
-/// Days of `last_30_days`, today included.
-const RECENT_DAYS: i64 = 30;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -45,6 +43,10 @@ pub struct SummaryQuery {
     /// The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC).
     #[param(required = true, value_type = String, format = Date)]
     pub today: Option<String>,
+    /// IDs of tiles, separated by commas: what the answer's `tiles` holds. An ID this server does not know is
+    /// left out of the answer and is no error, so an app of another release always gets the rest.
+    #[param(example = "consumption,fuel_month")]
+    pub tiles: Option<String>,
 }
 
 /// The newest stop with a known odometer.
@@ -116,6 +118,10 @@ pub struct SummaryResponse {
     /// Up to 6 of the newest stops that were not free, in the currency of the last of them, oldest
     /// first.
     pub recent_prices: Vec<RecentPrice>,
+    /// Only when the request has `tiles`: an entry for each ID asked for that this server knows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub tiles: Option<SummaryTiles>,
 }
 
 /// The stops of one calendar month (dates as entered).
@@ -148,7 +154,7 @@ pub(super) fn parse_today(typed: Option<&str>, now: OffsetDateTime) -> Result<Da
         (status = 200, description = "The summary", body = SummaryResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`today`: `required`, `invalid`, `out_of_range`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`today`: `required`, `invalid` (also for an unknown or repeated parameter), `out_of_range`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn summary(
@@ -181,6 +187,9 @@ pub async fn summary(
         None => None,
     };
     let purchase = db::vehicles::full_at_purchase(&mut *tx, &access).await?;
+    let vehicle = (timeline.as_slice(), purchase, currency.as_str());
+    let asked = query.tiles.as_deref();
+    let tiles = SummaryTiles::load(&mut tx, &access, asked, vehicle, today).await?;
     tx.commit().await?;
 
     let last_odometer = newest_first.iter().find_map(|stop| {
@@ -203,7 +212,7 @@ pub async fn summary(
     let mut recent_prices: Vec<RecentPrice> = priced
         .iter()
         .filter(|(_, facts)| facts.currency == priced[0].1.currency)
-        .take(RECENT_PRICES)
+        .take(PRICE_POINTS)
         .map(|(stop, facts)| RecentPrice {
             stop_id: stop.id,
             local_date: date_text(stop.local_date),
@@ -253,6 +262,7 @@ pub async fn summary(
             stop_count: recent.stop_count,
         },
         recent_prices,
+        tiles,
         currency,
     }))
 }

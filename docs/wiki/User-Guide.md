@@ -166,6 +166,21 @@ The same way, each tile of the overview opens the history behind its number, and
 - **Price per litre** (the line of the pump price): the price at the pump as a solid line, what you paid dotted. Stops that were free, in another currency or
   with another fuel than the last one are not in the lines, and the page says how many. A stop paid with a voucher for the whole amount has no price paid.
 
+## Choose your tiles
+
+Under the last fuel stop the overview shows tiles, each with one number. **"Adjust the overview"** (the last row of the overview, and under "More" next to "Fields for a fuel stop") lets you
+choose which ones, and in which order. It counts for all your vehicles and only for you.
+
+- **"On the overview"** lists your tiles. The arrows move a tile up or down, the minus takes it off. **"More tiles"** has the others, each with a short hint; the plus adds one at the end.
+  **"Back to the standard"** restores the tiles you got at the start. Every change is saved at once, and it needs a connection.
+- **Ten tiles:** average consumption, fuel per 100 km, days since the last stop, the last 30 days, the price at the pump, fuel per month (with the last twelve months as small bars),
+  the distance per tank, fuel this year next to the year before (fuel only), everything the vehicle cost this year, and costs per kilometre.
+- **Costs:** as long as you have not changed anything, a vehicle with a cost besides fuel gets the two tiles about costs after the others. Once you have chosen, only what you chose is shown; the two stay until you take them off.
+  A tile that cannot be calculated for a vehicle, such as the costs of one without any, is left out there.
+- **Not enough data yet:** a tile stays and says what it needs, for example "needs three months".
+- **On each statistic** the switch "Show on the overview" adds its tile to the end of the overview or takes it off. The page of the fuel costs has one for each of its four tiles.
+- **Old servers:** if your server is older than this version, the overview stays as it was, and the choice is there when it is updated.
+
 ## Costs: the year, the months and all years
 
 The page "Costs" (up to 0.9.0 "Statistics") shows what a year cost and of what, and its months as bars: tap one to read it. Another year is chosen beside

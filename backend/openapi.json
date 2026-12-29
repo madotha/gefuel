@@ -2430,6 +2430,67 @@
         }
       }
     },
+    "/api/v1/me/board": {
+      "patch": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Chooses the tiles of the overview and their order, for all vehicles of the signed-in user; `\"tiles\": null`\ngoes back to the standard. Not audited: it is a display preference.",
+        "operationId": "update_board",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeBoard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`password_change_required`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`tiles`: `too_many` (more than 16), `unknown` (a tile this server does not know), `duplicate`; `body`: `invalid`; nothing was changed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/channels": {
       "get": {
         "tags": [
@@ -8614,6 +8675,16 @@
               "type": "string",
               "format": "date"
             }
+          },
+          {
+            "name": "tiles",
+            "in": "query",
+            "description": "IDs of tiles, separated by commas: what the answer's `tiles` holds. An ID this server does not know is\nleft out of the answer and is no error, so an app of another release always gets the rest.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "consumption,fuel_month"
           }
         ],
         "responses": {
@@ -8648,7 +8719,7 @@
             }
           },
           "422": {
-            "description": "`today`: `required`, `invalid`, `out_of_range`",
+            "description": "`today`: `required`, `invalid` (also for an unknown or repeated parameter), `out_of_range`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9372,6 +9443,22 @@
           }
         }
       },
+      "Board": {
+        "type": "object",
+        "description": "The user's choice of tiles.",
+        "properties": {
+          "tiles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TileId"
+            },
+            "description": "The chosen tiles in their order; empty: none. `null`: nothing chosen, the standard counts."
+          }
+        }
+      },
       "CategoryResponse": {
         "type": "object",
         "description": "Costs of one category in a year.",
@@ -9393,6 +9480,24 @@
             "type": "string"
           }
         }
+      },
+      "ChangeBoard": {
+        "type": "object",
+        "description": "A new choice.",
+        "properties": {
+          "tiles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TileId"
+            },
+            "description": "Every tile in its order, each once; it replaces the whole list, and an empty one is a choice, too.\n`null`: back to the standard. Left out: nothing changes.",
+            "maxItems": 16
+          }
+        },
+        "additionalProperties": false
       },
       "ChangeFormFields": {
         "type": "object",
@@ -9768,6 +9873,41 @@
           "other"
         ]
       },
+      "CostPerKmTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "year"
+            ],
+            "properties": {
+              "driven_km": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`null`: no two readings."
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "In the vehicle's currency, 2 decimals."
+              },
+              "year": {
+                "type": "integer",
+                "format": "int32",
+                "example": 2026
+              }
+            }
+          }
+        ],
+        "description": "The same by the kilometres of the year, as `/costs/years` has it."
+      },
       "CostPeriodResponse": {
         "type": "object",
         "description": "Counts and sums of a month or a year, both by the same rule. Money in the vehicle's currency.",
@@ -10081,6 +10221,42 @@
             "description": "Every year with a fuel stop or a cost, newest first."
           }
         }
+      },
+      "CostsYearTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "year",
+              "fuel_total",
+              "other_total"
+            ],
+            "properties": {
+              "fuel_total": {
+                "type": "string"
+              },
+              "other_total": {
+                "type": "string"
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Fuel and other costs, in the vehicle's currency."
+              },
+              "year": {
+                "type": "integer",
+                "format": "int32",
+                "example": 2026
+              }
+            }
+          }
+        ],
+        "description": "Everything paid in the year that holds today, as `/costs/years` has it."
       },
       "CountryMap": {
         "type": "object",
@@ -10938,6 +11114,44 @@
             ]
           }
         }
+      },
+      "FuelMonthTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "month_count",
+              "points"
+            ],
+            "properties": {
+              "month_count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The months the mean is taken over.",
+                "minimum": 0
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TileMonth"
+                },
+                "description": "Oldest first, from the month of the first stop on, also with `too_little`. The 12 calendar months up\nto this one: the mean also holds the last days of the month before them.",
+                "maxItems": 12
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The mean per month, in the vehicle's currency."
+              }
+            }
+          }
+        ],
+        "description": "Fuel per month in the last 12 months."
       },
       "FuelStopPage": {
         "type": "object",
@@ -12779,6 +12993,7 @@
           "news_releases",
           "created_at",
           "form_fields",
+          "board",
           "app_version",
           "source_url"
         ],
@@ -12786,6 +13001,10 @@
           "app_version": {
             "type": "string",
             "description": "The version of the running server. Only here, for signed-in users:\nnothing public names it (see `/instance` and `/health`)."
+          },
+          "board": {
+            "$ref": "#/components/schemas/Board",
+            "description": "The tiles the user chose for the overview, for all vehicles. A server that sends this also knows\n`tiles` of `/vehicles/{vehicle_id}/summary`; an older one refuses that parameter."
           },
           "can_invite": {
             "type": "boolean",
@@ -12935,6 +13154,38 @@
             "type": "string"
           }
         }
+      },
+      "MeanTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "segment_count",
+              "distance_km"
+            ],
+            "properties": {
+              "distance_km": {
+                "type": "string"
+              },
+              "segment_count": {
+                "type": "integer",
+                "description": "Measured stretches: with `distance_km` the base of the number.",
+                "minimum": 0
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Per 100 km, 2 decimals: litres, or money in the vehicle's currency."
+              }
+            }
+          }
+        ],
+        "description": "A mean over the measured stretches that end in the last 12 months, as `/stats/consumption` and\n`/stats/fuel-costs` have it."
       },
       "MemberCandidate": {
         "type": "object",
@@ -13276,6 +13527,34 @@
           "all",
           "break_glass"
         ]
+      },
+      "PerTankTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "count"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "description": "How many ways it is taken over.",
+                "minimum": 0
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The median in kilometres, not rounded."
+              }
+            }
+          }
+        ],
+        "description": "The way from one stop to the next in the last 12 months, as `/stats/stops` has it."
       },
       "PlaceKind": {
         "type": "string",
@@ -13712,6 +13991,44 @@
           }
         }
       },
+      "PriceTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "points"
+            ],
+            "properties": {
+              "currency": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Of the prices, not always the vehicle's."
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TilePrice"
+                },
+                "description": "The newest ones, oldest first; the last one is `value`.",
+                "maxItems": 6
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The newest price at the pump, 3 decimals. There also with `too_little`, when it is the only one."
+              }
+            }
+          }
+        ],
+        "description": "The end of the line of `/stats/price`: one currency and one fuel, those of the last stop that was not\nfree, however old its points are."
+      },
       "Problem": {
         "type": "object",
         "description": "The error body as documented in the `OpenAPI` document\n(`application/problem+json`, RFC 9457). Only for the documentation; the\nresponse itself is built from [`Problem`].",
@@ -14020,6 +14337,33 @@
           }
         }
       },
+      "RecentTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "stop_count"
+            ],
+            "properties": {
+              "stop_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "In the vehicle's currency."
+              }
+            }
+          }
+        ],
+        "description": "Paid for fuel in the 30 days up to today."
+      },
       "RecoveryCodes": {
         "type": "object",
         "description": "The recovery codes, shown once.",
@@ -14234,6 +14578,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "SinceTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "0: today."
+              }
+            }
+          }
+        ],
+        "description": "Days since the last stop; `period` runs from it to today."
       },
       "SingleSignOn": {
         "type": "object",
@@ -15060,8 +15425,98 @@
             "type": "integer",
             "description": "All stops.",
             "minimum": 0
+          },
+          "tiles": {
+            "$ref": "#/components/schemas/SummaryTiles",
+            "description": "Only when the request has `tiles`: an entry for each ID asked for that this server knows."
           }
         }
+      },
+      "SummaryTiles": {
+        "type": "object",
+        "description": "One entry for each tile asked for, by its ID; one that was not asked for is not there. Decimals are\nstrings.",
+        "properties": {
+          "consumption": {
+            "$ref": "#/components/schemas/MeanTile"
+          },
+          "cost_per_km": {
+            "$ref": "#/components/schemas/CostPerKmTile"
+          },
+          "costs_year": {
+            "$ref": "#/components/schemas/CostsYearTile"
+          },
+          "fuel_month": {
+            "$ref": "#/components/schemas/FuelMonthTile"
+          },
+          "fuel_per_100": {
+            "$ref": "#/components/schemas/MeanTile"
+          },
+          "last_30_days": {
+            "$ref": "#/components/schemas/RecentTile"
+          },
+          "per_tank": {
+            "$ref": "#/components/schemas/PerTankTile"
+          },
+          "price": {
+            "$ref": "#/components/schemas/PriceTile"
+          },
+          "since_last": {
+            "$ref": "#/components/schemas/SinceTile"
+          },
+          "year_compare": {
+            "$ref": "#/components/schemas/YearCompareTile"
+          }
+        }
+      },
+      "TileHead": {
+        "type": "object",
+        "description": "What every entry begins with.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "missing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TileMissing",
+                "description": "`null` exactly when `state` is `ok`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TilePeriod",
+                "description": "`null`: there is no stop to take it from."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/TileState"
+          }
+        }
+      },
+      "TileId": {
+        "type": "string",
+        "description": "A tile of the overview.",
+        "enum": [
+          "consumption",
+          "fuel_per_100",
+          "since_last",
+          "last_30_days",
+          "price",
+          "fuel_month",
+          "per_tank",
+          "year_compare",
+          "costs_year",
+          "cost_per_km"
+        ]
       },
       "TileKind": {
         "type": "string",
@@ -15069,6 +15524,121 @@
           "vector",
           "raster"
         ]
+      },
+      "TileMissing": {
+        "type": "string",
+        "description": "What a tile needs that is not there.",
+        "enum": [
+          "stop",
+          "full_tanks",
+          "prices",
+          "months",
+          "stops",
+          "readings",
+          "year_before",
+          "distance",
+          "costs"
+        ]
+      },
+      "TileMonth": {
+        "type": "object",
+        "description": "What was paid for fuel in a month, as `/stats/fuel-costs` has it.",
+        "required": [
+          "month",
+          "paid_total",
+          "running"
+        ],
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`.",
+            "example": "2026-12"
+          },
+          "paid_total": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean",
+            "description": "It holds today and does not end with it: \"so far\"."
+          }
+        }
+      },
+      "TilePeriod": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatSpan"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "The date of the first entry, when the log began after `from`: the number is from there on.\n`null`: the log covers the whole period."
+              }
+            }
+          }
+        ],
+        "description": "The dates a tile's number is about, both included."
+      },
+      "TilePrice": {
+        "type": "object",
+        "description": "A price of the line.",
+        "required": [
+          "stop_id",
+          "local_date",
+          "price_per_l"
+        ],
+        "properties": {
+          "local_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "price_per_l": {
+            "type": "string",
+            "description": "At the pump, 3 decimals."
+          },
+          "stop_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TileState": {
+        "type": "string",
+        "description": "Whether a tile has its number.",
+        "enum": [
+          "ok",
+          "too_little",
+          "not_possible"
+        ]
+      },
+      "TileYearBefore": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatSpan"
+          },
+          {
+            "type": "object",
+            "required": [
+              "paid_total",
+              "stop_count"
+            ],
+            "properties": {
+              "paid_total": {
+                "type": "string"
+              },
+              "stop_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "The same span of the year before."
       },
       "TotpCode": {
         "type": "object",
@@ -16120,6 +16690,44 @@
           "van",
           "other"
         ]
+      },
+      "YearCompareTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "stop_count"
+            ],
+            "properties": {
+              "compared": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TileYearBefore",
+                    "description": "Up to the same day. `null`: the log began after the first day of last year, so its sum would miss\nsomething."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "stop_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Paid this year so far, in the vehicle's currency. There also with `too_little`, unless there is no stop at all."
+              }
+            }
+          }
+        ],
+        "description": "Paid for fuel in the year that holds today, as `/stats/fuel-costs` has it. Two amounts, never a verdict."
       },
       "YearMonthResponse": {
         "allOf": [

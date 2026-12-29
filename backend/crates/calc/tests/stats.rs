@@ -8,7 +8,11 @@ use gefuel_calc::stats::{
     NotMeasured, Period, PriceLeftOut, PriceStop, Span, compare, consumption_stats,
     fuel_cost_stats, months_until, price_stats, stop_dates, stop_stats, totals, year_before,
 };
-use gefuel_calc::{ConsumptionStop, FullAtPurchase, cost_years, period_summary, year_summaries};
+use gefuel_calc::{
+    ConsumptionStop, DatedCost, FullAtPurchase, cost_tile, cost_years, fuel_month_tile, mean_tile,
+    per_tank_tile, period_summary, price_tile, recent_tile, since_tile, year_compare_tile,
+    year_summaries,
+};
 use rust_decimal::Decimal;
 use time::{Date, Duration, Month, OffsetDateTime, Time};
 
@@ -1374,4 +1378,60 @@ fn five_times_the_stops_are_five_times_the_work() {
         large < 8 * small,
         "{small} for 1000 stops, {large} for 5000"
     );
+}
+
+/// Each tile of the overview over `count` stops, every third with a cost: how often an ID was compared or
+/// copied for it. One by one, so that no cheap tile hides an expensive one.
+fn tile_work(count: u32) -> Vec<(&'static str, u64)> {
+    let mut stops = many(count, Counted);
+    stops.reverse();
+    let prices = price_stops(&stops, |id| Counted(id.0));
+    let today = stop_dates(&stops).unwrap().to;
+    let costs: Vec<_> = stops
+        .iter()
+        .step_by(3)
+        .map(|stop| DatedCost {
+            local_date: stop.local_date,
+            category: stop.local_date.day() % 5,
+            amount_vehicle: Some(stop.paid_total_vehicle),
+        })
+        .collect();
+    let counted = |name, there: &dyn Fn() -> bool| {
+        WORK.with(|work| work.set(0));
+        assert!(there(), "{name} has its number");
+        (name, WORK.with(Cell::get))
+    };
+    vec![
+        counted("mean", &|| mean_tile(&stops, None, today).missing.is_none()),
+        counted("since", &|| since_tile(&stops, today).missing.is_none()),
+        counted("recent", &|| recent_tile(&stops, today).missing.is_none()),
+        counted("price", &|| price_tile(&prices, today).missing.is_none()),
+        counted("fuel_month", &|| {
+            fuel_month_tile(&stops, None, today, 2).missing.is_none()
+        }),
+        counted("per_tank", &|| {
+            per_tank_tile(&stops, None, today).missing.is_none()
+        }),
+        counted("year_compare", &|| {
+            year_compare_tile(&stops, None, today).missing.is_none()
+        }),
+        // Every year of the vehicle is calculated for it, and more stops are more years.
+        counted("cost", &|| {
+            cost_tile(&stops, &costs, None, today)
+                .per_km_missing
+                .is_none()
+        }),
+    ]
+}
+
+/// The same guard for the tiles, which every opening of the overview calculates.
+#[test]
+fn a_tile_is_linear_too() {
+    for ((name, small), (_, large)) in tile_work(1000).into_iter().zip(tile_work(5000)) {
+        assert!(small > 100, "{name}: {small} for 1000 stops");
+        assert!(
+            large < 8 * small,
+            "{name}: {small} for 1000 stops, {large} for 5000"
+        );
+    }
 }

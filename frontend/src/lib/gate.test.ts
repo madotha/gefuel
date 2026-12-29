@@ -28,6 +28,7 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	app_version: '1.2.3',
 	news_releases: [],
 	form_fields: { fuel_stop: {} },
+	board: { tiles: null },
 	source_url: 'https://github.com/madotha/gefuel',
 	...overrides
 });

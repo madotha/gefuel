@@ -325,7 +325,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | Table | Columns (key ones) | Notes |
 |---|---|---|
 | `instance_settings` | single row: `instance_name`, `setup_completed_at`, `default_language`, `default_currency`, `password_login` (`all`, `break_glass`), `invite_new_users` (`admins`, `everyone`), `share_from_list` (default false), `share_by_link` (default true), `fuel_price_links` (default true: the page with links to fuel price services), `costs_enabled` (0.10.0, default true: new costs can be logged), `station_finder` (0.11.0, default false: the page for finding stations), `map_picture` (`none` default, `own`, `osm`; section 10) | Typed columns, not key/value |
-| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `costs_hidden` (0.10.0, default false: the app does not offer costs), `time_zone` (0.12.0, IANA name, null: UTC), `lead_days`, `lead_km` (0.12.0, how early to remind, null: 30 and 1000), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
+| `users` | `id`, `username` (unique; ASCII `[a-z0-9._-]`, 1 to 64 characters, stored lower-case, database `CHECK`), `display_name`, `email` (optional), `password_hash` (null = single sign-on only), `must_change_password`, `is_admin`, `language`, `color_mode`, `default_currency`, `default_vehicle_id`, `password_changed_at`, `disabled_at`, `news_seen` (0.6.0, see "What's new"), `install_hint_closed_at` (0.6.0, see "Installing as an app"), `form_fields` (jsonb, 0.7.0, see "The fields each user chooses"), `board` (jsonb, 0.17.0, see "The tiles each user chooses"), `costs_hidden` (0.10.0, default false: the app does not offer costs), `time_zone` (0.12.0, IANA name, null: UTC), `lead_days`, `lead_km` (0.12.0, how early to remind, null: 30 and 1000), `last_active_at` (set by a trigger when an active session is created or seen; for the admin user list; does not touch `updated_at`, which follows changes to the account columns only) | No email needed for the MVP |
 | `auth_identities` | `id`, `user_id` FK, `issuer`, `subject`, unique (`issuer`, `subject`), `display_label` (`preferred_username` or `email` of the last ID token, display only), `last_login_at` | OIDC links; several per user possible |
 | `sessions` | `id`, `token_hash` (SHA-256, unique), `user_id` FK cascade, `state` (`active`, `totp_pending`), `auth_method`, `authenticated_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `user_agent` (shortened), `password_failures` (wrong current passwords at a password change), `code_failures` (wrong codes while `totp_pending`) | No IP stored |
 | `login_failures` | `id`, `username_hash` (SHA-256 of the canonical username, or of `user:<id>` for password changes), `client_network` (IPv4 address or IPv6 /64), `at` | One row per failed (or still running) attempt; kept one day |
@@ -945,7 +945,7 @@ For 0.6.0. The same question as for one stop, asked once, about the consumption 
 
 ### Functions
 
-In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`; server only: `costs.rs`, `plans.rs`, `stats.rs`), mirrored in camelCase in
+In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`; server only: `costs.rs`, `plans.rs`, `stats.rs`, `tiles.rs`), mirrored in camelCase in
 `frontend/src/lib/calc/` (dates as ISO strings there, instants as RFC 3339 strings, IDs as strings). Steps 5, 8 and
 13 call them directly.
 
@@ -977,6 +977,7 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `fuel_cost_stats` (server only) | the same, the decimals of the vehicle's currency | `Totals`, the comparison of fuel per 100 km, the months that count and the mean per month, the stops as entries for 3 months |
 | `stop_stats` (server only) | the vehicle's stops, a period, the day | `Totals`, the medians of days between stops, litres per stop and kilometres per tank with how many values each has, stops after a missing one |
 | `price_stats` (server only) | the vehicle's stops as `PriceStop` (`id`, `occurred_at`, `local_date`, `odometer_km`, `currency`, `fuel` (that of the vehicle for a stop that names none), `pump_price_per_l`, `paid_total`, `volume_l`), a period, the day | currency and fuel of the lines, pump and paid price per stop, lowest and highest of each, how many stops are left out as free, another currency, another fuel |
+| `mean_tile`, `since_tile`, `recent_tile`, `price_tile`, `fuel_month_tile`, `per_tank_tile`, `year_compare_tile`, `cost_tile` (server only, `tiles.rs`) | what the function of the page needs, the day | the number of the page for the tile's dates, its base, `TilePeriod` (the dates, and since when it is logged) and `TileMissing` or none |
 
 ### Plans
 
@@ -999,7 +1000,7 @@ Rules of 0.16.0 in [statistics.md](statistics.md), "The history behind each numb
   `year_summaries` and the months of `cost_years`.
 - **The clock comes in** as `today`, the user's date. The functions take the stops in any order.
 - **Linear.** The stretches are calculated once per call, then every stop and stretch goes into its bucket by its date (the number of its month or
-  year), without searching. A test runs everything over 1,000 and over 5,000 stops and counts how often an ID is compared or copied: five times the
+  year), without searching. `year_summaries` does the same since 0.17.0. A test runs everything, the tiles too, over 1,000 and over 5,000 stops and counts how often an ID is compared or copied: five times the
   stops may not cost eight times the work. No clock in the test.
 - **Exact.** Sums and medians are exact; values per 100 km (2 decimals), prices (3) and the mean per month (the currency's decimals) are rounded once.
   The 3 % of a comparison are checked on the sums, without a division.
@@ -1021,6 +1022,17 @@ a role for the vehicle may read them, also in the archive. Periods go by the sto
     than any period.
   - `recent_prices`: pump prices of up to 6 of the newest stops that were not free, in the currency of the last of them, oldest first, so a
     line never mixes currencies.
+  - `tiles` (0.17.0): only when the query has `tiles=` with IDs separated by commas, an object with one entry for each. All other fields stay as they are for good: an
+    older app reads them, and so does a newer one whose server went back to an older release. Rules in [statistics.md](statistics.md), "The tiles each user chooses".
+    - Every entry has `state` (`ok`; `too_little`: show what is missing; `not_possible`: leave the tile out), `missing` (`null` when `ok`; `stop`, `full_tanks`, `prices`,
+      `months`, `stops`, `readings`, `year_before`, `distance`, `costs`), `period` (`from`, `to`, `since`: the first entry when that is later than `from`) and `value`,
+      then what belongs to the tile: its base, at most 12 points, the amount compared with. Each ID has its type in the API document.
+    - **An unknown ID in the query is left out of the answer and is no error**; so is a repeated one. *Why not `422`: the app and the server are not always of the
+      same release (an open tab after an update, a server that went back), and one tile the server lacks must not take the whole overview away. The page sees by
+      the missing entry which one it is, and leaves that tile out.* When a choice is stored it is the other way round, see below.
+    - **Releases up to 0.16.0 refuse the parameter itself** (`422`, `today`: `invalid`, as for every unknown one). So the app sends `tiles` only when `GET /me` has `board`,
+      which came with it, and asks once more without `tiles` after such a `422`.
+    - Prices and costs are read from the database only when a tile needs them, in the same snapshot.
 - `GET /vehicles/{vehicle_id}/years` (0.7.0): for every year with a stop its number of stops, litres, amount paid, kilometres driven, consumption
   and cost per 100 km (rules: [statistics.md](statistics.md)). Calculated from all stops at every request with `year_summaries` in
   `gefuel-calc`, access like the summary. *Why no `today`: every year is there as it is; which one is the current one the app knows.*
@@ -2049,6 +2061,19 @@ Built in 0.7.0. Three places: in the form, below "More details", hidden.
   counts without a connection; changing it needs one.
 - **Nobody's value is out of sight**: a hidden field that has a value or an error stands below "More details", which is then open,
   and stays there while the form is open. The form starts from the complete stored stop and sends all its fields, whatever is shown.
+
+### The tiles each user chooses
+
+From 0.17.0. What each tile says: [statistics.md](statistics.md), "The tiles each user chooses".
+
+- Stored on the user (`users.board`), the same way as the fields of the form, for all vehicles: `{}` is the standard, else `{"tiles": ["price", "consumption"]}`, every
+  chosen tile in its order, at most 16, each once. An empty list is a choice, too. *Why the whole list and not the differences: an order has none.* The IDs are in `board.rs`.
+- `GET /me` gives `board.tiles`, `null` for the standard. Which tiles that is the app knows, as for the form.
+- `PATCH /me/board` with `{"tiles": [...]}` replaces the list, `{"tiles": null}` goes back to the standard; the answer is the account, as for `PATCH /me`. `422` on `tiles`:
+  `too_many`, `unknown`, `duplicate`, and nothing is stored. Of two devices at once the later one counts, as a whole.
+- **An unknown ID is refused on writing and dropped on reading.** *Why refused: a choice that is not kept must be told. Why dropped: a newer release may have stored it, and after
+  the way back the rest of the choice still counts.* The stored list stays as it is until the person chooses anew. When no known tile is left, the standard counts.
+- Not in the backup, like the other settings of an account; it goes with the account.
 
 ### Trip meters
 

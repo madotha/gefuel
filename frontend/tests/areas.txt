@@ -15,6 +15,7 @@ test archive        browser-3  -
 test free-fuel      browser-3  -
 test channels       browser-1  -
 test costs          browser-1  -
+test board          browser-2  -
 test dashboard      browser-1  -
 test dates          browser-1  -
 test desktop        browser-3  *desktop
@@ -76,17 +77,19 @@ when frontend/src/lib/offline/* : offline add-stop history dashboard stations ve
 when frontend/src/lib/stops/* frontend/src/lib/calc/* : add-stop motion missing-stop stop-fields offline stations map history dashboard history-table free-fuel
 when frontend/src/routes/add/* : add-stop offline stations vehicles vehicles-shared shell news history-table
 when frontend/src/lib/history/* frontend/src/routes/history/* : history costs stop-fields offline stations shell history-table history-select history-select-phone
-when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard stats-pages offline shell prices vehicles vehicles-shared news
+when frontend/src/lib/dashboard/* frontend/src/routes/+page.svelte : dashboard board stats-pages offline shell prices vehicles vehicles-shared news
+when frontend/src/routes/settings/board/* : board shell
 when frontend/src/routes/stats/consumption/* frontend/src/routes/stats/fuel-costs/* frontend/src/routes/stats/price/* frontend/src/routes/stats/stops/* frontend/src/routes/stats/all/* : stats-pages
 when frontend/src/routes/costs/* frontend/src/routes/stats/* : stats costs dates shell theme
 when frontend/src/lib/stats/Years.svelte : stats
-when frontend/src/lib/stats/* : stats-pages
+when frontend/src/lib/stats/* : stats-pages board
 when frontend/src/lib/costs/* : costs stats history history-table dates
 # Dates that come due, contracts and the inbox. Their rules have unit tests, and the server's part its API tests.
 when frontend/src/lib/plans/* frontend/src/lib/inbox/* frontend/src/routes/inbox/* : dates costs dashboard
 when backend/crates/gefuel/src/api/plans.rs backend/crates/gefuel/src/db/plans.rs backend/crates/gefuel/src/plans.rs backend/crates/gefuel/src/reminders.rs backend/crates/gefuel/src/api/inbox.rs backend/crates/gefuel/src/db/inbox.rs backend/crates/calc/src/plans.rs : dates
 when backend/crates/gefuel/src/api/costs.rs backend/crates/gefuel/src/db/costs.rs backend/crates/gefuel/src/api/history.rs : costs stats history history-table
 when backend/crates/calc/src/stats.rs : stats-pages
+when backend/crates/calc/src/tiles.rs backend/crates/gefuel/src/api/tiles.rs backend/crates/gefuel/src/board.rs : board dashboard stats-pages
 when backend/crates/calc/* backend/crates/gefuel/src/api/fuel_stops.rs backend/crates/gefuel/src/db/fuel_stops.rs : add-stop missing-stop stop-fields offline stations history dashboard sharing history-table history-select
 when backend/crates/gefuel/src/api/summary.rs backend/crates/gefuel/src/api/stats.rs : dashboard stats stats-pages
 # Push messages: sending has its own API tests.

@@ -60,81 +60,18 @@ describe('dashboardView', () => {
 			['1.839', 'CHF/L'],
 			['6.6', 'L/100\u00a0km']
 		]);
-		expect(shown.consumption).toEqual({
-			value: '6.8',
-			unit: 'L/100\u00a0km',
-			note: m.home_period_year()
-		});
-		expect(shown.cost).toMatchObject({ value: '12.58', unit: 'CHF' });
-		expect(shown.since).toEqual({ value: '9', unit: m.home_days() });
-		expect(shown.recent).toEqual({ value: '1,189.06', unit: 'CHF' });
-		expect(shown.prices?.values).toEqual([1.799, 1.839]);
-		// For the larger chart of the desktop, and the lines below its tiles.
-		expect(shown.prices?.points).toEqual([
-			{ value: 1.799, day: '30 Nov' },
-			{ value: 1.839, day: '13 Dec' }
-		]);
-		expect(shown.prices?.latest).toBe('1.839');
-		expect(shown.prices?.readings[0]).toEqual({
-			day: '30 Nov',
-			value: '1.799 CHF/L',
-			spoken: m.home_price_on({ price: '1.799 CHF/L', date: '30 Nov' })
-		});
-		expect(shown.wide).toEqual({
-			since: m.home_since_note({ date: '13 Dec' }),
-			recent: m.history_month_count({ count: '2' })
-		});
-		expect(shown.prices?.description).toContain('1.799');
-		expect(shown.prices?.description).toContain('1.839');
-		expect(view({}, 'de-DE').recent.value).toBe('1.189,06');
 	});
 
-	it('names the month of the first stop when there are less than 12 months', () => {
-		const averages = { ...summary().averages, from: '2026-09-03', full_period: false };
-		expect(view({ averages }).consumption.note).toBe(
-			m.home_period_since({ month: 'September 2026' })
-		);
-	});
-
-	it('shows a dash and what is missing, never a number, without a measured stretch', () => {
-		const averages = { ...summary().averages, l_per_100km: null, cost_per_100km: null };
-		const shown = view({
-			averages,
-			last_stop: stop({ is_full: false, consumption: { state: 'none' } })
-		});
-		for (const tile of [shown.consumption, shown.cost]) {
-			expect(tile).toEqual({
-				value: '–',
-				spoken: m.home_no_value(),
-				note: m.home_needs_two_full()
-			});
-		}
-		expect(shown.last.stats[0].label).toBe(m.home_partial_fill());
-		expect(shown.last.stats[2]).toMatchObject({ value: '–', spoken: m.home_no_value() });
-	});
-
-	it('keeps the stop’s currency in the card and the vehicle’s in the tiles', () => {
+	it('keeps the stop’s currency in the card', () => {
 		const shown = view({ last_stop: stop({ currency: 'EUR' }) });
 		expect(shown.last.currency).toBe('EUR');
 		expect(shown.last.stats[1].unit).toBe('EUR/L');
-		expect(shown.cost.unit).toBe('CHF');
-		expect(shown.recent.unit).toBe('CHF');
 	});
 
-	it('has no line below two prices', () => {
-		expect(view({ recent_prices: summary().recent_prices.slice(1) }).prices).toBeNull();
-	});
-
-	it('shows no decimals in a currency without any', () => {
-		const shown = view({ currency: 'JPY', last_30_days: { paid_total: '5224', stop_count: 1 } });
-		expect(shown.recent.value).toBe('5,224');
-		expect(shown.cost.value).toBe('13');
-	});
-
-	it('says today and one day', () => {
-		const since = (local_date: string) => view({ last_stop: stop({ local_date }) }).since;
-		expect(since('2026-12-22')).toEqual({ value: m.home_today() });
-		expect(since('2026-12-21')).toEqual({ value: '1', unit: m.home_day() });
+	it('shows a dash and what is missing in the card, never a number, without a measured stretch', () => {
+		const shown = view({ last_stop: stop({ is_full: false, consumption: { state: 'none' } }) });
+		expect(shown.last.stats[0].label).toBe(m.home_partial_fill());
+		expect(shown.last.stats[2]).toMatchObject({ value: '–', spoken: m.home_no_value() });
 	});
 });
 

@@ -84,6 +84,8 @@ pub struct Profile {
     pub created_at: OffsetDateTime,
     /// Where the fields of the forms stand, as stored (JSON, see `crate::form_fields`).
     pub form_fields: String,
+    /// The tiles chosen for the overview, as stored (JSON, see `crate::board`).
+    pub board: String,
 }
 
 pub async fn profile(
@@ -106,7 +108,7 @@ pub async fn profile(
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id AND NOT a.archived) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency, u.news_seen,
                   u.install_hint_closed_at, u.created_at,
-                  u.form_fields::text AS "form_fields!"
+                  u.form_fields::text AS "form_fields!", u.board::text AS "board!"
            FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
         id,
     )
@@ -515,6 +517,22 @@ pub async fn set_form_fields(
         "UPDATE users SET form_fields = $2::text::jsonb WHERE id = $1",
         id,
         fields,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// The tiles of the overview, always as a whole: of two devices at once the later one counts.
+pub async fn set_board(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    board: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET board = $2::text::jsonb WHERE id = $1",
+        id,
+        board,
     )
     .execute(executor)
     .await?;

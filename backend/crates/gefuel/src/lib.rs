@@ -4,6 +4,7 @@ pub mod access;
 pub mod admin_cli;
 pub mod api;
 pub mod auth;
+pub mod board;
 pub mod channels;
 pub mod client_ip;
 pub mod config;

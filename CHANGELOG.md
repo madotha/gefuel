@@ -8,6 +8,15 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.17.0] - 2026-12-29
+
+### Added
+
+- Each user chooses the tiles of the overview and their order, for all vehicles: "Adjust the overview" at the end of the overview and in the settings, or the switch on each statistic. Who changes nothing keeps the tiles of before.
+- Five new tiles: fuel per month with small bars, distance per tank, fuel this year next to the year before, everything a vehicle cost this year, and costs per kilometre. The two about all costs come by themselves on a vehicle with a cost besides fuel, as long as
+  nothing was chosen.
+- API: `PATCH /me/board`, `board` in `GET /me`, and `tiles` in `GET /vehicles/{id}/summary`.
+
 ## [0.16.0] - 2026-12-29
 
 ### Added

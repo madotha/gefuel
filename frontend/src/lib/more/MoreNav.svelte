@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasBoard } from '#lib/dashboard/board.ts';
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -101,6 +102,9 @@
 		<ul class="card" aria-labelledby="more-settings">
 			{@render entry('user', m.more_account(), resolve('/settings'))}
 			{@render entry('list', m.fields_title(), resolve('/settings/fields'))}
+			{#if hasBoard(me)}
+				{@render entry('chart', m.board_title(), resolve('/settings/board'))}
+			{/if}
 			{@render entry('upload', m.import_title(), resolve('/settings/import'))}
 			{@render entry('download', m.export_section(), resolve('/settings/export'))}
 		</ul>
