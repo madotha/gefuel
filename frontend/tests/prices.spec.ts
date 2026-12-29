@@ -50,7 +50,11 @@ async function addVehicle(page: Page, name: string, currency: string): Promise<v
 	expect(status).toBe(201);
 }
 
-const row = (page: Page) => main(page).locator('a.row.card');
+/** The row of the prices at the end of the overview, by its label in both languages: other rows stand beside it. */
+const row = (page: Page) =>
+	main(page)
+		.locator('a.row.card')
+		.filter({ hasText: /Spritpreise in der Nähe|Fuel prices nearby/ });
 
 test('the entries, the country, France without a link, back navigation, both languages', async ({
 	page,
