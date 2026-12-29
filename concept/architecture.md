@@ -351,6 +351,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `plan_access` (view, 0.12.0) | `plan_id`, `vehicle_id`, `user_id`, `role` | Who may know of a plan: `vehicle_access`, and of an `owner_only` plan the owner alone. The one place that decides it |
 | `plan_completions` (since 0.12.0) | `cost_id` PK FK cascade, `plan_id` FK cascade, `automatic`, `applied`, what was due before (`due_date`, `due_day`, `due_km`, `last_done_date`, `last_done_km`) and after (`next_date`, `next_km`, `ended`); unique (`plan_id`, `due_date`) where automatic | The cost that completed a plan, for the undo. *Why not columns of `costs`: the previous release keeps the table it knows, and the audit log must not hold dates of a plan* |
 | `plan_snoozes` (since 0.12.0) | PK (`plan_id`, `user_id`), `until` | "Remind me later", per person |
+| `vehicle_boards` (since 0.18.0) | PK (`vehicle_id`, `user_id`), both FK cascade; `board` (jsonb object) | A person's own tiles for one vehicle; a row only where they chose, see "The tiles each user chooses" |
 | `vehicle_notifications` (since 0.12.0), `vehicle_reminders` (view) | PK (`vehicle_id`, `user_id`), `enabled`; the view adds the default | A row only where someone chose; else the owner gets the reminders and nobody else |
 | `reminders_sent` (since 0.12.0) | unique (`user_id`, `plan_id`, `subject`, `due_date`, `due_km`), nulls not distinct; `stage` (1 early, 2 due, 3 overdue), `sent_at` | One row per occurrence with the highest stage told: each stage once, never back |
 | `inbox_entries` (since 0.12.0), `inbox_visible` (view, 0.15.0), `inbox_readable` (view) | `id`, `user_id` FK cascade, `kind`, `vehicle_id` FK set null, `plan_id`, `cost_id` FK cascade, `subject`, `due_date`, `due_km`, `stage`, `actor_id`, `role`, `vehicle_name` (only `access_removed`), `device_name` (only `channel_stopped`, 0.13.0), `channel` (which one was added or has ended, 0.14.0; null: push messages), `version`, `created_at`, `updated_at`, `read_at`, `resolved_at` | IDs, not texts. The view leaves out what its person may not read now; list and count both use `inbox_visible`. `inbox_readable` is as release 0.14.0 reads it: without the kinds of 0.15.0, which it would count without listing them, and with the reminders of archived vehicles |
@@ -747,7 +748,7 @@ the currency's decimals `d`.
 - The coupon rule follows the decision log (pump total minus litres x coupon). It differs by rounding from
   "litres x (price - coupon)"; only the first is used.
 - Savings: `pump_total = paid_total + discount + rest` always adds up exactly. *Why: rounding the discount by itself could show a
-  cent that does not fit the amounts next to it.* Function `savings`, not stored and not in the API: the page calculates it.
+  cent that does not fit the amounts next to it.* Function `savings`, not stored and not in the API: the page calculates it. The sums of a period are in the API (`saving_stats`, 0.18.0).
 - Errors, as `{field, code}`, all input errors at once: volume or coupon 0 or negative, price or typed paid amount negative
   (`not_positive`); a coupon or a typed paid amount for free fuel (`not_allowed`); more decimals than allowed, trailing zeros not counted (`too_many_decimals`: volume 3, price per
   litre 3, total `d`, coupon 4); above the column's limit (`too_large`); a derived total or price per litre that
@@ -945,7 +946,7 @@ For 0.6.0. The same question as for one stop, asked once, about the consumption 
 
 ### Functions
 
-In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`; server only: `costs.rs`, `plans.rs`, `stats.rs`, `tiles.rs`), mirrored in camelCase in
+In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odometer.rs`; server only: `costs.rs`, `plans.rs`, `stats.rs`, `distance.rs`, `savings.rs`, `tiles.rs`), mirrored in camelCase in
 `frontend/src/lib/calc/` (dates as ISO strings there, instants as RFC 3339 strings, IDs as strings). Steps 5, 8 and
 13 call them directly.
 
@@ -968,7 +969,7 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `cost_per_km` (server only) | everything paid, kilometres or none | 2 decimals, or none |
 | `cost_years` (server only) | the vehicle's stops, its costs (`DatedCost`: `local_date`, `category`, `amount_vehicle` or none) | every year with a stop or a cost, newest first: its `CostPeriod`, those of its twelve months, cost per km, and the year of `year_summaries` unchanged |
 | `next_due`, `renewed_until`, `notice_deadline`, `add_months` (server only, `plans.rs`) | what is due, the interval, when and at which reading it was done; the term of a contract | what is due next, or nothing; the end of the running term; the last day to give notice |
-| `Odometer` (server only) | the readings of stops and costs, the day | the last reading, km per day, the estimate for a day and the day of a reading |
+| `Odometer` (server only) | the readings of stops and costs, the day | the last reading, km per day, the estimate for a day, the day of a reading and (0.18.0) the kilometres of a year at today's pace, from readings 90 days apart |
 | `due_stage`, `notice_stage`, `due_standing`, `notice_standing` (server only) | what is due or the deadline, the lead, the `Odometer`, the day | the stage a reminder is at and since when; how a list shows it |
 | `Period::range` (server only, `stats.rs`) | a period (`Last3Months`, `Last12Months`, `Year`, `All`), the day as a `Clock` (today, and when the vehicle was archived; also for the functions below), the dates of the first and last stop (`stop_dates`) | `PeriodRange`: its dates, the span to compare with, whether it is the running year, how it is cut (`Entries`, `Months`, `Years`); `buckets()` with each month or year, its dates in the period and its state (before the first stop, over, running, ahead, after the archive); `months()` for a mean per month |
 | `totals` (server only) | the vehicle's stops, a period, the day | `Totals`: `period_summary` of the period and of the span compared with, and one of each bucket, all by the same code |
@@ -977,7 +978,9 @@ In `backend/crates/calc/src/` (`pricing.rs`, `fx.rs`, `consumption.rs`, `odomete
 | `fuel_cost_stats` (server only) | the same, the decimals of the vehicle's currency | `Totals`, the comparison of fuel per 100 km, the months that count and the mean per month, the stops as entries for 3 months |
 | `stop_stats` (server only) | the vehicle's stops, a period, the day | `Totals`, the medians of days between stops, litres per stop and kilometres per tank with how many values each has, stops after a missing one |
 | `price_stats` (server only) | the vehicle's stops as `PriceStop` (`id`, `occurred_at`, `local_date`, `odometer_km`, `currency`, `fuel` (that of the vehicle for a stop that names none), `pump_price_per_l`, `paid_total`, `volume_l`), a period, the day | currency and fuel of the lines, pump and paid price per stop, lowest and highest of each, how many stops are left out as free, another currency, another fuel |
-| `mean_tile`, `since_tile`, `recent_tile`, `price_tile`, `fuel_month_tile`, `per_tank_tile`, `year_compare_tile`, `cost_tile` (server only, `tiles.rs`) | what the function of the page needs, the day | the number of the page for the tile's dates, its base, `TilePeriod` (the dates, and since when it is logged) and `TileMissing` or none |
+| `distance_stats` (server only, `distance.rs`, 0.18.0) | the vehicle's stops, a period, the day | the kilometres from reading to reading (the same walk as in `year_summaries`) of the period, of the span compared with and of each quarter or year (`PeriodRange::in_quarters`), per day, the ways for 3 months, stops without a reading |
+| `savings_in`, `saving_stats` (server only, `savings.rs`, 0.18.0) | the `savings` of a stop with its rate and the amount paid in the vehicle's currency; the vehicle's stops as `SavingStop`, a period, the day | the same in the vehicle's currency; paid, discount, rest and vouchers of the period, of the span compared with and of each month or year, the stops for 3 months, whether there ever was any |
+| `mean_tile`, `since_tile`, `recent_tile`, `price_tile`, `fuel_month_tile`, `per_tank_tile`, `year_compare_tile`, `cost_tile`, `distance_tile`, `savings_tile` (server only, `tiles.rs`) | what the function of the page needs, the day | the number of the page for the tile's dates, its base, `TilePeriod` (the dates, and since when it is logged) and `TileMissing` or none |
 
 ### Plans
 
@@ -1025,14 +1028,14 @@ a role for the vehicle may read them, also in the archive. Periods go by the sto
   - `tiles` (0.17.0): only when the query has `tiles=` with IDs separated by commas, an object with one entry for each. All other fields stay as they are for good: an
     older app reads them, and so does a newer one whose server went back to an older release. Rules in [statistics.md](statistics.md), "The tiles each user chooses".
     - Every entry has `state` (`ok`; `too_little`: show what is missing; `not_possible`: leave the tile out), `missing` (`null` when `ok`; `stop`, `full_tanks`, `prices`,
-      `months`, `stops`, `readings`, `year_before`, `distance`, `costs`), `period` (`from`, `to`, `since`: the first entry when that is later than `from`) and `value`,
+      `months`, `stops`, `readings`, `year_before`, `distance`, `costs`, `savings`, `station`), `period` (`from`, `to`, `since`: the first entry when that is later than `from`) and `value`,
       then what belongs to the tile: its base, at most 12 points, the amount compared with. Each ID has its type in the API document.
     - **An unknown ID in the query is left out of the answer and is no error**; so is a repeated one. *Why not `422`: the app and the server are not always of the
       same release (an open tab after an update, a server that went back), and one tile the server lacks must not take the whole overview away. The page sees by
       the missing entry which one it is, and leaves that tile out.* When a choice is stored it is the other way round, see below.
     - **Releases up to 0.16.0 refuse the parameter itself** (`422`, `today`: `invalid`, as for every unknown one). So the app sends `tiles` only when `GET /me` has `board`,
       which came with it, and asks once more without `tiles` after such a `422`.
-    - Prices and costs are read from the database only when a tile needs them, in the same snapshot.
+    - Prices, costs, savings and stations are read from the database only when a tile needs them, in the same snapshot.
 - `GET /vehicles/{vehicle_id}/years` (0.7.0): for every year with a stop its number of stops, litres, amount paid, kilometres driven, consumption
   and cost per 100 km (rules: [statistics.md](statistics.md)). Calculated from all stops at every request with `year_summaries` in
   `gefuel-calc`, access like the summary. *Why no `today`: every year is there as it is; which one is the current one the app knows.*
@@ -1052,6 +1055,13 @@ a role for the vehicle may read them, also in the archive. Periods go by the sto
   - Prices are shown stop by stop in every period, without buckets and without a comparison; their currency is that of the lines, not always the vehicle's.
   - What does not count is given as numbers or entries with a reason, stops with their ID, so that the page can lead to them.
   - The admin's switch for costs changes nothing here: this is fuel.
+- `GET /vehicles/{vehicle_id}/stats/distance` (0.18.0): the same query, `StatPeriod` and bucket states, a module of its own (`api/stats_distance.rs`). `period.grain` is
+  `quarters` here where the others say `months` (keys `2026-Q4`). `totals` is `null` and a bucket's `driven_km` too when no way ends there; `compared_km` is `null` unless
+  the readings go back to the first day compared with. `year_estimate` and `archive_km` do not depend on the period.
+- `GET /vehicles/{vehicle_id}/stats/savings` (0.18.0): the same query and `StatPeriod`. It has `possible`: `false` when the vehicle never had any savings, then the app does
+  not offer the page. Its stops are read only when asked for, also for the tile.
+- `GET /vehicles/{vehicle_id}/stats/stations` (0.18.0): the same query and `StatPeriod`, but neither buckets nor a comparison (`grain` is `entries`). It groups with `src/stations.rs`,
+  lists 100 stations at most and says in `left_out` what the others add up to.
 - `GET /vehicles/{vehicle_id}/fuel-stops/months`: stops and amount paid per calendar month, newest first. *Why from the
   server: the history is paged, so the client cannot add up a month.* It takes the filters `year` and `q` of the list
   (0.6.0); the months then count only the stops that match, and months without any are left out. *Why: a head that says
@@ -1072,6 +1082,7 @@ pump, `last_currency` and, only when it was not the vehicle's, `last_fuel_type` 
   by side. A stop without an ID joins a station with an ID only by the rule below, by name and place. *Why never by the place alone:
   more than half of the Swiss stations have another one within 500 m, 15 % within 100 m.*
 
+- Also behind the statistic of the stations (0.18.0), there with the visits of a period.
 - **Grouping**: by name, ignoring case and repeated spaces. The same name in places further apart than 500 m is
   several stations (chains have many): a stop with coordinates joins the nearest group of its name whose newest member
   is within 500 m, else it starts one, going through the stops by time. The distance is a flat approximation in whole
@@ -2066,13 +2077,22 @@ Built in 0.7.0. Three places: in the form, below "More details", hidden.
 
 From 0.17.0. What each tile says: [statistics.md](statistics.md), "The tiles each user chooses".
 
-- Stored on the user (`users.board`), the same way as the fields of the form, for all vehicles: `{}` is the standard, else `{"tiles": ["price", "consumption"]}`, every
+- Stored on the user (`users.board`), the same way as the fields of the form, for all vehicles without a list of their own: `{}` is the standard, else `{"tiles": ["price", "consumption"]}`, every
   chosen tile in its order, at most 16, each once. An empty list is a choice, too. *Why the whole list and not the differences: an order has none.* The IDs are in `board.rs`.
 - `GET /me` gives `board.tiles`, `null` for the standard. Which tiles that is the app knows, as for the form.
 - `PATCH /me/board` with `{"tiles": [...]}` replaces the list, `{"tiles": null}` goes back to the standard; the answer is the account, as for `PATCH /me`. `422` on `tiles`:
   `too_many`, `unknown`, `duplicate`, and nothing is stored. Of two devices at once the later one counts, as a whole.
+- 0.18.0 adds `distance`, `savings` and `stations`. Release 0.17.0 reads a board that has them as one without.
 - **An unknown ID is refused on writing and dropped on reading.** *Why refused: a choice that is not kept must be told. Why dropped: a newer release may have stored it, and after
   the way back the rest of the choice still counts.* The stored list stays as it is until the person chooses anew. When no known tile is left, the standard counts.
+- **For one vehicle** (0.18.0): `vehicle_boards` has a row for a person and a vehicle only where they chose for it, with the same content. The vehicle tells it as `board` (`null`: the
+  choice for all counts), in the list and alone, and always that of the one who asks. *Why there and not in `/me`: it comes and goes with the access, as `reminders` does.*
+  - `PATCH /vehicles/{vehicle_id}/board`, the same body, checks and refusals as above (`ChangeBoard`, `board.rs`); `{"tiles": null}` deletes the row. The answer is the vehicle; its `version`
+    stays, because nobody edited it. Every role may, also for an archived vehicle, which can still be looked at. No role: `404`.
+  - It goes when the access ends (left, taken away, vehicle deleted), in the same transaction as the choice of reminders (`access_ended`). A transfer keeps it for both.
+  - A stored list of which this release knows no tile counts as none, so the choice for all counts.
+  - Release 0.17.0 does not know the table: after a way back every vehicle shows the choice for all, and the lists of single vehicles are there again after the next update. That release does not
+    delete a row when an access ends: nobody can read it then, but with a new access that person has the old list again.
 - Not in the backup, like the other settings of an account; it goes with the account.
 
 ### Trip meters

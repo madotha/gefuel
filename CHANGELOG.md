@@ -8,6 +8,20 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.18.0] - 2026-12-29
+
+### Added
+
+- Three more statistics, each with a page and a tile to choose: kilometres (per quarter and year, with an estimate for a year at today's pace), savings (discounts, vouchers and rounding) and fuel stations (most visited first, with the last price and its date).
+- A vehicle can have its own choice of tiles: the switch on "Adjust the overview", with more than one vehicle. Only the person who chooses sees it.
+- With a mouse the tiles can be dragged into their order.
+- API: `GET /vehicles/{id}/stats/distance`, `/savings` and `/stations`, `PATCH /vehicles/{id}/board`, and `board` in the vehicle.
+
+### Changed
+
+- More statistics pages stay readable without a connection.
+- A statistics page the server does not know yet says so.
+
 ## [0.17.0] - 2026-12-29
 
 ### Added

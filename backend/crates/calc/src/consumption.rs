@@ -612,6 +612,41 @@ pub(crate) fn summary_in<Id>(
     summary.finish()
 }
 
+/// The way from one known odometer to the next.
+#[derive(Debug, Clone)]
+pub(crate) struct Way<'a, Id> {
+    /// `None`: the purchase with a full tank.
+    pub start: Option<&'a ConsumptionStop<Id>>,
+    pub end: &'a ConsumptionStop<Id>,
+    /// 0 when both are the same.
+    pub distance_km: Decimal,
+}
+
+/// All ways, oldest first: what was driven, void segments and stops with a missing one before them
+/// included. The one rule for kilometres. A stop without a reading ends no way, its kilometres are in the next one.
+/// A reading below the one before (no stop is saved like that) ends none either, and the next way starts
+/// from it: nobody knows what was driven up to there.
+pub(crate) fn ways<Id: Ord>(
+    stops: &[ConsumptionStop<Id>],
+    purchase: Option<FullAtPurchase>,
+) -> Vec<Way<'_, Id>> {
+    let mut last = start_reading(purchase, stops).map(|km| (None, km));
+    let mut found = Vec::new();
+    for end in sort_stops(stops) {
+        let Some(km) = end.odometer_km else { continue };
+        if let Some((start, from)) = last.replace((Some(end), km))
+            && km >= from
+        {
+            found.push(Way {
+                start,
+                end,
+                distance_km: km - from,
+            });
+        }
+    }
+    found
+}
+
 /// The totals of one calendar year (local dates).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YearSummary {
@@ -631,18 +666,15 @@ pub fn year_summaries<Id: Ord + Clone>(
     stops: &[ConsumptionStop<Id>],
     purchase: Option<FullAtPurchase>,
 ) -> Vec<YearSummary> {
-    // One pass over the stops and one over the segments, however many years there are.
+    // One pass over the stops, the ways and the segments, however many years there are.
     let mut years: BTreeMap<i32, (Option<Decimal>, PeriodSummary)> = BTreeMap::new();
-    let mut last = start_reading(purchase, stops);
-    for stop in sort_stops(stops) {
-        let (driven_km, summary) = years.entry(stop.local_date.year()).or_default();
+    for stop in stops {
+        let (_, summary) = years.entry(stop.local_date.year()).or_default();
         summary.add_stop(stop);
-        if let Some(odometer) = stop.odometer_km {
-            if let Some(before) = last {
-                *driven_km = Some(driven_km.unwrap_or_default() + (odometer - before));
-            }
-            last = Some(odometer);
-        }
+    }
+    for way in ways(stops, purchase) {
+        let (driven_km, _) = years.entry(way.end.local_date.year()).or_default();
+        *driven_km = Some(driven_km.unwrap_or_default() + way.distance_km);
     }
     for segment in segments(stops, purchase) {
         let (_, summary) = years.entry(segment.end_local_date.year()).or_default();

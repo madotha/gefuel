@@ -420,7 +420,7 @@ pub async fn rest(
 }
 
 /// These people do not see the vehicle any more: everything they had about it goes, also their choice of
-/// reminders. `tell`: they get one entry that says so, which keeps only the vehicle's name.
+/// reminders and their tiles for it. `tell`: they get one entry that says so, which keeps only the vehicle's name.
 pub async fn access_ended(
     conn: &mut PgConnection,
     vehicle_id: Uuid,
@@ -436,6 +436,13 @@ pub async fn access_ended(
     .await?;
     sqlx::query!(
         "DELETE FROM vehicle_notifications WHERE vehicle_id = $1 AND user_id = ANY($2)",
+        vehicle_id,
+        user_ids,
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM vehicle_boards WHERE vehicle_id = $1 AND user_id = ANY($2)",
         vehicle_id,
         user_ids,
     )

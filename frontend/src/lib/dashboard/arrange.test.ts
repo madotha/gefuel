@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TileId } from '#lib/api/client.ts';
 import { MOST_TILES, tileIds } from './board.ts';
-import { add, canMove, focusAfter, move, placeOf, remove } from './arrange.ts';
+import { add, canMove, focusAfter, move, moveTo, placeAfter, placeOf, remove } from './arrange.ts';
 
 const list: TileId[] = ['consumption', 'price', 'since_last'];
 
@@ -48,5 +48,35 @@ describe('arrange', () => {
 		expect(focusAfter(move(list, 'since_last', 'up'), 'since_last', 'up')).toBe('up');
 		expect(focusAfter(move(list, 'price', 'up'), 'price', 'up')).toBe('down');
 		expect(focusAfter(move(list, 'price', 'down'), 'price', 'down')).toBe('up');
+	});
+});
+
+describe('a row that is dragged', () => {
+	it('goes to its new place, and the others keep their order', () => {
+		expect(moveTo(list, 'consumption', 2)).toEqual(['price', 'since_last', 'consumption']);
+		expect(moveTo(list, 'since_last', 0)).toEqual(['since_last', 'consumption', 'price']);
+		expect(moveTo(list, 'price', 1)).toEqual(list);
+		expect(moveTo(list, 'per_tank', 0)).toEqual(list);
+	});
+
+	// Rows of 50, 100 (a name on two lines) and 50 pixels.
+	const boxes = [
+		{ top: 0, height: 50 },
+		{ top: 50, height: 100 },
+		{ top: 150, height: 50 }
+	];
+	it.each([
+		[0, 0, 0],
+		[0, 50, 0],
+		[0, 51, 1],
+		[0, 126, 2],
+		[2, -50, 2],
+		[2, -51, 1],
+		[2, -126, 0],
+		[1, 26, 2],
+		[1, -26, 0],
+		[1, 25, 1]
+	])('from place %i by %i pixels gets place %i', (from, by, to) => {
+		expect(placeAfter(boxes, from, by)).toBe(to);
 	});
 });

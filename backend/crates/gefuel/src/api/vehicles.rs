@@ -30,6 +30,7 @@ use crate::{
         archive::ArchivedInfo,
         extract::{ApiJson, ApiPath},
     },
+    board::{Board, ChangeBoard},
     currency,
     db::{
         self,
@@ -298,6 +299,9 @@ pub struct VehicleResponse {
     pub has_costs: bool,
     /// The user gets the reminders of this vehicle (`PUT /vehicles/{vehicle_id}/reminders`).
     pub reminders: bool,
+    /// The user's own tiles for the overview of this vehicle (`PATCH /vehicles/{vehicle_id}/board`). `null`: the choice
+    /// for all vehicles counts (`board` of `/me`).
+    pub board: Option<Board>,
     /// `null`: in use. Else it can only be read (`409 vehicle_archived`), rests with its plans, and is nobody's
     /// default vehicle.
     pub archived: Option<ArchivedInfo>,
@@ -333,6 +337,7 @@ impl VehicleResponse {
             owner_display_name: vehicle.owner_display_name,
             has_costs: vehicle.has_costs,
             reminders: vehicle.reminders,
+            board: Board::own(vehicle.board.as_deref()),
             archived,
             plates: plates.into_iter().map(PlateResponse::from).collect(),
             created_at: vehicle.created_at,
@@ -791,6 +796,50 @@ pub async fn show(
         .await?
         .ok_or(ApiError::NotFound)?;
     let plates = db::vehicles::plates(&state.pool, &access).await?;
+    Ok(Json(VehicleResponse::new(vehicle, plates)?))
+}
+
+/// Chooses the tiles of the overview and their order for this vehicle only, for the signed-in user (every role, also in the
+/// archive); `"tiles": null` ends that, and the choice for all vehicles counts again. The rules of the list are those of
+/// `PATCH /me/board`. The choice goes when the access ends. Not audited: it is a display preference.
+#[utoipa::path(
+    patch,
+    path = "/vehicles/{vehicle_id}/board",
+    operation_id = "update_vehicle_board",
+    tag = "vehicles",
+    params(("vehicle_id" = Uuid, Path, description = "The vehicle")),
+    request_body = ChangeBoard,
+    responses(
+        (status = 200, description = "The vehicle as it is now (its `version` stays)", body = VehicleResponse),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`tiles`: `too_many` (more than 16), `unknown` (a tile this server does not know), `duplicate`; `body`: `invalid`; nothing was changed", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn update_board(
+    State(state): State<AppState>,
+    access: VehicleAccess<Read>,
+    ApiJson(body): ApiJson<ChangeBoard>,
+) -> Result<Json<VehicleResponse>, ApiError> {
+    let change = body
+        .check()
+        .map_err(|code| ApiError::field("tiles", code))?;
+    let mut tx = state.pool.begin().await?;
+    if let Some(board) = change {
+        // Under the lock: whoever loses the access meanwhile leaves nothing behind.
+        let locked = db::members::lock_vehicle(&mut *tx, &access).await?;
+        let role = db::vehicles::role(&mut *tx, access.vehicle_id(), access.user_id()).await?;
+        if !locked || role.is_none() {
+            return Err(ApiError::NotFound);
+        }
+        let stored = board.map(|board| board.to_stored().to_string());
+        db::vehicles::set_board(&mut *tx, &access, stored.as_deref()).await?;
+    }
+    let vehicle = db::vehicles::get(&mut *tx, &access)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let plates = db::vehicles::plates(&mut *tx, &access).await?;
+    tx.commit().await?;
     Ok(Json(VehicleResponse::new(vehicle, plates)?))
 }
 

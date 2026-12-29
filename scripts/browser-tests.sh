@@ -163,8 +163,9 @@ cmd_short() {
   if (($(wc -w <<<"$picked") > MANY)); then
     echo "  that is a wide change: instead only the changed test files, and $tests" >&2
     dropped=""
-    for n in $picked; do [[ " $changed$tests $(core | sed 's/:.*$//' | tr '\n' ' ') " == *" $n "* ]] || dropped+="$n|"; done
-    [[ -z "$dropped" ]] || echo "  touched, but only run on GitHub; before a release: E2E_ONLY='^(${dropped%|}):phone-small\$' ./dev e2e" >&2
+    for n in $picked; do [[ " $changed$tests $(core | sed 's/:.*$//' | tr '\n' ' ') " == *" $n "* ]] || dropped+="$(at_size "$n")|"; done
+    # Each on its own size: one that does not exist for a file would select nothing, without a word.
+    [[ -z "$dropped" ]] || echo "  touched, but only run on GitHub; before a release: E2E_ONLY='^(${dropped%|})\$' ./dev e2e" >&2
     picked="$changed$tests "
   elif [[ -n "$unknown" ]]; then
     echo "  $tests: $unknown" >&2

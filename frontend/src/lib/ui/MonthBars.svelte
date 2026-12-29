@@ -6,6 +6,8 @@
 		name: string;
 		/** One or two amounts, from the bottom up. */
 		parts: number[];
+		/** The amount is not known, which is not 0: a dash in place of the bar. */
+		gap?: boolean;
 		/** Null: nothing to read there yet; such bars come last. */
 		reading: Reading | null;
 	}
@@ -17,7 +19,7 @@
 
 	/**
 	 * Amounts side by side, of one or of two parts. A finger, the mouse or the arrow keys read one of them in the line of the title; without
-	 * that it is the last one.
+	 * that it is the last one. A bar of one part may go below zero: then it hangs from the line.
 	 */
 	interface Props {
 		label: string;
@@ -26,13 +28,19 @@
 
 	let { label, bars }: Props = $props();
 
+	const LEAST_BELOW = 0.05;
+
 	const id = $props.id();
 	const readings = $derived(bars.flatMap(({ reading }) => (reading ? [reading] : [])));
 	const places = $derived(readings.map((_, index) => (index + 0.5) / bars.length));
-	const most = $derived(
-		Math.max(...bars.map(({ parts }) => parts.reduce((sum, part) => sum + part, 0)))
-	);
-	const height = (part: number) => (most > 0 ? (part / most) * 100 : 0);
+	const sums = $derived(bars.map(({ parts }) => parts.reduce((sum, part) => sum + part, 0)));
+	const most = $derived(Math.max(0, ...sums));
+	/** Some room for a bar below zero, however small it is beside the others: it must not look like one above. */
+	const lowest = $derived(Math.min(...sums) < 0 ? Math.min(most * -LEAST_BELOW, ...sums) : 0);
+	const range = $derived(most - lowest);
+	const height = (part: number) => (range > 0 ? (Math.abs(part) / range) * 100 : 0);
+	/** What lies below a bar: nothing, or the room for those below zero. */
+	const below = (sum: number) => height(Math.min(0, sum) - lowest);
 
 	let chosen = $state<number | null>(null);
 	/** There may be fewer bars after a refresh. */
@@ -47,15 +55,20 @@
 	</div>
 	<!-- The slider above the bars says every one of them. -->
 	<div class="drawing">
-		<div class="bars" aria-hidden="true">
-			{#each bars as { parts }, index (index)}
+		<div class={['bars', { sunk: lowest < 0 }]} aria-hidden="true">
+			{#if lowest < 0}<div class="zero" style:bottom="{below(0)}%"></div>{/if}
+			{#each bars as { parts, gap }, index (index)}
 				<div class={['bar', { chosen: index === at }]}>
+					{#if gap}<span class="gap">–</span>{/if}
 					{#each parts.toReversed() as part, place (place)}
-						{#if part > 0}
+						{#if part !== 0}
 							<i class={{ second: parts.length > 1 && place === 0 }} style:height="{height(part)}%"
 							></i>
 						{/if}
 					{/each}
+					{#if below(sums[index]) > 0}
+						<div class="below" style:height="{below(sums[index])}%"></div>
+					{/if}
 				</div>
 			{/each}
 		</div>
@@ -127,6 +140,24 @@
 	}
 	.second {
 		background: var(--bar-other);
+	}
+	.gap {
+		color: var(--text-secondary);
+		font-weight: 600;
+	}
+	/* The gap of the column stands in its height already. */
+	.below {
+		flex: none;
+		margin-top: -2px;
+	}
+	/* The line to read from is the one at zero then. */
+	.sunk {
+		border-bottom-color: transparent;
+	}
+	.zero {
+		position: absolute;
+		inset-inline: 0;
+		border-top: 1px solid var(--outline);
 	}
 	.bar.chosen {
 		border-radius: var(--space-1) var(--space-1) 0 0;

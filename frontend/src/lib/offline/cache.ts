@@ -88,8 +88,11 @@ export const savedSummary = (user: string, vehicle: string) =>
 	read<VehicleSummary>(user, summaryKey(vehicle));
 
 const STATS = 'stats:';
-/** So many answers of statistics stay, the newest: one is some KB, and a vehicle has a page and a period for each. */
-export const KEPT_STATS = 24;
+/**
+ * So many answers of statistics stay, the newest: a vehicle has seven pages, each with three periods and its years. Most are a few KB; one
+ * that lists every stop grows with the log.
+ */
+export const KEPT_STATS = 80;
 const statKey = (vehicle: string, name: StatName, period: PeriodChoice) =>
 	`${vehicle}:${name}:${period}`;
 

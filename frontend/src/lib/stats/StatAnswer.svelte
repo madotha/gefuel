@@ -32,11 +32,11 @@
 		view: (answer: StatAnswers[N]) => StatView;
 		chart: Snippet<[answer: StatAnswers[N]]>;
 		empty: (vehicle: string) => string;
-		/** The years with a stop, newest first. */
-		onyears: (years: number[]) => void;
+		/** What the answer says about the page itself: the years with a stop, newest first, and whether it has anything for this vehicle. */
+		ontold: (told: { years: number[]; offered: boolean }) => void;
 	}
 
-	let { vehicle, name, period, view, chart, empty, onyears }: Props = $props();
+	let { vehicle, name, period, view, chart, empty, ontold }: Props = $props();
 
 	interface Answered {
 		answer: StatAnswers[N];
@@ -57,7 +57,7 @@
 
 	function show(found: Answered) {
 		shown = found;
-		onyears(found.answer.period.years);
+		ontold({ years: found.answer.period.years, offered: !view(found.answer).notOffered });
 	}
 
 	async function load(id: string, of: PeriodChoice) {
@@ -68,6 +68,7 @@
 			if (mine !== request) return;
 			show({ answer, of, at: Date.now() });
 			problem = '';
+			lookedAgain = false;
 			const account = user();
 			if (account !== undefined) void saveStat(account, id, name, of, answer);
 		} catch (caught) {
@@ -89,9 +90,17 @@
 				if (saved) show({ ...saved, of });
 				else shown = null;
 			}
-			problem = failure.kind === 'validation' ? m.home_clock_wrong() : failureMessage(failure);
+			const gone = failure.kind === 'problem' && failure.status === 404;
+			// The vehicle is still there: then it is the page that this server does not have.
+			if (gone && lookedAgain) ontold({ years: [], offered: false });
+			problem =
+				failure.kind === 'validation'
+					? m.home_clock_wrong()
+					: gone && lookedAgain
+						? m.stat_needs_server()
+						: failureMessage(failure);
 			// Deleted, or no longer shared: ask once which vehicles there are now.
-			if (failure.kind === 'problem' && failure.status === 404 && !lookedAgain) {
+			if (gone && !lookedAgain) {
 				lookedAgain = true;
 				await invalidateAll();
 			}
@@ -150,6 +159,8 @@
 		text={canLog(vehicle) ? empty(vehicle.name) : noStopText(vehicle)}
 		action={canLog(vehicle) ? add : undefined}
 	/>
+{:else if said.notOffered}
+	<EmptyState title={said.notOffered.title} text={said.notOffered.text} />
 {:else}
 	<div class="sides">
 		<div class={['parts', { waiting, two: said.table !== null }]} aria-busy={waiting}>
@@ -174,7 +185,7 @@
 					{:else}
 						<p class="missing">{said.missing}</p>
 					{/if}
-					{#if said.table}<div class="chart">{@render chart(shown.answer)}</div>{/if}
+					{#if said.table || said.list}<div class="chart">{@render chart(shown.answer)}</div>{/if}
 				</section>
 				{#if desktop.current}{@render notes(said.notes)}{/if}
 			</div>

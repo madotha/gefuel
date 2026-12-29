@@ -118,6 +118,8 @@ pub enum Grain {
     /// No buckets: each stop, each stretch is shown by itself.
     Entries,
     Months,
+    /// Only [`PeriodRange::in_quarters`].
+    Quarters,
     Years,
 }
 
@@ -141,7 +143,15 @@ pub struct PeriodRange {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BucketKey {
-    Month { year: i32, month: Month },
+    Month {
+        year: i32,
+        month: Month,
+    },
+    /// 1 to 4.
+    Quarter {
+        year: i32,
+        quarter: u8,
+    },
     Year(i32),
 }
 
@@ -161,7 +171,7 @@ pub enum BucketState {
     Over,
 }
 
-/// A month or a year of a period.
+/// A month, a quarter or a year of a period.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bucket {
     pub key: BucketKey,
@@ -216,13 +226,25 @@ fn month_span(no: i32) -> Option<(BucketKey, Span)> {
     Some((BucketKey::Month { year, month }, span))
 }
 
+fn quarter_span(no: i32) -> Option<(BucketKey, Span)> {
+    let key = BucketKey::Quarter {
+        year: no.div_euclid(4),
+        quarter: u8::try_from(no.rem_euclid(4) + 1).ok()?,
+    };
+    let span = Span {
+        from: month_span(no * 3)?.1.from,
+        to: month_span(no * 3 + 2)?.1.to,
+    };
+    Some((key, span))
+}
+
 /// The dates of the first and the last stop.
 #[must_use]
 pub fn stop_dates<Id>(stops: &[ConsumptionStop<Id>]) -> Option<Span> {
     dates(stops.iter().map(|stop| stop.local_date))
 }
 
-fn dates(mut all: impl Iterator<Item = Date>) -> Option<Span> {
+pub(crate) fn dates(mut all: impl Iterator<Item = Date>) -> Option<Span> {
     let first = all.next()?;
     Some(all.fold(
         Span {
@@ -316,6 +338,18 @@ impl Period {
 }
 
 impl PeriodRange {
+    /// The same dates, cut into quarters where they would be into months.
+    #[must_use]
+    pub fn in_quarters(self) -> Self {
+        Self {
+            grain: match self.grain {
+                Grain::Months => Grain::Quarters,
+                other => other,
+            },
+            ..self
+        }
+    }
+
     /// Whether the vehicle's log had begun by the end of `span`. Before that nothing was logged, which
     /// is not the same as nothing paid: such a span has its dates and no number.
     #[must_use]
@@ -329,22 +363,23 @@ impl PeriodRange {
         self.stops.is_some_and(|stops| stops.from <= span.from)
     }
 
-    /// The number of the bucket that holds `date`: a month or a year.
+    /// The number of the bucket that holds `date`: a month, a quarter or a year.
     fn slot(&self, date: Date) -> i32 {
         match self.grain {
             Grain::Entries => 0,
             Grain::Months => month_no(date),
+            Grain::Quarters => month_no(date).div_euclid(3),
             Grain::Years => date.year(),
         }
     }
 
     /// Which of [`PeriodRange::buckets`] holds `date`.
-    fn bucket_of(&self, date: Date) -> Option<usize> {
+    pub(crate) fn bucket_of(&self, date: Date) -> Option<usize> {
         let span = self.span.filter(|span| span.contains(date))?;
         usize::try_from(self.slot(date) - self.slot(span.from)).ok()
     }
 
-    /// Every month or year the period touches, oldest first, also those without a stop: a year always
+    /// Every month, quarter or year the period touches, oldest first, also those without a stop: a year always
     /// has its twelve months. None for single entries.
     #[must_use]
     pub fn buckets(&self) -> Vec<Bucket> {
@@ -357,6 +392,7 @@ impl PeriodRange {
             .filter_map(|slot| {
                 let (key, whole) = match self.grain {
                     Grain::Years => (BucketKey::Year(slot), year_span(slot)?),
+                    Grain::Quarters => quarter_span(slot)?,
                     _ => month_span(slot)?,
                 };
                 let state = if !self.is_logged(whole) {

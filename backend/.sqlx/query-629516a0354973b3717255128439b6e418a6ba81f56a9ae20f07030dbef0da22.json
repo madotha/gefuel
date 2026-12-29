@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, station_name AS \"name!\", occurred_at, local_date, station_lat AS lat,\n                  station_lon AS lon, station_osm_id AS osm_id, pump_price_per_l, currency,\n                  fuel_type, fuel_type_other\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL",
+  "query": "SELECT id, station_name AS \"name!\", occurred_at, local_date, station_lat AS lat,\n                  station_lon AS lon, station_osm_id AS osm_id, pump_price_per_l, currency,\n                  fuel_type, fuel_type_other, volume_l, paid_total_vehicle\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -123,6 +123,28 @@
             "name": "fuel_type_other"
           }
         }
+      },
+      {
+        "ordinal": 11,
+        "name": "volume_l",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "volume_l"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "paid_total_vehicle",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "fuel_stops",
+            "name": "paid_total_vehicle"
+          }
+        }
       }
     ],
     "parameters": {
@@ -141,8 +163,10 @@
       false,
       false,
       true,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "211191798743fc7b03133ff54828d6d634de6099eb1fccbf47c8341b7781c290"
+  "hash": "629516a0354973b3717255128439b6e418a6ba81f56a9ae20f07030dbef0da22"
 }

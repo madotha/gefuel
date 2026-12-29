@@ -166,6 +166,17 @@ The same way, each tile of the overview opens the history behind its number, and
 - **Price per litre** (the line of the pump price): the price at the pump as a solid line, what you paid dotted. Stops that were free, in another currency or
   with another fuel than the last one are not in the lines, and the page says how many. A stop paid with a voucher for the whole amount has no price paid.
 
+### How far you drive, what you saved, where you fill up
+
+Three more pages are under "All statistics" (from 0.18.0).
+
+- **Kilometres**: how far you drove between the odometer readings of your fuel stops, per quarter, per year and per day. There are no months: a distance over the end of a month would count wholly in the
+  later one. A dash means that a reading is missing, not that you drove 0 km. "A year at today's pace" is a rounded estimate and says from which readings it comes; it needs two that are 90 to 400 days apart.
+- **Saved**: what you paid less than the pump asked, by discounts, by vouchers for a whole fuel stop, and by rounding and other differences. A minus means that more was paid. The page is there once a vehicle
+  has had a discount or another amount paid.
+- **Fuel stations**: where you filled up, the most visited first, with visits, litres, what you paid and the last price at the pump with its date. There is no "cheapest": prices change,
+  so an old price would mislead. Fuel stops without a station are counted below the list.
+
 ## Choose your tiles
 
 Under the last fuel stop the overview shows tiles, each with one number. **"Adjust the overview"** (the last row of the overview, and under "More" next to "Fields for a fuel stop") lets you
@@ -173,13 +184,18 @@ choose which ones, and in which order. It counts for all your vehicles and only 
 
 - **"On the overview"** lists your tiles. The arrows move a tile up or down, the minus takes it off. **"More tiles"** has the others, each with a short hint; the plus adds one at the end.
   **"Back to the standard"** restores the tiles you got at the start. Every change is saved at once, and it needs a connection.
-- **Ten tiles:** average consumption, fuel per 100 km, days since the last stop, the last 30 days, the price at the pump, fuel per month (with the last twelve months as small bars),
-  the distance per tank, fuel this year next to the year before (fuel only), everything the vehicle cost this year, and costs per kilometre.
+- **Thirteen tiles:** average consumption, fuel per 100 km, days since the last stop, the last 30 days, the price at the pump, fuel per month (with the last twelve months as small bars),
+  the distance per tank, fuel this year next to the year before (fuel only), everything the vehicle cost this year, costs per kilometre, the kilometres of the last
+  12 months, what you saved this year, and the station you visit most. New tiles never come by themselves; you find them under "More tiles".
 - **Costs:** as long as you have not changed anything, a vehicle with a cost besides fuel gets the two tiles about costs after the others. Once you have chosen, only what you chose is shown; the two stay until you take them off.
-  A tile that cannot be calculated for a vehicle, such as the costs of one without any, is left out there.
+  A tile that cannot be calculated for a vehicle, such as the costs or the savings of one without any, is left out there.
 - **Not enough data yet:** a tile stays and says what it needs, for example "needs three months".
+- **One vehicle differently:** your choice counts for all your vehicles. With more than one, the switch **"A choice of its own for …"** gives the vehicle in view its own tiles. It starts with the ones you have, and
+  what you change then is only for this vehicle and only for you. Switching it off deletes that choice, and the one for all counts again; "Bring back its own choice" undoes that while the page is open.
+- **With a mouse** you can also drag a tile of your list to its place, at the dots before its name. Escape stops it.
 - **On each statistic** the switch "Show on the overview" adds its tile to the end of the overview or takes it off. The page of the fuel costs has one for each of its four tiles.
 - **Old servers:** if your server is older than this version, the overview stays as it was, and the choice is there when it is updated.
+  If it only lacks some of the tiles or pages, the app says so where you open or choose them.
 
 ## Costs: the year, the months and all years
 

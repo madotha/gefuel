@@ -72,7 +72,7 @@ pub struct StatQuery {
     pub year: Option<String>,
 }
 
-fn parse_query(
+pub(super) fn parse_query(
     query: Result<Query<StatQuery>, QueryRejection>,
     now: OffsetDateTime,
 ) -> Result<(Date, Period), ApiError> {
@@ -129,6 +129,8 @@ pub enum StatGrain {
     /// Each stop, each stretch by itself; no buckets.
     Entries,
     Months,
+    /// Only for `stats/distance`.
+    Quarters,
     Years,
 }
 
@@ -158,7 +160,7 @@ pub struct StatPeriod {
 }
 
 impl StatPeriod {
-    fn new(range: &PeriodRange, dates: impl Iterator<Item = Date>) -> Self {
+    pub(super) fn new(range: &PeriodRange, dates: impl Iterator<Item = Date>) -> Self {
         let years: BTreeSet<i32> = dates.map(Date::year).collect();
         let (name, year) = match range.period {
             Period::Last3Months => (Some(StatPeriodName::Last3Months), None),
@@ -176,6 +178,7 @@ impl StatPeriod {
             grain: match range.grain {
                 Grain::Entries => StatGrain::Entries,
                 Grain::Months => StatGrain::Months,
+                Grain::Quarters => StatGrain::Quarters,
                 Grain::Years => StatGrain::Years,
             },
             stops: range.stops.map(StatSpan::from),
@@ -238,6 +241,27 @@ pub enum StatBucketState {
     Over,
 }
 
+impl From<BucketState> for StatBucketState {
+    fn from(found: BucketState) -> Self {
+        match found {
+            BucketState::BeforeFirst => Self::BeforeFirst,
+            BucketState::AfterArchive => Self::AfterArchive,
+            BucketState::Ahead => Self::Ahead,
+            BucketState::Running => Self::Running,
+            BucketState::Over => Self::Over,
+        }
+    }
+}
+
+/// `2026-12`, `2026-Q4` or `2026`.
+pub(super) fn bucket_key(key: BucketKey) -> String {
+    match key {
+        BucketKey::Month { year, month } => format!("{year:04}-{:02}", u8::from(month)),
+        BucketKey::Quarter { year, quarter } => format!("{year:04}-Q{quarter}"),
+        BucketKey::Year(year) => format!("{year:04}"),
+    }
+}
+
 /// A month or a year of the period.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct StatBucket {
@@ -258,19 +282,10 @@ impl StatBucket {
     fn new(found: &BucketSummary, currency: &str) -> Self {
         let bucket = &found.bucket;
         Self {
-            key: match bucket.key {
-                BucketKey::Month { year, month } => format!("{year:04}-{:02}", u8::from(month)),
-                BucketKey::Year(year) => format!("{year:04}"),
-            },
+            key: bucket_key(bucket.key),
             from: date_text(bucket.from),
             to: date_text(bucket.to),
-            state: match bucket.state {
-                BucketState::BeforeFirst => StatBucketState::BeforeFirst,
-                BucketState::AfterArchive => StatBucketState::AfterArchive,
-                BucketState::Ahead => StatBucketState::Ahead,
-                BucketState::Running => StatBucketState::Running,
-                BucketState::Over => StatBucketState::Over,
-            },
+            state: bucket.state.into(),
             totals: StatTotals::new(&found.summary, currency),
         }
     }
@@ -339,7 +354,7 @@ impl Shared {
 }
 
 /// A snapshot for all queries of an answer, and the vehicle in it.
-async fn begin(
+pub(super) async fn begin(
     state: &AppState,
     access: &VehicleAccess<Read>,
 ) -> Result<(Transaction<'static, Postgres>, Vehicle), ApiError> {

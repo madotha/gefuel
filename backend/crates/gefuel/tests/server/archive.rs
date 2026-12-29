@@ -841,6 +841,7 @@ async fn everything(s: &Setup) -> Value {
         "channel_outbox",
         "invitations",
         "vehicle_members",
+        "vehicle_boards",
         "vehicle_notifications",
         "costs",
         "archived_defaults",
@@ -870,6 +871,8 @@ async fn a_mistake_taken_back_changes_nothing(pool: PgPool) {
     s.create(OWNER, "/vehicles", &new).await;
     let on = json!({ "enabled": true });
     s.send(MEMBER, Method::PUT, "reminders", Some(&on)).await;
+    let own = json!({ "tiles": ["price"] });
+    s.send(READER, Method::PATCH, "board", Some(&own)).await;
     s.create(OWNER, "invitations", &json!({ "role": "member" }))
         .await;
     s.create(

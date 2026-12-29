@@ -40,4 +40,5 @@ mod stats;
 mod summary;
 mod tiles;
 mod totp;
+mod vehicle_board;
 mod vehicles;

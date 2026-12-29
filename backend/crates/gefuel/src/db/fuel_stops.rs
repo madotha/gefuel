@@ -241,6 +241,40 @@ pub async fn priced<R: Requirement>(
     .await
 }
 
+/// What the statistic of the savings needs of a stop.
+#[derive(Debug, Clone)]
+pub struct PaidStop {
+    pub id: Uuid,
+    pub occurred_at: OffsetDateTime,
+    pub local_date: Date,
+    pub odometer_km: Option<Decimal>,
+    pub volume_l: Decimal,
+    pub pump_total: Decimal,
+    pub coupon_per_l: Option<Decimal>,
+    pub paid_total: Decimal,
+    /// Of the stop: the three amounts above are in it.
+    pub currency: String,
+    /// The vehicle's currency per 1 unit of `currency`.
+    pub fx_rate: Decimal,
+    pub paid_total_vehicle: Decimal,
+}
+
+/// What was asked and what was paid at the vehicle's stops (not deleted), in no particular order.
+pub async fn paid<R: Requirement>(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<R>,
+) -> Result<Vec<PaidStop>, sqlx::Error> {
+    sqlx::query_as!(
+        PaidStop,
+        r#"SELECT id, occurred_at, local_date, odometer_km, volume_l, pump_total, coupon_per_l,
+                  paid_total, currency AS "currency!", fx_rate, paid_total_vehicle
+           FROM fuel_stops WHERE vehicle_id = $1 AND deleted_at IS NULL"#,
+        access.vehicle_id(),
+    )
+    .fetch_all(executor)
+    .await
+}
+
 /// The stops of the vehicle (not deleted) that name a station, for the list of stations.
 pub async fn station_stops<R: Requirement>(
     executor: impl PgExecutor<'_>,
@@ -250,7 +284,7 @@ pub async fn station_stops<R: Requirement>(
         StationStop,
         r#"SELECT id, station_name AS "name!", occurred_at, local_date, station_lat AS lat,
                   station_lon AS lon, station_osm_id AS osm_id, pump_price_per_l, currency,
-                  fuel_type, fuel_type_other
+                  fuel_type, fuel_type_other, volume_l, paid_total_vehicle
            FROM fuel_stops
            WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL"#,
         access.vehicle_id(),

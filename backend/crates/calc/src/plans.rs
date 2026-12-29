@@ -7,6 +7,8 @@
 use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 use time::{Date, Duration, Month};
 
+use crate::{pricing::round_half_away, stats::Span};
+
 /// A plan that is this many days late is told about once more.
 pub const OVERDUE_AFTER_DAYS: i64 = 7;
 /// A contract's second reminder comes this many days before its notice deadline.
@@ -16,7 +18,13 @@ pub const AUTOMATIC_LATE_DAYS: i64 = 2;
 /// The estimate looks at the readings of this many days ...
 const RATE_DAYS: i64 = 90;
 /// ... and needs two that are at least this many days apart.
-const RATE_MIN_DAYS: i64 = 14;
+pub(crate) const RATE_MIN_DAYS: i64 = 14;
+/// The estimate for a whole year needs two readings at least this many days apart, and a newest one that is not older than that.
+/// *Why: two weeks of holidays are no year, and an old pace is not today's.*
+pub const YEAR_FROM_DAYS: i64 = 90;
+/// ... and at most this many: further back it would be the mean of years, not today's pace. A year and five weeks: many log a stop or two a month.
+pub const YEAR_TO_DAYS: i64 = 400;
+const DAYS_OF_A_YEAR: i64 = 365;
 /// The odometer of the app ends below this.
 const ODOMETER_LIMIT_KM: Decimal = Decimal::from_parts(10_000_000, 0, 0, false, 0);
 
@@ -148,6 +156,15 @@ pub struct Odometer {
     km_per_day: Option<Decimal>,
 }
 
+/// How far a vehicle goes in a year at the pace of its newest months: see [`Odometer::year`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct YearEstimate {
+    /// Whole kilometres.
+    pub km: Decimal,
+    /// The dates of the two readings the pace is taken from.
+    pub readings: Span,
+}
+
 impl Odometer {
     /// Readings after `today` do not count. The speed is that between the first and the last reading of
     /// the last 90 days, if they are 14 days apart, else the same over all readings, else unknown.
@@ -178,6 +195,34 @@ impl Odometer {
     #[must_use]
     pub fn km_per_day(&self) -> Option<Decimal> {
         self.km_per_day
+    }
+
+    /// The kilometres of a year at the pace from the newest reading back to the latest one that is at least
+    /// [`YEAR_FROM_DAYS`] days older. `None` without such a one, when it is more than [`YEAR_TO_DAYS`] days older, when the newest is more than so many days before
+    /// `today`, and when nothing was driven. Not the speed of [`Odometer::km_per_day`], which may come from two weeks.
+    #[must_use]
+    pub fn year(&self, today: Date) -> Option<YearEstimate> {
+        let last = self.last()?;
+        let days = Duration::days(YEAR_FROM_DAYS);
+        if today - last.date > days {
+            return None;
+        }
+        let older = last.date.checked_sub(days)?;
+        let count = self
+            .readings
+            .partition_point(|reading| reading.date <= older);
+        let first = self.readings.get(count.checked_sub(1)?)?;
+        let apart = (last.date - first.date).whole_days();
+        (apart <= YEAR_TO_DAYS && last.km > first.km).then(|| YearEstimate {
+            km: round_half_away(
+                (last.km - first.km) * Decimal::from(DAYS_OF_A_YEAR) / Decimal::from(apart),
+                0,
+            ),
+            readings: Span {
+                from: first.date,
+                to: last.date,
+            },
+        })
     }
 
     /// The reading on a day in whole kilometres: the last one up to then, moved on by the speed (if known) but not

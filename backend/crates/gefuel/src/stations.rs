@@ -10,8 +10,9 @@
 //! - Distances are integers (millionths of a degree), no floating point: a
 //!   table of cosines stands in for the narrowing of the longitudes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use gefuel_calc::Span;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
@@ -49,6 +50,9 @@ pub struct StationStop {
     /// Only when it was not the vehicle's.
     pub fuel_type: Option<String>,
     pub fuel_type_other: Option<String>,
+    pub volume_l: Decimal,
+    /// The amount paid, in the vehicle's currency.
+    pub paid_total_vehicle: Decimal,
 }
 
 /// One station of the vehicle.
@@ -65,6 +69,9 @@ pub struct Station {
     pub osm_id: Option<String>,
     /// `None`: the fuel was free every time.
     pub last_price: Option<LastPrice>,
+    pub volume_l: Decimal,
+    /// The amount paid, in the vehicle's currency.
+    pub paid_vehicle: Decimal,
 }
 
 /// What a litre cost at the pump on the newest stop that cost something.
@@ -165,40 +172,52 @@ fn add_by_name(
         });
         return;
     }
-    // The gaps are measured to the stops that have a group by themselves.
-    let own: Vec<(usize, Vec<usize>)> = same
-        .into_iter()
-        .map(|group| (group, groups[group].members.clone()))
+    // The gaps are measured to the stops that have a group by themselves: by time, with the place of their group in `same`.
+    let mut own: Vec<(OffsetDateTime, usize)> = same
+        .iter()
+        .enumerate()
+        .flat_map(|(order, group)| {
+            let times = groups[*group].members.iter();
+            times.map(move |member| (stops[*member].occurred_at, order))
+        })
+        .collect();
+    own.sort_unstable();
+    let sizes: Vec<usize> = same
+        .iter()
+        .map(|group| groups[*group].members.len())
         .collect();
     for index in loose {
-        let time = stops[index].occurred_at;
-        let nearest = own
-            .iter()
-            .enumerate()
-            .min_by_key(|(order, (_, members))| {
-                let gap = members
-                    .iter()
-                    .map(|member| (stops[*member].occurred_at - time).abs())
-                    .min();
-                (gap, usize::MAX - members.len(), *order)
-            })
-            .map(|(_, (group, _))| *group);
-        if let Some(group) = nearest {
-            groups[group].members.push(index);
+        if let Some(order) = nearest_in_time(&own, &sizes, stops[index].occurred_at) {
+            groups[same[order]].members.push(index);
         }
     }
 }
 
-/// The stations of the stops that match `query` (a part of the name, ignoring case
-/// and repeated spaces; every character is an ordinary one), the most visited
-/// first, then the most recently visited; at most `limit`.
-#[must_use]
-pub fn stations(stops: Vec<StationStop>, query: &str, limit: usize) -> Vec<Station> {
-    let wanted = name_key(query);
-    let mut stops = stops;
-    stops.sort_by_key(|stop| (stop.occurred_at, stop.id));
-    let keys: Vec<String> = stops.iter().map(|stop| name_key(&stop.name)).collect();
+/// The group with the stop nearest to `time`; a tie goes to the larger, then to the first group. `own`: times
+/// and groups in order; `sizes`: how many stops each group has.
+fn nearest_in_time(
+    own: &[(OffsetDateTime, usize)],
+    sizes: &[usize],
+    time: OffsetDateTime,
+) -> Option<usize> {
+    let (before, after) = own.split_at(own.partition_point(|(at, _)| *at < time));
+    let gap = [before.last(), after.first()]
+        .into_iter()
+        .flatten()
+        .map(|(at, _)| (*at - time).abs())
+        .min()?;
+    let near = |(at, _): &&(OffsetDateTime, usize)| (*at - time).abs() == gap;
+    before
+        .iter()
+        .rev()
+        .take_while(near)
+        .chain(after.iter().take_while(near))
+        .map(|(_, order)| *order)
+        .min_by_key(|order| (usize::MAX - sizes[*order], *order))
+}
 
+/// The stops of each station. `stops` by time, `keys` their [`name_key`]s.
+fn grouped(stops: &[StationStop], keys: &[String]) -> Vec<Group> {
     let mut by_id = BTreeMap::<&str, Vec<usize>>::new();
     let mut by_name = BTreeMap::<&str, Vec<usize>>::new();
     for (index, stop) in stops.iter().enumerate() {
@@ -214,55 +233,64 @@ pub fn stations(stops: Vec<StationStop>, query: &str, limit: usize) -> Vec<Stati
             members,
         })
         .collect();
-    let with_id = groups.len();
-    for (key, named) in by_name {
-        let same = (0..with_id)
-            .filter(|group| {
-                groups[*group]
-                    .members
-                    .iter()
-                    .any(|index| keys[*index] == key)
-            })
-            .collect();
-        add_by_name(&stops, &named, same, &mut groups);
+    // The groups with an ID that have a name on one of their stops.
+    let mut named_groups = BTreeMap::<&str, BTreeSet<usize>>::new();
+    for (group, Group { members, .. }) in groups.iter().enumerate() {
+        for index in members {
+            named_groups.entry(&keys[*index]).or_default().insert(group);
+        }
     }
+    for (key, named) in by_name {
+        let same = named_groups
+            .get(key)
+            .map_or_default(|groups| groups.iter().copied().collect());
+        add_by_name(stops, &named, same, &mut groups);
+    }
+    for group in &mut groups {
+        group.members.sort_unstable();
+    }
+    groups
+}
 
-    let mut found: Vec<(OffsetDateTime, Station)> = Vec::new();
-    for Group { mut members, .. } in groups {
-        members.sort_unstable();
-        let Some(newest) = members.last().filter(|last| keys[**last].contains(&wanted)) else {
-            continue;
-        };
-        let newest = &stops[*newest];
-        let position = members
+/// The station of `members` (by time), as `visits` (some of them, by time, at least one) saw it: name, place and ID
+/// are those of the station, the numbers those of the visits. With the instant of the last one.
+fn station(
+    stops: &[StationStop],
+    members: &[usize],
+    visits: &[usize],
+) -> Option<(OffsetDateTime, Station)> {
+    let newest = &stops[*members.last()?];
+    let last = &stops[*visits.last()?];
+    let visited = || visits.iter().map(|index| &stops[*index]);
+    let station = Station {
+        name: newest.name.clone(),
+        position: members
             .iter()
             .rev()
-            .find_map(|index| Some((stops[*index].lat?, stops[*index].lon?)));
-        found.push((
-            newest.occurred_at,
-            Station {
-                name: newest.name.clone(),
-                position,
-                visits: members.len(),
-                last_visit: newest.local_date,
-                osm_id: members
-                    .iter()
-                    .find_map(|index| stops[*index].osm_id.clone()),
-                last_price: members
-                    .iter()
-                    .rev()
-                    .map(|index| &stops[*index])
-                    .find(|stop| !stop.pump_price_per_l.is_zero())
-                    .map(|stop| LastPrice {
-                        per_l: stop.pump_price_per_l,
-                        currency: stop.currency.clone(),
-                        date: stop.local_date,
-                        fuel: stop.fuel_type.clone(),
-                        fuel_other: stop.fuel_type_other.clone(),
-                    }),
-            },
-        ));
-    }
+            .find_map(|index| Some((stops[*index].lat?, stops[*index].lon?))),
+        visits: visits.len(),
+        last_visit: last.local_date,
+        osm_id: members
+            .iter()
+            .find_map(|index| stops[*index].osm_id.clone()),
+        last_price: visited()
+            .rev()
+            .find(|stop| !stop.pump_price_per_l.is_zero())
+            .map(|stop| LastPrice {
+                per_l: stop.pump_price_per_l,
+                currency: stop.currency.clone(),
+                date: stop.local_date,
+                fuel: stop.fuel_type.clone(),
+                fuel_other: stop.fuel_type_other.clone(),
+            }),
+        volume_l: visited().map(|stop| stop.volume_l).sum(),
+        paid_vehicle: visited().map(|stop| stop.paid_total_vehicle).sum(),
+    };
+    Some((last.occurred_at, station))
+}
+
+/// The most visited first, then the most recently visited, then by name and place.
+fn ordered(mut found: Vec<(OffsetDateTime, Station)>) -> impl Iterator<Item = Station> {
     found.sort_by(|(at_a, a), (at_b, b)| {
         b.visits
             .cmp(&a.visits)
@@ -270,11 +298,51 @@ pub fn stations(stops: Vec<StationStop>, query: &str, limit: usize) -> Vec<Stati
             .then_with(|| a.name.cmp(&b.name))
             .then_with(|| a.position.cmp(&b.position))
     });
-    found
-        .into_iter()
-        .take(limit)
-        .map(|(_, station)| station)
-        .collect()
+    found.into_iter().map(|(_, station)| station)
+}
+
+fn by_time(mut stops: Vec<StationStop>) -> (Vec<StationStop>, Vec<String>) {
+    stops.sort_by_key(|stop| (stop.occurred_at, stop.id));
+    let keys = stops.iter().map(|stop| name_key(&stop.name)).collect();
+    (stops, keys)
+}
+
+/// The stations of the stops that match `query` (a part of the name, ignoring case
+/// and repeated spaces; every character is an ordinary one), the most visited
+/// first, then the most recently visited; at most `limit`.
+#[must_use]
+pub fn stations(stops: Vec<StationStop>, query: &str, limit: usize) -> Vec<Station> {
+    let wanted = name_key(query);
+    let (stops, keys) = by_time(stops);
+    let found = grouped(&stops, &keys)
+        .iter()
+        .filter(|group| {
+            let newest = group.members.last();
+            newest.is_some_and(|newest| keys[*newest].contains(&wanted))
+        })
+        .filter_map(|group| station(&stops, &group.members, &group.members))
+        .collect();
+    ordered(found).take(limit).collect()
+}
+
+/// The stations visited in `span`, in the same order. `stops` are all of the vehicle: *what is one station must not
+/// depend on the dates somebody looks at.*
+#[must_use]
+pub fn stations_in(stops: Vec<StationStop>, span: Span) -> Vec<Station> {
+    let (stops, keys) = by_time(stops);
+    let found = grouped(&stops, &keys)
+        .iter()
+        .filter_map(|group| {
+            let visits: Vec<usize> = group
+                .members
+                .iter()
+                .copied()
+                .filter(|index| span.contains(stops[*index].local_date))
+                .collect();
+            station(&stops, &group.members, &visits)
+        })
+        .collect();
+    ordered(found).collect()
 }
 
 /// What a vehicle knows of a station of the map.
@@ -330,7 +398,7 @@ impl<'a> Own<'a> {
 
 #[cfg(test)]
 mod tests {
-    use time::{Month, macros::datetime};
+    use time::{Duration, Month, macros::datetime};
 
     use super::*;
 
@@ -348,6 +416,8 @@ mod tests {
             currency: "CHF".to_owned(),
             fuel_type: None,
             fuel_type_other: None,
+            volume_l: Decimal::from(40),
+            paid_total_vehicle: Decimal::from(70),
         }
     }
 
@@ -466,6 +536,91 @@ mod tests {
         assert_eq!(found[1].last_visit.day(), 3);
         // A stop without coordinates never gives any.
         assert_eq!(found[0].position.unwrap().0.to_string(), "47.010000");
+    }
+
+    /// What is one station does not depend on the dates somebody looks at; the numbers do.
+    #[test]
+    fn the_stations_of_some_dates() {
+        let stops = vec![
+            StationStop {
+                volume_l: Decimal::from(10),
+                paid_total_vehicle: Decimal::from(20),
+                ..stop(1, "Alpha", 1, Some(A))
+            },
+            // Without a place: of the station visited on day 1, not of the one on day 9.
+            stop(2, "ALPHA", 4, None),
+            stop(3, "Alpha", 9, Some(FAR_A)),
+            from_map("node/1", stop(4, "Old name", 5, Some(A))),
+            StationStop {
+                pump_price_per_l: Decimal::ZERO,
+                ..from_map("node/1", stop(5, "Old name", 6, Some(A)))
+            },
+            from_map("node/1", stop(6, "New name", 20, None)),
+        ];
+        let within = |from: u8, to: u8| {
+            let on = |day| Date::from_calendar_date(2026, Month::March, day).unwrap();
+            let span = Span {
+                from: on(from),
+                to: on(to),
+            };
+            stations_in(stops.clone(), span)
+        };
+        let all = within(1, 31);
+        assert_eq!(all, stations(stops.clone(), "", 100));
+        assert_eq!(names(&all), [("New name", 3), ("ALPHA", 2), ("Alpha", 1)]);
+        assert_eq!(all[1].volume_l, Decimal::from(50));
+        assert_eq!(all[1].paid_vehicle, Decimal::from(90));
+
+        // Both days are included. The names are those of the stations today, the last price that of these days.
+        let some = within(4, 9);
+        assert_eq!(names(&some), [("New name", 2), ("Alpha", 1), ("ALPHA", 1)]);
+        assert_eq!(some[0].last_visit.day(), 6);
+        let price = some[0].last_price.as_ref().unwrap();
+        assert_eq!(
+            (price.date.day(), price.per_l.to_string()),
+            (5, "1.705".to_owned())
+        );
+        // The place is known from day 1.
+        assert_eq!(some[2].position.unwrap().0.to_string(), "47.000000");
+        assert_eq!(within(10, 19), []);
+    }
+
+    /// The nearest in time by looking at every stop, against the search.
+    #[test]
+    fn the_search_for_the_nearest_in_time_finds_the_same() {
+        let start = datetime!(2026-03-01 08:00 UTC);
+        let mut dice = 7_u64;
+        let mut roll = |sides: u64| {
+            dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            i64::try_from((dice >> 33) % sides).unwrap()
+        };
+        for round in 0..200 {
+            // Few hours, so many ties.
+            let mut own: Vec<(OffsetDateTime, usize)> = (0..round % 13)
+                .map(|_| {
+                    let group = usize::try_from(roll(4)).unwrap();
+                    (start + Duration::hours(roll(12)), group)
+                })
+                .collect();
+            let sizes: Vec<usize> = (0..4)
+                .map(|group| own.iter().filter(|(_, own)| *own == group).count())
+                .collect();
+            own.sort_unstable();
+            for hour in 0..12 {
+                let time = start + Duration::hours(hour);
+                let expected = own
+                    .iter()
+                    .min_by_key(|(at, order)| {
+                        ((*at - time).abs(), usize::MAX - sizes[*order], *order)
+                    })
+                    .map(|(_, order)| *order);
+                assert_eq!(
+                    nearest_in_time(&own, &sizes, time),
+                    expected,
+                    "{own:?} at {hour}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -47,6 +47,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "totp_credentials",
             "totp_recovery_codes",
             "users",
+            "vehicle_boards",
             "vehicle_members",
             "vehicle_notifications",
             "vehicle_plates",

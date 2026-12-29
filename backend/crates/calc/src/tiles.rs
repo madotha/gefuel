@@ -10,9 +10,12 @@
 //! | `per_tank_tile`     | (server only) | Median of the kilometres from one stop to the next          |
 //! | `year_compare_tile` | (server only) | Paid for fuel this year, and in the same span of the last   |
 //! | `cost_tile`         | (server only) | Everything paid this year, and by its kilometres            |
+//! | `distance_tile`     | (server only) | Kilometres of the last 12 months                            |
+//! | `savings_tile`      | (server only) | Paid less than at the pump this year                        |
 //!
 //! A tile is the preview of a page, so nothing here calculates a number: each one is taken from the
-//! function behind that page ([`crate::stats`], [`crate::costs`]), for the span the page shows it for.
+//! function behind that page ([`crate::stats`], [`crate::costs`], [`crate::distance`],
+//! [`crate::savings`]), for the span the page shows it for.
 //! What is decided here is only what a tile says when a number is missing, and how many points it has.
 
 use rust_decimal::Decimal;
@@ -21,6 +24,8 @@ use time::{Date, Duration, Month};
 use crate::{
     consumption::{ConsumptionStop, FullAtPurchase, PeriodSummary, period_summary, sort_stops},
     costs::{CostPeriod, DatedCost, cost_years},
+    distance::distance_stats,
+    savings::{SavingStop, SavingSum, saving_stats},
     stats::{
         BucketState, BucketSummary, Clock, MEDIANS_FROM_STOPS, Period, PeriodRange, PricePoint,
         PriceStop, Span, fuel_cost_stats, price_stats, stop_dates, stop_stats, totals,
@@ -49,7 +54,8 @@ pub enum TileMissing {
     Months,
     /// [`MEDIANS_FROM_STOPS`] stops in the period.
     Stops,
-    /// Two stops in a row with a reading, or two readings for the kilometres of the year.
+    /// Two stops in a row with a reading, or two readings for the kilometres of the year or of the last
+    /// 12 months, the later one in them.
     Readings,
     /// A log that goes back to 1 January of last year.
     YearBefore,
@@ -57,6 +63,10 @@ pub enum TileMissing {
     Distance,
     /// A cost besides fuel. Not a matter of time: see [`TileMissing::is_for_another_vehicle`].
     Costs,
+    /// A stop with a discount or another amount paid than calculated. As for the costs.
+    Savings,
+    /// A stop in the period that names its station.
+    Station,
 }
 
 impl TileMissing {
@@ -64,7 +74,7 @@ impl TileMissing {
     /// not shown with a dash.
     #[must_use]
     pub fn is_for_another_vehicle(self) -> bool {
-        self == Self::Costs
+        matches!(self, Self::Costs | Self::Savings)
     }
 }
 
@@ -84,7 +94,9 @@ impl TilePeriod {
         }
     }
 
-    fn of(range: &PeriodRange) -> Option<Self> {
+    /// The dates of a period, since the first stop.
+    #[must_use]
+    pub fn of(range: &PeriodRange) -> Option<Self> {
         Some(Self::new(range.span?, range.stops.map(|stops| stops.from)))
     }
 }
@@ -333,6 +345,62 @@ pub fn year_compare_tile<Id: Ord + Clone>(
             compared.is_none().then_some(TileMissing::YearBefore),
         ),
         compared,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DistanceTile {
+    /// `since`: the first reading, when it is later than the first day and its day is known.
+    pub period: Option<TilePeriod>,
+    pub km: Option<Decimal>,
+    /// How many ways from reading to reading it is made of.
+    pub way_count: usize,
+    pub missing: Option<TileMissing>,
+}
+
+/// The kilometres driven: the last 12 months of [`distance_stats`].
+#[must_use]
+pub fn distance_tile<Id: Ord + Clone>(
+    stops: &[ConsumptionStop<Id>],
+    purchase: Option<FullAtPurchase>,
+    clock: impl Into<Clock>,
+) -> DistanceTile {
+    let found = distance_stats(stops, purchase, Period::Last12Months, clock);
+    let missing = found.driven.km.is_none().then_some(TileMissing::Readings);
+    DistanceTile {
+        period: found
+            .range
+            .span
+            .map(|span| TilePeriod::new(span, found.first_reading)),
+        km: found.driven.km,
+        way_count: found.driven.way_count,
+        missing: unless_empty(stops.len(), missing),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavingsTile {
+    /// The year that holds today, 1 January to 31 December.
+    pub period: Option<TilePeriod>,
+    /// [`SavingSum::saved`] is the number; 0 in a year without any.
+    pub sum: SavingSum,
+    /// Only ever [`TileMissing::Savings`]: also without a stop.
+    pub missing: Option<TileMissing>,
+}
+
+/// Paid less than at the pump this year: the year of [`saving_stats`]. Only for a vehicle that ever had a discount
+/// or another amount paid than calculated.
+#[must_use]
+pub fn savings_tile<Id: Ord + Clone>(
+    stops: &[SavingStop<Id>],
+    clock: impl Into<Clock>,
+) -> SavingsTile {
+    let clock = clock.into();
+    let found = saving_stats(stops, Period::Year(clock.today.year()), clock);
+    SavingsTile {
+        period: TilePeriod::of(&found.range),
+        sum: found.sum,
+        missing: (!found.any).then_some(TileMissing::Savings),
     }
 }
 

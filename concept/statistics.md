@@ -9,8 +9,8 @@
 | Fuel stops per month, days between stops | Same periods |
 | Consumption L/100 km over time, average, lowest, highest | Same periods |
 | Cost per 100 km | Same periods |
-| Distance per month or year | Month, year |
-| Cheapest / most expensive station | All time, per period |
+| Distance per quarter or year (never per month, see "Kilometres") | Quarter, year |
+| Stations: visits, litres, paid, the last price with its date; no "cheapest" (see "Stations") | Same periods |
 | Totals this year vs last year | Year |
 
 - Stations: check free services to find the nearest station from the stop's location (later).
@@ -74,7 +74,7 @@ month are no periods: they hold too few stops to show anything.
 - A comparison in words needs 3 measured stretches and 1,000 km on both sides and a difference of at least 3 % of the earlier value (from the
   exact sums, not from the rounded numbers). With enough on both sides and a smaller difference the page says "about the same"; with too little both
   numbers stand side by side without a word. Money is never given a verdict.
-- Nothing is predicted. Where data is too little the number that can be proven is given with its base (stretches, kilometres, how many values).
+- Nothing is predicted (one estimate, named as such: "A year at today's pace" under Kilometres). Where data is too little the number that can be proven is given with its base (stretches, kilometres, how many values).
 
 **Consumption**
 
@@ -127,9 +127,68 @@ month are no periods: they hold too few stops to show anything.
   for neither days nor kilometres, and the page says how many there are.
 - A median is exact: the middle value, or the half between the two in the middle.
 
+### Kilometres (0.18.0)
+
+How far the vehicle was driven, with the periods and the rules above. All rules are in `distance.rs` of `gefuel-calc`.
+
+- **From reading to reading** of the fuel stops, a purchase with a full tank included: the same function as the kilometres in "Numbers per year", so the
+  page, the tile and the cost per km never differ. A way belongs to the period and the bucket in which it ends, like a stretch.
+- **Quarters and years, never months**: quarters where the other statistics have months, the single ways for 3 months. *Why: a way over the end of a month lies
+  wholly in the later month. With two or three stops a month such bars would show when somebody filled up, not how far they drove.*
+- **A gap is not zero.** A quarter in which no way ends has no number: how far the vehicle went is not known, and its kilometres are in the next one that has a
+  reading. Two equal readings are 0 km, which is known.
+- A stop without a reading ends no way; its kilometres are in the next one, and the page says how many such stops there are. A way with a missing stop on it counts: it
+  was driven.
+- **An odometer that was replaced or corrected.** A stop with a reading below the one before is refused, so the readings only rise; after a new instrument
+  the old count goes on or the reading stays unknown. Should there be a lower reading all the same, no way ends with it and the next one starts from it: nothing is taken off.
+- **Readings of costs do not count for the kilometres** of a period. *Why: they are no measure in "Numbers per year" either, they may contradict the stops, and one year
+  must not have two numbers of kilometres.* They do count for the estimate below, as for the dates and contracts.
+- **The reading typed when the vehicle was archived** is in no period either. The way to it from the last reading of a stop is given apart, beside a period that has a number.
+- **Kilometres per day**: those of the period by the days between the readings at both ends of its ways, not by the days of the period. *Why: the first way
+  mostly begins before the period, and after the last reading nobody knows.* One decimal, from 14 days on.
+- **A year at today's pace** is the only estimate in the statistics, and is called one: the kilometres from the newest reading back to the latest one that is
+  at least 90 days older, by their days, times 365 (`Odometer::year` in `plans.rs`). None without such a reading, when that one is more than 400 days older (it would be the mean of years, not today's pace), when the newest is more than 90 days old, when nothing
+  was driven, and for an archived vehicle. *Why not the speed of the dates and contracts: that may come from two weeks, which is enough for a reminder and no measure of a year.* It
+  comes with the dates of its two readings. It looks at today, whatever the period, so it is not shown beside a year that is over.
+- **It is shown rounded**: to tens below 1,000 km, to hundreds below 100,000, else to thousands. The server's number is exact.
+- **A purchase with a full tank whose day nobody entered** starts the first way, too. Then no day is named before which there was no reading, on the page and on the tile.
+- **The table** has one decimal in every row as soon as one of them has a decimal, so that it adds up. The bars and the number are whole kilometres.
+- The span before stands beside it without a verdict, and only when the readings go back to its first day.
+
+### Savings (0.18.0)
+
+What was paid less than at the pump, with the periods and the rules above, in the vehicle's currency. All rules are in `savings.rs` of `gefuel-calc`.
+
+- **Per stop** they are what the stop's page shows (`savings`, [architecture.md](architecture.md) section 5): the *discount* per litre, and the *rest*, which is rounding or any other
+  difference between the amount calculated and the amount paid. Both are only added up. The rest is negative where more was paid, and so a sum can be negative, too.
+- **Abroad** the totals are exchanged with the rate of the stop, not the savings: so the price at the pump is always paid + discount + rest, for a stop and for every sum. What was no
+  saving in the stop's currency is none in the vehicle's, whatever the cents do.
+- **A voucher for the whole amount** is a rest like any other and is in the sum, but it is also given apart. *Why: it is paid less than at the pump, but nobody would call 84.00 "rounding".*
+  Free fuel has no price at the pump and saves nothing.
+- **The app** shows the discount, these vouchers, and the rest without them, which add up to the sum.
+- **The share** is the savings in percent of what the fuel cost at the pump, not of what was paid; one decimal.
+- **Only for a vehicle with savings.** One that never had a discount or a difference, in whichever period, is told so: the page is not offered and the tile is left out. Once there was one,
+  a year without any says 0, which is true.
+- Months and years, and the stops for 3 months, as for the fuel costs. The span before stands beside it without a verdict (it is money), and only when the log goes back to its first day.
+
+### Stations (0.18.0)
+
+Where the vehicle was fuelled: for each station the visits, litres, amount paid in the vehicle's currency, and the last price at the pump with its date and currency. A list, no chart.
+
+- **What is one station** is decided as for the stations offered in the form ([architecture.md](architecture.md), "Stations (API, 11b)"), by the same function (`src/stations.rs`): the same station of the map
+  is one whatever its name; else the name, and the same name more than about 500 m apart is two. A name typed without a place belongs to the station of that name visited nearest in time.
+  *Why the same function: the form and the page would otherwise count the visits of one station differently. Why the name alone is not enough: chains have many
+  stations of one name. Why a typed name does not join a station of the map by the place alone: many stations stand side by side.*
+- **All stops of the vehicle decide** what is one station, and only then the stops of the period are counted. *Why: otherwise a station would fall apart in a year in which its place was never logged.*
+  Its name is the newest one, whatever the period.
+- **No order by price and no "cheapest" (decided by the owner).** Most visits first, then the latest visit. *Why: prices move, so a station visited in a cheap month would look cheap.* So a price never
+  stands without its date. It is that of the last stop of the period that was not free.
+- At most 100 stations are listed; how many are left out, with their visits, litres and money, stands beside them. Stops that name no station are counted, too.
+- Only this vehicle's stops, as everywhere below `/stats`: nothing from other vehicles or users. It is not the page of station prices below.
+
 ### The tiles each user chooses (0.17.0)
 
-The tiles of the overview are the choice of each user: which ones, and in which order. One choice for all vehicles. How it is stored and sent:
+The tiles of the overview are the choice of each user: which ones, and in which order. One choice for all vehicles, and from 0.18.0 on a vehicle can have its own. How it is stored and sent:
 [architecture.md](architecture.md), "The tiles each user chooses". A tile is the preview of a page and never has a number of its own: it is the page's number, from
 the same function and for the same dates (`tiles.rs` in `gefuel-calc`).
 
@@ -145,15 +204,20 @@ the same function and for the same dates (`tiles.rs` in `gefuel-calc`).
 | `year_compare` | paid for fuel, this year and last | the year so far, and up to the same day a year before | "Fuel costs" of this year |
 | `costs_year` | everything paid, and how much of it was fuel | the year so far | "Costs" |
 | `cost_per_km` | everything paid by the kilometres | the year so far | "Costs" |
+| `distance` (0.18.0) | kilometres driven | last 12 months | kilometres |
+| `savings` (0.18.0) | paid less than at the pump, by discount and by the rest, and its share | the year so far | savings |
+| `stations` (0.18.0) | the most visited station with its last price and the date | last 12 months | stations |
 
 - **The standard** are the first five, in this order. Who chose nothing follows it, also when a later release changes it; a new tile never comes by itself
   onto a board that somebody chose. No sizes to choose: small or wide belongs to the tile.
 - **Two ways to have no number.** Not enough logged yet: the tile stays, with a dash and what is missing. Not possible for this vehicle: the tile is left
   out there and says nothing. That is only so for the two tiles about all costs, on a vehicle without a cost besides fuel (one without an amount is one,
-  too; which year does not matter). *Why: one choice counts for all vehicles, and on a vehicle that is only fuelled these tiles would say what the tiles about fuel
+  too; which year does not matter), and for `savings` on a vehicle that never had any. *Why: one choice counts for all vehicles, and on a vehicle that is only fuelled these tiles would say what the tiles about fuel
   say already.* A reading, a full tank or a month can still come, so their lack is never "not possible".
+- **A vehicle's own list** (0.18.0) counts for it instead of the choice for all, as a whole: the two are never mixed. It is also only of the person who chose it, whatever
+  their role. It says which tiles, not what they say.
 - What is missing is one of: a stop at all, two full tanks, two prices, three months, three stops in the period, two readings, a log that goes back to 1 January of last
-  year, 1,000 km in the year, a cost. The limits are those of the pages.
+  year, 1,000 km in the year, a cost, a discount or a difference, a stop that names its station. The limits are those of the pages.
 - **When the log began inside the dates** of a tile its number is from there on, and the tile gets that date to say so ("since September").
 - **`fuel_month`**: the last 12 months touch 13 calendar months. The tile has the newest twelve bars; the oldest, a cut month, is only on the page. The mean is the
   page's and holds its days, too. Months before the first stop have no bar.

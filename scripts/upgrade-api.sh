@@ -117,6 +117,8 @@ case "$mode" in
         expect "a choice of fields is stored" 200 user PATCH /me '{"form_fields":{"fuel_stop":{"trip_a":"form"}}}' || true
         # The tiles of the overview (0.17.0): looked at again after the way back.
         expect "a choice of tiles is stored" 200 user PATCH /me/board '{"tiles":["price","cost_per_km"]}' || true
+        # A list for this vehicle only (0.18.0): the same.
+        expect "a choice of tiles for the vehicle is stored" 200 user PATCH "/vehicles/$(get vehicle.id)/board" '{"tiles":["stations","price"]}' || true
       fi
       if expect "that stop can be read" 200 user GET "/vehicles/$above"; then
         has "with the amount paid as typed" '"paid_total":"81.50"'
@@ -173,6 +175,9 @@ case "$mode" in
     fi
     if expect "the account can be read again" 200 user GET /me; then
       has "the choice of tiles survived the way back" '"board":{"tiles":["price","cost_per_km"]}'
+    fi
+    if expect "the vehicle can be read again" 200 user GET "/vehicles/$(get vehicle.id)"; then
+      has "its own tiles survived the way back" '"board":{"tiles":["stations","price"]}'
     fi
     if expect "the inbox can be read again" 200 admin GET /inbox; then
       has "its entry survived the way back" '"kind":"access_granted"'

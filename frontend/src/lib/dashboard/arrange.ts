@@ -15,6 +15,32 @@ export function move(list: readonly TileId[], id: TileId, way: Way): TileId[] {
 	return next;
 }
 
+/** To another place, from 0. */
+export function moveTo(list: readonly TileId[], id: TileId, to: number): TileId[] {
+	if (!list.includes(id)) return [...list];
+	const next = remove(list, id);
+	next.splice(to, 0, id);
+	return next;
+}
+
+/** Where a row of the list lies, in pixels from the top of the list. */
+export interface Box {
+	top: number;
+	height: number;
+}
+
+/** The place a row gets that is held `by` pixels from its own: that of another one once its edge is past the middle of that one. */
+export function placeAfter(boxes: readonly Box[], from: number, by: number): number {
+	const middle = ({ top, height }: Box) => top + height / 2;
+	const upper = boxes[from].top + by;
+	const lower = upper + boxes[from].height;
+	let to = from;
+	while (to < boxes.length - 1 && lower > middle(boxes[to + 1])) to += 1;
+	if (to > from) return to;
+	while (to > 0 && upper < middle(boxes[to - 1])) to -= 1;
+	return to;
+}
+
 export const remove = (list: readonly TileId[], id: TileId): TileId[] =>
 	list.filter((tile) => tile !== id);
 

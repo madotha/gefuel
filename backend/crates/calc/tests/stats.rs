@@ -9,9 +9,9 @@ use gefuel_calc::stats::{
     fuel_cost_stats, months_until, price_stats, stop_dates, stop_stats, totals, year_before,
 };
 use gefuel_calc::{
-    ConsumptionStop, DatedCost, FullAtPurchase, cost_tile, cost_years, fuel_month_tile, mean_tile,
-    per_tank_tile, period_summary, price_tile, recent_tile, since_tile, year_compare_tile,
-    year_summaries,
+    ConsumptionStop, DatedCost, FullAtPurchase, SavingStop, Savings, cost_tile, cost_years,
+    distance_stats, distance_tile, fuel_month_tile, mean_tile, per_tank_tile, period_summary,
+    price_tile, recent_tile, saving_stats, since_tile, year_compare_tile, year_summaries,
 };
 use rust_decimal::Decimal;
 use time::{Date, Duration, Month, OffsetDateTime, Time};
@@ -1258,6 +1258,29 @@ fn price_stops<Id>(
         .collect()
 }
 
+/// The same stops with a discount on every second one.
+fn saving_stops<Id>(
+    stops: &[ConsumptionStop<Id>],
+    copy: impl Fn(&Id) -> Id,
+) -> Vec<SavingStop<Id>> {
+    stops
+        .iter()
+        .enumerate()
+        .map(|(number, stop)| SavingStop {
+            id: copy(&stop.id),
+            occurred_at: stop.occurred_at,
+            local_date: stop.local_date,
+            odometer_km: stop.odometer_km,
+            paid_vehicle: stop.paid_total_vehicle,
+            has_discount: number % 2 == 0,
+            savings: Savings {
+                discount: Decimal::from(number % 2),
+                rest: Decimal::ZERO,
+            },
+        })
+        .collect()
+}
+
 #[test]
 fn the_order_of_the_stops_never_matters() {
     let stops = many(400, |number| number);
@@ -1282,6 +1305,11 @@ fn the_order_of_the_stops_never_matters() {
         assert_eq!(
             stop_stats(&stops, None, period, today),
             stop_stats(&shuffled, None, period, today),
+            "{period:?}"
+        );
+        assert_eq!(
+            distance_stats(&stops, None, period, today),
+            distance_stats(&shuffled, None, period, today),
             "{period:?}"
         );
         assert_eq!(
@@ -1340,6 +1368,7 @@ fn work(count: u32) -> (u64, usize) {
     let mut stops = many(count, Counted);
     stops.reverse();
     let prices = price_stops(&stops, |id| Counted(id.0));
+    let savings = saving_stops(&stops, |id| Counted(id.0));
     let today = stop_dates(&stops).unwrap().to;
     WORK.with(|work| work.set(0));
     let mut size = 0;
@@ -1357,6 +1386,8 @@ fn work(count: u32) -> (u64, usize) {
             .len();
         size += stop_stats(&stops, None, period, today).entries.len();
         size += price_stats(&prices, period, today).points.len();
+        size += saving_stats(&savings, period, today).entries.len();
+        size += distance_stats(&stops, None, period, today).entries.len();
     }
     (WORK.with(Cell::get), size)
 }
@@ -1381,7 +1412,8 @@ fn five_times_the_stops_are_five_times_the_work() {
 }
 
 /// Each tile of the overview over `count` stops, every third with a cost: how often an ID was compared or
-/// copied for it. One by one, so that no cheap tile hides an expensive one.
+/// copied for it. One by one, so that no cheap tile hides an expensive one. The one of the savings is not here:
+/// it is one pass that touches no ID at all, and its page is above.
 fn tile_work(count: u32) -> Vec<(&'static str, u64)> {
     let mut stops = many(count, Counted);
     stops.reverse();
@@ -1414,6 +1446,9 @@ fn tile_work(count: u32) -> Vec<(&'static str, u64)> {
         }),
         counted("year_compare", &|| {
             year_compare_tile(&stops, None, today).missing.is_none()
+        }),
+        counted("distance", &|| {
+            distance_tile(&stops, None, today).missing.is_none()
         }),
         // Every year of the vehicle is calculated for it, and more stops are more years.
         counted("cost", &|| {

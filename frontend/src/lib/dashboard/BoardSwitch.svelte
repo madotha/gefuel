@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import type { Me, TileId } from '#lib/api/client.ts';
+	import type { Me, TileId, Vehicle } from '#lib/api/client.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Cell, ListGroup, SwitchRow } from '#lib/ui/index.ts';
 	import { add, placeOf, remove } from './arrange.ts';
@@ -10,21 +10,35 @@
 
 	/**
 	 * "Show on the overview" at the end of a statistic: one switch for each tile that opens this page, in their own list when there are
-	 * several (the page of the fuel costs has four). A switch counts at once and is saved at once, like the list of tiles; a tile that
+	 * several (the page of the fuel costs has four). It changes the list that counts for this vehicle. A switch counts at once and is saved at once, like the list of tiles; a tile that
 	 * is switched on goes to the end of the overview.
 	 */
 	interface Props {
 		me: Me;
+		vehicle: Vehicle;
 		/** The page's address, e.g. `/stats/price`. */
 		path: string;
 	}
 
-	let { me, path }: Props = $props();
+	let { me, vehicle, path }: Props = $props();
 
-	const choice = new BoardChoice(() => me);
+	const choice = new BoardChoice(
+		() => me,
+		() => vehicle
+	);
 	const tiles = $derived(tilesOfPage(path));
 	/** Choosing needs the server. */
 	const offline = $derived(page.data.offline === true);
+	/** Below the switches: what went wrong, else what is not as everybody expects. */
+	const note = $derived(
+		choice.failed ||
+			[
+				choice.own !== null && m.board_own_only({ vehicle: vehicle.name }),
+				offline && m.board_needs_connection()
+			]
+				.filter(Boolean)
+				.join(' ')
+	);
 	let status = $state('');
 	const id = $props.id();
 
@@ -51,10 +65,7 @@
 		aria-labelledby={tiles.length > 1 ? `${id}-title` : undefined}
 	>
 		{#if tiles.length > 1}<h2 class="title" id="{id}-title">{m.board_switch()}</h2>{/if}
-		<ListGroup
-			id="board-switch"
-			footer={choice.failed ? m.board_failed() : offline ? m.board_needs_connection() : undefined}
-		>
+		<ListGroup id="board-switch" footer={note}>
 			{#each tiles as tile (tile)}
 				<Cell>
 					<SwitchRow

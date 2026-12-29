@@ -265,7 +265,7 @@ From 0.8.0, for the line of the prices per litre on the dashboard, from 0.10.0 f
 
 ## The page behind a tile (0.16.0)
 
-A tile of the overview with a number opens the history behind it; one without a number opens nothing and has no arrow. There are four such pages:
+A tile of the overview with a number opens the history behind it; one without a number opens nothing and has no arrow. The first four such pages are:
 consumption (`/stats/consumption`), fuel costs (`/stats/fuel-costs`, behind "Fuel / 100 km" and "Last 30 days"), price per litre (`/stats/price`, behind the pump price) and fuel
 stops (`/stats/stops`, behind "Since the last fill-up"). All of them follow one pattern (`src/lib/stats/StatPage.svelte`); the rules of the numbers are
 in [statistics.md](statistics.md), "The history behind each number".
@@ -289,13 +289,32 @@ in [statistics.md](statistics.md), "The history behind each number".
   nothing to read, as months after the archive of a vehicle. The first of the 12 months is cut where something was logged before it, and the page says from
   which day it counts; the last one is "so far". Each of these pages reads one bar in the line of the title.
 - **Price** draws the pump as a solid line with round marks and the price paid dotted with square marks. Touching a stop reads both, and marks both.
-- **All statistics** (`/stats/all`, a row below the tiles of the overview, "Back" leads there): a list of the four pages, each with one short line.
+- **All statistics** (`/stats/all`, a row below the tiles of the overview, "Back" leads there): a list of the pages, each with one short line.
 - **Facts, notes, table:** a few facts, then what the page does not count and why, then "As a table" with the numbers of the chart, newest first; closed on
   the phone, open on the desktop, where facts and table stand at the right.
 - **Too little data:** without a stop the page offers to log one; without a measured stretch it says what is missing.
 - **Another period:** the old numbers step back until the new ones are there, also while a problem is shown; they have their own dates, so nothing is said wrongly.
 - **Without a connection** the last answer for this vehicle and period is shown with "As of ...", else the page says that it could not load. The device keeps
-  the 24 newest answers; they go with the sign-out.
+  the 80 newest answers; they go with the sign-out.
+
+### Kilometres, savings and stations (0.18.0)
+
+Three more pages of the same pattern: `/stats/distance`, `/stats/savings`, `/stats/stations`. The rules of their numbers are in [statistics.md](statistics.md).
+
+- **Kilometres** have bars for quarters. A quarter is named in whole words where it is read ("4th quarter 2026", "4. Quartal 2026"); below its bar stands "Q4 ’26", without the
+  year when all bars are of one year. A quarter whose kilometres nobody knows has a dash in place of the bar, is read as "not known" and is explained in a note; 0 km has neither
+  bar nor dash and is read as "0 km".
+- **The two readings** the number lies between stand below it with their dates, as the first one is often before the period. "A year at today's pace" says "about" and "estimate"
+  and names its two readings. The way from the last reading of a stop to the archive is a fact of its own that says it is counted nowhere else.
+- **Savings** show the sum with its share of the price at the pump, and as facts the discount, the vouchers for a whole stop (only when there are some) and the rest without these vouchers: the three
+  add up to the sum. In the table "Other" holds the vouchers, too. Where more was paid than at the pump the bar hangs below a line. *Nothing is praised or blamed.*
+- **Savings are not offered** for a vehicle that never had any: no row in "All statistics", no tile, no switch, and who opens the address reads why, without a choice of a period. The
+  list asks the page's own answer for it; the row is the last one, so nothing moves when it comes, and it is not there while nobody knows.
+- **Stations** are a list in the place of the chart, in the order of the server: name, visits, litres and amount paid, and "Last 1.839 CHF/L on 13 Dec 2026". 12 at first, all
+  with a button. It has no table, because the list is one. *No sorting to choose: by price it would be the ranking the owner does not want.*
+- **A station opens nothing.** *Why: the sheet "Set station" of the history changes stops, and the sheet of the page "Find fuel stations" needs a place and a page that an admin may have switched off.*
+- **An older server** (up to 0.17.0) answers `404` for these pages. The app asks once which vehicles there are, as always; when the vehicle is still there, the page says that the server needs
+  a newer version, and has neither periods nor a switch.
 
 ## The tiles each user chooses (0.17.0)
 
@@ -304,11 +323,11 @@ Which tiles stand on the overview, and in which order, is the choice of each per
 with a cost besides fuel gets the two tiles about all costs after the others.
 
 - **The board** (`src/lib/dashboard/board.ts`, `tiles.ts`): the last stop, the card of what is due and the right column of the desktop are fixed; below them stand the
-  chosen tiles in their order. A tile is small (half the width of a phone) or wide (the whole width, two columns on the desktop): `price` and `fuel_month` are wide, and
+  chosen tiles in their order. A tile is small (half the width of a phone) or wide (the whole width, two columns on the desktop): `price`, `fuel_month` and (0.18.0) `stations` are wide, and
   that belongs to the tile, not to the person. A wide tile after an odd number of small ones leaves no hole: the next small tile takes the place (`grid-auto-flow: dense`).
-  *Why no sizes and no dragging: dragging fails on a page that scrolls, and the buttons need no second way for the keyboard.*
+  *Why no sizes: they would be one more thing to set up, and a tile knows how much room it needs.*
 - **A tile without a number** stays with a dash and what is missing ("needs three months"), and opens nothing. A tile that is not possible for this vehicle (the two
-  about all costs, without a cost) is left out without a word. A tile the server does not know is not shown either.
+  about all costs, without a cost; the savings, without any) is left out without a word. A tile the server does not know is not shown either.
 - **On the desktop the price** stands in the green card beside the last stop when it is chosen (it is its line); the other tiles stand in the grid.
 - **The year comparison** says in its name that it is fuel ("Fuel 2026"), opens the fuel page of that year and has no "so far" for an archived vehicle.
 - **Before the numbers are there** the tiles of the choice stand there without visible numbers, so nothing moves. The two cost tiles of the standard are not known
@@ -319,16 +338,32 @@ with a cost besides fuel gets the two tiles about all costs after the others.
   saved: a first change never takes a tile away that nobody removed. A vehicle without a cost still leaves them out.
   - A server that has no tiles yet (after a way back to 0.16.0): the row and the entries are not there, and the page itself says what it needs.
   - A change counts at once and is saved at once, one request after the other, each with the whole list; the last state is the one that stays. When a request fails
-    the ones behind it are dropped, the page shows what the server has and says so. Without a connection the buttons are disabled and the page says it needs one.
+    the ones behind it are dropped, the page shows what the server has and says so; when another page or vehicle is shown by then, a message of the app says it. Without a connection the buttons are disabled and the page says it needs one.
   - The buttons are ordinary buttons with the name of the tile ("Move pump price up"). After a move the focus stays on the same button of the moved row, and a line says
     "Pump price, place 4 of 5" (`role="status"`); at the ends the button is disabled, not gone, and the focus goes to the other move button. After "remove" the
     focus is on the add button of that tile in the other list, after "add" on its remove button.
   - On the standard the page says so; the first change turns the standard into a list.
+- **A choice of its own for one vehicle** (0.18.0): above the lists a switch "A choice of its own for Kombi", for the vehicle that is shown. Off, the page changes the choice for all vehicles; on, only
+  that of Kombi, and the first sentence says which. *Why one switch and not two lists to pick from: it is always the overview of the vehicle in view that changes.*
+  - Switching on starts from the tiles that count now, so the overview stays as it is until something is changed.
+  - Switching off deletes the vehicle's list and the common one counts again. The line below the switch says so before, a notice says so after, and "Bring back its own choice" there undoes it
+    while the page is open. *Why no question first: it can be taken back.* When that is not saved the button is there again.
+  - "Back to the standard" gives a vehicle's own list the tiles of the standard and says that the vehicle keeps a list of its own: that one does not follow a later standard.
+  - With one vehicle the switch is not there, unless that one has a list of its own from before. Where other vehicles have their own the page names them.
+  - The switches on the statistic pages change the list that counts for the vehicle shown, and say below when that is only for this one.
+  - A server up to 0.17.0 says nothing about a vehicle's list: the switch is not there and the choice for all counts, also with an older copy without a connection.
+- **Dragging a row** (0.18.0), only with a mouse: each row of "On the overview" has a handle at its start. The held row follows the pointer up and down inside the list, the
+  others make room, and dropped it is saved as after a tap on the buttons. Escape, a context menu or a window that loses the focus gives up. Until then nothing in the layout changes, so the page does not
+  jump; near the edge of the window it scrolls slowly. *Why not with a finger: dragging fails on a page that scrolls. On a computer with a touch screen a finger on the handle scrolls the page.* The handle is hidden from screen readers and the keyboard: the
+  buttons do the same.
 - **The switch "Show on the overview"** at the end of each statistic that has tiles: with one tile one switch; with several (the fuel costs have four, the fuel
   stops two) a list with one switch for each, named after the tile. On adds the tile at the end, off removes it. *The costs page has none: it is no statistic with
   a page of its own, and its two tiles are chosen in the list.*
 - **Older servers** (up to 0.16.0) have no `board` in `GET /me` and refuse `tiles` in the summary. The app asks for tiles only when `board` is there, asks once more
   without them after such a `422`, and builds the five tiles from the older fields of the answer. A copy of an older answer without `tiles` does the same.
+- **A server that does not know a tile** (0.17.0 and the three of 0.18.0) refuses the change with `422`. The app then says that the server needs a newer version, and shows what is saved.
+- **The tiles of 0.18.0:** "Kilometres" (last 12 months), "Saved 2026" with its share of the pump price (opens that year), and "Most visited station", wide, with its visits and the last price
+  beside its date. They are only in the list "More tiles": nobody gets one without choosing it.
 - **"New" marks** for tiles of a later release are not built: the list of changes does not say which tile came with which release.
 
 ## Phone rules

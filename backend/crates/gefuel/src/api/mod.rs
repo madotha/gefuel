@@ -46,6 +46,9 @@ mod push;
 mod sharing;
 mod stations;
 mod stats;
+mod stats_distance;
+mod stats_savings;
+mod stats_stations;
 mod summary;
 mod tiles;
 pub mod totp;
@@ -142,6 +145,7 @@ fn authenticated() -> OpenApiRouter<AppState> {
         // Vehicle routes: `VehicleAccess` decides per vehicle (no role 404, too low 403).
         .routes(routes!(vehicles::list, vehicles::create))
         .routes(routes!(vehicles::show, vehicles::update, vehicles::remove))
+        .routes(routes!(vehicles::update_board))
         .routes(routes!(archive::archive))
         .routes(routes!(archive::reactivate))
         .routes(routes!(vehicles::plates, vehicles::add_plate))
@@ -197,6 +201,9 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(stats::fuel_costs))
         .routes(routes!(stats::price))
         .routes(routes!(stats::stops))
+        .routes(routes!(stats_distance::distance))
+        .routes(routes!(stats_savings::savings_of))
+        .routes(routes!(stats_stations::stations))
         .routes(routes!(export::vehicle_csv, export::selection_csv))
         .routes(routes!(export::costs_csv, export::selected_costs_csv))
         .routes(routes!(export::backup))

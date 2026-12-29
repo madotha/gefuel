@@ -9,8 +9,8 @@
 use std::collections::BTreeSet;
 
 use gefuel_calc::{
-    BucketKey, BucketState, Clock, FullAtPurchase, TileMissing as Missing, cost_tile,
-    fuel_month_tile, mean_tile, per_tank_tile, price_tile, recent_tile, since_tile,
+    BucketState, Clock, FullAtPurchase, Period, TileMissing as Missing, cost_tile, distance_tile,
+    fuel_month_tile, mean_tile, per_tank_tile, price_tile, recent_tile, savings_tile, since_tile,
     year_compare_tile,
 };
 use rust_decimal::Decimal;
@@ -25,7 +25,10 @@ use crate::{
     api::{
         costs::dated,
         fuel_stops::{money, money_decimals},
-        stats::{StatSpan, clock, price_stop},
+        stations::StationResponse,
+        stats::{StatSpan, bucket_key, clock, price_stop},
+        stats_savings::saving_stop,
+        stats_stations::stations_of,
         vehicles::{date_text, decimal_text},
     },
     board::TileId,
@@ -81,8 +84,12 @@ pub enum TileMissing {
     YearBefore,
     /// 1000 km in the year.
     Distance,
-    /// A cost besides fuel; the only one that comes with `not_possible`.
+    /// A cost besides fuel; this one and `savings` come with `not_possible`.
     Costs,
+    /// A stop with a discount or another amount paid than calculated.
+    Savings,
+    /// A stop in the period that names its station.
+    Station,
 }
 
 impl From<Missing> for TileMissing {
@@ -97,6 +104,8 @@ impl From<Missing> for TileMissing {
             Missing::YearBefore => Self::YearBefore,
             Missing::Distance => Self::Distance,
             Missing::Costs => Self::Costs,
+            Missing::Savings => Self::Savings,
+            Missing::Station => Self::Station,
         }
     }
 }
@@ -281,6 +290,45 @@ pub struct CostPerKmTile {
     pub driven_km: Option<String>,
 }
 
+/// The kilometres of the last 12 months, as `/stats/distance` has them.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DistanceTile {
+    #[serde(flatten)]
+    pub head: TileHead,
+    /// In kilometres. `period.since` is the date of the first reading here.
+    pub value: Option<String>,
+    /// How many ways from one reading to the next it is made of.
+    pub way_count: usize,
+}
+
+/// Paid less than at the pump in the year that holds today, as `/stats/savings` has it, in the vehicle's currency.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SavingsTile {
+    #[serde(flatten)]
+    pub head: TileHead,
+    /// `discount_total` + `rest_total`; negative when more was paid than at the pump.
+    pub value: Option<String>,
+    /// By a discount per litre.
+    pub discount_total: String,
+    /// By rounding, a voucher or another difference.
+    pub rest_total: String,
+    /// `value` in percent of what the fuel cost at the pump, 1 decimal; `null` when that is 0.
+    pub saved_percent: Option<String>,
+}
+
+/// The most visited station of the last 12 months, the first of `/stats/stations`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StationsTile {
+    #[serde(flatten)]
+    pub head: TileHead,
+    /// Its name.
+    pub value: Option<String>,
+    /// The station with its visits and its last price of these 12 months; show the price with its date only.
+    pub station: Option<StationResponse>,
+    /// How many stations were visited.
+    pub station_count: usize,
+}
+
 /// One entry for each tile asked for, by its ID; one that was not asked for is not there. Decimals are
 /// strings.
 #[derive(Debug, Default, Serialize, ToSchema)]
@@ -315,6 +363,15 @@ pub struct SummaryTiles {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub cost_per_km: Option<CostPerKmTile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub distance: Option<DistanceTile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub savings: Option<SavingsTile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub stations: Option<StationsTile>,
 }
 
 impl SummaryTiles {
@@ -356,6 +413,41 @@ impl SummaryTiles {
                         price_per_l: point.pump_price_per_l.to_string(),
                     })
                     .collect(),
+            });
+        }
+        if wanted.has(TileId::Savings) {
+            let currency = vehicle.2;
+            let stops: Vec<_> = db::fuel_stops::paid(&mut *conn, access)
+                .await?
+                .iter()
+                .map(|stop| saving_stop(stop, currency))
+                .collect();
+            let found = savings_tile(&stops, clock);
+            tiles.savings = Some(SavingsTile {
+                value: found
+                    .missing
+                    .is_none()
+                    .then(|| money(found.sum.saved(), currency)),
+                head: TileHead::new(found.missing, found.period),
+                discount_total: money(found.sum.discount, currency),
+                rest_total: money(found.sum.rest, currency),
+                saved_percent: found.sum.share().map(|value| value.to_string()),
+            });
+        }
+        if wanted.has(TileId::Stations) {
+            let timeline = vehicle.0;
+            let stops = db::fuel_stops::station_stops(&mut *conn, access).await?;
+            let (range, found, _) = stations_of(stops, timeline, Period::Last12Months, clock);
+            let missing = match found.first() {
+                Some(_) => None,
+                None if timeline.is_empty() => Some(Missing::Stop),
+                None => Some(Missing::Station),
+            };
+            tiles.stations = Some(StationsTile {
+                head: TileHead::new(missing, gefuel_calc::TilePeriod::of(&range)),
+                value: found.first().map(|station| station.name.clone()),
+                station: found.first().map(StationResponse::from),
+                station_count: found.len(),
             });
         }
         if wanted.has(TileId::CostsYear) || wanted.has(TileId::CostPerKm) {
@@ -435,12 +527,7 @@ impl SummaryTiles {
                     .points
                     .iter()
                     .map(|point| TileMonth {
-                        month: match point.bucket.key {
-                            BucketKey::Month { year, month } => {
-                                format!("{year:04}-{:02}", u8::from(month))
-                            }
-                            BucketKey::Year(year) => format!("{year:04}"),
-                        },
+                        month: bucket_key(point.bucket.key),
                         paid_total: money(point.summary.cost_vehicle, currency),
                         running: point.bucket.state == BucketState::Running,
                     })
@@ -453,6 +540,14 @@ impl SummaryTiles {
                 head: TileHead::new(found.missing, found.period),
                 value: found.km.map(decimal_text),
                 count: found.count,
+            });
+        }
+        if wanted.has(TileId::Distance) {
+            let found = distance_tile(stops, purchase, clock);
+            self.distance = Some(DistanceTile {
+                head: TileHead::new(found.missing, found.period),
+                value: found.km.map(decimal_text),
+                way_count: found.way_count,
             });
         }
         if wanted.has(TileId::YearCompare) {

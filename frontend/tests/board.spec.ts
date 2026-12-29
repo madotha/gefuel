@@ -87,6 +87,10 @@ test('choose the tiles, move them with the keyboard, keep them, and go back to t
 		amount: '240.00',
 		occurred_at: '2026-01-15T10:00:00+01:00'
 	});
+	// With one vehicle there is no choice whose list it is.
+	await page.goto('/settings/board');
+	await expect(onTheOverview(page).getByRole('listitem').first()).toBeVisible();
+	await expect(main(page).getByRole('switch')).toHaveCount(0);
 	const roller = await addVehicle(page, 'Roller');
 	await addStop(page, roller, ['2026-03-01', 3000, 5]);
 
@@ -137,7 +141,7 @@ test('choose the tiles, move them with the keyboard, keep them, and go back to t
 		'Kosten im Jahr',
 		'Kosten pro km'
 	]);
-	await expect(more(page).getByRole('listitem')).toHaveCount(3);
+	await expect(more(page).getByRole('listitem')).toHaveCount(6);
 	await expect(
 		more(page).getByText('Was du dieses Jahr getankt hast, neben dem Jahr davor. Nur Tanken.')
 	).toBeVisible();
@@ -307,6 +311,88 @@ test('the switch on a statistic puts its tiles on the overview and takes them of
 	await expectNoOverflow(page, 'the fuel costs of the year');
 });
 
+test('a vehicle with a list of its own: from what is there, only for it, and back again', async ({
+	page
+}) => {
+	test.setTimeout(240_000);
+	await page.clock.setFixedTime(today);
+	await signedIn(page, newUsername, newPassword);
+	const common = ['since_last', 'price', 'per_tank'];
+	await ask(page.context(), '/me/board', { tiles: common }, 'PATCH');
+	const own = async (name: string): Promise<string[] | null> => {
+		const all = (await ask(page.context(), '/vehicles', undefined, 'GET')) as {
+			name: string;
+			board: { tiles: string[] } | null;
+		}[];
+		return all.find((vehicle) => vehicle.name === name)?.board?.tiles ?? null;
+	};
+	await page.goto('/settings/board');
+	const differs = main(page).getByRole('switch', { name: 'Eigene Auswahl für Kombi' });
+	await expect(differs).not.toBeChecked();
+	await expect(main(page).getByText('gilt für alle deine Fahrzeuge')).toBeVisible();
+
+	// On: nothing on the overview changes, and from now on a change is only for Kombi.
+	await differs.click();
+	await expect(differs).toBeChecked();
+	await expect.poll(() => own('Kombi')).toEqual(common);
+	await expect(main(page).getByText('gilt nur für Kombi und nur für dich')).toBeVisible();
+	await onTheOverview(page).getByRole('button', { name: 'Säulenpreis entfernen' }).click();
+	await expect.poll(() => own('Kombi')).toEqual(['since_last', 'per_tank']);
+	expect(await stored(page)).toEqual(common);
+	await checkPage(page);
+	await expectNoOverflow(page, 'the page to choose for one vehicle');
+
+	// Each vehicle shows the list that counts for it.
+	await page.goto('/');
+	await expectHome(page);
+	await expect.poll(() => shown(page)).toEqual(['Seit dem Tanken', 'Strecke pro Tank']);
+	await expect(main(page).getByText('Säulenpreis')).toHaveCount(0);
+	await useVehicle(page, 'Roller');
+	await expect(main(page).getByText('Säulenpreis')).toBeVisible();
+
+	// The switch on a statistic changes the list of the vehicle that is shown, and says when that is only for this one.
+	await page.goto('/stats/price');
+	const price = main(page).getByRole('switch', { name: 'Auf der Übersicht zeigen' });
+	const only = main(page).getByText('Das gilt nur für Kombi');
+	await expect(price).toBeChecked();
+	await expect(only).toHaveCount(0);
+	await useVehicle(page, 'Kombi');
+	await expect(price).not.toBeChecked();
+	await expect(only).toBeVisible();
+	await checkPage(page);
+	await price.click();
+	await expect.poll(() => own('Kombi')).toEqual(['since_last', 'per_tank', 'price']);
+	expect(await stored(page)).toEqual(common);
+
+	// Beside another vehicle the page says who has its own.
+	await useVehicle(page, 'Roller');
+	await page.goto('/settings/board');
+	await expect(main(page).getByText('Eine eigene Auswahl haben: Kombi.')).toBeVisible();
+	await page.goto('/');
+	await useVehicle(page, 'Kombi');
+
+	// Off: the common list counts, the page says that the own one is gone, and can bring it back.
+	await page.goto('/settings/board');
+	await differs.click();
+	await expect(main(page).getByText('Die eigene ist gelöscht.')).toBeVisible();
+	await expect.poll(() => own('Kombi')).toBeNull();
+	await expect
+		.poll(() => names(page))
+		.toEqual(['Seit dem Tanken', 'Säulenpreis', 'Strecke pro Tank']);
+	await checkPage(page);
+	await main(page).getByRole('button', { name: 'Eigene Auswahl zurückholen' }).click();
+	await expect(differs).toBeChecked();
+	await expect.poll(() => own('Kombi')).toEqual(['since_last', 'per_tank', 'price']);
+
+	// The standard is put into the list of the vehicle, which stays its own.
+	await page.getByRole('button', { name: 'Zurück zum Standard' }).click();
+	await expect(status(page)).toContainText('Kombi behält eine eigene Auswahl.');
+	await expect.poll(async () => (await own('Kombi'))?.length).toBe(7);
+	await differs.click();
+	await expect.poll(() => own('Kombi')).toBeNull();
+	expect(await stored(page)).toEqual(common);
+});
+
 test.describe('a change the server refuses', () => {
 	test.use({ serviceWorkers: 'block' });
 
@@ -329,6 +415,63 @@ test.describe('a change the server refuses', () => {
 		await first.getByRole('button', { name: /nach unten$/ }).click();
 		await expect(page.getByText('Das hat nicht geklappt.')).toHaveCount(0);
 		await expect.poll(() => names(page)).toEqual([before[1], before[0], ...before.slice(2)]);
+	});
+
+	test('loses no choice of a vehicle, and is told when another vehicle is shown by then', async ({
+		page,
+		guard
+	}) => {
+		test.setTimeout(120_000);
+		const its = /\/vehicles\/[\w-]+\/board$/;
+		guard.allowFailedLoad(its);
+		await page.clock.setFixedTime(today);
+		await signedIn(page, newUsername, newPassword);
+		await page.goto('/settings/board');
+		const differs = main(page).getByRole('switch', { name: 'Eigene Auswahl für Kombi' });
+		const saved = () => page.waitForResponse((response) => its.test(response.url()));
+		await Promise.all([saved(), differs.click()]);
+		const last = onTheOverview(page).getByRole('listitem').last();
+		await Promise.all([saved(), last.getByRole('button', { name: /entfernen$/ }).click()]);
+		const chosen = await names(page);
+		await Promise.all([saved(), differs.click()]);
+
+		// Taking it back fails: the page says so, and it can be tried again.
+		const back = main(page).getByRole('button', { name: 'Eigene Auswahl zurückholen' });
+		await page.route(its, (route) => route.fulfill({ status: 500, body: '' }), { times: 1 });
+		await back.click();
+		await expect(page.getByText('Das hat nicht geklappt.')).toBeVisible();
+		await expect(differs).not.toBeChecked();
+		await Promise.all([saved(), back.click()]);
+		await expect(differs).toBeChecked();
+		await expect.poll(() => names(page)).toEqual(chosen);
+
+		// The answer comes when Roller is shown already.
+		let answer = () => {};
+		const held = new Promise<void>((resolve) => (answer = resolve));
+		await page.route(
+			its,
+			async (route) => {
+				await held;
+				await route.fulfill({ status: 500, body: '' });
+			},
+			{ times: 1 }
+		);
+		await last.getByRole('button', { name: /entfernen$/ }).click();
+		if (isDesktop(page)) await useVehicle(page, 'Roller');
+		else {
+			// The phone changes the vehicle on another page.
+			await page.getByRole('button', { name: 'Zurück', exact: true }).click();
+			await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
+		}
+		answer();
+		await expect(
+			page.getByText('Die letzte Änderung der Übersicht wurde nicht gespeichert.')
+		).toBeVisible();
+
+		// As the tests after this one know it: Kombi is shown, with the choice for all vehicles.
+		if (isDesktop(page)) await useVehicle(page, 'Kombi');
+		const kombi = (await me(page)).default_vehicle_id;
+		await ask(page.context(), `/vehicles/${kombi}/board`, { tiles: null }, 'PATCH');
 	});
 });
 

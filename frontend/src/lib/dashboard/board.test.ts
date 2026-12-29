@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { Me, SummaryTiles, TileId } from '#lib/api/client.ts';
 import {
 	boardFor,
+	boardOf,
 	chosenTiles,
 	costTiles,
 	hasBoard,
 	isClassic,
+	keepsOwn,
 	isWide,
 	opens,
 	otherTiles,
@@ -91,6 +93,9 @@ describe('a choice', () => {
 
 	it('does not add the cost tiles by itself, or any tile that is new', () => {
 		expect(boardFor(me(['consumption']), entries())).toEqual(['consumption']);
+		// Neither on the standard, nor on the list a first change starts from, nor in what is asked.
+		for (const list of [boardFor(me(null), entries()), tilesOf(me(null)), tilesToAsk(me(null))])
+			expect(list).toEqual([...standardTiles, ...costTiles]);
 	});
 
 	it('drops what this release does not know, and what is there twice', () => {
@@ -142,9 +147,9 @@ describe('the older fields', () => {
 });
 
 describe('sizes and pages', () => {
-	it('knows two wide tiles', () => {
-		expect(wideTiles).toEqual(['price', 'fuel_month']);
-		expect(tileIds.filter(isWide)).toEqual(['price', 'fuel_month']);
+	it('knows three wide tiles', () => {
+		expect(wideTiles).toEqual(['price', 'fuel_month', 'stations']);
+		expect(tileIds.filter(isWide)).toEqual(['price', 'fuel_month', 'stations']);
 	});
 
 	it('lists what is not on the board in the order of the list', () => {
@@ -164,6 +169,34 @@ describe('sizes and pages', () => {
 			'fuel_month',
 			'year_compare'
 		]);
+		for (const id of ['distance', 'savings', 'stations'] as const)
+			expect(tilesOfPage(`/stats/${id}`)).toEqual([id]);
 		expect(Object.keys(opens).sort()).toEqual([...tileIds].sort());
+	});
+});
+
+describe('which list counts for a vehicle', () => {
+	const vehicle = (tiles: string[] | null) => ({
+		board: tiles === null ? null : { tiles: tiles as TileId[] }
+	});
+
+	it('is its own, also an empty one, else the common one, else the standard', () => {
+		const common = me(['price', 'stations']);
+		expect(chosenTiles(boardOf(common, vehicle(['distance'])))).toEqual(['distance']);
+		expect(chosenTiles(boardOf(common, vehicle([])))).toEqual([]);
+		expect(chosenTiles(boardOf(common, vehicle(null)))).toEqual(['price', 'stations']);
+		expect(chosenTiles(boardOf(me(null), vehicle(null)))).toBeNull();
+		expect(chosenTiles(boardOf(me(null), vehicle(['distance'])))).toEqual(['distance']);
+	});
+
+	it('is the common one when this app knows no tile of the own list', () => {
+		expect(chosenTiles(boardOf(me(['price']), vehicle(['from_the_future'])))).toEqual(['price']);
+	});
+
+	it('is the common one of an older server or an older copy, which say nothing of the vehicle', () => {
+		expect(chosenTiles(boardOf(me(['price']), {}))).toEqual(['price']);
+		expect([keepsOwn({}), keepsOwn(null), keepsOwn(vehicle(null))]).toEqual([false, false, true]);
+		// A server without tiles at all is asked for none, whatever a copy of the vehicle still says.
+		expect(tilesToAsk(boardOf(old, vehicle(['price'])))).toBeNull();
 	});
 });

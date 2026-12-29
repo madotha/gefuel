@@ -1,14 +1,10 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { StatTable } from './view.ts';
+	import { FIRST_ROWS, isLong, type StatTable } from './view.ts';
 
 	/** The numbers of a chart as a table: the first rows, and all of them when asked for. */
 	let { table }: { table: StatTable } = $props();
-
-	/** A list a little longer than this is shown whole: a button for two rows is no help. */
-	const FIRST = 12;
-	const SLACK = 3;
 
 	let all = $state(false);
 	let body: HTMLElement;
@@ -16,14 +12,14 @@
 	let needed = $state(0);
 	/** With very large text: then it moves sideways inside its card, also by keyboard. */
 	const wide = $derived(needed > room);
-	const short = $derived(!all && table.rows.length > FIRST + SLACK);
-	const rows = $derived(short ? table.rows.slice(0, FIRST) : table.rows);
+	const short = $derived(!all && isLong(table.rows.length));
+	const rows = $derived(short ? table.rows.slice(0, FIRST_ROWS) : table.rows);
 
 	async function showAll() {
 		all = true;
 		// The button is gone: the focus goes to the first new row, not nowhere.
 		await tick();
-		(body.children[FIRST] as HTMLElement | undefined)?.focus({ preventScroll: true });
+		(body.children[FIRST_ROWS] as HTMLElement | undefined)?.focus({ preventScroll: true });
 	}
 </script>
 

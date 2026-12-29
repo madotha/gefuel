@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SummaryTiles, TileId, VehicleSummary } from '#lib/api/client.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { tileIds } from './board.ts';
+import { isWide, tileIds } from './board.ts';
 import {
 	classicTiles,
 	currencyDigits,
@@ -279,13 +279,93 @@ describe('the new tiles', () => {
 	});
 });
 
+describe('the tiles of 0.18.0', () => {
+	it('shows the kilometres of the last 12 months', () => {
+		const t = shown('distance', {
+			distance: { state: 'ok', way_count: 9, period, value: '7812.4' }
+		} as SummaryTiles);
+		expect(t).toMatchObject({
+			wide: false,
+			value: '7,812',
+			unit: 'km',
+			note: m.home_period_year(),
+			link: { path: '/stats/distance' }
+		});
+	});
+
+	it('shows the savings of the year with their share, also below zero, and opens that year', () => {
+		const entry = (value: string, saved_percent: string | null) =>
+			({
+				savings: {
+					state: 'ok',
+					period: { from: '2026-01-01', to: '2026-12-31' },
+					value,
+					discount_total: '0.00',
+					rest_total: value,
+					saved_percent
+				}
+			}) as SummaryTiles;
+		const t = shown('savings', entry('42.5', '3.2'));
+		expect(t).toMatchObject({
+			label: m.tile_savings({ year: '2026' }),
+			value: '42.50',
+			unit: 'CHF',
+			link: { path: '/stats/savings', query: '?year=2026' }
+		});
+		expect(t.note).toBe(`${m.stats_so_far()} · ${m.tile_saved_share({ percent: '3.2' })}`);
+		expect(shown('savings', entry('-0.02', null))).toMatchObject({
+			value: '-0.02',
+			note: m.stats_so_far()
+		});
+		expect(shown('savings', entry('42.5', '3.2'), { archived: true }).note).not.toContain(
+			m.stats_so_far()
+		);
+	});
+
+	it('names the most visited station, with a price only beside its date', () => {
+		const station = {
+			name: 'Tankstelle Nord',
+			visits: 12,
+			last_visit: '2026-12-20',
+			last_price_per_l: '1.839',
+			last_price_date: '2026-12-13',
+			last_currency: 'EUR'
+		};
+		const entry = (changes = {}) =>
+			({
+				stations: {
+					state: 'ok',
+					period,
+					value: station.name,
+					station_count: 3,
+					station: { ...station, ...changes }
+				}
+			}) as SummaryTiles;
+		const t = shown('stations', entry());
+		expect(t).toMatchObject({
+			wide: true,
+			value: 'Tankstelle Nord',
+			link: { path: '/stats/stations' }
+		});
+		expect(t.note).toContain('EUR');
+		expect(t.note).toContain('13 Dec');
+		const free = shown('stations', entry({ last_price_per_l: null, last_price_date: null }));
+		expect(free.note).toBe(m.stat_visits({ count: '12' }));
+		expect(
+			shown('stations', {
+				stations: { state: 'too_little', missing: 'station', station_count: 0, value: null }
+			} as SummaryTiles)
+		).toMatchObject({ value: '–', note: m.tile_missing_station(), link: undefined });
+	});
+});
+
 describe('names, hints and the placeholders', () => {
 	it('has a name and a hint for every tile, and a placeholder of the right size', () => {
 		for (const id of tileIds) {
 			expect(tileName(id), id).not.toBe('');
 			expect(tileHint(id), id).not.toBe('');
 			const tile = placeholderTile(id, 'CHF');
-			expect(tile.wide, id).toBe(id === 'price' || id === 'fuel_month');
+			expect(tile.wide, id).toBe(isWide(id));
 			expect(Boolean(tile.prices), id).toBe(id === 'price');
 			expect(Boolean(tile.bars), id).toBe(id === 'fuel_month');
 		}
@@ -301,10 +381,14 @@ describe('names, hints and the placeholders', () => {
 			'readings',
 			'year_before',
 			'distance',
-			'costs'
+			'costs',
+			'savings',
+			'station'
 		] as const)
 			expect(missingText(missing), missing).toBeTruthy();
 		expect(missingText(null)).toBeUndefined();
+		// What a later server may name.
+		expect(missingText('from_the_future' as never)).toBeUndefined();
 	});
 
 	it('makes the tiles in their order and leaves out those without one', () => {

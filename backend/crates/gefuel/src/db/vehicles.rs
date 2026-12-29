@@ -12,7 +12,7 @@ use sqlx::{PgConnection, PgExecutor};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::access::vehicle::{Own, OwnerOnly, Requirement, VehicleAccess, VehicleRole};
+use crate::access::vehicle::{Own, OwnerOnly, Read, Requirement, VehicleAccess, VehicleRole};
 
 /// The user's role for a vehicle, from `vehicle_access`; `None` when the user may not
 /// see it (no role, or the vehicle is deleted or does not exist).
@@ -70,6 +70,8 @@ pub struct Vehicle {
     pub has_costs: bool,
     /// The user gets the reminders of the vehicle.
     pub reminders: bool,
+    /// The user's own tiles for this vehicle, as stored (JSON, see `crate::board`). `None`: the common choice counts.
+    pub board: Option<String>,
     /// `None`: in use, and so are the three below.
     pub archived_on: Option<Date>,
     /// `sold`, `scrapped` or `other`.
@@ -112,7 +114,10 @@ pub async fn list_visible(
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name,
                   EXISTS (SELECT 1 FROM costs k WHERE k.vehicle_id = c.id AND k.deleted_at IS NULL) AS "has_costs!",
-                  a.enabled AS "reminders!", c.archived_on, c.archive_reason, c.archive_odometer_km,
+                  a.enabled AS "reminders!",
+                  (SELECT b.board::text FROM vehicle_boards b
+                   WHERE b.vehicle_id = a.vehicle_id AND b.user_id = a.user_id) AS board,
+                  c.archived_on, c.archive_reason, c.archive_odometer_km,
                   c.sale_price, c.created_at, c.updated_at
            FROM vehicle_reminders a
            JOIN vehicles c ON c.id = a.vehicle_id
@@ -138,7 +143,10 @@ pub async fn get<R: Requirement>(
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS "role!",
                   o.display_name AS owner_display_name,
                   EXISTS (SELECT 1 FROM costs k WHERE k.vehicle_id = c.id AND k.deleted_at IS NULL) AS "has_costs!",
-                  a.enabled AS "reminders!", c.archived_on, c.archive_reason, c.archive_odometer_km,
+                  a.enabled AS "reminders!",
+                  (SELECT b.board::text FROM vehicle_boards b
+                   WHERE b.vehicle_id = a.vehicle_id AND b.user_id = a.user_id) AS board,
+                  c.archived_on, c.archive_reason, c.archive_odometer_km,
                   c.sale_price, c.created_at, c.updated_at
            FROM vehicle_reminders a
            JOIN vehicles c ON c.id = a.vehicle_id
@@ -149,6 +157,36 @@ pub async fn get<R: Requirement>(
     )
     .fetch_optional(executor)
     .await
+}
+
+/// The user's own tiles for this vehicle, always as a whole. `None`: the common choice counts again. The vehicle is
+/// locked and the user still sees it.
+pub async fn set_board(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Read>,
+    board: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let (vehicle_id, user_id) = (access.vehicle_id(), access.user_id());
+    if let Some(board) = board {
+        sqlx::query!(
+            "INSERT INTO vehicle_boards (vehicle_id, user_id, board) VALUES ($1, $2, $3::text::jsonb)
+             ON CONFLICT (vehicle_id, user_id) DO UPDATE SET board = EXCLUDED.board",
+            vehicle_id,
+            user_id,
+            board,
+        )
+        .execute(executor)
+        .await?;
+    } else {
+        sqlx::query!(
+            "DELETE FROM vehicle_boards WHERE vehicle_id = $1 AND user_id = $2",
+            vehicle_id,
+            user_id,
+        )
+        .execute(executor)
+        .await?;
+    }
+    Ok(())
 }
 
 /// The measuring point before the first stop: the vehicle was bought with a full tank and a known
@@ -210,7 +248,7 @@ pub async fn create(
                   c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS "role!",
                   o.display_name AS owner_display_name, false AS "has_costs!", true AS "reminders!",
-                  c.archived_on, c.archive_reason, c.archive_odometer_km, c.sale_price, c.created_at,
+                  NULL::text AS board, c.archived_on, c.archive_reason, c.archive_odometer_km, c.sale_price, c.created_at,
                   c.updated_at
            FROM c JOIN users o ON o.id = c.owner_id"#,
         owner_id,

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{NewUser, Reply, app, audit_actions, call, create_user, get_as, login};
+use common::{Call, NewUser, Reply, app, audit_actions, call, create_user, get_as, login};
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -181,6 +181,7 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         Need::Read,
     ),
     ("PUT", "/api/v1/vehicles/{vehicle_id}/reminders", Need::Read),
+    ("PATCH", "/api/v1/vehicles/{vehicle_id}/board", Need::Read),
     ("GET", "/api/v1/vehicles/{vehicle_id}/history", Need::Read),
     (
         "GET",
@@ -206,12 +207,27 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
     ),
     (
         "GET",
+        "/api/v1/vehicles/{vehicle_id}/stats/distance",
+        Need::Read,
+    ),
+    (
+        "GET",
         "/api/v1/vehicles/{vehicle_id}/stats/fuel-costs",
         Need::Read,
     ),
     (
         "GET",
         "/api/v1/vehicles/{vehicle_id}/stats/price",
+        Need::Read,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/stats/savings",
+        Need::Read,
+    ),
+    (
+        "GET",
+        "/api/v1/vehicles/{vehicle_id}/stats/stations",
         Need::Read,
     ),
     (
@@ -291,6 +307,7 @@ const WORKS_IN_ARCHIVE: &[(&str, &str)] = &[
     ("POST", "/api/v1/vehicles/{vehicle_id}/leave"),
     // One's own settings.
     ("PUT", "/api/v1/vehicles/{vehicle_id}/reminders"),
+    ("PATCH", "/api/v1/vehicles/{vehicle_id}/board"),
     (
         "PUT",
         "/api/v1/vehicles/{vehicle_id}/plans/{plan_id}/snooze",
@@ -371,6 +388,7 @@ fn body_for(method: &str, path: &str, ids: &Ids) -> Option<Value> {
             Some(json!({ "until": until.to_string() }))
         }
         ("PUT", "/api/v1/vehicles/{vehicle_id}/reminders") => Some(json!({ "enabled": true })),
+        ("PATCH", "/api/v1/vehicles/{vehicle_id}/board") => Some(json!({ "tiles": ["price"] })),
         ("PUT", "/api/v1/vehicles/{vehicle_id}/costs/{cost_id}") => Some(json!({
             "version": 1, "occurred_at": "2026-03-09T08:00:00+01:00", "category": "repair",
             "amount": "81"
@@ -431,12 +449,16 @@ fn fill(template: &str, ids: &Ids) -> String {
     }
 }
 
-async fn send(app: &Router, method: &str, path: &str, token: &str, body: Option<Value>) -> Reply {
-    let mut request = call(Method::from_bytes(method.as_bytes()).unwrap(), path).token(token);
-    if let Some(body) = body {
-        request = request.json(&body);
+fn request(method: &str, path: &str, token: &str, body: Option<Value>) -> Call {
+    let request = call(Method::from_bytes(method.as_bytes()).unwrap(), path).token(token);
+    match body {
+        Some(body) => request.json(&body),
+        None => request,
     }
-    request.send(app).await
+}
+
+async fn send(app: &Router, method: &str, path: &str, token: &str, body: Option<Value>) -> Reply {
+    request(method, path, token, body).send(app).await
 }
 
 async fn user(pool: &PgPool, name: &str) -> Uuid {
@@ -714,13 +736,15 @@ async fn the_access_matrix(pool: PgPool) {
                 .execute(&pool)
                 .await
                 .unwrap();
-            let reply = send(
-                &app,
+            // From another network: one has 600 requests per minute, and the table is that long.
+            let reply = request(
                 method,
                 &fill(template, &gone_ids),
                 token,
                 body_for(method, template, &gone_ids),
             )
+            .ip("192.0.2.11")
+            .send(&app)
             .await;
             assert_eq!(
                 reply.status,

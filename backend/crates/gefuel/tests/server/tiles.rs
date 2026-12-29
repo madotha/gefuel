@@ -15,7 +15,7 @@ use common::{NewUser, Reply, app, call, create_user, get_as, login};
 
 const PASSWORD: &str = "correct horse battery";
 const ALL: &str = "consumption,fuel_per_100,since_last,last_30_days,price,fuel_month,per_tank,\
-                   year_compare,costs_year,cost_per_km";
+                   year_compare,costs_year,cost_per_km,distance,savings,stations";
 
 struct Setup {
     pool: PgPool,
@@ -117,7 +117,7 @@ impl Setup {
                 "2026-01-20",
                 Some("13800"),
                 "100",
-                json!({ "currency": "EUR", "fx_rate": "0.94" }),
+                json!({ "currency": "EUR", "fx_rate": "0.94", "station_name": "Beta" }),
             ),
             ("2026-02-10", Some("14100"), "0", json!({})),
             (
@@ -130,7 +130,7 @@ impl Setup {
                 "2026-03-05",
                 None,
                 "88",
-                json!({ "is_full": false, "coupon_per_l": "0.2" }),
+                json!({ "is_full": false, "coupon_per_l": "0.2", "station_name": "Beta" }),
             ),
         ] {
             self.stop(date, odometer, total, changes).await;
@@ -198,6 +198,43 @@ async fn tile_and_page_agree(pool: PgPool) {
         same(&tile["value"], &found["km_per_tank"]["value"], "per_tank");
         same(&tile["count"], &found["km_per_tank"]["count"], "ways");
 
+        let found = page("savings", &format!("&year={}", &today[..4])).await;
+        let tile = &tiles["savings"];
+        for (own, of_page) in [
+            ("value", "saved_total"),
+            ("discount_total", "discount_total"),
+            ("rest_total", "rest_total"),
+            ("saved_percent", "saved_percent"),
+        ] {
+            same(&tile[own], &found["totals"][of_page], own);
+        }
+
+        let found = page("stations", "").await;
+        let tile = &tiles["stations"];
+        let first = &found["stations"][0];
+        same(&tile["value"], &first["name"], "station");
+        for key in [
+            "visits",
+            "last_visit",
+            "last_price_per_l",
+            "last_price_date",
+        ] {
+            same(&tile["station"][key], &first[key], key);
+        }
+        same(
+            &tile["station_count"],
+            &found["totals"]["station_count"],
+            "stations",
+        );
+
+        let found = page("distance", "").await;
+        let tile = &tiles["distance"];
+        same(&tile["value"], &found["totals"]["driven_km"], "distance");
+        let since = &tile["period"]["since"];
+        if !since.is_null() {
+            same(since, &found["first_reading"], "since");
+        }
+
         // The line of the tile is as long as there are prices, so it is the end of "all".
         let found = page("price", "&period=all").await;
         let tile = &tiles["price"];
@@ -262,6 +299,13 @@ async fn tile_and_page_agree(pool: PgPool) {
             &found["fuel"]["driven_km"],
             "kilometres",
         );
+        // One number for the kilometres of a year.
+        let of_year = page("distance", &format!("&year={year}")).await;
+        same(
+            &of_year["totals"]["driven_km"],
+            &tile["driven_km"],
+            "kilometres of the year",
+        );
 
         // And what the old overview shows of the same answer.
         let old = s.get(&format!("summary?today={today}")).await;
@@ -285,10 +329,11 @@ async fn the_shape_of_the_entries(pool: PgPool) {
     let s = setup(pool).await;
     // No stop: every tile is there and says what it needs, or that it is not for this vehicle.
     let tiles = s.tiles("2026-03-08").await;
-    assert_eq!(tiles.as_object().unwrap().len(), 10);
+    assert_eq!(tiles.as_object().unwrap().len(), ALL.split(',').count());
     for (id, tile) in tiles.as_object().unwrap() {
         let (state, missing) = match id.as_str() {
             "costs_year" | "cost_per_km" => ("not_possible", "costs"),
+            "savings" => ("not_possible", "savings"),
             _ => ("too_little", "stop"),
         };
         assert_eq!(
@@ -344,6 +389,20 @@ async fn the_shape_of_the_entries(pool: PgPool) {
         tiles["per_tank"],
         json!({ "state": "too_little", "missing": "stops", "period": year, "value": null, "count": 2 })
     );
+    // 600 and the 500 km up to January, of which a part was driven before the period.
+    assert_eq!(
+        tiles["distance"],
+        json!({ "state": "ok", "missing": null, "period": year, "value": "1100", "way_count": 2 })
+    );
+    assert_eq!(
+        tiles["stations"],
+        json!({ "state": "too_little", "missing": "station", "period": year, "value": null,
+                "station": null, "station_count": 0 })
+    );
+    assert_eq!(
+        (&tiles["savings"]["state"], &tiles["savings"]["value"]),
+        (&json!("not_possible"), &Value::Null)
+    );
     assert_eq!(
         tiles["year_compare"],
         json!({ "state": "ok", "missing": null, "value": "145.00", "stop_count": 2,
@@ -358,6 +417,26 @@ async fn the_shape_of_the_entries(pool: PgPool) {
             &tiles["cost_per_km"]["value"]
         ),
         (&json!("not_possible"), &Value::Null)
+    );
+
+    // The first discount brings its tile: 2 of 40.
+    let changes = json!({ "coupon_per_l": "0.05" });
+    s.stop("2023-03-02", Some("9000"), "40", changes).await;
+    let tile = &s.tiles("2026-03-08").await["savings"];
+    let year = json!({ "from": "2026-01-01", "to": "2026-12-31", "since": null });
+    assert_eq!(
+        tile,
+        &json!({ "state": "ok", "missing": null, "period": year, "value": "0.00",
+                 "discount_total": "0.00", "rest_total": "0.00", "saved_percent": "0.0" })
+    );
+    let tile = &s.tiles("2023-12-31").await["savings"];
+    assert_eq!(
+        (
+            &tile["value"],
+            &tile["saved_percent"],
+            &tile["period"]["since"]
+        ),
+        (&json!("2.00"), &json!("5.0"), &json!("2023-03-02"))
     );
 
     // The first cost brings them.

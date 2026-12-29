@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO vehicle_boards (vehicle_id, user_id, board) VALUES ($1, $2, $3::text::jsonb)\n             ON CONFLICT (vehicle_id, user_id) DO UPDATE SET board = EXCLUDED.board",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3002b6213660ecc56e123cd748000b6f2386f7b02fdc544788b0fe8440a0bd77"
+}

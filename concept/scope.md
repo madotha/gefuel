@@ -37,6 +37,7 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | Webhooks / notifications | Later |
 | Custom colours | Later |
 | Editable dashboard: each person chooses the tiles, statistics among them | With M3 (0.17.0) |
+| Statistics of kilometres, savings and stations, with their tiles | With M3 (0.18.0) |
 | Planner, supplies | Later |
 
 ## Milestones

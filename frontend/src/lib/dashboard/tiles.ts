@@ -1,9 +1,11 @@
 import type { SummaryTiles, TileId, VehicleSummary } from '#lib/api/client.ts';
+import { priceText } from '#lib/finder/texts.ts';
 import { stopCount } from '#lib/history/stops.ts';
 import { decimalsOf, formatFixed, regionLocale } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { visitCount } from '#lib/stats/stations.ts';
 import type { IconName } from '#lib/ui/index.ts';
-import { opens } from './board.ts';
+import { isWide, opens } from './board.ts';
 import { PER_100_KM, daysBetween, dateText, shortDate } from './view.ts';
 
 /**
@@ -85,31 +87,25 @@ export function currencyDigits(currency: string): number {
 	}
 }
 
-/** What a tile needs that is not there yet, in a few words. */
-export const missingText = (missing: Entry<TileId>['missing']): string | undefined => {
-	switch (missing) {
-		case 'stop':
-			return m.tile_missing_stop();
-		case 'full_tanks':
-			return m.home_needs_two_full();
-		case 'prices':
-			return m.tile_missing_prices();
-		case 'months':
-			return m.tile_missing_months();
-		case 'stops':
-			return m.tile_missing_stops();
-		case 'readings':
-			return m.tile_missing_readings();
-		case 'year_before':
-			return m.tile_missing_year_before();
-		case 'distance':
-			return m.tile_missing_distance();
-		case 'costs':
-			return m.tile_missing_costs();
-		default:
-			return undefined;
-	}
+type Missing = NonNullable<Any['missing']>;
+
+const missingTexts: Record<Missing, () => string> = {
+	stop: m.tile_missing_stop,
+	full_tanks: m.home_needs_two_full,
+	prices: m.tile_missing_prices,
+	months: m.tile_missing_months,
+	stops: m.tile_missing_stops,
+	readings: m.tile_missing_readings,
+	year_before: m.tile_missing_year_before,
+	distance: m.tile_missing_distance,
+	costs: m.tile_missing_costs,
+	savings: m.tile_missing_savings,
+	station: m.tile_missing_station
 };
+
+/** What a tile needs that is not there yet, in a few words. A later server may name something this app does not know. */
+export const missingText = (missing: Any['missing']): string | undefined =>
+	missing ? (missingTexts as Partial<typeof missingTexts>)[missing]?.() : undefined;
 
 /** The page of each tile opens: the number is from there. */
 const page = (id: TileId, query?: string): Link => ({
@@ -193,7 +189,7 @@ export function tileShown(id: TileId, entries: SummaryTiles, context: Context): 
 		number(value, Math.max(currencyDigits(currency), decimalsOf(value)));
 	const opened = (link: Link): Link | undefined =>
 		'value' in entry && entry.value != null ? link : undefined;
-	const base = { id, wide: false } as const;
+	const base = { id, wide: isWide(id) };
 
 	switch (id) {
 		case 'consumption': {
@@ -254,7 +250,6 @@ export function tileShown(id: TileId, entries: SummaryTiles, context: Context): 
 				const prices = pricesShown(e.points, e.currency ?? currency, today, locale);
 				return {
 					...base,
-					wide: true,
 					icon: 'tag',
 					label: m.home_pump_price(),
 					value: prices.latest,
@@ -266,7 +261,6 @@ export function tileShown(id: TileId, entries: SummaryTiles, context: Context): 
 			}
 			return {
 				...base,
-				wide: true,
 				icon: 'tag',
 				label: m.home_pump_price(),
 				...(e.value == null
@@ -284,7 +278,6 @@ export function tileShown(id: TileId, entries: SummaryTiles, context: Context): 
 			}));
 			return {
 				...base,
-				wide: true,
 				icon: 'chart',
 				label: m.tile_fuel_month(),
 				...(e.value == null
@@ -356,7 +349,7 @@ export function tileShown(id: TileId, entries: SummaryTiles, context: Context): 
 				link: opened(page(id))
 			};
 		}
-		default: {
+		case 'cost_per_km': {
 			const e = entry as Entry<'cost_per_km'>;
 			return {
 				...base,
@@ -369,6 +362,64 @@ export function tileShown(id: TileId, entries: SummaryTiles, context: Context): 
 							value: number(e.value, 2),
 							unit: `${currency}/km`,
 							note: archived ? String(e.year) : m.costs_year_so_far({ year: String(e.year) })
+						}),
+				link: opened(page(id))
+			};
+		}
+		case 'distance': {
+			const e = entry as Entry<'distance'>;
+			return {
+				...base,
+				icon: 'vehicle',
+				label: m.tile_distance(),
+				spokenLabel: m.tile_distance_spoken(),
+				...(e.value == null
+					? dash(e)
+					: { value: number(e.value, 0), unit: 'km', note: periodNote(e, locale) }),
+				link: opened(page(id))
+			};
+		}
+		case 'savings': {
+			const e = entry as Entry<'savings'>;
+			const year = (e.period?.to ?? today).slice(0, 4);
+			const notes = [
+				archived ? '' : m.stats_so_far(),
+				e.saved_percent == null ? '' : m.tile_saved_share({ percent: number(e.saved_percent, 1) })
+			].filter((note) => note !== '');
+			return {
+				...base,
+				icon: 'coin',
+				label: m.tile_savings({ year }),
+				spokenLabel: m.tile_savings_spoken({ year }),
+				...(e.value == null
+					? dash(e)
+					: { value: money(e.value), unit: currency, note: notes.join(' · ') }),
+				link: opened(page(id, `?year=${year}`))
+			};
+		}
+		case 'stations': {
+			const { station, ...e } = entry as Entry<'stations'>;
+			const price = station && priceText(station);
+			return {
+				...base,
+				icon: 'pin',
+				label: m.tile_stations(),
+				...(e.value == null || !station
+					? dash(entry)
+					: {
+							value: e.value,
+							// A price never stands without its date.
+							note: [
+								visitCount(station.visits),
+								price && station.last_price_date
+									? m.home_price_on({
+											price,
+											date: shortDate(station.last_price_date, today, locale)
+										})
+									: ''
+							]
+								.filter((part) => part !== '')
+								.join(' · ')
 						}),
 				link: opened(page(id))
 			};
@@ -399,7 +450,10 @@ export function placeholderTile(id: TileId, currency: string): TileShown {
 		per_tank: 'route',
 		year_compare: 'calendar',
 		costs_year: 'coin',
-		cost_per_km: 'coin'
+		cost_per_km: 'coin',
+		distance: 'vehicle',
+		savings: 'coin',
+		stations: 'pin'
 	};
 	/** The lines of each tile as they will be: a number with its unit, and a note where the tile has one. */
 	const lines: Record<TileId, { value: string; unit?: string; note?: string; more?: string }> = {
@@ -424,6 +478,16 @@ export function placeholderTile(id: TileId, currency: string): TileShown {
 			value: '0.00',
 			unit: `${currency}/km`,
 			note: m.costs_year_so_far({ year: '0000' })
+		},
+		distance: { value: '00000', unit: 'km', note: year },
+		savings: {
+			value: '00.00',
+			unit: currency,
+			note: `${m.stats_so_far()} · ${m.tile_saved_share({ percent: '0.0' })}`
+		},
+		stations: {
+			value: 'Mmmmmmmmm',
+			note: `${visitCount(10)} · ${m.home_price_on({ price: `0.000 ${currency}/L`, date: '00. Mmm.' })}`
 		}
 	};
 	const prices: PricesShown = {
@@ -437,14 +501,16 @@ export function placeholderTile(id: TileId, currency: string): TileShown {
 	};
 	return {
 		id,
-		wide: id === 'price' || id === 'fuel_month',
+		wide: isWide(id),
 		icon: icons[id],
 		label:
 			id === 'year_compare'
 				? m.tile_year_compare({ year: '0000' })
 				: id === 'costs_year'
 					? m.tile_costs_year({ year: '0000' })
-					: tileName(id),
+					: id === 'savings'
+						? m.tile_savings({ year: '0000' })
+						: tileName(id),
 		...lines[id],
 		...(id === 'price' ? { prices } : {}),
 		...(id === 'fuel_month' ? { bars: { months: [], description: '' } } : {})
@@ -472,8 +538,14 @@ export function tileName(id: TileId): string {
 			return m.tile_name_year_compare();
 		case 'costs_year':
 			return m.tile_name_costs_year();
-		default:
+		case 'cost_per_km':
 			return m.tile_cost_per_km();
+		case 'distance':
+			return m.tile_distance();
+		case 'savings':
+			return m.tile_name_savings();
+		case 'stations':
+			return m.tile_stations();
 	}
 }
 
@@ -498,8 +570,14 @@ export function tileHint(id: TileId): string {
 			return m.tile_hint_year_compare();
 		case 'costs_year':
 			return m.tile_hint_costs_year();
-		default:
+		case 'cost_per_km':
 			return m.tile_hint_cost_per_km();
+		case 'distance':
+			return m.tile_hint_distance();
+		case 'savings':
+			return m.tile_hint_savings();
+		case 'stations':
+			return m.tile_hint_stations();
 	}
 }
 

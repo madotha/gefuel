@@ -25,7 +25,7 @@
 		name: N;
 		title: string;
 		view: (answer: StatAnswers[N]) => StatView;
-		/** Only drawn when the answer has a table: both show the same numbers. */
+		/** Only drawn when the answer has a table (both show the same numbers), or for a list that stands in its place. */
 		chart: Snippet<[answer: StatAnswers[N]]>;
 		/** What the page will show, for a vehicle without a fuel stop. */
 		empty: (vehicle: string) => string;
@@ -36,9 +36,11 @@
 	const period = $derived(periodOf(page.url.searchParams));
 	/** The vehicle that SubPage shows. */
 	const vehicleId = $derived(activeVehicle(vehicles, me.default_vehicle_id)?.id);
-	let told = $state.raw<{ of: string; years: number[] } | null>(null);
+	let told = $state.raw<{ of: string; years: number[]; offered: boolean } | null>(null);
 	/** The years with a stop, newest first. Null: not known yet; those of another vehicle say nothing about this one. */
 	const known = $derived(told !== null && told.of === vehicleId ? told.years : null);
+	/** The statistic has something for this vehicle, or nobody knows yet. */
+	const offered = $derived(told === null || told.of !== vehicleId || told.offered);
 	/** With the one of the address, whatever it is. */
 	const years = $derived.by(() => {
 		const all = known ?? [];
@@ -60,8 +62,8 @@
 </script>
 
 {#snippet periods()}
-	<!-- Without a stop there is nothing to choose. -->
-	{#if known?.length !== 0}
+	<!-- Without a stop there is nothing to choose, nor on a page that is not offered. -->
+	{#if offered && known?.length !== 0}
 		<SegmentedControl
 			label={m.stat_period()}
 			quiet
@@ -77,7 +79,7 @@
 	{/if}
 {/snippet}
 {#snippet year()}
-	{#if typeof period === 'number'}
+	{#if offered && typeof period === 'number'}
 		<YearChoice {years} shown={period} onchoose={choose} />
 	{/if}
 {/snippet}
@@ -98,9 +100,9 @@
 			{view}
 			{chart}
 			{empty}
-			onyears={(years) => (told = { of: vehicle.id, years })}
+			ontold={(answer) => (told = { of: vehicle.id, ...answer })}
 		/>
-		<div class="board"><BoardSwitch {me} path="/stats/{name}" /></div>
+		{#if offered}<div class="board"><BoardSwitch {me} {vehicle} path="/stats/{name}" /></div>{/if}
 	{/snippet}
 </SubPage>
 

@@ -31,7 +31,7 @@
 	} from '#lib/ui/index.ts';
 	import { askSummary } from './ask.ts';
 	import BarsTile from './BarsTile.svelte';
-	import { boardFor, isClassic, tilesAhead, tilesToAsk } from './board.ts';
+	import { boardFor, boardOf, isClassic, tilesAhead, tilesToAsk } from './board.ts';
 	import { classicTiles, placeholderTile, tilesShown, type Link, type TileShown } from './tiles.ts';
 	import { dashboardView, localDate, placeholderView } from './view.ts';
 
@@ -64,7 +64,7 @@
 			const today = localDate();
 			const answer = await askSummary(
 				(tiles) => api.vehicleSummary(id, today, tiles),
-				tilesToAsk(page.data.me)
+				tilesToAsk(boardOf(page.data.me, vehicle))
 			);
 			// They stand above the tiles: both come at once, so nothing moves. The numbers do not wait for long.
 			if (summary === null && planList.of(id) === null) await Promise.race([plans, pause()]);
@@ -123,13 +123,15 @@
 	// While loading, the same cards without visible numbers, so nothing moves when they arrive.
 	const shown = $derived(view ?? placeholderView(vehicle.currency));
 	const loading = $derived(summary === null);
+	/** Whose choice counts here: that for this vehicle only, or the one for all. */
+	const board = $derived(boardOf(page.data.me, vehicle));
 	/** The tiles of the board, made from the entries of the answer; before it, the ones that will be there. */
-	const classic = $derived(summary !== null && isClassic(page.data.me, summary.tiles));
+	const classic = $derived(summary !== null && isClassic(board, summary.tiles));
 	const entries = $derived(summary === null ? {} : (summary.tiles ?? classicTiles(summary)));
 	const shownTiles = $derived<TileShown[]>(
 		summary === null
-			? tilesAhead(page.data.me).map((id) => placeholderTile(id, vehicle.currency))
-			: tilesShown(boardFor(page.data.me, entries, classic), entries, {
+			? tilesAhead(board).map((id) => placeholderTile(id, vehicle.currency))
+			: tilesShown(boardFor(board, entries, classic), entries, {
 					today: summary.averages.to,
 					currency: summary.currency,
 					archived: isArchived(vehicle)

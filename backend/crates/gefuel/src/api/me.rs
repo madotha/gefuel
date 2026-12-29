@@ -126,7 +126,7 @@ pub struct MeResponse {
     /// Where the user wants the fields of the forms: only what differs from the standard. The
     /// choice counts for all vehicles.
     pub form_fields: FormFields,
-    /// The tiles the user chose for the overview, for all vehicles. A server that sends this also knows
+    /// The tiles the user chose for the overview, for all vehicles without a choice of their own (`board` of the vehicle). A server that sends this also knows
     /// `tiles` of `/vehicles/{vehicle_id}/summary`; an older one refuses that parameter.
     pub board: Board,
     /// The version of the running server. Only here, for signed-in users:
@@ -460,8 +460,8 @@ pub async fn update(
     Ok(Json(MeResponse::new(profile, &state.config)))
 }
 
-/// Chooses the tiles of the overview and their order, for all vehicles of the signed-in user; `"tiles": null`
-/// goes back to the standard. Not audited: it is a display preference.
+/// Chooses the tiles of the overview and their order, for all vehicles of the signed-in user that have no choice
+/// of their own (`PATCH /vehicles/{vehicle_id}/board`); `"tiles": null` goes back to the standard. Not audited: it is a display preference.
 #[utoipa::path(
     patch,
     path = "/me/board",
@@ -480,11 +480,11 @@ pub async fn update_board(
     user: CurrentUser,
     ApiJson(body): ApiJson<ChangeBoard>,
 ) -> Result<Json<MeResponse>, ApiError> {
-    if let Some(typed) = body.tiles {
-        let board = match typed {
-            Some(ids) => Board::choose(&ids).map_err(|code| ApiError::field("tiles", code))?,
-            None => Board::default(),
-        };
+    let change = body
+        .check()
+        .map_err(|code| ApiError::field("tiles", code))?;
+    if let Some(board) = change {
+        let board = board.unwrap_or_default();
         db::users::set_board(&state.pool, user.id(), &board.to_stored().to_string()).await?;
     }
     let profile = db::users::profile(&state.pool, user.id())

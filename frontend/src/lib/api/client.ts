@@ -95,12 +95,18 @@ export interface StatAnswers {
 	'fuel-costs': Schemas['FuelCostStatResponse'];
 	price: Schemas['PriceStatResponse'];
 	stops: Schemas['StopStatResponse'];
+	distance: Schemas['DistanceStatResponse'];
+	savings: Schemas['SavingsStatResponse'];
+	stations: Schemas['StationStatResponse'];
 }
 export type StatName = keyof StatAnswers;
 export type ConsumptionStat = StatAnswers['consumption'];
 export type FuelCostStat = StatAnswers['fuel-costs'];
 export type PriceStat = StatAnswers['price'];
 export type StopStat = StatAnswers['stops'];
+export type DistanceStat = StatAnswers['distance'];
+export type SavingsStat = StatAnswers['savings'];
+export type StationsStat = StatAnswers['stations'];
 export type StatBucket = Schemas['StatBucket'];
 export type StatMedian = Schemas['StatMedian'];
 export type StatPrice = Schemas['StatPrice'];
@@ -471,6 +477,11 @@ export const api = {
 	/** The tiles of the overview, always the whole list in its order; `null`: back to the standard. */
 	setBoard: (tiles: readonly TileId[] | null) =>
 		request<Me>('PATCH', '/api/v1/me/board', { tiles: tiles === null ? null : [...tiles] }),
+	/** The tiles of the overview for this vehicle only; `null`: the choice for all vehicles counts again. */
+	setVehicleBoard: (vehicle: string, tiles: readonly TileId[] | null) =>
+		request<Vehicle>('PATCH', `${vehiclePath(vehicle)}/board`, {
+			tiles: tiles === null ? null : [...tiles]
+		}),
 	/** The person closed the list of changes of this release (`X.Y.Z`); an older one than the stored one changes nothing. */
 	setNewsSeen: (news_seen: string) => request<Me>('PATCH', '/api/v1/me', { news_seen }),
 	/** No hint to install the app any more, on every device. */

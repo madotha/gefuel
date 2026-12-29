@@ -1,5 +1,6 @@
 //! The tiles each user chooses for the overview, in their order. Stored on the account, and only
 //! by those who chose: everyone else follows the standard, also when a later release changes it.
+//! A vehicle can have a list of its own for a user, by the same rules; without one the common choice counts.
 //!
 //! The server knows the IDs. It refuses an unknown one when a choice is written, and drops it when
 //! one is read: a newer release may have stored it, and its choice is still there after the next
@@ -37,6 +38,12 @@ pub enum TileId {
     CostsYear,
     /// Everything paid this year by its kilometres.
     CostPerKm,
+    /// Kilometres of the last 12 months.
+    Distance,
+    /// Paid less than at the pump this year.
+    Savings,
+    /// The most visited station of the last 12 months and its last price.
+    Stations,
 }
 
 impl TileId {
@@ -61,7 +68,8 @@ pub struct Board {
 #[allow(clippy::option_option)]
 pub struct ChangeBoard {
     /// Every tile in its order, each once; it replaces the whole list, and an empty one is a choice, too.
-    /// `null`: back to the standard. Left out: nothing changes.
+    /// `null`: no choice any more; for all vehicles the standard counts then, for one vehicle the common choice.
+    /// Left out: nothing changes.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Vec<TileId>>, max_items = 16)]
     pub tiles: Option<Option<Vec<String>>>,
@@ -77,7 +85,23 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
+impl ChangeBoard {
+    /// `None`: left out. `Some(None)`: no choice any more. `Err` as for [`Board::choose`].
+    #[allow(clippy::option_option)]
+    pub fn check(&self) -> Result<Option<Option<Board>>, &'static str> {
+        let choose = |ids: &Option<Vec<String>>| ids.as_deref().map(Board::choose).transpose();
+        self.tiles.as_ref().map(choose).transpose()
+    }
+}
+
 impl Board {
+    /// The own list of a vehicle, as stored. `None`: it has none, or nothing is left of it (see
+    /// [`Board::stored`]), and the common choice counts.
+    #[must_use]
+    pub fn own(json: Option<&str>) -> Option<Self> {
+        json.map(Self::stored).filter(|board| board.tiles.is_some())
+    }
+
     /// As stored. Whatever this release does not know is left out; a choice of which nothing is left
     /// counts as the standard, because an empty overview is not what was chosen.
     #[must_use]
@@ -162,6 +186,8 @@ mod tests {
             assert_eq!(Board::stored(&chosen.to_stored().to_string()), chosen);
         }
         assert_eq!(Board::default().to_stored(), serde_json::json!({}));
+        assert_eq!(Board::own(None), None);
+        assert_eq!(Board::own(Some(r#"{"tiles":[]}"#)), Some(board(&[])));
     }
 
     #[test]
@@ -179,6 +205,9 @@ mod tests {
             ("", Board::default()),
         ] {
             assert_eq!(Board::stored(stored), read, "{stored}");
+            // A vehicle's own list with nothing left follows the common choice.
+            let own = read.tiles.is_some().then_some(read);
+            assert_eq!(Board::own(Some(stored)), own, "{stored}");
         }
     }
 }

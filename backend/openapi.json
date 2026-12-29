@@ -2435,7 +2435,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Chooses the tiles of the overview and their order, for all vehicles of the signed-in user; `\"tiles\": null`\ngoes back to the standard. Not audited: it is a display preference.",
+        "summary": "Chooses the tiles of the overview and their order, for all vehicles of the signed-in user that have no choice\nof their own (`PATCH /vehicles/{vehicle_id}/board`); `\"tiles\": null` goes back to the standard. Not audited: it is a display preference.",
         "operationId": "update_board",
         "requestBody": {
           "content": {
@@ -4295,6 +4295,79 @@
           },
           "422": {
             "description": "`date`: `invalid`, `out_of_range` (after today where the user is, or before 1886), `before_last_stop`; `odometer_km`: `invalid`, `too_many_decimals`, `out_of_range`, `below_last_stop`; `sale_price`: `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`, `not_allowed` (another reason than `sold`); `body`: `invalid` (also an unknown reason)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/board": {
+      "patch": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Chooses the tiles of the overview and their order for this vehicle only, for the signed-in user (every role, also in the\narchive); `\"tiles\": null` ends that, and the choice for all vehicles counts again. The rules of the list are those of\n`PATCH /me/board`. The choice goes when the access ends. Not audited: it is a display preference.",
+        "operationId": "update_vehicle_board",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeBoard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The vehicle as it is now (its `version` stays)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`tiles`: `too_many` (more than 16), `unknown` (a tile this server does not know), `duplicate`; `body`: `invalid`; nothing was changed",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8366,6 +8439,100 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/stats/distance": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "summary": "How far the vehicle was driven in a period, by the odometer.",
+        "operationId": "distance_stats",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "today",
+            "in": "query",
+            "description": "The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Not together with `year`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StatPeriodName"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "A calendar year (dates as entered).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1886
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statistic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DistanceStatResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As for `stats/consumption`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/stats/fuel-costs": {
       "get": {
         "tags": [
@@ -8517,6 +8684,194 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PriceStatResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As for `stats/consumption`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/stats/savings": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "summary": "What was paid less than at the pump in a period, by discounts and by the rest.",
+        "operationId": "savings_stats",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "today",
+            "in": "query",
+            "description": "The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Not together with `year`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StatPeriodName"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "A calendar year (dates as entered).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1886
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statistic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsStatResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, or not shared with the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "As for `stats/consumption`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}/stats/stations": {
+      "get": {
+        "tags": [
+          "stats"
+        ],
+        "summary": "The stations the vehicle was fuelled at in a period, with visits, litres, amount paid and the last price at the pump.",
+        "operationId": "station_stats",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "today",
+            "in": "query",
+            "description": "The user's local date, `YYYY-MM-DD`; not after tomorrow (UTC).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Not together with `year`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StatPeriodName"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "A calendar year (dates as entered).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1886
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The statistic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationStatResponse"
                 }
               }
             }
@@ -9493,7 +9848,7 @@
             "items": {
               "$ref": "#/components/schemas/TileId"
             },
-            "description": "Every tile in its order, each once; it replaces the whole list, and an empty one is a choice, too.\n`null`: back to the standard. Left out: nothing changes.",
+            "description": "Every tile in its order, each once; it replaces the whole list, and an empty one is a choice, too.\n`null`: no choice any more; for all vehicles the standard counts then, for one vehicle the common choice.\nLeft out: nothing changes.",
             "maxItems": 16
           }
         },
@@ -10961,6 +11316,113 @@
           }
         },
         "additionalProperties": false
+      },
+      "DistanceStatResponse": {
+        "type": "object",
+        "description": "How far the vehicle was driven. Decimals are strings.",
+        "required": [
+          "period",
+          "buckets",
+          "entries",
+          "stops_without_reading"
+        ],
+        "properties": {
+          "archive_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The kilometres from the last reading of a stop to the one typed when the vehicle was archived: in no other number here.\n`null` without the two."
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatDistanceBucket"
+            },
+            "description": "Oldest first; empty when the period is shown by entries."
+          },
+          "compared_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The kilometres of `period.compared`. `null` also when the first reading is after its first day: they would miss\nsome. No verdict."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatWay"
+            },
+            "description": "The ways, oldest first, when the period is shown by entries; empty otherwise."
+          },
+          "first_reading": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The date of the first reading: nothing is known before it. `null` also when the kilometres begin with a purchase whose\nday nobody entered."
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatPeriod",
+            "description": "`grain` is `quarters` where the other statistics have months."
+          },
+          "stops_without_reading": {
+            "type": "integer",
+            "description": "Stops of the period without a reading: their kilometres are in the next way.",
+            "minimum": 0
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatDistance",
+                "description": "`driven_km` is the number of the page. `null`: no two readings of which the later one is in the period."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year_estimate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatYearEstimate",
+                "description": "From today on, whatever the period. `null`: the newest reading has none before it that is 90\nto 400 days older, it is more than 90 days old,\nnothing was driven, or the vehicle is archived."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "DistanceTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "way_count"
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "In kilometres. `period.since` is the date of the first reading here."
+              },
+              "way_count": {
+                "type": "integer",
+                "description": "How many ways from one reading to the next it is made of.",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "The kilometres of the last 12 months, as `/stats/distance` has them."
       },
       "ExportSelection": {
         "type": "object",
@@ -13004,7 +13466,7 @@
           },
           "board": {
             "$ref": "#/components/schemas/Board",
-            "description": "The tiles the user chose for the overview, for all vehicles. A server that sends this also knows\n`tiles` of `/vehicles/{vehicle_id}/summary`; an older one refuses that parameter."
+            "description": "The tiles the user chose for the overview, for all vehicles without a choice of their own (`board` of the vehicle). A server that sends this also knows\n`tiles` of `/vehicles/{vehicle_id}/summary`; an older one refuses that parameter."
           },
           "can_invite": {
             "type": "boolean",
@@ -14451,6 +14913,105 @@
           "schedule"
         ]
       },
+      "SavingsStatResponse": {
+        "type": "object",
+        "description": "What discounts and roundings brought. Decimals are strings.",
+        "required": [
+          "currency",
+          "possible",
+          "period",
+          "buckets",
+          "entries"
+        ],
+        "properties": {
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatSavingsBucket"
+            },
+            "description": "Oldest first; empty when the period is shown by entries."
+          },
+          "compared": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatSavings",
+                "description": "The same over `period.compared`. `null` also when the first stop is after its first day: the sum would miss some. No\nverdict."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of the vehicle; every amount is in it."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatSavingStop"
+            },
+            "description": "Every stop, oldest first, when the period is shown by entries; empty otherwise."
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatPeriod"
+          },
+          "possible": {
+            "type": "boolean",
+            "description": "`false`: no stop of the vehicle, in whichever period, had a discount or another amount paid than calculated. Then the\nstatistic says nothing about this vehicle and is not offered."
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StatSavings",
+                "description": "`saved_total` is the number of the page. `null`: the period ends before the first stop, or there is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SavingsTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "discount_total",
+              "rest_total"
+            ],
+            "properties": {
+              "discount_total": {
+                "type": "string",
+                "description": "By a discount per litre."
+              },
+              "rest_total": {
+                "type": "string",
+                "description": "By rounding, a voucher or another difference."
+              },
+              "saved_percent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`value` in percent of what the fuel cost at the pump, 1 decimal; `null` when that is 0."
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`discount_total` + `rest_total`; negative when more was paid than at the pump."
+              }
+            }
+          }
+        ],
+        "description": "Paid less than at the pump in the year that holds today, as `/stats/savings` has it, in the vehicle's currency."
+      },
       "SearchResults": {
         "type": "object",
         "required": [
@@ -14704,12 +15265,93 @@
           "over"
         ]
       },
+      "StatDistance": {
+        "type": "object",
+        "description": "The kilometres of a period, from reading to reading: its number and what that is made of.",
+        "required": [
+          "driven_km",
+          "way_count",
+          "to"
+        ],
+        "properties": {
+          "driven_km": {
+            "type": "string"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The date of the reading the first of them starts from, often before the period. `null`: the vehicle was\nbought with a full tank, on a day nobody entered."
+          },
+          "km_per_day": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`driven_km` by the days between these two readings, 1 decimal; `null` below 14 days."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "The date of the reading the last one ends with."
+          },
+          "way_count": {
+            "type": "integer",
+            "description": "How many ways from one reading to the next end in the period.",
+            "minimum": 0
+          }
+        }
+      },
+      "StatDistanceBucket": {
+        "type": "object",
+        "description": "A quarter or a year of the period.",
+        "required": [
+          "key",
+          "from",
+          "to",
+          "state",
+          "way_count"
+        ],
+        "properties": {
+          "driven_km": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null`: no reading to end a way with, so nobody knows: a gap, not zero. The kilometres are in the next bucket that\nhas one."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The dates of it that lie in the period: the first and the last quarter of the last 12 months are cut."
+          },
+          "key": {
+            "type": "string",
+            "description": "`YYYY-Q1` to `YYYY-Q4`, or `YYYY`, as `period.grain` says.",
+            "example": "2026-Q4"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StatBucketState"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "way_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "StatGrain": {
         "type": "string",
         "description": "How the period is shown.",
         "enum": [
           "entries",
           "months",
+          "quarters",
           "years"
         ]
       },
@@ -14970,6 +15612,135 @@
           }
         }
       },
+      "StatSavingStop": {
+        "type": "object",
+        "description": "A stop of a period that is shown by entries, in the vehicle's currency.",
+        "required": [
+          "stop_id",
+          "local_date",
+          "discount",
+          "rest",
+          "paid_total"
+        ],
+        "properties": {
+          "discount": {
+            "type": "string"
+          },
+          "local_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "paid_total": {
+            "type": "string"
+          },
+          "rest": {
+            "type": "string",
+            "description": "Negative: more was paid."
+          },
+          "stop_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "StatSavings": {
+        "type": "object",
+        "description": "What was paid less than at the pump. Amounts are in the vehicle's currency, and\n`pump_total` = `paid_total` + `discount_total` + `rest_total`, exactly.",
+        "required": [
+          "saved_total",
+          "discount_total",
+          "discount_stop_count",
+          "rest_total",
+          "rest_stop_count",
+          "voucher_total",
+          "paid_total",
+          "pump_total",
+          "stop_count"
+        ],
+        "properties": {
+          "discount_stop_count": {
+            "type": "integer",
+            "description": "Stops with a discount per litre.",
+            "minimum": 0
+          },
+          "discount_total": {
+            "type": "string",
+            "description": "By a discount per litre."
+          },
+          "paid_total": {
+            "type": "string"
+          },
+          "pump_total": {
+            "type": "string",
+            "description": "What the fuel cost at the pump."
+          },
+          "rest_stop_count": {
+            "type": "integer",
+            "description": "Stops with such a difference.",
+            "minimum": 0
+          },
+          "rest_total": {
+            "type": "string",
+            "description": "By rounding, a voucher or anything else that made the amount paid another one than calculated; negative when more\nwas paid."
+          },
+          "saved_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`saved_total` in percent of `pump_total`, 1 decimal; `null` when that is 0."
+          },
+          "saved_total": {
+            "type": "string",
+            "description": "`discount_total` + `rest_total`; negative when more was paid than at the pump."
+          },
+          "stop_count": {
+            "type": "integer",
+            "description": "Every stop, also those without any savings.",
+            "minimum": 0
+          },
+          "voucher_total": {
+            "type": "string",
+            "description": "Of `rest_total`: stops that nothing was paid for though the fuel had a price (a voucher for the whole amount)."
+          }
+        }
+      },
+      "StatSavingsBucket": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StatSavings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "key",
+              "from",
+              "to",
+              "state"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date",
+                "description": "The dates of it that lie in the period."
+              },
+              "key": {
+                "type": "string",
+                "description": "`YYYY-MM` or `YYYY`, as `period.grain` says.",
+                "example": "2026-12"
+              },
+              "state": {
+                "$ref": "#/components/schemas/StatBucketState"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        ],
+        "description": "A month or a year of the period."
+      },
       "StatSpan": {
         "type": "object",
         "description": "Local dates, both included.",
@@ -14985,6 +15756,57 @@
           "to": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "StatStation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StationResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "volume_l",
+              "paid_total"
+            ],
+            "properties": {
+              "paid_total": {
+                "type": "string",
+                "description": "Amount paid, in the vehicle's currency (`last_price_per_l` is in `last_currency`)."
+              },
+              "volume_l": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A station with its stops of the period. Name, place and `osm_id` are those of the station whatever the period; the visits and\nthe last price are of the period. The price always comes with its date: *it says what it cost then, not where it is cheap.*"
+      },
+      "StatStationsSum": {
+        "type": "object",
+        "description": "Several stations together.",
+        "required": [
+          "station_count",
+          "visits",
+          "volume_l",
+          "paid_total"
+        ],
+        "properties": {
+          "paid_total": {
+            "type": "string",
+            "description": "In the vehicle's currency."
+          },
+          "station_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "visits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "volume_l": {
+            "type": "string"
           }
         }
       },
@@ -15160,6 +15982,56 @@
           }
         }
       },
+      "StatWay": {
+        "type": "object",
+        "description": "The way from one reading to the next.",
+        "required": [
+          "stop_id",
+          "local_date",
+          "driven_km"
+        ],
+        "properties": {
+          "driven_km": {
+            "type": "string"
+          },
+          "local_date": {
+            "type": "string",
+            "format": "date",
+            "description": "The date of the stop that ends it."
+          },
+          "start_stop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The stop it starts from; `null`: the purchase with a full tank."
+          },
+          "stop_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The stop that ends it."
+          }
+        }
+      },
+      "StatYearEstimate": {
+        "type": "object",
+        "description": "How far the vehicle goes in a year at today's pace: that from the newest reading back to the latest one that is at least 90\ndays older. The readings of costs count, too, as for the dates and contracts that are due by the odometer.",
+        "required": [
+          "driven_km",
+          "from_readings"
+        ],
+        "properties": {
+          "driven_km": {
+            "type": "string",
+            "description": "In 365 days, whole kilometres."
+          },
+          "from_readings": {
+            "$ref": "#/components/schemas/StatSpan",
+            "description": "The two readings it is taken from, 90 to 400 days apart."
+          }
+        }
+      },
       "StationData": {
         "type": "object",
         "required": [
@@ -15262,6 +16134,88 @@
             "minimum": 0
           }
         }
+      },
+      "StationStatResponse": {
+        "type": "object",
+        "description": "Where the vehicle was fuelled. Decimals are strings. No order by price and no \"cheapest\": prices move, so a station\nvisited in a cheap month would look cheap.",
+        "required": [
+          "currency",
+          "period",
+          "stations",
+          "totals",
+          "left_out",
+          "stops_without_station"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of the vehicle: of every `paid_total`."
+          },
+          "left_out": {
+            "$ref": "#/components/schemas/StatStationsSum",
+            "description": "Those after the first 100; all 0 when `stations` has every one."
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatPeriod",
+            "description": "`grain` is always `entries`, and there is no `compared`."
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatStation"
+            },
+            "description": "The most visited first, of equal ones the one visited last.",
+            "maxItems": 100
+          },
+          "stops_without_station": {
+            "type": "integer",
+            "description": "Stops of the period that name no station: in no number here.",
+            "minimum": 0
+          },
+          "totals": {
+            "$ref": "#/components/schemas/StatStationsSum",
+            "description": "Every station of the period, also those left out of `stations`."
+          }
+        }
+      },
+      "StationsTile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TileHead"
+          },
+          {
+            "type": "object",
+            "required": [
+              "station_count"
+            ],
+            "properties": {
+              "station": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StationResponse",
+                    "description": "The station with its visits and its last price of these 12 months; show the price with its date only."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "station_count": {
+                "type": "integer",
+                "description": "How many stations were visited.",
+                "minimum": 0
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its name."
+              }
+            }
+          }
+        ],
+        "description": "The most visited station of the last 12 months, the first of `/stats/stations`."
       },
       "StopStatResponse": {
         "type": "object",
@@ -15445,6 +16399,9 @@
           "costs_year": {
             "$ref": "#/components/schemas/CostsYearTile"
           },
+          "distance": {
+            "$ref": "#/components/schemas/DistanceTile"
+          },
           "fuel_month": {
             "$ref": "#/components/schemas/FuelMonthTile"
           },
@@ -15460,8 +16417,14 @@
           "price": {
             "$ref": "#/components/schemas/PriceTile"
           },
+          "savings": {
+            "$ref": "#/components/schemas/SavingsTile"
+          },
           "since_last": {
             "$ref": "#/components/schemas/SinceTile"
+          },
+          "stations": {
+            "$ref": "#/components/schemas/StationsTile"
           },
           "year_compare": {
             "$ref": "#/components/schemas/YearCompareTile"
@@ -15515,7 +16478,10 @@
           "per_tank",
           "year_compare",
           "costs_year",
-          "cost_per_km"
+          "cost_per_km",
+          "distance",
+          "savings",
+          "stations"
         ]
       },
       "TileKind": {
@@ -15537,7 +16503,9 @@
           "readings",
           "year_before",
           "distance",
-          "costs"
+          "costs",
+          "savings",
+          "station"
         ]
       },
       "TileMonth": {
@@ -16574,6 +17542,17 @@
               {
                 "$ref": "#/components/schemas/ArchivedInfo",
                 "description": "`null`: in use. Else it can only be read (`409 vehicle_archived`), rests with its plans, and is nobody's\ndefault vehicle."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "board": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Board",
+                "description": "The user's own tiles for the overview of this vehicle (`PATCH /vehicles/{vehicle_id}/board`). `null`: the choice\nfor all vehicles counts (`board` of `/me`)."
               },
               {
                 "type": "null"

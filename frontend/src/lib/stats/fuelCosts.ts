@@ -4,6 +4,7 @@ import { m } from '#lib/paraglide/messages.js';
 import type { Bar } from '#lib/ui/MonthBars.svelte';
 import {
 	bucketBars,
+	bucketColumn,
 	bucketName,
 	cutNote,
 	dayOfMonth,
@@ -159,12 +160,7 @@ function tableOf(answer: FuelCostStat): StatTable | null {
 	return {
 		caption: costsChartLabel(answer),
 		hint: rowsCount(period, rows.length),
-		columns: [
-			period.grain === 'years' ? m.stats_year() : m.stat_column_month(),
-			m.stats_stops(),
-			m.stop_litres(),
-			currency
-		],
+		columns: [bucketColumn(period), m.stats_stops(), m.stop_litres(), currency],
 		rows: rows.toReversed().map((bucket) => ({
 			key: bucket.key,
 			cells: [

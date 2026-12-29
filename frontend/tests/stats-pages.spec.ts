@@ -316,7 +316,8 @@ test('the pages of fuel costs, fuel stops and price, from their tiles and from t
 		.click();
 	await expect(page).toHaveURL(/\/stats\/all$/);
 	await expect(page.getByRole('heading', { level: 1, name: 'Alle Auswertungen' })).toBeVisible();
-	await expect(main(page).getByRole('link')).toHaveCount(4);
+	// Kombi has saved something, so the savings are offered, too.
+	await expect(main(page).getByRole('link')).toHaveCount(7);
 	await checkPage(page);
 	await main(page)
 		.getByRole('link', { name: /^Preis pro Liter/ })

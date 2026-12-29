@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { statPages } from './stats/pages.ts';
 import { currentTab, hasNavigation, isSection, wayBy, wayTo } from './shell.ts';
 
 describe('navigation of the app shell', () => {
@@ -16,10 +17,7 @@ describe('navigation of the app shell', () => {
 			'/costs/parts',
 			'/inbox',
 			'/stats/all',
-			'/stats/consumption',
-			'/stats/fuel-costs',
-			'/stats/price',
-			'/stats/stops',
+			...statPages.map(({ path }) => path),
 			'/more',
 			'/vehicles',
 			'/vehicles/0190f5d4',

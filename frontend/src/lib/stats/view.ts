@@ -23,7 +23,16 @@ export interface StatView {
 	notes: string[];
 	/** The numbers of the chart. Null: there is none. */
 	table: StatTable | null;
+	/** What stands in the place of the chart is a list that can be read as it is, so there is no table of it. */
+	list?: boolean;
+	/** The statistic says nothing about this vehicle, in whichever period: only these words are shown, and nothing is offered. */
+	notOffered?: { title: string; text: string };
 }
+
+/** So many rows of a list or a table are shown at first. */
+export const FIRST_ROWS = 12;
+/** One that is a little longer is shown whole: a button for two rows is no help. */
+export const isLong = (count: number): boolean => count > FIRST_ROWS + 3;
 
 export interface Compared {
 	/** The span compared with. */
