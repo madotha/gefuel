@@ -2438,5 +2438,19 @@
 	"keys_name_enter": "Enter",
 	"keys_name_up": "Up arrow",
 	"keys_name_down": "Down arrow",
-	"keys_name_space": "Space bar"
+	"keys_name_space": "Space bar",
+	"column_fuel": "Fuel",
+	"column_pump_price": "Pump price",
+	"column_discount": "Discount/L",
+	"columns_title": "Columns",
+	"columns_text": "The table has these columns, for all vehicles and on every device with a wide window. The day is always there.",
+	"columns_widths": "Drag the line beside a heading to make its column wider or narrower. A double click on the line gives it back its normal width. The widths count on this device only.",
+	"column_width": "Width of the column {column}",
+	"nav_fold": "Fold the sidebar",
+	"nav_unfold": "Unfold the sidebar",
+	"nav_edge": "Width of the sidebar",
+	"news_0220_columns": "Your own columns in the history",
+	"news_0220_columns_text": "On the computer \"Columns\" sets what the table shows, such as notes and tags. Drag the lines in its head to change the widths.",
+	"news_0220_sidebar": "A sidebar that fits",
+	"news_0220_sidebar_text": "Drag its edge, or fold it to the icons with the button at its bottom."
 }

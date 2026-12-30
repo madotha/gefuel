@@ -5,6 +5,3 @@ import { MediaQuery } from 'svelte/reactivity';
  * the media queries of the styles, which do everything that needs no other markup.
  */
 export const desktop = new MediaQuery('(min-width: 1100px)');
-
-/** On the desktop: the sidebar is a rail of icons. */
-export const rail = new MediaQuery('(max-width: 1279.98px)');

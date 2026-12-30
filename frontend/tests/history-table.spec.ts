@@ -30,7 +30,11 @@ const pageTitle = (page: Page, name: string) =>
 	page.getByRole('heading', { level: 1, name, exact: true });
 /** The stops of the table: the link in the first cell is the row for the keyboard. */
 const rows = (page: Page) => page.locator('table a[data-stop]');
-const heads = (page: Page) => page.getByRole('columnheader').allTextContents();
+const heads = async (page: Page) =>
+	(await page.getByRole('columnheader').allTextContents()).map((text) => text.trim());
+/** The line beside a heading. */
+const edge = (page: Page, name: string) =>
+	page.getByRole('separator', { name: `Breite der Spalte ${name}`, exact: true });
 const sheet = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Tankstopps suchen' });
 const year = (page: Page, name: string) => page.getByRole('radio', { name, exact: true });
@@ -487,6 +491,8 @@ test('a new stop over two different pages: Tab, Enter, the station, the draft, t
 	await expect(field(page, 'Liter')).toHaveValue('34');
 	await checkPage(page);
 	await page.setViewportSize(NARROW);
+	// The styles change at once, the page's parts a moment later (Safari's engine).
+	await expect(page.locator('nav.glass .fold')).toBeVisible();
 	await expect(field(page, 'Liter')).toHaveValue('34');
 	await expectNoOverflow(page, 'the new stop at 1100');
 	await checkPage(page);
@@ -562,4 +568,86 @@ test('long names, large amounts and other currencies: at 1100 px and with large 
 	).toBe(0);
 	await expect(page.locator('tr.stop .paid').nth(1)).toContainText(/12['’]184\.38/);
 	await checkPage(page);
+});
+
+test('the columns: chosen in the account, as wide as this device wants them, and back to the standard', async ({
+	page
+}) => {
+	await signIn(page, newUsername, newPassword);
+	await expectHome(page);
+	await place(page, 'Verlauf').click();
+	const standard = ['Tag', 'Tankstelle', 'Liter', 'Literpreis', 'km-Stand', 'Verbrauch', 'Bezahlt'];
+	await expect.poll(() => heads(page)).toEqual(standard);
+
+	// The switches count at once, and the table beside the sheet shows it.
+	await button(page, 'Spalten').click();
+	const choice = sheet(page, 'Spalten');
+	const column = (name: string) => choice.getByRole('switch', { name, exact: true });
+	await expect(column('Literpreis')).toBeChecked();
+	await expect(column('Notiz')).not.toBeChecked();
+	await column('Notiz').check();
+	await column('Säulenpreis').check();
+	await column('Literpreis').uncheck();
+	const mine = [
+		'Tag',
+		'Tankstelle',
+		'Liter',
+		'Säulenpreis',
+		'km-Stand',
+		'Verbrauch',
+		'Notiz',
+		'Bezahlt'
+	];
+	// Beside the sheet there is no room for all of them: they stay, and the table scrolls.
+	await expect.poll(() => heads(page)).toEqual(mine);
+	await expectNoOverflow(page, 'chosen columns beside the sheet');
+	await checkPage(page);
+	await page.keyboard.press('Escape');
+	await expect(choice).toHaveCount(0);
+	await expect(button(page, 'Spalten')).toBeFocused();
+	const saved = async () => (await call(page, 'GET', '/me')).json.history_columns;
+	await expect
+		.poll(saved)
+		.toEqual(['station', 'litres', 'pump_price', 'odometer', 'consumption', 'note', 'paid']);
+	await page.reload();
+	await expect.poll(() => heads(page)).toEqual(mine);
+
+	// Dragged to the left the litres get wider, by what the pointer went; the station gives the room.
+	const width = async (name: string) => {
+		const box = await page.getByRole('columnheader', { name, exact: true }).boundingBox();
+		return Math.round(box?.width ?? 0);
+	};
+	const [litres, station] = [await width('Liter'), await width('Tankstelle')];
+	const line = await edge(page, 'Liter').boundingBox();
+	if (!line) throw new Error('no line beside the litres');
+	const [x, y] = [line.x + line.width / 2, line.y + line.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x - 60, y, { steps: 4 });
+	await page.mouse.up();
+	expect(Math.abs((await width('Liter')) - litres - 60)).toBeLessThanOrEqual(2);
+	expect(Math.abs(station - (await width('Tankstelle')) - 60)).toBeLessThanOrEqual(2);
+	await page.reload();
+	await expect.poll(() => width('Liter')).toBeGreaterThan(litres + 50);
+	// With the keys, never less than the numbers need; Home gives back the standard.
+	await edge(page, 'Liter').focus();
+	await page.keyboard.press('ArrowLeft');
+	await expect.poll(() => width('Liter')).toBeGreaterThan(litres + 60);
+	for (let i = 0; i < 6; i += 1) await page.keyboard.press('Shift+ArrowRight');
+	await expect.poll(() => width('Liter')).toBe(litres);
+	await page.keyboard.press('ArrowLeft');
+	await page.keyboard.press('Home');
+	await expect.poll(() => width('Liter')).toBe(litres);
+	await expect(edge(page, 'Liter')).toBeFocused();
+	await edge(page, 'Notiz').focus();
+	await page.keyboard.press('Shift+ArrowLeft');
+	await checkPage(page);
+
+	await button(page, 'Spalten').click();
+	await choice.getByRole('button', { name: 'Zurück zum Standard', exact: true }).click();
+	await expect(column('Literpreis')).toBeChecked();
+	await page.keyboard.press('Escape');
+	await expect.poll(() => heads(page)).toEqual(standard);
+	await expect.poll(saved).toBeNull();
+	expect(await page.evaluate(() => localStorage.getItem('gefuel-columns'))).toBeNull();
 });

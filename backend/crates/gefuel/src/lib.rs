@@ -17,6 +17,7 @@ pub mod export;
 pub mod first_run;
 pub mod form_fields;
 pub mod healthcheck;
+pub mod history_columns;
 pub mod jobs;
 pub mod logging;
 pub mod map_download;

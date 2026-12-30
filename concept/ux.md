@@ -385,7 +385,7 @@ with a cost besides fuel gets the two tiles about all costs after the others.
 ## Phone rules
 
 - Mobile-first, installable PWA from the first version (own icon, no browser bars).
-- Everything tappable is at least 44 px; inputs use 16 px text so iOS does not zoom.
+- Everything tappable is at least 44 px (the edges to drag on the desktop are 24 px wide, or they would lie over what is beside them; the keys do the same); inputs use 16 px text so iOS does not zoom.
 - Number keypads or number/date/currency rollers where sensible; no dropdowns for things typed daily.
 - Few fixed breakpoints, tested on a real phone, also sideways.
 - Accessible (contrast, labels), checked automatically in tests.
@@ -397,12 +397,20 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
 - **Sidebar** at the left, always visible: the four places of the tab bar (dashboard, history, costs, more), below
   them every vehicle, then the button for a new stop and one for costs. The bell (0.12.0) stands beside the app's name. The vehicle list is the switcher: one click shows another
   vehicle; the chosen one is a teal card with a check mark, its fuel, role or "default", and its first plate. From 1100 to
-  1279 px the sidebar is a rail of icons with their names as tooltips and for screen readers.
+  1279 px the sidebar is a rail of icons with their names as tooltips and for screen readers, unless the person has chosen otherwise (below).
 - **History is a table**, and only a table: day, station, litres, price per litre, odometer, consumption, paid. Months are
   group rows with their number of stops and total. Newest first, no sorting. The numbers are right-aligned with digits of
   equal width, the station takes the room that is left. When it gets narrow, columns leave in a fixed order: first the
-  odometer, then the price per litre. *Later:* every user chooses the columns, together with their widths, once stops have
-  more fields.
+  odometer, then the price per litre. That is the standard, for everybody who has not chosen columns.
+- **Chosen columns** (0.22.0): "Columns" beside "CSV" opens a sheet with a switch for each; it counts at once, and the table beside it shows it. Also there: fuel, price at
+  the pump, discount, Trip A, tags, note. The day always stays, the order is fixed. The choice is about the person, so it is saved in the account and counts for all
+  vehicles. Chosen columns never leave: where they do not fit, the table scrolls sideways. A list of costs alone leaves out what only fuel stops have and always
+  keeps the kind.
+- **Widths:** the line beside a heading is dragged, or moved with the arrow keys (Shift: further; Home or a double click: the standard). No column gets narrower than its numbers
+  need. One column of words takes the room that is left (the station, else the note, the tags, the day), so it has no line of its own. As long as nobody has chosen columns, a column can only
+  be widened as far as none has to leave. Widths depend on the screen and stay on the device.
+- **The sidebar's edge** (0.22.0) is moved in the same way, between 200 and 480 px, and the page keeps 650 px. Far to the left, with Enter or with the button at its bottom it folds to the rail. Until
+  somebody chooses, the window decides (rail below 1280 px); a choice that is what the window would do anyway is not kept. All of it stays on the device.
 - **Search and years** stand at the end of the title's line: a field for station, tag and note, and the years with stops (up to
   three side by side, more in a list). "All" is where it starts, as on the phone. A line says how many stops match, with their
   litres and total; nothing found is said in plain words with a way back. The filter stands in the address, so a reload, "Back" and a

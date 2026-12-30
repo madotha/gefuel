@@ -37,6 +37,7 @@ use crate::{
     db::{self, audit::Action, users::Profile},
     error::{ApiError, FieldError, ProblemDoc},
     form_fields::{ChangeFormFields, FormFields},
+    history_columns::{self, HistoryColumn},
     version::{self, Release},
     web::AppState,
 };
@@ -129,6 +130,9 @@ pub struct MeResponse {
     /// The tiles the user chose for the overview, for all vehicles without a choice of their own (`board` of the vehicle). A server that sends this also knows
     /// `tiles` of `/vehicles/{vehicle_id}/summary`; an older one refuses that parameter.
     pub board: Board,
+    /// The columns the user chose for the history as a table, besides the day. The app shows them in its own order. Empty: only the day.
+    /// `None`: nothing chosen, the standard counts.
+    pub history_columns: Option<Vec<HistoryColumn>>,
     /// The version of the running server. Only here, for signed-in users:
     /// nothing public names it (see `/instance` and `/health`).
     pub app_version: String,
@@ -171,6 +175,7 @@ impl MeResponse {
             created_at: profile.created_at,
             form_fields: FormFields::stored(&profile.form_fields),
             board: Board::stored(&profile.board),
+            history_columns: history_columns::stored(profile.history_columns.as_deref()),
             app_version: version::FULL.to_owned(),
             source_url: config
                 .source_url
@@ -257,6 +262,11 @@ pub struct UpdateProfile {
     /// `hint` or `detail`.
     #[serde(default)]
     pub notify_detail: Option<String>,
+    /// Every column of the history besides the day, each once; it replaces the whole list, and an empty one is a choice, too.
+    /// `null`: the standard.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Vec<HistoryColumn>>, max_items = 24)]
+    pub history_columns: Option<Option<Vec<String>>>,
 }
 
 /// The release in `news_seen`: not newer than this server, or a list the user has never
@@ -267,6 +277,22 @@ fn check_news_seen(typed: &str) -> Result<(), &'static str> {
         return Err("out_of_range");
     }
     Ok(())
+}
+
+/// The columns of the history as they are stored; `None`: left out, `Some(None)`: the standard.
+#[allow(clippy::option_option)]
+fn check_history_columns(
+    body: &UpdateProfile,
+    errors: &mut Vec<FieldError>,
+) -> Option<Option<String>> {
+    let ids = body.history_columns.as_ref()?;
+    match ids.as_deref().map(history_columns::choose).transpose() {
+        Ok(chosen) => Some(chosen.map(|columns| json!(columns).to_string())),
+        Err(code) => {
+            errors.push(FieldError::new("history_columns", code));
+            None
+        }
+    }
 }
 
 /// The longest lead, in days.
@@ -344,7 +370,7 @@ const NOTIFY_DETAILS: [&str; 2] = ["hint", "detail"];
 /// Changes the signed-in user's display name (the username stays), default
 /// vehicle, default currency, theme, the list of changes they have seen, the closed hint to
 /// install the app, where the fields of the forms stand, whether costs are offered, the time zone, how early
-/// to remind and what a push message says; fields left out stay. Needs no step-up:
+/// to remind, what a push message says and the columns of the history; fields left out stay. Needs no step-up:
 /// it only changes how the name is shown and how the app looks and what it opens
 /// with. Not audited: it is a display preference.
 #[utoipa::path(
@@ -357,7 +383,7 @@ const NOTIFY_DETAILS: [&str; 2] = ["hint", "detail"];
         (status = 200, description = "The account as it is now", body = MeResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`password_change_required`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`; `history_columns`: `too_many` (more than 24), `unknown` (a column this server does not know), `duplicate`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn update(
@@ -394,6 +420,7 @@ pub async fn update(
     if body.install_hint_closed == Some(false) {
         errors.push(FieldError::new("install_hint_closed", "invalid"));
     }
+    let history_columns = check_history_columns(&body, &mut errors);
     let reminding = Reminding::check(&state, &body, &mut errors).await?;
     if !errors.is_empty() {
         return Err(ApiError::Validation(errors));
@@ -438,6 +465,9 @@ pub async fn update(
         db::users::set_costs_hidden(&mut *tx, user.id(), hidden).await?;
     }
     reminding.store(&mut tx, user.id()).await?;
+    if let Some(columns) = history_columns {
+        db::users::set_history_columns(&mut *tx, user.id(), columns.as_deref()).await?;
+    }
     if let Some(change) = body.form_fields {
         let stored = db::users::lock_form_fields(&mut *tx, user.id())
             .await?

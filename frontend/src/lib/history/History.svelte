@@ -4,7 +4,14 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { pushState } from '#lib/step.ts';
-	import { redirectFor, type HistoryKind, type Me, type Vehicle } from '#lib/api/client.ts';
+	import {
+		api,
+		failureOf,
+		redirectFor,
+		type HistoryKind,
+		type Me,
+		type Vehicle
+	} from '#lib/api/client.ts';
 	import { failureMessage } from '#lib/api/messages.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { onPullRefresh } from '#lib/pwa/refresh.ts';
@@ -47,6 +54,8 @@
 	import { batch } from './batch.svelte.ts';
 	import { categoryIcon } from '#lib/costs/categories.ts';
 	import { costTitle } from '#lib/costs/answers.ts';
+	import ColumnSheet from './ColumnSheet.svelte';
+	import { chosenWith, keepsColumns, type ColumnId, type Widths } from './columns.ts';
 	import CsvSheet from './CsvSheet.svelte';
 	import { countOf, fromRef, isCost, nouns, type Entry } from './entry.ts';
 	import { filterOf, NO_FILTER } from './filter.ts';
@@ -72,6 +81,7 @@
 		paidOf
 	} from './stops.ts';
 	import StopTable from './StopTable.svelte';
+	import { readWidths, writeWidths } from './widths.ts';
 
 	/**
 	 * The history: cards by month on the phone, a table on the desktop. There it stays on the screen while an entry is open
@@ -366,6 +376,58 @@
 		};
 	}
 
+	// ---- The table's columns: which ones is saved in the account, how wide they are on this device ----
+
+	let columnSheet = $state<ColumnSheet>();
+	let columnMessage = $state('');
+	/** Chosen here and on its way. */
+	let columnsAhead = $state.raw<{ to: ColumnId[] | null } | null>(null);
+	const chosen = $derived(columnsAhead ? columnsAhead.to : (me.history_columns ?? null));
+	let widths = $state.raw<Widths>(readWidths());
+
+	// One after the other, so the last choice is the one that stays.
+	let saving = Promise.resolve();
+	let columnsWaiting = $state(0);
+	function saveColumns(to: ColumnId[] | null) {
+		const own = { to };
+		columnsAhead = own;
+		columnMessage = '';
+		columnsWaiting += 1;
+		saving = saving.then(async () => {
+			try {
+				// A later choice is waiting, and has this one in it.
+				if (columnsAhead !== own) return;
+				await api.setHistoryColumns(to);
+				// The next one is not kept waiting.
+				if (columnsAhead !== own) return;
+				await refreshAll();
+				// The sheet closed meanwhile may have cut that short: then the page still has the old account, and what was saved goes on
+				// counting until it has the new one (the effect below).
+			} catch (caught) {
+				const failure = failureOf(caught);
+				const target = redirectFor(failure);
+				if (target) await goto(resolve(target), { invalidateAll: true });
+				else columnMessage = failureMessage(failure);
+				if (columnsAhead === own) columnsAhead = null;
+			} finally {
+				columnsWaiting -= 1;
+			}
+		});
+	}
+	$effect(() => {
+		if (
+			columnsAhead &&
+			columnsWaiting === 0 &&
+			String(me.history_columns) === String(columnsAhead.to)
+		)
+			columnsAhead = null;
+	});
+
+	function setWidths(next: Widths, done: boolean) {
+		widths = next;
+		if (done) writeWidths(next);
+	}
+
 	// ---- Files: fuel stops and costs are one each, so where both are meant the person says which ----
 
 	let csv = $state<CsvSheet>();
@@ -532,7 +594,10 @@
 	{#if cut}<p class="why" id="select-offline">{m.select_offline()}</p>{/if}
 {/snippet}
 
-{#snippet tools()}{#if controls}<HistoryTools oncsv={exportMatching} />{/if}{/snippet}
+{#snippet tools()}{#if controls}<HistoryTools
+			oncsv={exportMatching}
+			oncolumns={keepsColumns(me) ? () => columnSheet?.show() : undefined}
+		/>{/if}{/snippet}
 
 <svelte:window onkeydown={escape} />
 <svelte:document
@@ -642,6 +707,9 @@
 				busy={stopHistory.loading}
 				kind={stopHistory.filtered ? stopHistory.kind : 'fuel'}
 				hasCosts={stopHistory.hasCosts}
+				choice={chosen}
+				{widths}
+				onwidths={setWidths}
 				href={entryHref}
 				onopen={openEntry}
 				onend={() => void stopHistory.more()}
@@ -707,6 +775,18 @@
 		</p>
 	{/if}
 </main>
+{#if keepsColumns(me) && desktop.current}
+	<ColumnSheet
+		bind:this={columnSheet}
+		choice={chosen}
+		message={columnMessage}
+		onchoose={(key, on) => saveColumns(chosenWith(chosen, key, on))}
+		onreset={() => {
+			setWidths({}, true);
+			if (chosen !== null) saveColumns(null);
+		}}
+	/>
+{/if}
 {#if vehicleId !== undefined}
 	<SelectionSheets bind:this={sheets} {vehicleId} />
 	<CsvSheet

@@ -10,9 +10,11 @@
 	/** On the desktop at the end of the title's line: the search, the year, and the file of what they leave. */
 	interface Props {
 		oncsv: () => void;
+		/** Not there with a server that keeps no choice of columns. */
+		oncolumns?: () => void;
 	}
 
-	let { oncsv }: Props = $props();
+	let { oncsv, oncolumns }: Props = $props();
 
 	/** So the server is not asked at every key. */
 	const WAIT_MS = 250;
@@ -111,7 +113,13 @@
 			/>
 		</div>
 	{/if}
-	<div class="csv">
+	<div class="table">
+		{#if oncolumns}
+			<Button variant="tinted" onclick={oncolumns}>
+				<Icon name="columns" size={18} weight={2.4} />
+				{m.columns_title()}
+			</Button>
+		{/if}
 		<Button
 			variant="tinted"
 			aria-label={stopHistory.active ? m.history_csv_matching(words) : m.history_csv_all(words)}
@@ -190,11 +198,15 @@
 		cursor: pointer;
 	}
 	.years,
-	.csv {
+	.table {
 		flex: none;
 	}
-	/* Beside an open sheet there is no room for it. */
-	:global(:root:has(dialog.beside[open])) .csv {
+	.table {
+		display: flex;
+		gap: var(--space-2);
+	}
+	/* Beside an open sheet there is no room for them. */
+	:global(:root:has(dialog.beside[open])) .table {
 		display: none;
 	}
 	.years :global(label) {

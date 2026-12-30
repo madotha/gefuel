@@ -62,7 +62,13 @@
 	activeId={active?.id ?? null}
 	busy={vehiclePick.busy}
 	onpick={choose}
-	texts={{ vehicles: m.vehicles_title(), addVehicle: m.vehicle_add() }}
+	texts={{
+		vehicles: m.vehicles_title(),
+		addVehicle: m.vehicle_add(),
+		fold: m.nav_fold(),
+		unfold: m.nav_unfold(),
+		edge: m.nav_edge()
+	}}
 	addVehicleHref={resolve('/vehicles/new')}
 	add={{ label: m.nav_add(), href: canLog(active) ? resolve('/add') : null }}
 	addMore={costs && canLog(active)

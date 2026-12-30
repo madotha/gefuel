@@ -5,8 +5,21 @@
 	import { categoryIcon } from '#lib/costs/categories.ts';
 	import { formatNumber } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Icon, StatusPill } from '#lib/ui/index.ts';
-	import { columnsFor, visibleColumns, type Column, type ColumnKey } from './columns.ts';
+	import { Divider, Icon, StatusPill } from '#lib/ui/index.ts';
+	import { fuelName } from '#lib/vehicles/vehicles.ts';
+	import {
+		columnsFor,
+		fillerOf,
+		fillerWidth,
+		leastWidth,
+		mostWidth,
+		visibleColumns,
+		widthOf,
+		type Choice,
+		type Column,
+		type ColumnKey,
+		type Widths
+	} from './columns.ts';
 	import { isCost, nouns, type Entry } from './entry.ts';
 	import { rows } from './rows.svelte.ts';
 	import {
@@ -31,6 +44,10 @@
 		/** What is listed, and whether the vehicle has other costs at all: the columns follow it. */
 		kind: HistoryKind;
 		hasCosts: boolean;
+		/** The columns this person has chosen, and their widths on this device. */
+		choice: Choice;
+		widths: Widths;
+		onwidths: (widths: Widths, done: boolean) => void;
 		/** The entry in the sheet. */
 		openId: string | null;
 		busy: boolean;
@@ -56,6 +73,9 @@
 		caption,
 		kind,
 		hasCosts,
+		choice,
+		widths,
+		onwidths,
 		openId,
 		busy,
 		href,
@@ -79,7 +99,7 @@
 	let activeAt = 0;
 
 	const entries = $derived(months.flatMap((month) => month.entries));
-	const columns = $derived(columnsFor(kind, hasCosts));
+	const columns = $derived(columnsFor(kind, hasCosts, choice));
 	/** Among costs an icon tells what a row is. */
 	const icons = $derived(hasCosts && kind !== 'fuel');
 
@@ -100,6 +120,15 @@
 		litres: (entry) => (isCost(entry) ? '' : formatLitres(entry.volume_l)),
 		price: (entry) =>
 			isCost(entry) ? '' : isFreeFuel(entry) ? '–' : formatExact(entry.paid_price_per_l),
+		pump_price: (entry) =>
+			isCost(entry) ? '' : entry.pump_price_per_l ? formatExact(entry.pump_price_per_l) : '–',
+		discount: (entry) =>
+			isCost(entry) ? '' : entry.coupon_per_l ? formatExact(entry.coupon_per_l) : '–',
+		fuel_type: (entry) =>
+			isCost(entry) || !entry.fuel_type ? '' : fuelName(entry.fuel_type, entry.fuel_type_other),
+		trip: (entry) => (isCost(entry) ? '' : entry.trip_a_km ? formatNumber(entry.trip_a_km) : '–'),
+		tags: (entry) => entry.tags.join(', '),
+		note: (entry) => entry.note ?? '',
 		odometer: (entry) => (entry.odometer_km ? formatNumber(entry.odometer_km) : '–'),
 		consumption: (entry) => rows.statusOf(entry).text,
 		paid: (entry) => `${paid(entry).amount} ${paid(entry).currency}`.trim()
@@ -119,12 +148,31 @@
 			])
 		)
 	);
-	const shown = $derived.by((): readonly Column[] => {
-		if (width === 0) return columns;
+	/** For the columns, in px at normal text size. */
+	const room = $derived.by(() => {
+		if (width === 0) return Infinity;
 		// Larger text needs more room.
 		const scale = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-		return visibleColumns((width - EDGE) / scale - (lead ? LEAD : 0), longest, columns);
+		return (width - EDGE) / scale - (lead ? LEAD : 0);
 	});
+	const shown = $derived<readonly Column[]>(visibleColumns(room, longest, columns, widths));
+	const filler = $derived(fillerOf(shown));
+	/** Behind it a column's near edge is moved, before it the far one: the one that takes the rest lies on the other side. */
+	const fillerAt = $derived(shown.findIndex(({ key }) => key === filler));
+
+	const leastOf = (column: Column) =>
+		column.key === filler
+			? fillerWidth(column, room, shown, choice !== null, longest, widths)
+			: widthOf(column, longest, widths);
+
+	function resize(key: ColumnKey, px: number, done: boolean) {
+		onwidths({ ...widths, [key]: px }, done);
+	}
+	function standardWidth(key: ColumnKey) {
+		const next = { ...widths };
+		delete next[key];
+		onwidths(next, true);
+	}
 	const count = $derived(shown.length + (lead ? 1 : 0));
 
 	/** The row that Tab reaches. */
@@ -191,8 +239,28 @@
 		<thead>
 			<tr>
 				{#if lead}<td class="lead">{@render lead(null)}</td>{/if}
-				{#each shown as column (column.key)}
-					<th scope="col" class={[column.key, { end: column.end }]}>{column.title()}</th>
+				{#each shown as column, at (column.key)}
+					<th
+						scope="col"
+						class={[column.key, { end: column.end, cut: column.cut, fills: column.key === filler }]}
+						style:min-width="{leastOf(column) / 16}rem"
+						aria-label={column.title()}
+					>
+						<span class="name">{column.title()}</span>
+						{#if column.key !== filler}
+							<span class={['edge', { near: at > fillerAt }]}>
+								<Divider
+									label={m.column_width({ column: column.title() })}
+									value={widthOf(column, longest, widths)}
+									min={leastWidth(column, longest)}
+									max={mostWidth(column, room, shown, longest, widths)}
+									reverse={at > fillerAt}
+									onchange={(px, done) => resize(column.key, px, done)}
+									onreset={() => standardWidth(column.key)}
+								/>
+							</span>
+						{/if}
+					</th>
 				{/each}
 			</tr>
 		</thead>
@@ -216,9 +284,9 @@
 						onclick={(event) => open(event, stop)}
 					>
 						{#if lead}<td class="lead">{@render lead(stop)}</td>{/if}
-						{#each shown as { key, end } (key)}
+						{#each shown as { key, end, cut } (key)}
 							{#if key === 'day'}
-								<th scope="row" class="day">
+								<th scope="row" class={['day', { fills: key === filler }]}>
 									<!-- eslint-disable svelte/no-navigation-without-resolve -- the caller resolves it -->
 									<a
 										href={href(stop)}
@@ -244,7 +312,7 @@
 									<!-- eslint-enable svelte/no-navigation-without-resolve -->
 								</th>
 							{:else}
-								<td class={[key, { end }]}>
+								<td class={[key, { end, cut, fills: key === filler }]}>
 									{#if key === 'station'}
 										<span class="place">
 											{#if icons}
@@ -265,6 +333,8 @@
 									{:else if key === 'paid'}
 										<span class="number">{paid(stop).amount}</span>
 										<span class="unit">{paid(stop).currency}</span>
+									{:else if cut}
+										<span class="name" title={text[key](stop)}>{text[key](stop)}</span>
 									{:else}
 										{text[key](stop)}
 										{#if key === 'price' && !isCost(stop) && foreign(stop)}
@@ -316,10 +386,31 @@
 		width: var(--tap);
 		padding: 0;
 	}
-	/* It takes the room that is left, and is cut when it needs more: the sheet has all of it. */
-	.station {
+	/* One takes the room that is left. Words are cut when they need more than their column has: the sheet has all of them. */
+	.fills {
 		width: 100%;
+	}
+	.cut {
 		max-width: 0;
+	}
+	td.cut > .name,
+	thead .name {
+		display: block;
+	}
+	thead th {
+		position: relative;
+	}
+	.edge {
+		--divider-inset: 0.5rem;
+		--divider-line: var(--separator);
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 12px;
+		/* Over the next heading. */
+		z-index: 1;
+	}
+	.edge.near {
+		inset-inline: -12px auto;
 	}
 	.place {
 		display: flex;

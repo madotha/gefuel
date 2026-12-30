@@ -301,6 +301,12 @@ Sometimes Gefuel asks first: **"Was this a real fuel stop?"** It does so when th
 In a wide window Gefuel has a sidebar with all vehicles; one click switches to another. The history is a table: search for a
 station, a tag or a word of the note, or choose a year. A stop opens beside the table, and so does the form for a new one.
 
+"Columns" above the table sets what it shows, such as the note, tags or the price at the pump. The choice counts for all your vehicles and on all your
+computers. Drag the line beside a heading to change a width; a double click on the line brings the normal width back. If the columns need more room than there
+is, the table scrolls sideways.
+
+The sidebar gets wider or narrower when you drag its edge, and the button at its bottom folds it to icons. The widths stay on this device.
+
 **Several stops at once:** tick them, with Shift for a range, or tick the box at the top and choose all that match. The bar at the bottom then
 sets the station, exports them as CSV or deletes them.
 

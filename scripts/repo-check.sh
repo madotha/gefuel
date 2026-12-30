@@ -26,10 +26,18 @@ fail() { echo "repo-check: $*" >&2; failed=1; }
 # this script holds the patterns, so it is not scanned for them.
 files="$(git ls-files --cached --others --exclude-standard | grep -v -e '^scripts/repo-check\.sh$' -e '\.\(png\|jpg\|jpeg\|gif\|ico\|woff2\?\|svg\)$' || true)"
 
+# Without those that are deleted and not committed yet.
+present="$(printf '%s\n' "$files" | while IFS= read -r f; do [ ! -f "$f" ] || printf '%s\n' "$f"; done)"
+
 # scan <label> <pattern> [<ignore-pattern>]: prints matching lines, fails if there are any.
 scan() {
   label="$1"; pattern="$2"; ignore="${3:-^\$}"
-  hits="$(printf '%s\n' "$files" | while IFS= read -r f; do
+  # One look over all files at once names the few that have the pattern at all; only those are looked at line by line.
+  # 0: some have it, 1 (xargs: 123): none has. Anything else is no answer, and the check must not pass for that.
+  status=0
+  some="$(printf '%s\n' "$present" | tr '\n' '\0' | xargs -0 grep -I -l -i -E -e "$pattern" -- /dev/null)" || status=$?
+  case "$status" in 0 | 1 | 123) ;; *) fail "$label: the search itself failed ($status)"; return ;; esac
+  hits="$(printf '%s\n' "$some" | while IFS= read -r f; do
     [ -f "$f" ] || continue
     grep -I -n -i -E -e "$pattern" -- "$f" 2>/dev/null | grep -v -i -E -e 'repo-check: allow' | grep -v -i -E -e "$ignore" | sed "s|^|$f:|" || true
   done)"

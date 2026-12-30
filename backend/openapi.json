@@ -2374,7 +2374,7 @@
         "tags": [
           "me"
         ],
-        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app, where the fields of the forms stand, whether costs are offered, the time zone, how early\nto remind and what a push message says; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
+        "summary": "Changes the signed-in user's display name (the username stays), default\nvehicle, default currency, theme, the list of changes they have seen, the closed hint to\ninstall the app, where the fields of the forms stand, whether costs are offered, the time zone, how early\nto remind, what a push message says and the columns of the history; fields left out stay. Needs no step-up:\nit only changes how the name is shown and how the app looks and what it opens\nwith. Not audited: it is a display preference.",
         "operationId": "update_me",
         "requestBody": {
           "content": {
@@ -2418,7 +2418,7 @@
             }
           },
           "422": {
-            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`",
+            "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`; `history_columns`: `too_many` (more than 24), `unknown` (a column this server does not know), `duplicate`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11989,6 +11989,24 @@
           }
         }
       },
+      "HistoryColumn": {
+        "type": "string",
+        "description": "A column of the history besides the day, which always stands there.",
+        "enum": [
+          "station",
+          "fuel_type",
+          "litres",
+          "price",
+          "pump_price",
+          "discount",
+          "odometer",
+          "trip",
+          "consumption",
+          "tags",
+          "note",
+          "paid"
+        ]
+      },
       "HistoryEntry": {
         "oneOf": [
           {
@@ -13599,6 +13617,16 @@
           "fuel_price_links": {
             "type": "boolean",
             "description": "Whether the page with links to fuel price services is on (an admin's\nsetting): the app shows neither entry when it is off."
+          },
+          "history_columns": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/HistoryColumn"
+            },
+            "description": "The columns the user chose for the history as a table, besides the day. The app shows them in its own order. Empty: only the day.\n`None`: nothing chosen, the standard counts."
           },
           "id": {
             "type": "string",
@@ -17396,6 +17424,17 @@
                 "type": "null"
               }
             ]
+          },
+          "history_columns": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/HistoryColumn"
+            },
+            "description": "Every column of the history besides the day, each once; it replaces the whole list, and an empty one is a choice, too.\n`null`: the standard.",
+            "maxItems": 24
           },
           "install_hint_closed": {
             "type": [

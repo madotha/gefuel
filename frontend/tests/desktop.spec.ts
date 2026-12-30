@@ -402,3 +402,71 @@ test('the administration: a user in the sheet beside the table, which stays usab
 		await expectNoOverflow(page, `administration, ${part}, at 1100`);
 	}
 });
+
+test('the sidebar: its width, folding, what stays on this device, and the page keeps its room', async ({
+	page
+}) => {
+	await signIn(page, newUsername, newPassword);
+	await expectHome(page);
+	const edge = page.getByRole('separator', { name: 'Breite der Seitenleiste', exact: true });
+	const width = async () => Math.round((await box(page, 'nav.glass')).width);
+	expect(await width()).toBe(272);
+
+	const drag = async (to: number) => {
+		const line = await edge.boundingBox();
+		if (!line) throw new Error('the sidebar has no edge');
+		await page.mouse.move(line.x + 6, 400);
+		await page.mouse.down();
+		await page.mouse.move(to, 400, { steps: 5 });
+		await page.mouse.up();
+	};
+	await drag(340);
+	expect(Math.abs((await width()) - 340)).toBeLessThanOrEqual(2);
+	await checkPage(page);
+	await page.reload();
+	await expect.poll(width).toBeGreaterThan(330);
+	// With the keys: up to 480 px, Home for the standard, Enter folds and unfolds.
+	await edge.focus();
+	for (let i = 0; i < 4; i += 1) await page.keyboard.press('Shift+ArrowRight');
+	expect(await width()).toBe(480);
+	await page.keyboard.press('Home');
+	expect(await width()).toBe(272);
+	await page.keyboard.press('Enter');
+	expect(await width()).toBeLessThan(90);
+	await expect(edge).toBeFocused();
+	await checkPage(page);
+	await page.reload();
+	await expect(button(page, 'Leiste ausklappen')).toBeVisible();
+	expect(await width()).toBeLessThan(90);
+	await button(page, 'Leiste ausklappen').click();
+	expect(await width()).toBe(272);
+	await expect(button(page, 'Leiste einklappen')).toBeFocused();
+	// Far to the left it folds, and from there it opens again.
+	await drag(300);
+	await drag(90);
+	expect(await width()).toBeLessThan(90);
+	await button(page, 'Leiste ausklappen').click();
+	expect(Math.abs((await width()) - 300)).toBeLessThanOrEqual(2);
+	// Again right after it: Safari would drag selected text.
+	await drag(90);
+	await drag(320);
+	expect(Math.abs((await width()) - 320)).toBeLessThanOrEqual(2);
+
+	// In a narrow window it opens too; as wide as it gets, every page still fits beside it.
+	await page.setViewportSize(NARROW);
+	await expect.poll(width).toBeLessThan(90);
+	await button(page, 'Leiste ausklappen').click();
+	await edge.focus();
+	for (let i = 0; i < 4; i += 1) await page.keyboard.press('Shift+ArrowRight');
+	expect(await width()).toBe(450);
+	const vehicles = await call(page, 'GET', '/vehicles');
+	const first = vehicles.json[0].id;
+	for (const path of ['/', '/history', '/costs', '/more', '/settings', `/vehicles/${first}`]) {
+		await page.goto(path);
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await expectNoOverflow(page, `${path} beside the widest sidebar`);
+		await checkPage(page);
+	}
+	await edge.dblclick();
+	await expect.poll(width).toBe(272);
+});

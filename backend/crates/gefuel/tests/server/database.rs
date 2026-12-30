@@ -250,7 +250,7 @@ async fn database_of_0_1_3(pool: &PgPool) {
 async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT (to_jsonb(t) - 'default_vehicle_id' - 'vehicle_id' - 'news_seen'
-           - 'install_hint_closed_at' - 'form_fields' - 'board' - 'costs_hidden' - 'time_zone' - 'lead_days'
+           - 'install_hint_closed_at' - 'form_fields' - 'board' - 'history_columns' - 'costs_hidden' - 'time_zone' - 'lead_days'
            - 'lead_km' - 'notify_detail')::text FROM {table} t ORDER BY id"
     )))
     .fetch_all(pool)
@@ -818,7 +818,7 @@ async fn release_0_9_0_works_with_costs(pool: PgPool) {
         sqlx::query_scalar::<_, String>(
             "SELECT (to_jsonb(v) - '{archived_on,archived_at,archive_reason,archive_odometer_km,
                                      sale_price}'::text[])::text FROM vehicles v
-             UNION ALL SELECT (to_jsonb(u) - 'board' - 'costs_hidden' - 'time_zone' - 'lead_days' - 'lead_km'
+             UNION ALL SELECT (to_jsonb(u) - 'board' - 'history_columns' - 'costs_hidden' - 'time_zone' - 'lead_days' - 'lead_km'
                                 - 'notify_detail')::text FROM users u
              UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder' - 'push_enabled'
                                 - 'mail_reminders' - 'telegram_reminders' - 'discord_reminders')::text

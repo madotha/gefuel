@@ -243,47 +243,56 @@ export async function phoneLayout(page: Page): Promise<void> {
 }
 
 const TAP_MINIMUM = 44;
+/**
+ * An edge to drag (only on the desktop) is narrower, or it would lie over the links beside it: the least of WCAG 2.2 AA (2.5.8). The
+ * keys do the same, and the sidebar has a button of full size, too.
+ */
+const EDGE_WIDTH = 24;
 
 /** Every visible interactive element must be at least 44 x 44 px (rounding tolerance 0.5). */
 export async function expectTapTargets(page: Page): Promise<void> {
-	const small = await page.evaluate((minimum) => {
-		const selector = [
-			'a[href]',
-			'button',
-			'input:not([type=hidden])',
-			'select',
-			'textarea',
-			'summary',
-			'[role=button]',
-			'[role=link]',
-			'[role=tab]',
-			'[role=switch]',
-			'[tabindex]:not([tabindex="-1"])'
-		].join(',');
-		const found: string[] = [];
-		for (const element of new Set(document.querySelectorAll(selector))) {
-			if (element.closest('[aria-hidden="true"], [hidden], [inert]')) continue;
-			// A radio button or checkbox is operated through its label.
-			const target =
-				element instanceof HTMLInputElement && ['radio', 'checkbox'].includes(element.type)
-					? (element.closest('label') ?? element)
-					: element;
-			const style = getComputedStyle(target);
-			if (style.display === 'none' || style.visibility === 'hidden') continue;
-			const box = target.getBoundingClientRect();
-			if (box.width === 0 && box.height === 0) continue;
-			if (box.width < minimum - 0.5 || box.height < minimum - 0.5) {
-				const label =
-					(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30) ||
-					element.getAttribute('name') ||
-					element.tagName;
-				found.push(
-					`${element.tagName.toLowerCase()} "${label}": ${box.width.toFixed(1)} x ${box.height.toFixed(1)}`
-				);
+	const small = await page.evaluate(
+		([minimum, edge]) => {
+			const selector = [
+				'a[href]',
+				'button',
+				'input:not([type=hidden])',
+				'select',
+				'textarea',
+				'summary',
+				'[role=button]',
+				'[role=link]',
+				'[role=tab]',
+				'[role=switch]',
+				'[tabindex]:not([tabindex="-1"])'
+			].join(',');
+			const found: string[] = [];
+			for (const element of new Set(document.querySelectorAll(selector))) {
+				if (element.closest('[aria-hidden="true"], [hidden], [inert]')) continue;
+				// A radio button or checkbox is operated through its label.
+				const target =
+					element instanceof HTMLInputElement && ['radio', 'checkbox'].includes(element.type)
+						? (element.closest('label') ?? element)
+						: element;
+				const style = getComputedStyle(target);
+				if (style.display === 'none' || style.visibility === 'hidden') continue;
+				const box = target.getBoundingClientRect();
+				if (box.width === 0 && box.height === 0) continue;
+				const wide = edge > 0 && element.getAttribute('role') === 'separator' ? edge : minimum;
+				if (box.width < wide - 0.5 || box.height < minimum - 0.5) {
+					const label =
+						(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30) ||
+						element.getAttribute('name') ||
+						element.tagName;
+					found.push(
+						`${element.tagName.toLowerCase()} "${label}": ${box.width.toFixed(1)} x ${box.height.toFixed(1)}`
+					);
+				}
 			}
-		}
-		return found;
-	}, TAP_MINIMUM);
+			return found;
+		},
+		[TAP_MINIMUM, isDesktop(page) ? EDGE_WIDTH : 0] as const
+	);
 	expect(small, `interactive elements smaller than ${TAP_MINIMUM} x ${TAP_MINIMUM} px`).toEqual([]);
 }
 

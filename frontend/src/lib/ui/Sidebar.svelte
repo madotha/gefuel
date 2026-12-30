@@ -8,11 +8,13 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { follow } from '#lib/motion/index.ts';
-	import { rail } from './desktop.svelte.ts';
+	import Divider from './Divider.svelte';
 	import Icon from './Icon.svelte';
 	import IconSlot from './IconSlot.svelte';
 	import Logo from './Logo.svelte';
 	import PlateBadge from './PlateBadge.svelte';
+	import { sidebar } from './sidebar.svelte.ts';
+	import { RAIL } from './sidebar.ts';
 	import type { Tab } from './TabBar.svelte';
 
 	interface Props {
@@ -28,7 +30,7 @@
 		/** A choice is on its way to the server. */
 		busy?: boolean;
 		onpick: (id: string) => void;
-		texts: { vehicles: string; addVehicle: string };
+		texts: { vehicles: string; addVehicle: string; fold: string; unfold: string; edge: string };
 		/** A resolved address. */
 		addVehicleHref: string;
 		/** The button for a new stop; without `href` it is dimmed and does nothing (no vehicle). */
@@ -53,14 +55,14 @@
 	}: Props = $props();
 
 	const id = $props.id();
+	const rail = $derived(sidebar.folded);
 
 	/** The name of the icon under the pointer or the focus, on the rail only. For the eyes: screen readers read the name itself. */
 	let tip = $state.raw<{ text: string; top: number } | null>(null);
 
 	function showTip(event: Event) {
 		const target = (event.target as HTMLElement).closest<HTMLElement>('[data-tip]');
-		if (!rail.current || !target || (event.type === 'focusin' && !target.matches(':focus-visible')))
-			return;
+		if (!rail || !target || (event.type === 'focusin' && !target.matches(':focus-visible'))) return;
 		const box = target.getBoundingClientRect();
 		tip = { text: target.dataset.tip ?? '', top: box.top + box.height / 2 };
 	}
@@ -78,7 +80,7 @@
 <svelte:window onkeydown={(event) => event.key === 'Escape' && hideTip()} />
 
 <nav
-	class="glass"
+	class={['glass', { rail }]}
 	aria-label={label}
 	onpointerover={showTip}
 	onpointerout={hideTip}
@@ -152,6 +154,30 @@
 			</a>
 		{/if}
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+		<button
+			type="button"
+			class="fold"
+			data-tip={rail ? texts.unfold : texts.fold}
+			onclick={() => {
+				hideTip();
+				sidebar.toggle();
+			}}
+		>
+			<Icon name="panel" size={20} weight={2.1} />
+			<span class="label">{rail ? texts.unfold : texts.fold}</span>
+		</button>
+	</div>
+	<div class="edge">
+		<Divider
+			label={texts.edge}
+			value={sidebar.width}
+			min={RAIL}
+			max={sidebar.most}
+			step={16}
+			onchange={(px, done) => sidebar.move(px, done)}
+			onreset={() => sidebar.reset()}
+			onenter={() => sidebar.toggle()}
+		/>
 	</div>
 	{#if tip}<div class="tip" aria-hidden="true" style:top="{tip.top}px">{tip.text}</div>{/if}
 </nav>
@@ -425,6 +451,37 @@
 	.more:active {
 		opacity: 0.7;
 	}
+	.fold {
+		display: flex;
+		align-items: center;
+		flex: none;
+		gap: var(--space-3);
+		min-width: var(--tap);
+		min-height: var(--tap);
+		margin-top: var(--space-1);
+		padding: 0 var(--space-3);
+		border: 0;
+		border-radius: var(--space-3);
+		background: none;
+		color: var(--text-secondary);
+		font-size: var(--text-footnote);
+		font-weight: 600;
+		text-align: start;
+		cursor: pointer;
+	}
+	.fold:hover {
+		background: color-mix(in srgb, var(--tab-active) 55%, transparent);
+	}
+	.fold:focus-visible {
+		outline-offset: -3px;
+	}
+	/* Mostly beside it: inside it would lie over the bar for scrolling. */
+	.edge {
+		--divider-at: 5px;
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 6px;
+	}
 	.tip {
 		position: absolute;
 		left: calc(100% + 0.5rem);
@@ -443,7 +500,7 @@
 	}
 
 	/* The rail: icons only. The names stay for screen readers. */
-	@media (max-width: 1279.98px) {
+	nav.rail {
 		.items {
 			align-items: center;
 			padding: var(--space-4) 0.625rem var(--space-3);
@@ -475,6 +532,10 @@
 		}
 		.head {
 			padding: var(--space-2) 0 0;
+		}
+		.fold {
+			justify-content: center;
+			padding: 0;
 		}
 		.vehicles {
 			align-items: center;

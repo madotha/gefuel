@@ -2438,5 +2438,19 @@
 	"keys_name_enter": "Eingabetaste",
 	"keys_name_up": "Pfeil nach oben",
 	"keys_name_down": "Pfeil nach unten",
-	"keys_name_space": "Leertaste"
+	"keys_name_space": "Leertaste",
+	"column_fuel": "Sorte",
+	"column_pump_price": "Säulenpreis",
+	"column_discount": "Rabatt/L",
+	"columns_title": "Spalten",
+	"columns_text": "Diese Spalten hat die Tabelle, bei allen Fahrzeugen und auf jedem Gerät mit breitem Fenster. Der Tag steht immer dort.",
+	"columns_widths": "Eine Spalte wird breiter oder schmaler, wenn du die Linie neben ihrer Überschrift ziehst. Ein Doppelklick auf die Linie gibt ihr die normale Breite zurück. Die Breiten gelten nur auf diesem Gerät.",
+	"column_width": "Breite der Spalte {column}",
+	"nav_fold": "Leiste einklappen",
+	"nav_unfold": "Leiste ausklappen",
+	"nav_edge": "Breite der Seitenleiste",
+	"news_0220_columns": "Eigene Spalten im Verlauf",
+	"news_0220_columns_text": "Am Computer wählst du mit „Spalten“, was die Tabelle zeigt, zum Beispiel Notiz und Tags. Zieh an den Linien im Tabellenkopf, um die Breiten zu ändern.",
+	"news_0220_sidebar": "Seitenleiste nach deinem Maß",
+	"news_0220_sidebar_text": "Zieh ihren Rand, oder klapp sie unten auf die Symbole ein."
 }

@@ -8,6 +8,15 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.22.0] - 2026-12-30
+
+### Added
+
+- The history as a table (wide windows): "Columns" chooses what stands there, among it the fuel, the price at the pump, the discount, Trip A, tags and the note. The choice is saved in the account and counts for all vehicles.
+- The columns of that table can be made wider and narrower: drag the line beside a heading, or use the arrow keys. The widths stay on the device.
+- The sidebar can be made wider and narrower at its edge, and folded to a rail of icons. Until somebody chooses, the window decides as before.
+- API: `history_columns` in `GET /me` and `PATCH /me`.
+
 ## [0.21.0] - 2026-12-30
 
 ### Added

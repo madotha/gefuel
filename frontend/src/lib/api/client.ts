@@ -484,6 +484,9 @@ export const api = {
 	/** Where one field of the form for a fuel stop stands from now on; null: all of them as in the standard. */
 	setStopFields: (fuel_stop: Schemas['ChangeFormFields']['fuel_stop']) =>
 		request<Me>('PATCH', '/api/v1/me', { form_fields: { fuel_stop } }),
+	/** The columns of the history as a table besides the day, always the whole list; `null`: back to the standard. */
+	setHistoryColumns: (history_columns: (Me['history_columns'] & object) | null) =>
+		request<Me>('PATCH', '/api/v1/me', { history_columns }),
 	/** The tiles of the overview, always the whole list in its order; `null`: back to the standard. */
 	setBoard: (tiles: readonly TileId[] | null) =>
 		request<Me>('PATCH', '/api/v1/me/board', { tiles: tiles === null ? null : [...tiles] }),

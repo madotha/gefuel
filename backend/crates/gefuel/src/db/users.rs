@@ -86,6 +86,8 @@ pub struct Profile {
     pub form_fields: String,
     /// The tiles chosen for the overview, as stored (JSON, see `crate::board`).
     pub board: String,
+    /// The columns chosen for the history, as stored (JSON, see `crate::history_columns`); `None`: the standard.
+    pub history_columns: Option<String>,
 }
 
 pub async fn profile(
@@ -108,7 +110,8 @@ pub async fn profile(
                    WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id AND NOT a.archived) AS default_vehicle_id,
                   u.default_currency, s.default_currency AS instance_currency, u.news_seen,
                   u.install_hint_closed_at, u.created_at,
-                  u.form_fields::text AS "form_fields!", u.board::text AS "board!"
+                  u.form_fields::text AS "form_fields!", u.board::text AS "board!",
+                  u.history_columns::text AS history_columns
            FROM users u CROSS JOIN instance_settings s WHERE u.id = $1"#,
         id,
     )
@@ -533,6 +536,22 @@ pub async fn set_board(
         "UPDATE users SET board = $2::text::jsonb WHERE id = $1",
         id,
         board,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// The columns of the history, always as a whole; `None`: the standard.
+pub async fn set_history_columns(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    columns: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE users SET history_columns = $2::text::jsonb WHERE id = $1",
+        id,
+        columns,
     )
     .execute(executor)
     .await?;

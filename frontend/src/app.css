@@ -598,7 +598,8 @@ html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 	display: contents;
 }
 
-/* Room for the navigation of the signed-in pages: tab bar, or the sidebar (below 1280 px a rail of icons). */
+/* Room for the navigation of the signed-in pages: tab bar, or the sidebar in the width chosen on this device (`rail`: folded to icons,
+   below 1280 px until somebody chooses; src/lib/ui/sidebar.ts). */
 .with-nav {
 	--nav-bottom: calc(6rem + var(--safe-bottom));
 }
@@ -607,9 +608,12 @@ html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 		--page-side: 2.5rem;
 	}
 	.with-nav {
-		--nav-width: 17rem;
+		--nav-width: var(--nav-chosen, 17rem);
 		--nav-bottom: 0px;
 		padding-inline-start: var(--nav-width);
+	}
+	.with-nav.rail {
+		--nav-width: 5.25rem;
 	}
 	:root:has(dialog.beside[open]) {
 		--sheet-room: var(--sheet-width);
@@ -619,9 +623,6 @@ html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 	:root {
 		--page-side: 1.5rem;
 		--sheet-width: 380px;
-	}
-	.with-nav {
-		--nav-width: 5.25rem;
 	}
 }
 
@@ -671,10 +672,13 @@ html:has(dialog[open]:not(.beside)) .glass.glass-footer:not(dialog) {
 			display: none;
 		}
 	}
-	/* Two columns of cards. */
+	/* Two columns of cards; one where each would have less than 15rem (beside a wide sidebar). */
 	.columns {
 		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-columns: repeat(
+			auto-fill,
+			minmax(min(100%, max(15rem, (100% - 1.5rem) / 2)), 1fr)
+		);
 		align-items: start;
 		gap: 1.25rem;
 	}

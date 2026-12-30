@@ -801,7 +801,7 @@ export interface paths {
          * Changes the signed-in user's display name (the username stays), default
          *     vehicle, default currency, theme, the list of changes they have seen, the closed hint to
          *     install the app, where the fields of the forms stand, whether costs are offered, the time zone, how early
-         *     to remind and what a push message says; fields left out stay. Needs no step-up:
+         *     to remind, what a push message says and the columns of the history; fields left out stay. Needs no step-up:
          *     it only changes how the name is shown and how the app looks and what it opens
          *     with. Not audited: it is a display preference.
          */
@@ -3360,6 +3360,11 @@ export interface components {
             /** @description Always `ok`. */
             status: string;
         };
+        /**
+         * @description A column of the history besides the day, which always stands there.
+         * @enum {string}
+         */
+        HistoryColumn: "station" | "fuel_type" | "litres" | "price" | "pump_price" | "discount" | "odometer" | "trip" | "consumption" | "tags" | "note" | "paid";
         /** @description One entry of the history: `kind` says which, and the field of that name holds it. */
         HistoryEntry: {
             fuel_stop: components["schemas"]["FuelStopResponse"];
@@ -3975,6 +3980,11 @@ export interface components {
              *     setting): the app shows neither entry when it is off.
              */
             fuel_price_links: boolean;
+            /**
+             * @description The columns the user chose for the history as a table, besides the day. The app shows them in its own order. Empty: only the day.
+             *     `None`: nothing chosen, the standard counts.
+             */
+            history_columns?: components["schemas"]["HistoryColumn"][] | null;
             /** Format: uuid */
             id: string;
             /**
@@ -5470,6 +5480,11 @@ export interface components {
              */
             display_name?: string | null;
             form_fields?: components["schemas"]["ChangeFormFields"] | null;
+            /**
+             * @description Every column of the history besides the day, each once; it replaces the whole list, and an empty one is a choice, too.
+             *     `null`: the standard.
+             */
+            history_columns?: components["schemas"]["HistoryColumn"][] | null;
             /**
              * @description `true`: no hint to install the app any more, on every device. There is no way
              *     back, so `false` is refused.
@@ -7675,7 +7690,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown` */
+            /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`; `history_columns`: `too_many` (more than 24), `unknown` (a column this server does not know), `duplicate` */
             422: {
                 headers: {
                     [name: string]: unknown;

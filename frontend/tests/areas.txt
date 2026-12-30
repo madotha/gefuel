@@ -150,6 +150,7 @@ when frontend/tests/fixtures.ts frontend/tests/totp-flow.ts : vehicles vehicles-
 # The rest
 when frontend/src/routes/settings/fields/* backend/crates/gefuel/src/form_fields.rs : stop-fields desktop
 when frontend/src/lib/devices/* : devices push
+when backend/crates/gefuel/src/history_columns.rs : history-table
 when frontend/src/routes/settings/* : devices admin totp-settings totp-recovery oidc vehicles vehicles-shared shell export
 # The search and the shortcuts: a new option needs an entry, which the unit tests insist on.
 when frontend/src/lib/search/* : search desktop

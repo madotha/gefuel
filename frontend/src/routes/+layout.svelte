@@ -49,6 +49,7 @@
 		Notice,
 		PullRefresh,
 		Report,
+		sidebar,
 		TabBar,
 		Toast,
 		UpdateNotice,
@@ -275,7 +276,10 @@
 	}}
 />
 
-<div class={{ 'with-nav': navigation }}>
+<div
+	class={{ 'with-nav': navigation, rail: sidebar.folded }}
+	style:--nav-chosen={sidebar.chosen === undefined ? undefined : `${sidebar.chosen / 16}rem`}
+>
 	{#if problem}
 		<div class="page">
 			<Notice>{problem}</Notice>

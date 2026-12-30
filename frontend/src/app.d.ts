@@ -36,6 +36,8 @@ declare global {
 			selection?: 'gap' | 'station';
 			/** The question which file is meant, of the selected or of all matching entries, is open (as above). */
 			csv?: 'selected' | 'matching';
+			/** The columns of the table are being chosen (as above). */
+			columns?: boolean;
 			/** What is open on a vehicle's page (shallow routing, so the back gesture closes it). */
 			vehicle?:
 				| { view: 'edit' | 'delete' | 'archive' | 'reactivate' }

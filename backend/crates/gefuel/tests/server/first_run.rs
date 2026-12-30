@@ -776,3 +776,51 @@ async fn the_tiles_of_the_overview_are_the_users_choice(pool: PgPool) {
             .unwrap();
     assert_eq!(stored, "{}");
 }
+
+/// The columns of the history: a choice of this account, always the whole list.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_columns_of_the_history_are_the_users_choice(pool: PgPool) {
+    create_user(&pool, "driver", "correct horse battery", NewUser::default()).await;
+    create_user(&pool, "other", "correct horse battery", NewUser::default()).await;
+    let app = app(pool.clone());
+    let token = login(&app, "driver", "correct horse battery").await;
+    let patch = |body: Value| {
+        call(Method::PATCH, "/api/v1/me")
+            .token(&token)
+            .json(&body)
+            .send(&app)
+    };
+    let me = get_as("/api/v1/me", &token).send(&app).await;
+    assert_eq!(me.json["history_columns"], Value::Null);
+
+    // An empty list is a choice, not the standard.
+    for columns in [json!([]), json!(["paid", "note", "pump_price"])] {
+        let reply = patch(json!({ "history_columns": columns })).await;
+        reply.assert(StatusCode::OK);
+        assert_eq!(reply.json["history_columns"], columns);
+    }
+    let chosen = json!(["paid", "note", "pump_price"]);
+    for (columns, code) in [
+        (json!(["paid", "from_the_future"]), "unknown"),
+        (json!(["paid", "paid"]), "duplicate"),
+        (json!(vec!["paid"; 25]), "too_many"),
+    ] {
+        // Refused as a whole, with what else was sent.
+        let refused = patch(json!({ "history_columns": columns, "costs_hidden": true })).await;
+        refused.assert(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            refused.json["errors"],
+            json!([{ "field": "history_columns", "code": code }])
+        );
+    }
+    // Left out: as it is; and nobody else's.
+    let me = patch(json!({})).await;
+    assert_eq!(me.json["history_columns"], chosen);
+    assert_eq!(me.json["costs_hidden"], false);
+    let other = login(&app, "other", "correct horse battery").await;
+    let me = get_as("/api/v1/me", &other).send(&app).await;
+    assert_eq!(me.json["history_columns"], Value::Null);
+
+    let back = patch(json!({ "history_columns": null })).await;
+    assert_eq!(back.json["history_columns"], Value::Null);
+}

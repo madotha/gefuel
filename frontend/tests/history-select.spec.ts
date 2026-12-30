@@ -17,6 +17,8 @@ import {
  * src/lib/history/selection.test.ts. The tests run in this order on one fresh database.
  */
 
+/** The field in the form: a column of the table has the same name. */
+const litres = (page: Page) => page.getByRole('textbox', { name: 'Liter', exact: true });
 const WIDE = { width: 1440, height: 900 };
 test.use({ viewport: WIDE });
 
@@ -358,7 +360,7 @@ test('the station for several stops, also over an open form with unsaved input',
 	for (const i of [0, 1, 2]) await box(page, i).click();
 	await rows(page).nth(1).click();
 	await button(page, 'Bearbeiten').click();
-	await page.getByLabel('Liter', { exact: true }).fill('31');
+	await litres(page).fill('31');
 	await inBar(page, 'Tankstelle setzen (3)').click();
 	const discard = sheet(page, 'Änderungen verwerfen?');
 	await discard.getByRole('button', { name: 'Verwerfen', exact: true }).click();
@@ -389,12 +391,12 @@ test('the open stop is deleted along: its form asks first, then the sheet closes
 	await box(page, 1).click();
 	await rows(page).nth(1).click();
 	await button(page, 'Bearbeiten').click();
-	await page.getByLabel('Liter', { exact: true }).fill('31');
+	await litres(page).fill('31');
 	const discard = sheet(page, 'Änderungen verwerfen?');
 	await inBar(page, 'Löschen (2)').click();
 	await discard.getByRole('button', { name: 'Weiter bearbeiten', exact: true }).click();
 	await expect(rows(page)).toHaveCount(COUNT);
-	await expect(page.getByLabel('Liter', { exact: true })).toHaveValue('31');
+	await expect(litres(page)).toHaveValue('31');
 	await inBar(page, 'Löschen (2)').click();
 	await discard.getByRole('button', { name: 'Verwerfen', exact: true }).click();
 	await expect(message(page)).toContainText('2 Tankstopps gelöscht.');
