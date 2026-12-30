@@ -48,7 +48,9 @@ let kombi = '';
 
 const button = (scope: Page | Locator, name: string) =>
 	scope.getByRole('button', { name, exact: true });
-const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
+/** In a form: on the desktop a column of the history's table can have the same name. */
+const field = (page: Page, name: string) =>
+	page.getByLabel(name, { exact: true }).and(page.locator('input, select, textarea'));
 const pageTitle = (page: Page, name: string) =>
 	page.getByRole('heading', { level: 1, name, exact: true });
 const sheet = (page: Page) => page.getByRole('dialog');
