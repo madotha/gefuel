@@ -4,7 +4,9 @@
 //! |---|---|
 //! | Login and password change, per client network (IPv4 address or IPv6 /64) | 10 per minute |
 //! | The same, per IPv6 /48 | 30 per minute |
-//! | The same, for the whole instance | 60 per minute |
+//! | The same, for all networks together | 60 per minute |
+//! | Once those are used up: for all networks somebody signed in from in the last 90 days, together | 30 per minute |
+//! | Whoever is signed in, or has just typed the right password, instead of the two lines above | 10 per minute per user, 30 for all users together |
 //! | Per account and client network | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes |
 //! | Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks the account logged in from in the last 90 days (no exception for TOTP and recovery codes) |
 //! | Every API request, per client network, before the session lookup | 600 per minute |
@@ -19,6 +21,10 @@
 //! network the owner has used before: the well-known username `admin` must
 //! not make it easy to lock the owner out. A stranger's network stays
 //! deny-by-default. Lost all known networks: `gefuel admin reset-password`.
+//!
+//! The limits for all together bound the work with passwords (120 checks a
+//! minute at most). Strangers reach only the first of the three budgets, so
+//! they can use up nothing that people who belong here need.
 
 use std::{
     hash::Hash,
@@ -45,6 +51,9 @@ use crate::{channels::ChannelKind, error::ApiError};
 const STRICT_PER_MINUTE: u32 = 10;
 const STRICT_PER_V6_48_PER_MINUTE: u32 = 30;
 const STRICT_GLOBAL_PER_MINUTE: u32 = 60;
+const STRICT_KNOWN_PER_MINUTE: u32 = 30;
+const STRICT_PER_USER_PER_MINUTE: u32 = 10;
+const STRICT_USERS_PER_MINUTE: u32 = 30;
 const NETWORK_PER_MINUTE: u32 = 600;
 const GENERAL_PER_MINUTE: u32 = 300;
 const SEARCH_PER_MINUTE: u32 = 60;
@@ -142,6 +151,9 @@ pub struct Limiters {
     strict: KeyedLimiter<IpNet>,
     strict_v6_48: KeyedLimiter<IpNet>,
     strict_global: DirectLimiter,
+    strict_known: DirectLimiter,
+    strict_user: KeyedLimiter<Uuid>,
+    strict_users: DirectLimiter,
     network: KeyedLimiter<IpNet>,
     general: KeyedLimiter<Requester>,
     tiles: KeyedLimiter<Requester>,
@@ -167,6 +179,10 @@ fn keyed<K: Clone + Hash + Eq>(quota: Quota, clock: &LimiterClock) -> KeyedLimit
     RateLimiter::dashmap_with_clock(quota, clock.clone())
 }
 
+fn direct(quota: Quota, clock: &LimiterClock) -> DirectLimiter {
+    RateLimiter::direct_with_clock(quota, clock.clone())
+}
+
 fn per_minute(count: u32) -> Quota {
     Quota::per_minute(NonZeroU32::new(count).expect("non-zero"))
 }
@@ -178,10 +194,10 @@ impl Limiters {
         Self {
             strict: keyed(per_minute(STRICT_PER_MINUTE), clock),
             strict_v6_48: keyed(per_minute(STRICT_PER_V6_48_PER_MINUTE), clock),
-            strict_global: RateLimiter::direct_with_clock(
-                per_minute(STRICT_GLOBAL_PER_MINUTE),
-                clock.clone(),
-            ),
+            strict_global: direct(per_minute(STRICT_GLOBAL_PER_MINUTE), clock),
+            strict_known: direct(per_minute(STRICT_KNOWN_PER_MINUTE), clock),
+            strict_user: keyed(per_minute(STRICT_PER_USER_PER_MINUTE), clock),
+            strict_users: direct(per_minute(STRICT_USERS_PER_MINUTE), clock),
             network: keyed(per_minute(NETWORK_PER_MINUTE), clock),
             general: keyed(per_minute(GENERAL_PER_MINUTE), clock),
             tiles: keyed(per_minute(TILES_PER_MINUTE), clock),
@@ -196,18 +212,32 @@ impl Limiters {
         }
     }
 
-    /// Login and password change: per client network, per IPv6 /48, and for
-    /// the whole instance.
-    pub fn check_strict(&self, network: IpNet) -> Result<(), ApiError> {
+    /// Every check of a password or code, and what is limited like one: per client network and per IPv6
+    /// /48. Whoever passes needs one of the budgets below as well.
+    pub fn check_strict_network(&self, network: IpNet) -> Result<(), ApiError> {
         check(&self.strict, &network)?;
         if let IpNet::V6(v6) = network
             && let Ok(wide) = Ipv6Net::new(v6.addr(), 48)
         {
             check(&self.strict_v6_48, &IpNet::V6(wide.trunc()))?;
         }
-        self.strict_global.check().map_err(|not_until| {
-            too_many(not_until.wait_time_from(self.strict_global.clock().now()))
-        })
+        Ok(())
+    }
+
+    /// The budget of everybody who is not signed in.
+    pub fn check_strict_global(&self) -> Result<(), ApiError> {
+        check_direct(&self.strict_global)
+    }
+
+    /// The reserve of known networks, for when the budget of everybody is used up.
+    pub fn check_strict_known(&self) -> Result<(), ApiError> {
+        check_direct(&self.strict_known)
+    }
+
+    /// The budget of people who are signed in or have typed the right password: no stranger draws from it.
+    pub fn check_strict_user(&self, user_id: Uuid) -> Result<(), ApiError> {
+        check(&self.strict_user, &user_id)?;
+        check_direct(&self.strict_users)
     }
 
     /// Every API request, before the session is looked up (so made-up cookies
@@ -258,7 +288,7 @@ impl Limiters {
         check(&self.channel_tests, &(user_id, kind))
     }
 
-    /// Ending mails without signing in. Apart from [`Self::check_strict`]: it must not use up the sign-ins
+    /// Ending mails without signing in. Apart from [`Self::check_strict_global`]: it must not use up the sign-ins
     /// of the instance.
     pub fn check_unsubscribe(&self, network: IpNet) -> Result<(), ApiError> {
         check(&self.unsubscribe, &network)
@@ -336,6 +366,12 @@ fn check<K: Clone + Hash + Eq>(limiter: &KeyedLimiter<K>, key: &K) -> Result<(),
     }
     limiter
         .check_key(key)
+        .map_err(|not_until| too_many(not_until.wait_time_from(limiter.clock().now())))
+}
+
+fn check_direct(limiter: &DirectLimiter) -> Result<(), ApiError> {
+    limiter
+        .check()
         .map_err(|not_until| too_many(not_until.wait_time_from(limiter.clock().now())))
 }
 
@@ -497,20 +533,20 @@ mod tests {
         let a = ClientIp("192.0.2.1".parse().unwrap()).network();
         let b = ClientIp("192.0.2.2".parse().unwrap()).network();
         for _ in 0..10 {
-            limiters.check_strict(a).unwrap();
+            limiters.check_strict_network(a).unwrap();
         }
         // One request refills every 6 seconds.
-        assert_eq!(refused_for(limiters.check_strict(a)), 6);
-        limiters.check_strict(b).unwrap();
+        assert_eq!(refused_for(limiters.check_strict_network(a)), 6);
+        limiters.check_strict_network(b).unwrap();
         clock.advance(std::time::Duration::from_millis(5_999));
-        assert_eq!(refused_for(limiters.check_strict(a)), 1);
+        assert_eq!(refused_for(limiters.check_strict_network(a)), 1);
         clock.advance(std::time::Duration::from_millis(1));
-        limiters.check_strict(a).unwrap();
-        assert_eq!(refused_for(limiters.check_strict(a)), 6);
+        limiters.check_strict_network(a).unwrap();
+        assert_eq!(refused_for(limiters.check_strict_network(a)), 6);
     }
 
     #[test]
-    fn v6_48_and_global_limits() {
+    fn v6_48_limit() {
         let limiters = Limiters::with_clock(&LimiterClock::manual());
         // 30 per /48, whatever the /64.
         for n in 0..30_u16 {
@@ -518,25 +554,34 @@ mod tests {
                 0x2001, 0xdb8, 1, n, 0, 0, 0, 1,
             )))
             .network();
-            limiters.check_strict(net).unwrap();
+            limiters.check_strict_network(net).unwrap();
         }
         let next = ClientIp("2001:db8:1:ffff::1".parse().unwrap()).network();
         // One request per 2 seconds.
-        assert_eq!(refused_for(limiters.check_strict(next)), 2);
-        // 60 for everyone together.
+        assert_eq!(refused_for(limiters.check_strict_network(next)), 2);
+    }
+
+    /// Each of the three budgets is bounded, and none draws from another one.
+    #[test]
+    fn budgets_for_all_together_are_apart() {
         let limiters = Limiters::with_clock(&LimiterClock::manual());
-        for n in 0..60_u8 {
-            limiters
-                .check_strict(
-                    ClientIp(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
-                        198, 51, 100, n,
-                    )))
-                    .network(),
-                )
-                .unwrap();
+        for _ in 0..60 {
+            limiters.check_strict_global().unwrap();
         }
-        let other = ClientIp("203.0.113.1".parse().unwrap()).network();
-        assert_eq!(refused_for(limiters.check_strict(other)), 1);
+        assert_eq!(refused_for(limiters.check_strict_global()), 1);
+        for _ in 0..30 {
+            limiters.check_strict_known().unwrap();
+        }
+        assert_eq!(refused_for(limiters.check_strict_known()), 2);
+        let user = |n| Uuid::from_u128(n);
+        for _ in 0..10 {
+            limiters.check_strict_user(user(1)).unwrap();
+        }
+        assert_eq!(refused_for(limiters.check_strict_user(user(1))), 6);
+        for n in 0..20 {
+            limiters.check_strict_user(user(2 + n / 10)).unwrap();
+        }
+        assert_eq!(refused_for(limiters.check_strict_user(user(9))), 2);
     }
 
     #[test]

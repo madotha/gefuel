@@ -94,9 +94,26 @@ else
   echo "repo-check: no release tag yet, migrations are not frozen." >&2
 fi
 
-# 5. Explicit subnets. An overlay (compose.e2e.yaml) only changes services of compose.yaml.
+# 5. Explicit subnets. An overlay (compose.e2e.yaml, compose.restore.yaml) only changes services of compose.yaml.
+# The second one takes their networks away: every service in it must say so, however it is written, and nothing else may
+# stand there. (What Compose makes of it, with the services it does not name, ./dev restore-check looks at.)
+wrong="$(awk '
+  function finish() { if (name != "" && (nets != 1 || modes != 1)) print name }
+  /^[[:space:]]*(#|$)/ { next }
+  { match($0, /[^ ]/); indent = RSTART - 1; end = "([[:space:]]+#.*)?[[:space:]]*$" }
+  indent == 0 { if ($0 !~ "^services:" end) print "not services: " $0; next }
+  indent == 2 { finish(); name = $1; nets = modes = 0; services++; next }
+  indent < 4 || name == "" { print "indentation: " $0; next }
+  $0 ~ "^    networks: !reset null" end { nets++ }
+  $0 ~ "^    network_mode: (none|service:db)" end { modes++ }
+  END { finish(); if (!services) print "no service" }
+' deploy/compose.restore.yaml)"
+if [ -n "$wrong" ]; then
+  fail "deploy/compose.restore.yaml: only 'services:', and every service needs 'networks: !reset null' and network_mode none or service:db. Not so:"
+  printf '%s\n' "$wrong" | sed 's/^/    /' >&2
+fi
 for f in deploy/compose*.yaml; do
-  [ "$f" != deploy/compose.e2e.yaml ] || continue
+  case "$f" in deploy/compose.e2e.yaml | deploy/compose.restore.yaml) continue ;; esac
   counts="$(awk '
     /^[^ #]/ { top = $1 }
     top == "networks:" && /^  [A-Za-z0-9_-]+:/ { nets++ }

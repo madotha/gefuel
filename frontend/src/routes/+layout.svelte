@@ -32,7 +32,7 @@
 	import { planList } from '#lib/plans/plans.svelte.ts';
 	import PlanSheet from '#lib/plans/PlanSheet.svelte';
 	import { tellTimeZone } from '#lib/plans/zone.ts';
-	import { checkPush, hearWorker } from '#lib/push/push.svelte.ts';
+	import { checkAgain, checkPush, hearWorker } from '#lib/push/push.svelte.ts';
 	import { isStandalone } from '#lib/pwa/device.ts';
 	import { reloadParts } from '#lib/pwa/refresh.ts';
 	import { lookForUpdate, startUpdateWatch } from '#lib/pwa/update.svelte.ts';
@@ -155,6 +155,7 @@
 	$effect(() => {
 		const user = ready && !data.offline ? userId : undefined;
 		if (user !== undefined) untrack(() => void checkPush(user));
+		else if (data.me === null) checkAgain();
 	});
 	$effect(() =>
 		hearWorker((news) => {

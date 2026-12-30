@@ -14,6 +14,8 @@ pub enum Action {
     PasswordChanged,
     PasswordChangeFailed,
     SessionRevoked,
+    /// A user signed out all their other devices (detail: how many sessions ended).
+    OtherSessionsRevoked,
     /// A session ended by the server (detail says why).
     SessionEnded,
     /// A login or password check refused by the rate limit (at most one entry
@@ -192,6 +194,7 @@ impl Action {
             Self::PasswordChanged => "password_changed",
             Self::PasswordChangeFailed => "password_change_failed",
             Self::SessionRevoked => "session_revoked",
+            Self::OtherSessionsRevoked => "other_sessions_revoked",
             Self::SessionEnded => "session_ended",
             Self::AuthRateLimited => "auth_rate_limited",
             Self::AuthRefusedPaused => "auth_refused_paused",

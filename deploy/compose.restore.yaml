@@ -1,0 +1,26 @@
+# Overlay for ./dev restore-check: the example install (compose.yaml) without any network. The app and the
+# backup join the database container and reach it, and each other, on localhost.
+services:
+  app:
+    container_name: ${COMPOSE_PROJECT_NAME}-app
+    network_mode: service:db
+    networks: !reset null
+    ports: !reset []
+    environment:
+      DATABASE_URL: postgres://gefuel@127.0.0.1:5432/gefuel
+      STATIONS_FILE: /check/stations.tsv.gz
+    volumes:
+      - ./check:/check:ro
+    healthcheck: &quick-start
+      start_period: 120s
+      start_interval: 1s
+  db:
+    container_name: ${COMPOSE_PROJECT_NAME}-db
+    network_mode: none
+    networks: !reset null
+    healthcheck: *quick-start
+  backup:
+    network_mode: service:db
+    networks: !reset null
+    environment:
+      PGHOST: 127.0.0.1

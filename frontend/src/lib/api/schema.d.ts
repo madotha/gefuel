@@ -1143,7 +1143,8 @@ export interface paths {
         get: operations["sessions"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Signs out every device of the user but this one, with their push messages. */
+        delete: operations["revoke_other_sessions"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4608,7 +4609,11 @@ export interface components {
             id: string;
             /** Format: date-time */
             last_seen_at: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When this session began. A password typed again for a step-up does not move it; a changed password or second
+             *     factor starts a new session.
+             */
             signed_in_at: string;
             user_agent?: string | null;
         };
@@ -6876,7 +6881,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived */
+            /** @description `id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived; `too_many_vehicles`: the user would own more than 100; `too_many_fuel_stops`: more than 20 000 on one of the vehicles, or 100 000 on all vehicles of its owner (deleted ones count for 30 days); the last two also for `check` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7443,7 +7448,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `own_vehicle`, `already_member`, `instance_invitation`; the invitation stays open */
+            /** @description `own_vehicle`, `already_member`, `instance_invitation`, `too_many_members` (the vehicle is shared with 50 people); the invitation stays open */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8642,6 +8647,33 @@ export interface operations {
             };
         };
     };
+    revoke_other_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Only the session of this request is left; also when there was no other */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     revoke_session: {
         parameters: {
             query?: never;
@@ -9042,6 +9074,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description `too_many_vehicles`: the user owns 100 (archived ones count, deleted ones for 30 days) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description `name`: `required`, `too_long`, `invalid`; `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `tank_capacity_l`, `purchase_odometer_km`: `invalid`, `too_many_decimals`, `out_of_range`; `purchase_date`: `invalid`, `out_of_range`; `currency`: `unknown_currency` */
             422: {
                 headers: {
@@ -9401,7 +9442,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do */
+            /** @description `cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000, or all vehicles of its owner 100 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10116,7 +10157,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above */
+            /** @description `stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above; `too_many_fuel_stops`: the vehicle has 20 000, or all vehicles of its owner 100 000 (deleted ones count for 30 days) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11222,7 +11263,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `own_vehicle`: that is the owner; `already_member`: the role stays, change it with `PUT` */
+            /** @description `own_vehicle`: that is the owner; `already_member`: the role stays, change it with `PUT`; `too_many_members`: the vehicle is shared with 50 people */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12728,7 +12769,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `user_disabled`: the member's account is disabled */
+            /** @description `user_disabled`: the member's account is disabled; `recipient_has_too_many_vehicles`: they own 100 already */
             409: {
                 headers: {
                     [name: string]: unknown;

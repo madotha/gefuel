@@ -794,7 +794,7 @@ async fn link(
     let Principal::Session(session) = principal;
     let token = Token::generate();
     let session_id = db::sessions::create(
-        &mut *tx,
+        &mut tx,
         &token.hash(),
         user_id,
         SessionState::Active.as_str(),
@@ -981,7 +981,7 @@ pub async fn start_link(
     if !user.0.recently_authenticated() {
         return Err(ApiError::ReauthenticationRequired);
     }
-    attempt::limit(&state, client, Kind::Oidc).await?;
+    attempt::limit_user(&state, client, Kind::Oidc, user.id()).await?;
     begin(
         &state,
         body.return_to.path(),
@@ -1025,7 +1025,7 @@ pub async fn start_reauthenticate(
     {
         return Err(ApiError::Conflict("no_linked_identity"));
     }
-    attempt::limit(&state, client, Kind::Oidc).await?;
+    attempt::limit_user(&state, client, Kind::Oidc, user.id()).await?;
     begin(
         &state,
         body.return_to.path(),

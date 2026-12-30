@@ -448,6 +448,28 @@ async fn login_with_totp_waits_for_the_code_and_then_rotates_the_session(pool: P
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn strangers_cannot_stand_between_the_password_and_the_code(pool: PgPool) {
+    let app = app(pool.clone());
+    let (_, enrolled) = user_with_totp(&pool, &app, "alice").await;
+    let pending = password_step(&app, "alice").await;
+    let strangers = (0..60)
+        .map(|n| common::login_call(&format!("nobody{n}"), "x", &format!("192.0.2.{n}")))
+        .collect();
+    let refused = common::burst(&app, strangers).await;
+    assert!(common::count(&refused, StatusCode::TOO_MANY_REQUESTS) > 0);
+    // From a network nobody knows.
+    post(
+        "/api/v1/auth/totp",
+        &pending,
+        &json!({ "code": enrolled.code(now_step() + 1) }),
+    )
+    .ip("203.0.113.9")
+    .send(&app)
+    .await
+    .assert(StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn a_used_code_cannot_be_used_again(pool: PgPool) {
     let app = app(pool.clone());
     let (_, enrolled) = user_with_totp(&pool, &app, "alice").await;

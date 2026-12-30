@@ -13,6 +13,7 @@
 - [Exchange rates](Exchange-Rates.md)
 - [Fuel stations and the map](Map.md)
 - [Updates](Updates.md)
+- [New PostgreSQL version](PostgreSQL-Upgrade.md)
 - [Backups](Backups.md)
 - [Deleted entries](Deleted-Entries.md)
 - [Troubleshooting](Troubleshooting.md)

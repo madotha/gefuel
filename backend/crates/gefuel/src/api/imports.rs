@@ -46,6 +46,7 @@ use crate::{
         audit::Action,
         fuel_stops::{Origin, StopFields},
         imports::{KnownStop, Part},
+        limits::{self, Adding, EntryKind},
         vehicles::{Imported, VehicleFields},
     },
     error::{ApiError, FieldError, ProblemDoc},
@@ -722,6 +723,32 @@ async fn examine_all(
     Ok(all)
 }
 
+/// Refuses more vehicles or stops than an account can have. With `lock` for the store itself; without it for the
+/// check, which says so beforehand.
+async fn check_room(
+    conn: &mut PgConnection,
+    user: &CurrentUser,
+    targets: &[Target],
+    lock: bool,
+) -> Result<(), ApiError> {
+    let adding: Vec<Adding> = targets
+        .iter()
+        .map(|target| Adding {
+            vehicle_id: target.vehicle_id,
+            new_of: matches!(target.place, Place::New(_)).then(|| user.id()),
+            entries: target.rows.len(),
+        })
+        .collect();
+    let new = adding.iter().filter(|add| add.new_of.is_some()).count();
+    if !limits::vehicles_fit(&mut *conn, user.id(), new, lock).await? {
+        return Err(ApiError::Conflict("too_many_vehicles"));
+    }
+    if !limits::entries_fit(conn, EntryKind::FuelStop, &adding, lock).await? {
+        return Err(ApiError::Conflict("too_many_fuel_stops"));
+    }
+    Ok(())
+}
+
 /// The vehicles with something to settle.
 fn findings_of(examined: &[Examined]) -> Vec<ImportFindings> {
     examined
@@ -837,6 +864,7 @@ async fn store(
         return Ok(false);
     }
     lock_all(&mut tx, &mut targets).await?;
+    check_room(&mut tx, user, &targets, true).await?;
     let examined = examine_all(state, &mut tx, targets).await?;
     let findings = findings_of(&examined);
     if !findings.is_empty() {
@@ -884,7 +912,7 @@ async fn store(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only for one of the vehicles", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: one of the vehicles does not exist, is deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived; `too_many_vehicles`: the user would own more than 100; `too_many_fuel_stops`: more than 20 000 on one of the vehicles, or 100 000 on all vehicles of its owner (deleted ones count for 30 days); the last two also for `check`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 413, description = "`payload_too_large`: more than 4 MiB", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`import_refused`: nothing is stored, `vehicles` says why. `validation`: `id`: `invalid`; `vehicles`: `required`, `too_many`, `duplicate`; `fuel_stops`: `required` (a vehicle without any), `too_many`; `body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "`too_many_requests`: another import of the user is running", body = ProblemDoc, content_type = "application/problem+json"),
@@ -921,6 +949,7 @@ pub async fn create(
             .pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
+        check_room(&mut tx, &user, &targets, false).await?;
         let examined = examine_all(&state, &mut tx, targets).await?;
         let answer = ImportAnswer {
             vehicles: findings_of(&examined),

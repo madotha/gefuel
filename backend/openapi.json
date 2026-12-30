@@ -1471,7 +1471,7 @@
             }
           },
           "409": {
-            "description": "`id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived",
+            "description": "`id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived; `too_many_vehicles`: the user would own more than 100; `too_many_fuel_stops`: more than 20 000 on one of the vehicles, or 100 000 on all vehicles of its owner (deleted ones count for 30 days); the last two also for `check`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2138,7 +2138,7 @@
             }
           },
           "409": {
-            "description": "`own_vehicle`, `already_member`, `instance_invitation`; the invitation stays open",
+            "description": "`own_vehicle`, `already_member`, `instance_invitation`, `too_many_members` (the vehicle is shared with 50 people); the invitation stays open",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3550,6 +3550,28 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Signs out every device of the user but this one, with their push messages.",
+        "operationId": "revoke_other_sessions",
+        "responses": {
+          "204": {
+            "description": "Only the session of this request is left; also when there was no other"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/me/sessions/{id}": {
@@ -3994,6 +4016,16 @@
           },
           "401": {
             "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_vehicles`: the user owns 100 (archived ones count, deleted ones for 30 days)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4461,7 +4493,7 @@
             }
           },
           "409": {
-            "description": "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do",
+            "description": "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000, or all vehicles of its owner 100 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5432,7 +5464,7 @@
             }
           },
           "409": {
-            "description": "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above",
+            "description": "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above; `too_many_fuel_stops`: the vehicle has 20 000, or all vehicles of its owner 100 000 (deleted ones count for 30 days)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7019,7 +7051,7 @@
             }
           },
           "409": {
-            "description": "`own_vehicle`: that is the owner; `already_member`: the role stays, change it with `PUT`",
+            "description": "`own_vehicle`: that is the owner; `already_member`: the role stays, change it with `PUT`; `too_many_members`: the vehicle is shared with 50 people",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9175,7 +9207,7 @@
             }
           },
           "409": {
-            "description": "`user_disabled`: the member's account is disabled",
+            "description": "`user_disabled`: the member's account is disabled; `recipient_has_too_many_vehicles`: they own 100 already",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15155,7 +15187,8 @@
           },
           "signed_in_at": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When this session began. A password typed again for a step-up does not move it; a changed password or second\nfactor starts a new session."
           },
           "user_agent": {
             "type": [

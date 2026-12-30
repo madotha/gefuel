@@ -35,6 +35,7 @@ use crate::{
     db::{
         self,
         audit::Action,
+        limits,
         vehicles::{Imported, Plate, Vehicle, VehicleFields},
     },
     error::{ApiError, FieldError, ProblemDoc},
@@ -752,6 +753,7 @@ pub async fn list(
     responses(
         (status = 201, description = "Created", body = VehicleResponse),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`too_many_vehicles`: the user owns 100 (archived ones count, deleted ones for 30 days)", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`name`: `required`, `too_long`, `invalid`; `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `tank_capacity_l`, `purchase_odometer_km`: `invalid`, `too_many_decimals`, `out_of_range`; `purchase_date`: `invalid`, `out_of_range`; `currency`: `unknown_currency`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -766,6 +768,9 @@ pub async fn create(
         Some(code) => code,
         None => db::vehicles::default_currency(&mut *tx, user.id()).await?,
     };
+    if !limits::vehicles_fit(&mut tx, user.id(), 1, true).await? {
+        return Err(ApiError::Conflict("too_many_vehicles"));
+    }
     let vehicle = store_new(&mut tx, user.id(), &fields, None)
         .await?
         .ok_or_else(|| ApiError::Internal("a new vehicle got an ID that is taken".into()))?;

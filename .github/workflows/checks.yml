@@ -28,7 +28,7 @@ env:
 
 jobs:
   # Everything but the browser tests: check + test + audit + production image with smoke and
-  # hardening checks + upgrade-check (pulls the previous release's public image), amd64.
+  # hardening checks + upgrade-check (pulls the previous release's public image) + restore-check, amd64.
   checks:
     name: checks (amd64)
     runs-on: ubuntu-26.04

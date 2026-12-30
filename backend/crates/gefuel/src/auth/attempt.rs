@@ -70,7 +70,7 @@ pub struct Attempt {
     user_id: Option<Uuid>,
 }
 
-/// An attempt that passed the strict rate limit; see [`limit`]. Copied when
+/// An attempt that passed the strict rate limit; see [`limit`] and [`limit_user`]. Copied when
 /// one request checks two things (password and code): the limit counts once.
 #[derive(Clone, Copy)]
 pub struct Limited {
@@ -78,30 +78,76 @@ pub struct Limited {
     kind: Kind,
 }
 
-/// The strict rate limit (per network, per IPv6 /48, overall). Called first,
-/// before any database work.
+/// The strict rate limit for a request without a session: per network, per IPv6 /48, and the budget of
+/// everybody. When strangers have used that up, a network somebody signed in from lately goes on with a
+/// reserve. Called first, before any other database work.
+///
+/// The database is asked only then, and only for a network that has not used up its own 10 a minute: one
+/// look into an index, less than the attempt itself would cost. How long to wait is told to both kinds of
+/// networks alike.
 pub async fn limit(state: &AppState, client: ClientIp, kind: Kind) -> Result<Limited, ApiError> {
+    let limiters = &state.auth.limiters;
     let network = client.network();
-    if let Err(error) = state.auth.limiters.check_strict(network) {
-        let audit_key = network.to_string().into_bytes();
-        if state
-            .auth
-            .limiters
-            .audit_allowed(Action::AuthRateLimited.as_str(), &audit_key)
+    let mut result = limiters.check_strict_network(network);
+    if result.is_ok() {
+        result = limiters.check_strict_global();
+        if result.is_err()
+            && db::login_failures::is_known_network(&state.pool, network).await?
+            && limiters.check_strict_known().is_ok()
         {
-            tracing::warn!(client_ip = %client.0, kind = kind.as_str(), "rate limited");
-            db::audit::record(
-                &state.pool,
-                None,
-                Action::AuthRateLimited,
-                None,
-                json!({ "kind": kind.as_str() }),
-            )
-            .await?;
+            result = Ok(());
         }
-        return Err(error);
     }
-    Ok(Limited { client, kind })
+    limited(state, client, kind, None, result).await
+}
+
+/// The same for somebody who is signed in, or has typed the right password and now the code: per network and
+/// per IPv6 /48 as for everybody, but then a budget that no stranger can use up.
+pub async fn limit_user(
+    state: &AppState,
+    client: ClientIp,
+    kind: Kind,
+    user_id: Uuid,
+) -> Result<Limited, ApiError> {
+    let limiters = &state.auth.limiters;
+    let result = limiters
+        .check_strict_network(client.network())
+        .and_then(|()| limiters.check_strict_user(user_id));
+    limited(state, client, kind, Some(user_id), result).await
+}
+
+/// Notes a refusal, at most once a minute per account, or per network when nobody is known.
+async fn limited(
+    state: &AppState,
+    client: ClientIp,
+    kind: Kind,
+    user_id: Option<Uuid>,
+    result: Result<(), ApiError>,
+) -> Result<Limited, ApiError> {
+    let Err(error) = result else {
+        return Ok(Limited { client, kind });
+    };
+    let audit_key = user_id.map_or_else(
+        || client.network().to_string().into_bytes(),
+        |id| id.as_bytes().to_vec(),
+    );
+    if state
+        .auth
+        .limiters
+        .audit_allowed(Action::AuthRateLimited.as_str(), &audit_key)
+    {
+        let user = user_id.map(tracing::field::display);
+        tracing::warn!(client_ip = %client.0, user_id = user, kind = kind.as_str(), "rate limited");
+        db::audit::record(
+            &state.pool,
+            user_id,
+            Action::AuthRateLimited,
+            None,
+            json!({ "kind": kind.as_str() }),
+        )
+        .await?;
+    }
+    Err(error)
 }
 
 impl Limited {

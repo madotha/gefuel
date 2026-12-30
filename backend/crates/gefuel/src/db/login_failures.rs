@@ -5,7 +5,10 @@ use ipnet::IpNet;
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use crate::auth::throttle::{Failures, lock_key, network_hash};
+use crate::{
+    auth::throttle::{Failures, lock_key, network_hash},
+    db::limits::KNOWN_NETWORKS_MAX,
+};
 
 /// Serialises attempts on one key until the transaction ends, so concurrent
 /// attempts are counted one after the other.
@@ -55,6 +58,22 @@ pub async fn counts(
     ))
 }
 
+/// Whether anybody whose account is enabled signed in from this network in the last 90 days.
+pub async fn is_known_network(
+    executor: impl PgExecutor<'_>,
+    network: IpNet,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM login_known_networks k JOIN users u ON u.id = k.user_id
+               WHERE k.network_hash = $1 AND k.last_success_at > now() - interval '90 days'
+                 AND u.disabled_at IS NULL) AS "known!""#,
+        network_hash(network),
+    )
+    .fetch_one(executor)
+    .await
+}
+
 /// Records an attempt as failed before the password is checked; removed again
 /// by [`release`] on success. Also deletes records older than a day.
 pub async fn reserve(
@@ -101,7 +120,8 @@ pub async fn release(
     Ok(())
 }
 
-/// Remembers a network the user logged in from; forgets ones unused for 90 days.
+/// Remembers a network the user logged in from; forgets ones unused for 90 days, and all but the
+/// [`KNOWN_NETWORKS_MAX`] used last.
 pub async fn remember_network(
     conn: &mut PgConnection,
     user_id: Uuid,
@@ -118,6 +138,15 @@ pub async fn remember_network(
          ON CONFLICT (user_id, network_hash) DO UPDATE SET last_success_at = now()",
         user_id,
         network_hash(network),
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM login_known_networks WHERE user_id = $1 AND network_hash IN (
+             SELECT network_hash FROM login_known_networks WHERE user_id = $1
+             ORDER BY last_success_at DESC, network_hash OFFSET $2)",
+        user_id,
+        KNOWN_NETWORKS_MAX,
     )
     .execute(conn)
     .await?;

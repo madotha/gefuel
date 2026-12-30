@@ -525,6 +525,33 @@ async fn signing_out_ends_the_messages(pool: PgPool) {
     assert_eq!(b.s.number(devices).await, 0);
 }
 
+/// Sessions that ran out leave their devices without one. The app links its own again at the sign-in; the others end
+/// with "sign out all others", because nobody can tell whose hands they are in.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn signing_out_the_others_ends_the_messages_of_sessions_that_ran_out(pool: PgPool) {
+    let mut b = bench(pool).await;
+    b.subscribe(OWNER, 1).await;
+    b.s.tokens[OWNER] = common::login(&b.s.app, "owner", PASSWORD).await;
+    b.subscribe(OWNER, 2).await;
+    b.s.run_sql("UPDATE sessions SET idle_expires_at = now()")
+        .await;
+    b.s.tokens[OWNER] = common::login(&b.s.app, "owner", PASSWORD).await;
+    let unlinked = "SELECT count(*) FROM push_devices WHERE session_id IS NULL";
+    assert_eq!(b.s.number(unlinked).await, 2);
+    // What the app does after a sign-in.
+    let path = "/me/push/devices";
+    let reply =
+        b.s.send(OWNER, Method::POST, path, Some(&subscription(2)))
+            .await;
+    reply.assert(StatusCode::OK);
+    let mine = reply.json["id"].clone();
+    let reply = b.s.send(OWNER, Method::DELETE, "/me/sessions", None).await;
+    reply.assert(StatusCode::NO_CONTENT);
+    let left = b.devices(OWNER).await;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0]["id"], mine);
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn a_test_message_says_what_became_of_it(pool: PgPool) {
     let b = bench(pool).await;

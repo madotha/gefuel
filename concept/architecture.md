@@ -139,7 +139,7 @@ deploy/
 concept/            this concept
 docs/               logos; wiki/: the pages of the GitHub wiki
 dev                 the one helper script
-scripts/            repo-check.sh (repo checks), browser-tests.sh (which browser tests run when), release-gate.sh (is the full check of this commit green?), wiki.sh (checks links, copies the wiki), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), readme-pictures.py (takes the pictures in docs/screenshots again, with invented data: before a release that changes what they show), hooks/pre-push (source of the installed git hook)
+scripts/            repo-check.sh (repo checks), browser-tests.sh (which browser tests run when), release-gate.sh (is the full check of this commit green?), wiki.sh (checks links, copies the wiki), smoke.sh (checks against a running server), upgrade-api.sh (the API side of `./dev upgrade-check`), restore-api.mjs (the same for `./dev restore-check`), no-networks.mjs (its look at the networks before it starts anything), readme-pictures.py (takes the pictures in docs/screenshots again, with invented data: before a release that changes what they show), hooks/pre-push (source of the installed git hook)
 .env.example        every setting, with comments
 CHANGELOG.md
 ```
@@ -162,6 +162,7 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
 | `./dev upgrade-check [version] [image]` | The update from the previous release and the way back, with made-up data (section 4, "Migrations") |
 | `./dev migrate-check <dump> [image]` | Restores a dump into a throwaway database, starts this checkout's image on it (which runs the migrations) and checks health, row counts and constraints (section 4, "Migrations"; real data stays local) |
+| `./dev restore-check [image]` | A backup really comes back (0.20.0, section 4, "Migrations"): made with the backup service of `deploy/compose.yaml`, restored with the commands of `docs/wiki/Backups.md`. In the full check, not in the short one |
 | `./dev queue` | Who has the machine-wide build lock and who waits (first come, first served); fails when someone waits longer than 30 minutes |
 | `./dev hooks` | Installs the pre-push hook (copy of `scripts/hooks/pre-push`; a different existing hook is kept as `pre-push.bak`) |
 | `./dev build` | Rebuilds the tool images (done on demand by `ci`) |
@@ -315,6 +316,17 @@ identity gets a new account at its first sign-in, username suggested from `prefe
   `-- migrate-check: rows may change: <table>`. Only `audit_log` may grow without it (the app writes to it).
 - Both run in containers without any network (app and checks share the database container's `localhost`), with memory
   limits and no published port; containers and data are removed at the end, also after a failure or Ctrl-C.
+- **A backup must come back (`./dev restore-check`, 0.20.0).** In the full check on GitHub (job `checks`), so before every release; not in the short check, because hardly a change touches it.
+  The install of `deploy/compose.yaml` runs with an overlay that takes its networks away (`deploy/compose.restore.yaml`); before the first start the check reads what Compose makes of both
+  (`scripts/no-networks.mjs`) and stops if a service has a network or one would be made. Compose gets none of the caller's variables, so an exported `BACKUP_PATH` cannot lead to real dumps. It gets made-up data through the API: a user with a second factor, a push device
+  (its address is sealed), a shared vehicle with stops and a cost, and two made-up stations. The install's own backup service writes the dump; then the database folder is emptied, `secrets/` and `backup/` stay, and a new
+  database starts. The commands for the dump and the restore are read from `docs/wiki/Backups.md` and run as they stand. *Why: so the page cannot go wrong unnoticed.* Checked: the same number of rows in
+  every table and nothing left of the new database; healthy; sign-in with password and code; the session from before; the sealed address opens; the stations are back from the image's file though
+  not in the dump. Then once more with another `SECRET_KEY`: passwords and data are fine, codes and recovery codes are refused, and `gefuel admin reset-totp` helps.
+- **A new major version of PostgreSQL** is a dump and a restore by hand (`docs/wiki/PostgreSQL-Upgrade.md`). The database image refuses to start when it finds the folder of an older version, and touches nothing.
+  *Why not by itself: the change needs a dump somebody has looked at, and the versions cannot read each other's folder.* The steps, and the way back, were tried from 18.7 to 19.0 on 2026-12-30.
+  They begin by bringing the reader to one state, whether the new `compose.yaml` was fetched before or not, and keep the old one under a name of its own (`compose-postgres-18.yaml`): `compose.yaml.old` is overwritten by the next update.
+  A release that changes the major version in `compose.yaml` says so first thing in its notes.
 
 ### Schema (M0 + M1)
 
@@ -467,7 +479,7 @@ is fetched later can change a saved stop.*
 - **Odometer**: checked against the stops of other days when it or the time is typed (`409 odometer_out_of_order`), not when something else
   is edited and not at a restore. *Why: a stop saved since may contradict it, and that must not keep anybody from correcting an amount or
   undoing a deletion.* `odometer_fits` in the answer tells, calculated for every answer.
-- **Limit**: 20 000 per vehicle, deleted ones included (`409 too_many_costs`).
+- **Limit**: see "Limits per account" (`409 too_many_costs`).
 - **The admin's switch** (`costs_enabled`): `403 costs_off` for a new cost, checked after the repeat, so an answer that got lost is still
   given. Everything else works as before. *Why: a switch must not make data unreachable or change totals.* The personal switch
   (`costs_hidden`, `PATCH /me`) is only told to the app.
@@ -513,7 +525,7 @@ is fetched later can change a saved stop.*
 **The hourly job** (`reminders::run`, first a minute after a start): one transaction per vehicle, with the vehicle locked as for every write.
 
 1. Writes the payments of `auto_log` plans that are due where the owner is, each on its day at noon (today: now), and moves the plan on; missed ones too, at
-   most 60 per plan and run. Without an exchange rate, or with 20 000 costs, the payment waits; two days later people are told that it is due.
+   most 60 per plan and run. Without an exchange rate, or when the vehicle or its owner has as many costs as possible, the payment waits; two days later people are told that it is due.
 2. Moves `term_end` of a contract that renews itself on, or ends the contract, once no payment up to the end is open. The entries about its notice deadline are resolved. Payments after the end of one that does not renew are none.
 3. Tells everyone with reminders on, whose clock says 09:00 to 20:00, the highest stage each plan has reached (section 5, "Plans").
 
@@ -556,7 +568,8 @@ is fetched later can change a saved stop.*
 - **Encryption** by RFC 8291, signature by RFC 8292 (`push/crypto.rs`, tested against the example of the standard). The key of the instance is derived from `SECRET_KEY` (HKDF, `gefuel-vapid-v1`). *Why not a
   file of its own: nothing more to keep; and with another `SECRET_KEY` the stored addresses cannot be read anyway.* The signature names `PUBLIC_URL` as whom to turn to, as the standard wants.
 - **Who gets it.** A device belongs to the session that switched it on. Signing out, ending the session, a new password (the other devices), a reset, a disabled account, and someone else who signs in
-  over the session delete it, by the foreign key: also if the previous release runs again. A session that runs out does not (`db/sessions.rs` takes the device off it before): the reminder is then needed most. The app links the device again after the next sign-in. A browser that another account
+  over the session delete it, by the foreign key: also if the previous release runs again. A session that runs out does not (`db/sessions.rs` takes the device off it before): the reminder is then needed most. The app links the device again after every sign-in, also one without a reload (`push.svelte.ts`), and before it asks to sign out all others:
+  that ends every device not linked to the session in hand, so also those whose session ran out. *Why those too: nobody can tell whose hands they are in.* A browser that another account
   switches on changes hands.
 - Audit entries: `push_device_added`, `push_device_removed`. The log gets counts, and for a refusal the name of the service and the status.
 
@@ -720,6 +733,35 @@ purge job all change visibility; a rule kept in one place cannot be forgotten in
 |---|---|---|
 | `api_tokens` (M3) | `id`, `user_id` FK, `name`, `kind` (`personal`, `device`), `prefix`, `token_hash`, `scopes` text[], `vehicle_id` (optional limit), `expires_at` (required), `last_used_at`, `revoked_at` | The auth code already has the seam (section 6) |
 | `vehicle_photos` (M1 or later) | `vehicle_id` PK, `content_type`, `bytes` | In the database, so the container stays read-only and a dump is a full backup |
+
+### Limits per account (0.20.0)
+
+So that one account of a public instance cannot fill the server. The values are fixed, far above what a person needs, and there is no setting for them.
+
+| What | At most | Counted under the lock of | Answer |
+|---|---|---|---|
+| Vehicles of an owner, archived ones included | 100 | the owner's row | `409 too_many_vehicles`; at a transfer `409 recipient_has_too_many_vehicles` |
+| Fuel stops of a vehicle | 20 000 | the vehicle | `409 too_many_fuel_stops` |
+| Fuel stops of all vehicles of an owner | 100 000 | an advisory lock for the owner | the same |
+| Costs of a vehicle; of all vehicles of an owner (since 0.10.0; the second 0.20.0) | 20 000; 100 000 | as for fuel stops | `409 too_many_costs` |
+| Plans of a vehicle (since 0.12.0) | 500 | the vehicle | `409 too_many_plans` |
+| Plates of a vehicle (since 0.2.0) | 10 | the vehicle | `409 too_many_plates` |
+| People a vehicle is shared with | 50 | the vehicle | `409 too_many_members`, also for the person who follows a link |
+| Open invitations of a user (since 0.1.0) | 20 | the user | `409 too_many_open_invitations` |
+| Devices with push messages (since 0.13.0) | 20 | the user | `409 too_many_devices` |
+| Devices signed in | 50 | the user, whose row the sign-in locks | none: the one that was not used for the longest time is signed out, audit `session_ended` (reason `too_many_devices`) |
+| Networks remembered of a user | 200 | | none: the ones used last stay |
+| One import | 5000 fuel stops, 20 vehicles, 4 MiB; one at a time | memory | `422`, `413`, `429` |
+| Entries in the inbox (since 0.12.0) | 200, 90 days | | none: the purge removes the rest |
+| Per stop and cost | 10 tags of 30 characters, a note of 1000 | | `422` |
+
+- **Only adding is refused.** What is there stays, visible and editable, also when it is above a limit; a deleted entry can still come back. A transfer looks only at the number of vehicles: it adds nothing to the server. A repeat of a request that was stored succeeds as always.
+- **Deleted counts** until it is purged after 30 days, or deleting and adding in turn would have no end. A cost that a contract writes by itself waits like one without a rate.
+- **Race-free**: counted in the transaction that adds, after the lock. The lock of an owner is always taken after those of vehicles and users, so nobody waits in a circle (`db/limits.rs`).
+- **Import**: the check says it, too, before anything is stored.
+- Stations and tags have no table of their own: they come from the fuel stops and are limited with them. Settings, the choice of tiles and the like are one row per person or per person and vehicle.
+- **Not limited**: the audit log and used, ended and revoked invitations. They are never deleted, and only the 300 requests a minute hold them back.
+- *Why the total for an owner: 100 vehicles with 20 000 entries each would be gigabytes. 100 000 fuel stops with long notes are about 150 MB.*
 
 ## 5. Calculations
 
@@ -1319,7 +1361,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 | Rotation | New ID at login, after the TOTP step, on password change, on linking a new single sign-on identity (the new session keeps the old step-up time). A password change ends all other sessions; so do switching TOTP on (confirm) and off (the current session stays). A TOTP reset by an admin or `gefuel admin reset-totp` ends all sessions of that user | No session fixation; a lost phone or a borrowed session does not outlive a change of the second factor |
 | Step-up | Password, TOTP, single sign-on links and tokens can be changed only within 10 minutes of typing the password or signing in anew at the identity provider: `sessions.authenticated_at` is set at password login and password change, from the ID token's `auth_time` at an OIDC login (none: no step-up, so a silent sign-in with an old provider session gives none), and anew by `POST /me/reauthenticate` (the password again, counted and paused like a wrong current password) or a `reauth` flow through the provider (`POST /me/oidc/reauthenticate`); otherwise `403 reauthentication_required` | A borrowed unlocked phone cannot take over the account |
 | Sign-out without a connection | The app sends it before anything else with the next connection, and lets nobody in before (section 8) | The cookie outlives the tap on "Sign out" |
-| Overview | Settings list the user's sessions (device, last use) with "sign out" | Lost phone |
+| Overview | Settings list the user's sessions (device, signed in since, last use) with "sign out" (0.20.0; `GET /me/sessions`, `DELETE /me/sessions/{id}`), and sign out all others at once (`DELETE /me/sessions`, audit `other_sessions_revoked` with their number). No step-up: ending a session gives nobody anything. Somebody else's session answers `404`. The push messages of a signed-out device end with its session | Lost phone |
 | Other cookies | Only one more, during an OIDC redirect: `__Host-gefuel_flow`, 10 minutes, deleted at the callback | Strictly necessary; binds the login to the browser that started it |
 
 ### CSRF
@@ -1496,7 +1538,9 @@ edge cases; `testdata/calc/*.json` is the full list.
 |---|---|---|
 | Per client network (IPv4 address, IPv6 /64) on login, password change, TOTP, invitation and setup endpoints | 10 per minute | Memory |
 | The same, per IPv6 /48 | 30 per minute | Memory |
-| The same, for the whole instance | 60 per minute | Memory |
+| The same, for all networks together | 60 per minute | Memory |
+| Once those are used up (0.20.0): for all known networks together, those with a successful login to any enabled account in the last 90 days | 30 per minute | Memory (whether a network is known: database) |
+| Whoever is signed in, or has typed the right password and now the code, instead of the two lines above (0.20.0) | 10 per minute per user, 30 for all users together | Memory |
 | Per account and client network | after 5 failures in a row: 1 minute pause, doubling up to 15 minutes | Database |
 | Per account over all networks | 20 failures per hour: 15 minutes pause, except for networks with a successful login to that account in the last 90 days (no exception for TOTP and recovery codes) | Database |
 | Wrong TOTP codes per password step | 3, then the password step ends | Database |
@@ -1520,6 +1564,19 @@ edge cases; `testdata/calc/*.json` is the full list.
   *Why: an attacker spreading guesses over many networks cannot lock the owner out of the places they normally log
   in from.* If the owner is locked out anyway (new network during an attack), `gefuel admin reset-password` (M0 step
   10) is the way back in.
+- **Strangers cannot keep everybody out (0.20.0).** Every one of these requests first needs room in the limits of its network (and /48). Then it draws from one of three budgets:
+  - Signed out (login, single sign-on, opening and accepting an invitation as a new person): the 60 of everybody. Once strangers have used them up, a known network draws
+    from a reserve of 30. The database is asked only then and only for a network that has not used up its own 10 (one look into an index, `login_known_networks_network_idx`),
+    less work than the attempt itself would be.
+  - Signed in (password change, step-up, second factor, linking single sign-on, joining a vehicle), and the code step after the right password: a budget of its own, 10 per user
+    and 30 for all users. It never touches the 60, so strangers can use up nothing of it.
+  - *Why the budgets are bounded: checking a password costs time and memory.* All three together allow 120 a minute, twice as many as before; strangers alone still
+    reach 60. *Why not only limits per network: a few hundred rented addresses would then keep the processor busy.*
+  - What is told: a refused known network gets the same answer and the same `Retry-After` as an unknown one. That a network goes on during an attack while others do not shows
+    that somebody signed in from there. Only who is in that network can see it, only about it, and not which account.
+  - What remains: during such an attack a new place, a new account and a network unused for 90 days have to wait. Whoever has an account and signed in from
+    several networks can use up the reserve and the budget of the signed-in (3 networks, 3 accounts); disabling the account takes its networks out. Somebody in the same network
+    (a hotel, a mobile provider that shares an address) can use up its 10 a minute, also for people who are signed in there.
 - Every attempt is recorded as a failure **before** the password is checked, under a database lock on the
   account key, and removed again on success. *Why: a burst of parallel guesses all count; none slips past the
   pause.*
@@ -1528,7 +1585,8 @@ edge cases; `testdata/calc/*.json` is the full list.
   wrong current passwords in one session, that session ends (`401`). *Why: a borrowed unlocked phone cannot be
   used to guess the password.*
 - Answers are `429` with `Retry-After`. Failures and pauses go to the audit log; refusals by the strict limits and
-  during a pause too, at most once per minute per network or account.
+  during a pause too, at most once per minute per network, or per account when it is known (signed in, or after the
+  right password): then the entry names it as the actor and the log its ID.
 
 ### API tokens (M3; native apps later)
 

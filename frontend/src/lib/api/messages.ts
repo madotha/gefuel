@@ -54,6 +54,11 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'vehicle_archived') return m.error_vehicle_archived();
 			if (failure.code === 'currency_locked') return m.error_currency_locked();
 			if (failure.code === 'too_many_plates') return m.error_too_many_plates();
+			if (failure.code === 'too_many_vehicles') return m.error_too_many_vehicles();
+			if (failure.code === 'too_many_fuel_stops') return m.error_too_many_fuel_stops();
+			if (failure.code === 'too_many_members') return m.error_too_many_members();
+			if (failure.code === 'recipient_has_too_many_vehicles')
+				return m.error_recipient_has_too_many_vehicles();
 			if (failure.code === 'sharing_from_list_off') return m.error_sharing_from_list_off();
 			if (failure.code === 'sharing_by_link_off') return m.error_sharing_by_link_off();
 			if (failure.code === 'already_member') return m.error_already_member();

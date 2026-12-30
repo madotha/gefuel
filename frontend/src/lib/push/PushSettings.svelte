@@ -85,7 +85,9 @@
 			await load();
 		});
 	});
-	onPullRefresh(() => (offered ? act(load) : undefined));
+	/** Devices were signed out elsewhere on the page: some may be gone from here. */
+	export const reload = () => (offered ? act(load) : undefined);
+	onPullRefresh(reload);
 
 	const choose = (next: boolean) =>
 		act(async () => {

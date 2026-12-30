@@ -18,9 +18,6 @@ use crate::{
     db::fuel_stops::Existing,
 };
 
-/// Most costs of one vehicle, deleted ones that can still come back included.
-pub const COSTS_MAX: i64 = 20_000;
-
 /// A stored cost, as one user may see it. Decimals have the scale of their column.
 #[derive(Debug, Clone)]
 pub struct Cost {
@@ -212,24 +209,6 @@ pub async fn existing(
         access.user_id(),
     )
     .fetch_optional(executor)
-    .await
-}
-
-/// How many costs the vehicle has, deleted ones included: they can come back.
-pub async fn count<R: Requirement>(
-    executor: impl PgExecutor<'_>,
-    access: &VehicleAccess<R>,
-) -> Result<i64, sqlx::Error> {
-    count_of(executor, access.vehicle_id()).await
-}
-
-/// The same for the job that writes payments.
-pub async fn count_of(executor: impl PgExecutor<'_>, vehicle_id: Uuid) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM costs WHERE vehicle_id = $1"#,
-        vehicle_id,
-    )
-    .fetch_one(executor)
     .await
 }
 

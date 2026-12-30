@@ -394,7 +394,7 @@ pub struct AddMember {
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: only for the owner; `sharing_from_list_off`; `reauthentication_required`: type the password again first", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`own_vehicle`: that is the owner; `already_member`: the role stays, change it with `PUT`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`own_vehicle`: that is the owner; `already_member`: the role stays, change it with `PUT`; `too_many_members`: the vehicle is shared with 50 people", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`user_id`: `unknown` (no such account, or a disabled one: the same answer); `body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -428,6 +428,9 @@ pub async fn add_member(
     }
     if !enabled.contains(&body.user_id) {
         return Err(ApiError::field("user_id", "unknown"));
+    }
+    if !db::limits::member_fits(&mut *tx, access.vehicle_id()).await? {
+        return Err(ApiError::Conflict("too_many_members"));
     }
     db::members::add(
         &mut *tx,
@@ -643,7 +646,7 @@ pub struct TransferVehicle {
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: only the owner; `reauthentication_required`: type the password again first", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`user_disabled`: the member's account is disabled", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`user_disabled`: the member's account is disabled; `recipient_has_too_many_vehicles`: they own 100 already", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`user_id`: `not_a_member`; `body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -663,6 +666,9 @@ pub async fn transfer(
         None => return Err(ApiError::field("user_id", "not_a_member")),
         Some(true) => return Err(ApiError::Conflict("user_disabled")),
         Some(false) => {}
+    }
+    if !db::limits::vehicles_fit(&mut tx, body.user_id, 1, true).await? {
+        return Err(ApiError::Conflict("recipient_has_too_many_vehicles"));
     }
     db::members::transfer(&mut tx, &access, body.user_id, ROLE_AFTER_TRANSFER).await?;
     let revoked = db::vehicles::revoke_open_invitations(&mut *tx, &access).await?;

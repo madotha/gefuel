@@ -25,6 +25,10 @@ cp compose.yaml compose.yaml.old
 curl -fsSLO https://github.com/madotha/gefuel/releases/latest/download/compose.yaml
 ```
 
+**When the new file names another major version of PostgreSQL** (`grep "image: postgres" compose.yaml.old compose.yaml`: 19 instead of 18), do not start it yet: the database would
+not start. First move the data as in [A new major version of PostgreSQL](PostgreSQL-Upgrade.md): it begins by putting the old file back. Do not repeat the two commands above meanwhile,
+or `compose.yaml.old` is the new file as well. The release notes say so, too.
+
 Your `.env` and the four folders stay as they are. Changes of your own belong into `compose.override.yaml`, see
 [Installation](Installation.md#your-own-changes-to-composeyaml).
 

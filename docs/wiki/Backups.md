@@ -32,7 +32,8 @@ It replaces the daily dump of the same day (UTC), if there is one.
 
 `secrets/secret_key` (or your own `SECRET_KEY`) protects the authenticator secrets and recovery codes in the database. A dump restored
 with another key has no working codes, and everyone with two-factor sign-in needs a reset: by an admin in the app, or with
-`docker compose exec app /app/gefuel admin reset-totp <user>`. Passwords and all other data are not affected.
+`docker compose exec app /app/gefuel admin reset-totp <user>`. Push messages have to be switched on again on every device, and reminders by mail, Telegram and Discord
+set up again. Passwords and all other data are not affected.
 
 Whoever has both the dumps and `secrets/` has everything: keep the copy private.
 
@@ -74,10 +75,18 @@ On a new machine, first follow [Installation](Installation.md), but put the save
    docker compose logs --tail 20 app
    ```
 
+Everything is as it was at the time of the dump, sign-ins as well: a device that was signed out since then is signed in again, and a password changed since then is the old
+one. If the backup had to come back because of a lost phone or a stranger, sign out the others under "Your devices" in the settings and change the password again.
+
+The fuel stations of the map are not in the dump; the app loads them from its image within a minute.
+
 Delete `before-restore.dump` afterwards; it holds everything the database held.
 
 *Why an empty database: an older dump does not know the tables of a newer version. Left standing, they stop the app from updating
 the restored database.*
+
+These commands are tried out before every release, as they stand here, with made-up data. A new major version of PostgreSQL needs a few more steps:
+[A new major version of PostgreSQL](PostgreSQL-Upgrade.md).
 
 ## The export in the app is not a backup of the instance
 

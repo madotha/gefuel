@@ -677,7 +677,7 @@ pub struct JoinedVehicle {
         (status = 200, description = "The vehicle is shared with the user now", body = JoinedVehicle),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`invitation_invalid`: see `POST /invitations/check`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`own_vehicle`, `already_member`, `instance_invitation`; the invitation stays open", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`own_vehicle`, `already_member`, `instance_invitation`, `too_many_members` (the vehicle is shared with 50 people); the invitation stays open", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 429, description = "Rate limit; see `Retry-After`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -687,7 +687,7 @@ pub async fn join(
     client: ClientIp,
     ApiJson(body): ApiJson<InvitationToken>,
 ) -> Result<Json<JoinedVehicle>, ApiError> {
-    attempt::limit(&state, client, Kind::Invitation).await?;
+    attempt::limit_user(&state, client, Kind::Invitation, user.id()).await?;
     let Some(token) = Token::parse(body.token.trim()) else {
         return Err(refuse(&state, client).await?);
     };
@@ -709,6 +709,9 @@ pub async fn join(
         Some(VehicleRole::Owner) => return Err(ApiError::Conflict("own_vehicle")),
         Some(_) => return Err(ApiError::Conflict("already_member")),
         None => {}
+    }
+    if !db::limits::member_fits(&mut *tx, vehicle.id).await? {
+        return Err(ApiError::Conflict("too_many_members"));
     }
     db::members::add(
         &mut *tx,

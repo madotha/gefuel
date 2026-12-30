@@ -27,6 +27,7 @@ use crate::{
         audit::Action,
         costs::{CostFields, Paid},
         inbox::{JobVehicle, Person, Reminder},
+        limits::{self, Adding, EntryKind},
         plans::Plan,
     },
     plans::{self, Done, Odometers},
@@ -243,7 +244,12 @@ async fn payment(
     let (Some(amount), Some(code)) = (plan.amount, plan.currency.as_deref()) else {
         return Ok(None);
     };
-    if db::costs::count_of(&mut *conn, plan.vehicle_id).await? >= db::costs::COSTS_MAX {
+    let adding = Adding {
+        vehicle_id: plan.vehicle_id,
+        new_of: None,
+        entries: 1,
+    };
+    if !limits::entries_fit(&mut *conn, EntryKind::Cost, &[adding], true).await? {
         return Ok(None);
     }
     let known = rates

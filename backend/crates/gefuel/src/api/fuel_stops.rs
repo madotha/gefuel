@@ -50,6 +50,7 @@ use crate::{
         self,
         audit::Action,
         fuel_stops::{DeletedStop, Existing, FuelStop, Locked, Origin, StopFields, TimelineStop},
+        limits::{self, Adding, EntryKind},
     },
     error::{ApiError, FieldError, NextStop, OdometerNeighbour, OdometerNeighbours, ProblemDoc},
     text,
@@ -1780,7 +1781,7 @@ pub async fn list(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members add no stops", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`stop_exists`, `stop_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the stops in `neighbours`; `vehicle_archived`: see above; `too_many_fuel_stops`: the vehicle has 20 000, or all vehicles of its owner 100 000 (deleted ones count for 30 days)", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `odometer_km`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `volume_l`, `pump_total`, `pump_price_per_l`, `coupon_per_l`, `paid_total`, `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`; the prices also `required`, `not_allowed` (the value the server derives; `coupon_per_l` and `paid_total` for free fuel); `coupon_per_l`: `coupon_too_large`; `currency`: `unknown_currency`; `fx_rate`: `fx_rate_required` (told once the other fields are right); `fuel_type_other`: `not_allowed` (another fuel type), `too_long`, `invalid`; `station_name`, `note`: `too_long`, `invalid`; `station_osm_id`: `invalid`, `not_allowed` (without `station_name`); `station_lat`, `station_lon`: `required`, `invalid`, `too_many_decimals`, `out_of_range`; `tags`: `too_many`, `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -1817,6 +1818,14 @@ pub async fn create(
         return Ok((StatusCode::OK, Json(stop)));
     }
     let access = access.for_stop(draft.occurred_at, client_id, vehicle.archived)?;
+    let adding = Adding {
+        vehicle_id: access.vehicle_id(),
+        new_of: None,
+        entries: 1,
+    };
+    if !limits::entries_fit(&mut tx, EntryKind::FuelStop, &[adding], true).await? {
+        return Err(ApiError::Conflict("too_many_fuel_stops"));
+    }
     let rates = state
         .rates
         .stored(

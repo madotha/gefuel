@@ -122,6 +122,7 @@ pub mod imports;
 pub mod inbox;
 pub mod instance;
 pub mod invitations;
+pub mod limits;
 pub mod login_failures;
 pub mod map_stations;
 pub mod members;

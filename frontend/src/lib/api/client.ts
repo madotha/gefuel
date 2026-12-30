@@ -144,6 +144,7 @@ export type PushSettings = Schemas['PushSettings'];
 export type ReminderChannel = Schemas['ReminderChannel'];
 export type ChannelKind = Schemas['ChannelKind'];
 export type PushDevice = Schemas['PushDevice'];
+export type SessionInfo = Schemas['SessionInfo'];
 /** Which entries the history shows. */
 export type HistoryKind = 'all' | 'fuel' | 'costs';
 /** A year of the fuel stops. */
@@ -471,6 +472,12 @@ export const api = {
 	/** Also ends a login that waits for its TOTP code. */
 	logout: () =>
 		request<void>('POST', '/api/v1/auth/logout', undefined, undefined, START_TIMEOUT_MS),
+	/** Where the account is signed in, the one used last first. */
+	sessions: () => request<SessionInfo[]>('GET', '/api/v1/me/sessions'),
+	endSession: (id: string) =>
+		request<void>('DELETE', `/api/v1/me/sessions/${encodeURIComponent(id)}`),
+	/** Signs out every device but this one. */
+	endOtherSessions: () => request<void>('DELETE', '/api/v1/me/sessions'),
 	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
 	/** The theme of the account: system, light or dark. */
 	setColorMode: (color_mode: ThemeMode) => request<Me>('PATCH', '/api/v1/me', { color_mode }),

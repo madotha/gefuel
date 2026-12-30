@@ -45,6 +45,13 @@ Under "More", "Administration":
 An admin cannot reset the password or two-factor sign-in of another admin; take away the admin rights first, or use the host. One active
 admin always remains.
 
+## How much one account can store
+
+So that nobody fills your server, one account has limits, far above what a person needs: 100 vehicles, 20,000 fuel stops and 20,000 costs per vehicle and 100,000 of each
+for all vehicles of an owner, 500 dates and contracts per vehicle, 50 people a vehicle is shared with, 50 devices signed in. Deleted entries count until they are gone for good
+after 30 days. Above a limit nothing is lost, only new entries are refused, and the app says why. The limits cannot be changed.
+The exception are the devices: with the 51st sign-in, the one that was not used for the longest time is signed out.
+
 ## Locked out
 
 Whoever controls the host can always get back in:
@@ -62,3 +69,6 @@ docker compose exec app /app/gefuel admin enable-password-login
 - `enable-password-login` opens the password form to everyone again, if it was limited to admins.
 
 After several wrong passwords Gefuel pauses sign-ins for a while, at first for a minute. Waiting is enough then.
+
+If somebody on the internet tries passwords in great numbers, Gefuel takes only so many sign-ins a minute for everybody together. Networks somebody signed in from in the last 90 days
+have room of their own then, and whoever is signed in notices nothing. Somewhere new it may take a few tries.

@@ -45,8 +45,9 @@ use crate::{
     db::{
         self,
         audit::Action,
-        costs::{COSTS_MAX, Cost, CostEntry, CostFields, Paid},
+        costs::{Cost, CostEntry, CostFields, Paid},
         fuel_stops::{Existing, TimelineStop},
+        limits::{self, Adding, EntryKind},
     },
     error::{ApiError, ProblemDoc},
     web::AppState,
@@ -818,7 +819,7 @@ async fn audit(
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 403, description = "`forbidden`: read-only members add no costs; `costs_off`: an admin has switched costs off", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 409, description = "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 409, description = "`cost_exists`, `cost_deleted`, `id_taken`: see above; `odometer_out_of_order`: the odometer does not lie between the fuel stops in `neighbours`; `too_many_costs`: the vehicle has 20 000, or all vehicles of its owner 100 000 (deleted ones count for 30 days); `plan_changed`: the plan in `completes` is not as the client saw it, read it again; `nothing_due`: it has ended or nothing is left to do", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`id`: `invalid` (no `UUIDv7`); `occurred_at`: `invalid`, `out_of_range`; `amount`: `required`, `invalid`, `out_of_range` (below 0), `too_many_decimals`, `too_large`; `currency`: `unknown_currency`; `fx_rate`: `invalid`, `not_positive`, `too_many_decimals`, `too_large`, `fx_rate_required` (told once the other fields are right); `odometer_km`, `warranty_km`: `invalid`, `too_many_decimals`, `out_of_range`; `period_from`, `period_until`, `warranty_until`: `invalid`, `out_of_range` (before 1886, or `period_until` before `period_from`); `warranty_km`: `not_above_odometer` (it is the reading at which the warranty ends, not a distance); `warranty_until`: `before_date` (of the cost); `title`, `vendor`, `note`: `too_long`, `invalid`; `tags`: `too_many`, `too_long`, `invalid`; `completes`: `unknown` (no such plan for this user); `body`: `invalid` (also an unknown category)", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
@@ -852,7 +853,12 @@ pub async fn create(
     if !db::instance::costs_enabled(&mut *tx).await? {
         return Err(ApiError::CostsOff);
     }
-    if db::costs::count(&mut *tx, &access).await? >= COSTS_MAX {
+    let adding = Adding {
+        vehicle_id: access.vehicle_id(),
+        new_of: None,
+        entries: 1,
+    };
+    if !limits::entries_fit(&mut tx, EntryKind::Cost, &[adding], true).await? {
         return Err(ApiError::Conflict("too_many_costs"));
     }
     let plan = match completes {

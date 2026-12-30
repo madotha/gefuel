@@ -1,24 +1,59 @@
 //! `sessions`: server-side login sessions, looked up by the SHA-256 of the token.
 
-use sqlx::{PgExecutor, PgPool};
+use serde_json::json;
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::auth::session::{ABSOLUTE_LIFETIME, IDLE_LIFETIME, TOUCH_INTERVAL};
+use crate::{
+    auth::{
+        SessionState,
+        session::{ABSOLUTE_LIFETIME, IDLE_LIFETIME, TOUCH_INTERVAL},
+    },
+    db::{
+        audit::{self, Action},
+        limits::SESSIONS_MAX,
+    },
+};
 
 fn days(duration: time::Duration) -> i32 {
     i32::try_from(duration.whole_days()).expect("lifetime in days fits i32")
 }
 
-/// A new session; returns its ID. It ends [`ABSOLUTE_LIFETIME`] from now at the latest.
+/// A new session; returns its ID. It ends [`ABSOLUTE_LIFETIME`] from now at the latest. Of more than
+/// [`SESSIONS_MAX`] devices the one that was not used for the longest time is signed out, with an audit entry; a
+/// password step that waits for its code signs nobody out. To be called in a transaction.
 pub async fn create(
-    executor: impl PgExecutor<'_>,
+    conn: &mut PgConnection,
     token_hash: &[u8],
     user_id: Uuid,
     state: &str,
     auth_method: &str,
     user_agent: Option<&str>,
 ) -> Result<Uuid, sqlx::Error> {
+    if state == SessionState::Active.as_str() {
+        let ended = sqlx::query_scalar!(
+            "DELETE FROM sessions WHERE id IN (
+                 SELECT id FROM sessions WHERE user_id = $1 AND state = 'active'
+                 ORDER BY last_seen_at DESC, id DESC OFFSET $2)
+             RETURNING id",
+            user_id,
+            // With the new one.
+            SESSIONS_MAX - 1,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        for id in ended {
+            audit::record(
+                &mut *conn,
+                Some(user_id),
+                Action::SessionEnded,
+                Some(("session", id)),
+                json!({ "reason": "too_many_devices" }),
+            )
+            .await?;
+        }
+    }
     sqlx::query_scalar!(
         "INSERT INTO sessions (token_hash, user_id, state, auth_method, authenticated_at,
                                last_seen_at, idle_expires_at, absolute_expires_at, user_agent)
@@ -33,7 +68,7 @@ pub async fn create(
         days(ABSOLUTE_LIFETIME),
         user_agent,
     )
-    .fetch_one(executor)
+    .fetch_one(conn)
     .await
 }
 
@@ -213,7 +248,7 @@ pub async fn delete_all_of_user(
     Ok(done.rows_affected())
 }
 
-/// Ends every session of a user but `keep` (the second factor changed: other
+/// Ends every session of a user but `keep` (the person asked for it, or the second factor changed: other
 /// devices must sign in again), with the push messages to them. Returns how many were ended.
 pub async fn delete_others_of_user(
     executor: impl PgExecutor<'_>,
@@ -275,7 +310,7 @@ pub async fn purge_expired_of_user(
 pub struct Listed {
     pub id: Uuid,
     pub auth_method: String,
-    pub authenticated_at: OffsetDateTime,
+    pub created_at: OffsetDateTime,
     pub last_seen_at: OffsetDateTime,
     pub user_agent: Option<String>,
 }
@@ -284,7 +319,7 @@ pub struct Listed {
 pub async fn list_of_user(pool: &PgPool, user_id: Uuid) -> Result<Vec<Listed>, sqlx::Error> {
     sqlx::query_as!(
         Listed,
-        "SELECT id, auth_method, authenticated_at, last_seen_at, user_agent
+        "SELECT id, auth_method, created_at, last_seen_at, user_agent
          FROM sessions
          WHERE user_id = $1 AND state = 'active'
            AND idle_expires_at > now() AND absolute_expires_at > now()

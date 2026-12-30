@@ -655,6 +655,10 @@ Chosen on 2026-12-22 from mock-ups.
   provider is down). Two-factor sign-in, the provider link and invitations follow. Between the profile and the password, on the phone:
   the default vehicle (a choice only with several vehicles) and the currency for new vehicles (empty means the
   instance's). The app's version is on the page "About Gefuel" (see "Help").
+- **"Your devices" (0.20.0)**, the last list of "Sign-in and security": this device at the top with the pill "This device", then the others, the one used last first, each with
+  its name (as for push messages: browser and system, "Unknown device" where it cannot be told), "Signed in since" and "last used". "Sign out" at a device counts at once, without
+  a question; "Sign out all other devices" asks in a sheet first and is there only when there are others. This device has no button: that is the sign-out under "More". Without a
+  connection the list says that it needs one, with "Try again". What signs other devices out elsewhere on the page (a new password, the second factor) loads the list again.
 - The invitation page, when single sign-on is on: first the account (username, optional display name; the hint says
   the provider's name is used when it is left empty), then the provider button as the main action, then "Or
   with a password:" and the password fields with their own "Create account" button. Under `break_glass` only

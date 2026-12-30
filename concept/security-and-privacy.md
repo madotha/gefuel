@@ -21,6 +21,9 @@ Requirements from the first line of code.
 ## Cookies and third parties
 
 - Only strictly necessary cookies (the login session).
+- Everybody sees in the settings where they are signed in (0.20.0) and can sign out one device or all others. A device signed out from elsewhere deletes the copies of the
+  account's data as soon as it hears of it, at its next request; until then, without a connection, they stay on it (see "Privacy"). The name of a device comes from what
+  its browser says about itself, so it is a help to recognise it, no proof.
 - No analytics or third-party scripts.
 
 ## API tokens

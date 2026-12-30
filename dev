@@ -91,6 +91,13 @@ Checks
                   read, and no row contents are printed.
                   Both build gefuel:dev first unless an image is given, have no network
                   and remove their containers and data at the end, also on Ctrl-C
+  restore-check [image]
+                  Does a backup really come back? Fills an install (deploy/compose.yaml) with
+                  made-up data, dumps it with its own backup service, throws the database away
+                  and restores it with the commands of docs/wiki/Backups.md, read from that page.
+                  Then: same rows, sign-in with password and code, sealed data, the stations
+                  back from the image; and once more with another SECRET_KEY. No network. Part of
+                  the full check, not of the short one
   ci [--full] [--keep-going]
                   The gate, run before every merge: check, test, audit, image, smoke and
                   hardening checks, upgrade-check, and of the browser tests the core and
@@ -361,7 +368,12 @@ quickstart_all() {
   local dir project="${COMPOSE_PROJECT_NAME:-gefuel}-quickstart" failed=0
   dir="$(install_dir)"
   cp deploy/compose.yaml "$dir/compose.yaml"
-  local qs=(env "GEFUEL_IMAGE=$image" "GEFUEL_PORT=${QUICKSTART_PORT:-18080}"
+  # Without the shell's own settings: for Compose they count more than the file, and somebody's BACKUP_PATH would get the backup.
+  local name foreign=()
+  for name in $(compgen -e); do
+    case "$name" in PATH | HOME | DOCKER_*) ;; *) foreign+=(-u "$name") ;; esac
+  done
+  local qs=(env ${foreign[@]+"${foreign[@]}"} "GEFUEL_IMAGE=$image" "GEFUEL_PORT=${QUICKSTART_PORT:-18080}"
     "GEFUEL_SUBNET=10.213.94.0/24" # repo-check: allow
     "GEFUEL_INTERNAL_SUBNET=10.213.95.0/24" # repo-check: allow
     "FX_PROVIDER=none" # no check asks the ECB for exchange rates
@@ -851,6 +863,193 @@ upgrade_check_run() { # <version> <previous image> <new image>
   return 1
 }
 
+# --- Restoring a backup (restore-check) -------------------------------------------
+# A real install of deploy/compose.yaml in a temporary directory, so its own backup service and
+# the documented commands run as they stand. Only the networks are left out: like in the checks
+# above the app and the backup join the database container, which has none. The containers of
+# the app and the database are named like a throwaway's, so its helpers work on them.
+RESTORE_PAGE=docs/wiki/Backups.md
+
+# A command in the install's directory, with its settings and no others. For Compose a variable of the shell counts
+# more than .env: somebody's own BACKUP_PATH or COMPOSE_FILE must not lead to a real install. So the command gets
+# only what Docker needs, and what is set here.
+in_install() { # <command...>
+  (
+    cd "$RESTORE_DIR" || exit 1
+    for name in $(compgen -e); do
+      case "$name" in PATH | HOME | DOCKER_* | CURL_IMAGE) ;; *) export -n "$name" ;; esac
+    done
+    export COMPOSE_PROJECT_NAME="$THROWAWAY"
+    "$@" </dev/null
+  )
+}
+
+restore_remove() {
+  trap - EXIT INT TERM
+  [[ -n "${RESTORE_DIR:-}" ]] || return 0
+  install_remove "$RESTORE_DIR" in_install docker compose
+  rm -rf -- "$RESTORE_DIR"
+  RESTORE_DIR=""
+  throwaway_remove
+}
+
+# The n-th block of commands below a heading of the page.
+doc_commands() { # <heading> <number>
+  awk -v heading="## $1" -v number="$2" '
+    /^## / { on = ($0 == heading) }
+    on && /^ *```/ { inside = !inside; if (inside) count++; next }
+    on && inside && count == number { sub(/^   /, ""); print }' "$RESTORE_PAGE"
+}
+
+# Runs such a block as it stands. The folders belong to the containers' users: what the page
+# does with sudo is done by root in a container.
+run_documented() { # <heading> <number> [name of the dump]
+  local text out
+  text="$(doc_commands "$1" "$2" | sed "s/gefuel-YYYY-MM-DD\.dump/${3:-}/g")"
+  [[ -n "$text" ]] || { echo "  FAIL $RESTORE_PAGE has no block $2 below \"$1\"" >&2; return 1; }
+  sudo() {
+    docker run --rm -i -u 0 --network none -v "$PWD/backup:/install/backup:ro" -w /install --entrypoint "$1" "$CURL_IMAGE" "${@:2}"
+  }
+  if ! out="$(export CURL_IMAGE; export -f sudo; in_install bash -euc "$text" 2>&1)"; then
+    unset -f sudo
+    { echo "  FAIL these commands of $RESTORE_PAGE:"; sed 's/^/       /' <<<"$text"; echo "       said:"; tail -n 15 <<<"$out" | hide_values; } >&2
+    return 1
+  fi
+  unset -f sudo
+  sed -e '/^ *$/d' -e 's/^/  ok   $ /' <<<"$text"
+}
+
+restore_api() { # <mode>
+  docker run --rm --network "container:$THROWAWAY-db" --user "$HOST_UID:$HOST_GID" --read-only --cap-drop ALL \
+    --memory 256m --pids-limit 64 -e INITIAL_ADMIN_PASSWORD -v "$ROOT/scripts:/scripts:ro" -v "$RESTORE_DIR/state:/state" \
+    "$RESTORE_NODE" node /scripts/restore-api.mjs "$1"
+}
+
+# The stations that the image brings (scripts/station-file.py): two made-up ones, because an image built
+# from a checkout has none.
+restore_stations() {
+  printf 'gefuel-stations\t2\t2026-01-01\t2\t1\tmade up\n'
+  printf 'S\tnode/1\tAlpha Fuel\tAlpha\tMain Street 1\t8000\tZürich\t\tCH\t47370000\t8540000\toff\n'
+  printf 'S\tway/2\tBeta\t\t\t\t\tWil\tCH\t47460000\t9040000\ton\n'
+  printf 'P\tnode/10\t1\tZürich\tZurich|Zurigo\tCH\t47374000\t8541000\t400000\n'
+}
+
+# The app is healthy and has loaded them.
+restore_ready() {
+  local i state="" loaded=""
+  for (( i = 0; i < 180; i++ )); do
+    state="$(docker inspect "$THROWAWAY-app" --format '{{.State.Status}} {{.State.Health.Status}}' 2>/dev/null || true)"
+    [[ "$state" != "running healthy" ]] || loaded="$(throwaway_sql 'SELECT count(*) FROM station_data' 2>/dev/null || true)"
+    [[ "$loaded" != 1 ]] || return 0
+    sleep 1
+  done
+  { echo "  FAIL the app is not ready after 180 s (${state:-no container}, station data: ${loaded:-none})"
+    docker logs --tail 15 "$THROWAWAY-app" 2>&1 | hide_values; } >&2
+  return 1
+}
+
+restore_check() {
+  local image="${1:-}" failed=0 started=$SECONDS
+  if [[ -z "$image" ]]; then
+    image_build || return 1
+    image=gefuel:dev
+  fi
+  "${COMPOSE[@]}" --profile tools build --quiet node
+  RESTORE_NODE="$(sed -n 's/^ *image: \(gefuel-dev-node:.*\)$/\1/p' deploy/compose.dev.yaml)"
+  restore_check_run "$image" || failed=1
+  restore_remove
+  [[ $failed -eq 0 ]] || { echo "restore-check: FAILED ($((SECONDS - started)) s)" >&2; return 1; }
+  echo "restore-check: passed ($((SECONDS - started)) s)"
+}
+
+restore_check_run() { # <image>
+  local failed=0 table name rows_before rows_restored rows_after done_before stations='^(stations|places|station_data|station_motorway) '
+  RESTORE_DIR="$(install_dir)"
+  THROWAWAY="$(env_value COMPOSE_PROJECT_NAME gefuel)-restore-check-$$"
+  trap restore_remove EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  export INITIAL_ADMIN_PASSWORD
+  INITIAL_ADMIN_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+  mkdir "$RESTORE_DIR/state" "$RESTORE_DIR/check"
+  restore_stations | gzip > "$RESTORE_DIR/check/stations.tsv.gz"
+  cp deploy/compose.yaml "$RESTORE_DIR/compose.yaml"
+  cp deploy/compose.restore.yaml "$RESTORE_DIR/compose.override.yaml"
+  {
+    echo "GEFUEL_IMAGE=$1"
+    echo "INITIAL_ADMIN_PASSWORD=$INITIAL_ADMIN_PASSWORD"
+    echo "FX_PROVIDER=none" # no check asks the ECB for exchange rates
+  } > "$RESTORE_DIR/.env"
+  # The live install of this machine may have the name that compose.yaml gives: never touch it.
+  if ! in_install docker compose config --format json | grep -q "^  \"name\": \"$THROWAWAY\""; then
+    echo "  FAIL the install would not be a project of its own" >&2
+    return 1
+  fi
+
+  # Before the first start: a network without a subnet of its own can take the range of the host's.
+  in_install docker compose --profile '*' config --format json \
+    | docker run --rm -i --network none -v "$ROOT/scripts:/scripts:ro" "$RESTORE_NODE" node /scripts/no-networks.mjs || return 1
+
+  echo "==> restore-check: an install with made-up data ($1)"
+  in_install docker compose --progress quiet up -d --wait --wait-timeout 180 app || return 1
+  if [[ -n "$(docker network ls -q --filter "label=com.docker.compose.project=$THROWAWAY")" ]]; then
+    echo "  FAIL the install has made a network" >&2
+    return 1
+  fi
+  restore_ready && restore_api setup || return 1
+
+  echo "==> restore-check: a dump by the install's backup service"
+  { rows_before="$(row_counts)" && done_before="$(applied_migrations)"; } || return 1
+  run_documented "A dump right now" 1 || return 1
+  name="$(docker run --rm -u 0 --network none -v "$RESTORE_DIR/backup:/backup:ro" --entrypoint ls "$CURL_IMAGE" /backup/daily)"
+  [[ "$name" =~ ^gefuel-[0-9]{4}-[0-9]{2}-[0-9]{2}\.dump$ ]] || { echo "  FAIL not one dump in backup/daily: ${name:-nothing}" >&2; return 1; }
+
+  echo "==> restore-check: the database is lost, secrets/ and backup/ are left; a new one starts"
+  in_install docker compose --progress quiet down || return 1
+  install_wipe "$RESTORE_DIR" postgres
+  in_install docker compose --progress quiet up -d --wait --wait-timeout 180 app || return 1
+  # Something a newer version might have made: it must not survive (see the page, "Why an empty database").
+  throwaway_sql "CREATE TABLE left_over (id integer)" || return 1
+
+  echo "==> restore-check: the commands of $RESTORE_PAGE"
+  run_documented "Restore a dump" 1 "$name" && run_documented "Restore a dump" 2 && run_documented "Restore a dump" 3 "$name" || return 1
+  [[ -s "$RESTORE_DIR/before-restore.dump" ]] || { echo "  FAIL before-restore.dump is empty" >&2; failed=1; }
+  rows_restored="$(row_counts)" || return 1
+  # As dumped to the row; only the stations are left out, on purpose.
+  if [[ "$(grep -vE "$stations" <<<"$rows_restored")" == "$(grep -vE "$stations" <<<"$rows_before")" ]]; then
+    echo "  ok   every table is there with as many rows ($(count_lines "$rows_before") tables), and nothing else"
+  else
+    { echo "  FAIL other rows than before:"; diff <(echo "$rows_before") <(echo "$rows_restored") | sed 's/^/       /'; } >&2
+    failed=1
+  fi
+  run_documented "Restore a dump" 4 && restore_ready || return 1
+  rows_after="$(row_counts)" || return 1
+  compare_counts "$rows_before" "$rows_after" "$done_before" || failed=1
+  for table in stations places station_data station_motorway; do
+    if [[ "$(grep "^$table " <<<"$rows_restored")" == "$table 0" && "$(grep "^$table " <<<"$rows_after")" == "$(grep "^$table " <<<"$rows_before")" \
+      && "$(grep "^$table " <<<"$rows_after")" != "$table 0" ]]; then
+      echo "  ok   $(grep "^$table " <<<"$rows_after") rows: not in the dump, back from the image"
+    else
+      echo "  FAIL $table: $(grep "^$table " <<<"$rows_restored") in the dump, $(grep "^$table " <<<"$rows_after") now, $(grep "^$table " <<<"$rows_before") before" >&2
+      failed=1
+    fi
+  done
+  check_constraints || failed=1
+  docker run --rm --network "container:$THROWAWAY-db" -v "$ROOT/scripts/smoke.sh:/smoke.sh:ro" \
+    --entrypoint sh "$CURL_IMAGE" /smoke.sh http://localhost:8080 >/dev/null && echo "  ok   smoke checks" || { echo "  FAIL smoke checks" >&2; failed=1; }
+  restore_api verify || failed=1
+
+  echo "==> restore-check: the same without secrets/secret_key, so with a new one"
+  docker run --rm -u 0 --network none -v "$RESTORE_DIR/secrets:/secrets" --entrypoint mv "$CURL_IMAGE" /secrets/secret_key /secrets/lost_key
+  in_install docker compose --progress quiet restart app && restore_ready || return 1
+  restore_api lost-key || failed=1
+  # As the page says, for everyone with two-factor sign-in.
+  grep -qF 'docker compose exec app /app/gefuel admin reset-totp <user>' "$RESTORE_PAGE" || { echo "  FAIL $RESTORE_PAGE names another command" >&2; failed=1; }
+  in_install docker compose exec -T app /app/gefuel admin reset-totp restore-user >/dev/null || failed=1
+  restore_api reset || failed=1
+  return "$failed"
+}
+
 # Newer versions of everything that is pinned. Read-only: it prints, it never edits a file.
 # Crates and npm packages show their newest versions; images and actions are looked up by
 # scripts/outdated.mjs (Docker Hub and the GitHub API; best effort, unauthenticated).
@@ -941,6 +1140,8 @@ ci_all() {
   # Without the image the rest would test an old one.
   if [[ "$CI_FAILED" != *"production image"* ]]; then
     [[ "$CI_KIND" == job && "$CI_JOB" != checks ]] || ci_step "upgrade-check" test upgrade-check "" gefuel:dev
+    # Not in the short check: hardly a change touches it, and no release goes out without the full one.
+    [[ "$CI_KIND" == short || ( "$CI_KIND" == job && "$CI_JOB" != checks ) ]] || ci_step "restore-check" test restore-check gefuel:dev
     ci_step "e2e" test e2e
   fi
 
@@ -1155,7 +1356,7 @@ export DEV_SUBNET
 # Heavy commands run in a child process while this one holds the lock, so the
 # commands' own traps (e2e clean-up) cannot remove the lock's release.
 case "$cmd" in
-  check|test|e2e|quickstart|migrate-check|upgrade-check|ci|image|build|cargo|npm|prepare|openapi|fmt|clean)
+  check|test|e2e|quickstart|migrate-check|upgrade-check|restore-check|ci|image|build|cargo|npm|prepare|openapi|fmt|clean)
     if [[ -z "${GEFUEL_NO_LOCK:-}" && -z "${GEFUEL_HEAVY_LOCK_HELD:-}" ]]; then
       heavy_lock "./dev $cmd${*:+ $*}"
       trap heavy_unlock EXIT
@@ -1193,6 +1394,7 @@ case "$cmd" in
   quickstart) quickstart_all "$@" ;;
   migrate-check) migrate_check "$@" ;;
   upgrade-check) upgrade_check "$@" ;;
+  restore-check) restore_check "$@" ;;
   ci)     ci_all ;;
   hooks)  install_hooks ;;
   build)  build_tools ;;

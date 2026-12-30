@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { checkPage, expect, expectNoOverflow, isDesktop, newDevice, test } from './fixtures.ts';
-import { freshInstance, newPassword, newUsername, signedIn } from './totp-flow.ts';
+import { usedStrict } from './limits.ts';
+import { ask, freshInstance, newPassword, newUsername, signedIn } from './totp-flow.ts';
 
 /**
  * Push messages. No browser under test gets a real one: the browser's side (permission, subscription) is a stand-in here, the server's side is
@@ -136,6 +137,8 @@ test('a device is switched on, tested, and off again after signing out', async (
 	await others.getByRole('button', { name: /^Entfernen/ }).click();
 	await expect(others).toHaveCount(0);
 	await openSettings(app);
+	// Off is also how it looks before the server has answered: only then it can be tapped.
+	await expect(here(app)).toBeEnabled();
 	await expect(here(app)).not.toBeChecked();
 	expect(await app.evaluate(() => localStorage.getItem('stand-in-subscription'))).toBeNull();
 
@@ -150,6 +153,44 @@ test('a device is switched on, tested, and off again after signing out', async (
 	await page.goto(second);
 	await expect(push(page)).toBeVisible();
 	await expect(others).toHaveCount(0);
+	await context.close();
+});
+
+test('a sign-in after the session ran out keeps the messages, also when all others are signed out', async ({
+	browser
+}) => {
+	const context = await newDevice(browser);
+	const app = await context.newPage();
+	await standIn(app);
+	await signedIn(app, newUsername, newPassword);
+	await openSettings(app);
+	await here(app).click();
+	await expect(here(app)).toBeChecked();
+	await expect(here(app)).toBeEnabled();
+	// Loaded with the messages on: the app has made its check for this person.
+	await openSettings(app);
+	await expect(here(app)).toBeChecked();
+
+	// The open app hears that it is signed out, and the person signs in without loading it again.
+	await context.clearCookies();
+	await push(app).getByRole('switch', { name: 'Einzelheiten anzeigen' }).click();
+	await expect(app.getByRole('heading', { level: 1, name: 'Anmelden' })).toBeVisible();
+	usedStrict(1);
+	await app.getByLabel('Benutzername', { exact: true }).fill(newUsername);
+	await app.getByLabel('Passwort', { exact: true }).fill(newPassword);
+	const [linked] = await Promise.all([
+		app.waitForResponse(
+			(answer) =>
+				new URL(answer.url()).pathname === '/api/v1/me/push/devices' &&
+				answer.request().method() === 'POST'
+		),
+		app.getByRole('button', { name: 'Anmelden', exact: true }).click()
+	]);
+	expect(linked.status()).toBe(200);
+
+	await ask(context, '/me/sessions', undefined, 'DELETE');
+	await openSettings(app);
+	await expect(here(app)).toBeChecked();
 	await context.close();
 });
 

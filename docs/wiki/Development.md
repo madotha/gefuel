@@ -19,6 +19,7 @@ The only prerequisite is Docker with Compose; Rust and Node.js run in containers
 ./dev ci --full # everything, every browser test on every size (GitHub runs it after every push)
 ./dev upgrade-check # the update from the previous release, and the way back to it
 ./dev migrate-check <dump> # try this checkout's migrations on a copy of a backup (see concept/operations.md)
+./dev restore-check # a backup made and restored with the commands of the page Backups (part of the full check)
 ./dev quickstart # the quick start of the README, checked: compose.yaml alone, no settings, generated secrets
 ./dev openapi # regenerate backend/openapi.json and the frontend's API types after API changes
 ./dev hooks   # install the pre-push hook (only main and tags; main only after a passing ./dev ci)

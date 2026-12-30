@@ -290,8 +290,8 @@ pub async fn confirm(
     }
     // Guessing here gains nothing (the user made the secret), but every code
     // check is rate limited.
-    attempt::limit(&state, client, Kind::Totp).await?;
     let id = user.id();
+    attempt::limit_user(&state, client, Kind::Totp, id).await?;
     let mut tx = state.pool.begin().await?;
     let credential = db::totp::find_for_update(&mut tx, id)
         .await?
@@ -376,7 +376,7 @@ pub async fn disable(
     ApiJson(body): ApiJson<DisableTotp>,
 ) -> Result<Response, ApiError> {
     let id = user.id();
-    let limited = attempt::limit(&state, client, Kind::PasswordCheck).await?;
+    let limited = attempt::limit_user(&state, client, Kind::PasswordCheck, id).await?;
     if !db::totp::is_enabled(&state.pool, id).await? {
         return Err(ApiError::Conflict("totp_not_enabled"));
     }
@@ -471,7 +471,7 @@ pub async fn renew_recovery_codes(
         return Err(ApiError::ReauthenticationRequired);
     }
     let id = user.id();
-    let code_attempt = attempt::limit(&state, client, Kind::Totp)
+    let code_attempt = attempt::limit_user(&state, client, Kind::Totp, id)
         .await?
         .begin(&state, totp_hash(id), Some(id))
         .await?;

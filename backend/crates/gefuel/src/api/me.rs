@@ -569,7 +569,7 @@ pub async fn change_password(
         return Err(ApiError::field("new_password", "unchanged"));
     }
     // The strict rate limit comes before any password work.
-    let limited = attempt::limit(&state, client, Kind::PasswordChange).await?;
+    let limited = attempt::limit_user(&state, client, Kind::PasswordChange, user.id()).await?;
     let stored = db::users::password_hash(&state.pool, user.id()).await?;
     let (hash, attempt) =
         match authorize_new_password(&state, &user, limited, &body, stored.as_deref()).await? {
@@ -609,7 +609,7 @@ pub async fn change_password(
         None => db::sessions::delete_all_of_user(&mut *tx, user.id()).await?,
     };
     let session_id = db::sessions::create(
-        &mut *tx,
+        &mut tx,
         &token.hash(),
         user.id(),
         SessionState::Active.as_str(),
@@ -770,7 +770,7 @@ pub async fn reauthenticate(
     client: ClientIp,
     ApiJson(body): ApiJson<Reauthenticate>,
 ) -> Result<Response, ApiError> {
-    let attempt = attempt::limit(&state, client, Kind::PasswordCheck)
+    let attempt = attempt::limit_user(&state, client, Kind::PasswordCheck, user.id())
         .await?
         .begin(&state, user_hash(user.id()), Some(user.id()))
         .await?;
@@ -811,6 +811,8 @@ pub struct SessionInfo {
     /// The session this request was made with.
     pub current: bool,
     pub auth_method: String,
+    /// When this session began. A password typed again for a step-up does not move it; a changed password or second
+    /// factor starts a new session.
     #[serde(with = "time::serde::rfc3339")]
     pub signed_in_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -839,12 +841,43 @@ pub async fn sessions(
                 current: Some(session.id) == current,
                 id: session.id,
                 auth_method: session.auth_method,
-                signed_in_at: session.authenticated_at,
+                signed_in_at: session.created_at,
                 last_seen_at: session.last_seen_at,
                 user_agent: session.user_agent,
             })
             .collect(),
     ))
+}
+
+/// Signs out every device of the user but this one, with their push messages.
+#[utoipa::path(
+    delete,
+    path = "/me/sessions",
+    tag = "me",
+    responses(
+        (status = 204, description = "Only the session of this request is left; also when there was no other"),
+        (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
+    )
+)]
+pub async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<StatusCode, ApiError> {
+    let current = user.0.session_id().ok_or(ApiError::Unauthorized)?;
+    let mut tx = state.pool.begin().await?;
+    let ended = db::sessions::delete_others_of_user(&mut *tx, user.id(), current).await?;
+    if ended > 0 {
+        db::audit::record(
+            &mut *tx,
+            Some(user.id()),
+            Action::OtherSessionsRevoked,
+            Some(("session", current)),
+            json!({ "sessions_ended": ended }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Signs out one of the user's own sessions ("lost phone"). Someone else's

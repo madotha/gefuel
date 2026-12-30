@@ -375,6 +375,9 @@ can be [imported](#import) again; the JSON file cannot yet.
 Under "More", "Settings" (on a wide screen "Account and sign-in") you change your display name and password, and set up two-factor sign-in with an authenticator app. Keep the
 recovery codes: each one signs you in once if you lose the phone. If that fails too, ask whoever runs your Gefuel.
 
+"Your devices" at the end of "Sign-in and security" shows where you are signed in. Lost a phone, or do you not know one of them? Sign it out
+there, or all others at once, and change your password. A device that has no connection keeps what is stored on it until it is online again.
+
 ## Install as an app
 
 Gefuel can sit on the home screen like an app and then opens without the browser's bars. "More", "Install as an app" has the steps for

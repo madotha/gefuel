@@ -119,7 +119,7 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(me::me, me::update))
         .routes(routes!(me::update_board))
         .routes(routes!(me::change_password))
-        .routes(routes!(me::sessions))
+        .routes(routes!(me::sessions, me::revoke_other_sessions))
         .routes(routes!(me::revoke_session))
         .routes(routes!(me::reauthenticate))
         .routes(routes!(push::show))

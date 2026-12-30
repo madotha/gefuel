@@ -645,6 +645,57 @@ async fn users_list_and_sign_out_their_own_sessions(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn all_other_devices_are_signed_out_at_once(pool: PgPool) {
+    create_user(&pool, "alice", PASSWORD, NewUser::default()).await;
+    create_user(&pool, "bob", PASSWORD, NewUser::default()).await;
+    let app = app(pool.clone());
+    let phone = login(&app, "alice", PASSWORD).await;
+    let tablet = login(&app, "alice", PASSWORD).await;
+    let laptop = login(&app, "alice", PASSWORD).await;
+    let bob = login(&app, "bob", PASSWORD).await;
+    // A step-up does not make a device look newly signed in.
+    sqlx::query("UPDATE sessions SET created_at = created_at - interval '3 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    call(Method::POST, "/api/v1/me/reauthenticate")
+        .token(&laptop)
+        .json(&json!({ "password": PASSWORD }))
+        .send(&app)
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    let end_others = async |token: &str| {
+        call(Method::DELETE, "/api/v1/me/sessions")
+            .token(token)
+            .send(&app)
+            .await
+            .assert(StatusCode::NO_CONTENT);
+    };
+    end_others(&laptop).await;
+    for gone in [&phone, &tablet] {
+        me(&app, gone).await.assert(StatusCode::UNAUTHORIZED);
+    }
+    me(&app, &bob).await.assert(StatusCode::OK);
+    let left = get_as("/api/v1/me/sessions", &laptop).send(&app).await;
+    left.assert(StatusCode::OK);
+    assert_eq!(left.json.as_array().unwrap().len(), 1);
+    assert_eq!(left.json[0]["current"], true);
+    let began = left.json[0]["signed_in_at"].as_str().unwrap();
+    let began =
+        OffsetDateTime::parse(began, &time::format_description::well_known::Rfc3339).unwrap();
+    assert!(OffsetDateTime::now_utc() - began > time::Duration::days(2));
+
+    // Nobody left to sign out: nothing happens, and nothing more is in the audit log.
+    end_others(&laptop).await;
+    let detail: Vec<serde_json::Value> =
+        sqlx::query_scalar("SELECT detail FROM audit_log WHERE action = 'other_sessions_revoked'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(detail, [json!({ "sessions_ended": 2 })]);
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn logout_ends_the_session_and_removes_the_cookie(pool: PgPool) {
     create_user(&pool, "alice", PASSWORD, NewUser::default()).await;
     let app = app(pool.clone());
@@ -1243,6 +1294,142 @@ async fn logins_are_limited_per_ipv6_48_and_overall(pool: PgPool) {
         .collect();
     assert_eq!(limited.len(), 1);
     assert_eq!(limited[0].code(), "too_many_requests");
+}
+
+/// Strangers from sixty networks: the budget of everybody is used up.
+async fn use_up_the_budget_of_everybody(app: &Router) {
+    let calls = (0..60)
+        .map(|n| login_call(&format!("nobody{n}"), "x", &format!("192.0.2.{n}")))
+        .collect();
+    let replies = burst(app, calls).await;
+    assert_eq!(count(&replies, StatusCode::UNAUTHORIZED), 60);
+}
+
+/// Somebody signed in from this network so many days ago.
+async fn know(pool: &PgPool, user: uuid::Uuid, ip: &str, days: i32) {
+    let network = gefuel::client_ip::ClientIp(ip.parse().unwrap()).network();
+    sqlx::query(
+        "INSERT INTO login_known_networks (user_id, network_hash, last_success_at)
+         VALUES ($1, $2, now() - make_interval(days => $3))",
+    )
+    .bind(user)
+    .bind(throttle::network_hash(network))
+    .bind(days)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn strangers_cannot_keep_known_networks_from_signing_in(pool: PgPool) {
+    const HOME: &str = "198.51.100.7";
+    let alice = create_user(&pool, "alice", PASSWORD, NewUser::default()).await;
+    let gone = create_user(&pool, "gone", PASSWORD, NewUser::default()).await;
+    let (app, clock) = app_and_clock(pool.clone());
+    try_login(&app, "alice", PASSWORD, HOME)
+        .await
+        .assert(StatusCode::OK);
+    // Known only from long ago, and only from an account that is disabled now.
+    know(&pool, alice, "203.0.113.1", 91).await;
+    know(&pool, gone, "203.0.113.2", 1).await;
+    sqlx::query("UPDATE users SET disabled_at = now() WHERE id = $1")
+        .bind(gone)
+        .execute(&pool)
+        .await
+        .unwrap();
+    clock.advance(Duration::from_secs(60));
+    use_up_the_budget_of_everybody(&app).await;
+
+    // Unknown networks wait, whoever signs in there.
+    for ip in ["203.0.113.1", "203.0.113.2", "203.0.113.3"] {
+        let refused = try_login(&app, "alice", PASSWORD, ip).await;
+        refused.assert(StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(retry_after(&refused), 1, "{ip}");
+    }
+    // Home goes on, up to the ten a minute of every network.
+    for _ in 0..10 {
+        try_login(&app, "alice", PASSWORD, HOME)
+            .await
+            .assert(StatusCode::OK);
+    }
+    let refused = try_login(&app, "alice", PASSWORD, HOME).await;
+    refused.assert(StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(retry_after(&refused), 6);
+
+    // The reserve is bounded, too: twenty more from known networks. Then they are told the same as strangers.
+    for n in 0..3 {
+        know(&pool, alice, &format!("198.51.100.{}", 100 + n), 1).await;
+    }
+    for n in 0..20 {
+        try_login(
+            &app,
+            "alice",
+            PASSWORD,
+            &format!("198.51.100.{}", 100 + n / 10),
+        )
+        .await
+        .assert(StatusCode::OK);
+    }
+    let refused = try_login(&app, "alice", PASSWORD, "198.51.100.102").await;
+    refused.assert(StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(retry_after(&refused), 1);
+
+    // The budget of everybody fills again: one a second.
+    clock.advance(Duration::from_secs(1));
+    try_login(&app, "alice", PASSWORD, "203.0.113.4")
+        .await
+        .assert(StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn strangers_cannot_block_what_signed_in_people_confirm(pool: PgPool) {
+    let alice = create_user(&pool, "alice", PASSWORD, NewUser::default()).await;
+    let app = app(pool.clone());
+    let token = login(&app, "alice", PASSWORD).await;
+    burst(
+        &app,
+        (0..60)
+            .map(|n| login_call(&format!("nobody{n}"), "x", &format!("192.0.2.{n}")))
+            .collect(),
+    )
+    .await;
+    // On the road: a network nobody knows. A stranger there waits, she does not.
+    let road = "203.0.113.9";
+    try_login(&app, "alice", PASSWORD, road)
+        .await
+        .assert(StatusCode::TOO_MANY_REQUESTS);
+    let confirm = || {
+        call(Method::POST, "/api/v1/me/reauthenticate")
+            .token(&token)
+            .json(&json!({ "password": PASSWORD }))
+    };
+    confirm()
+        .ip(road)
+        .send(&app)
+        .await
+        .assert(StatusCode::NO_CONTENT);
+    // Ten a minute for a person, whatever the network.
+    for n in 0..9 {
+        confirm()
+            .ip(&format!("203.0.113.{}", 20 + n))
+            .send(&app)
+            .await
+            .assert(StatusCode::NO_CONTENT);
+    }
+    let refused = confirm().ip("203.0.113.40").send(&app).await;
+    refused.assert(StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(retry_after(&refused), 6);
+    // Noted under her name and once a minute, also from another network.
+    let refused = confirm().ip("203.0.113.41").send(&app).await;
+    refused.assert(StatusCode::TOO_MANY_REQUESTS);
+    let noted: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT detail FROM audit_log WHERE action = 'auth_rate_limited' AND actor_user_id = $1",
+    )
+    .bind(alice)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(noted, [json!({ "kind": "password_check" })]);
 }
 
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

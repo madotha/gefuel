@@ -148,7 +148,7 @@ pub async fn login(
     // logins do not: the identity provider owns its second factor.)
     if db::totp::is_enabled(&mut *tx, user.id).await? {
         let session_id = db::sessions::create(
-            &mut *tx,
+            &mut tx,
             &token.hash(),
             user.id,
             SessionState::TotpPending.as_str(),
@@ -300,11 +300,13 @@ pub async fn login_totp(
     headers: HeaderMap,
     ApiJson(body): ApiJson<TotpCode>,
 ) -> Result<Response, ApiError> {
-    let limited = attempt::limit(&state, client, Kind::Totp).await?;
     let Some(Extension(pending)) = pending else {
+        attempt::limit(&state, client, Kind::Totp).await?;
         return Err(ApiError::Unauthorized);
     };
     let user_id = pending.user_id;
+    // The password was right: strangers must not stand between it and the code.
+    let limited = attempt::limit_user(&state, client, Kind::Totp, user_id).await?;
     let attempt = limited
         .begin(&state, totp_hash(user_id), Some(user_id))
         .await?;

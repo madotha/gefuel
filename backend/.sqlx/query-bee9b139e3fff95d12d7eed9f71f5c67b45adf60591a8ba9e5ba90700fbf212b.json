@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM login_known_networks k JOIN users u ON u.id = k.user_id\n               WHERE k.network_hash = $1 AND k.last_success_at > now() - interval '90 days'\n                 AND u.disabled_at IS NULL) AS \"known!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "known!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bee9b139e3fff95d12d7eed9f71f5c67b45adf60591a8ba9e5ba90700fbf212b"
+}

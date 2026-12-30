@@ -112,21 +112,45 @@ export async function endHere(): Promise<void> {
 	if (stored()) await Promise.race([forget().catch(() => undefined), after(GOODBYE_MS)]);
 }
 
-let checked = '';
+let checked: { user: string; done: Promise<void> } | null = null;
 
-/** Once per start of the app and person: whether what this browser remembers still holds. Never asks the person anything. */
-export async function checkPush(user: string): Promise<void> {
-	if (checked === user) return;
+/** Once per sign-in and start of the app: whether what this browser remembers still holds. Never asks the person anything. */
+export function checkPush(user: string): Promise<void> {
+	if (checked?.user === user) return checked.done;
 	const found = stored();
-	if (!found && (!supported() || Notification.permission !== 'granted')) return;
-	checked = user;
+	if (!found && (!supported() || Notification.permission !== 'granted')) return Promise.resolve();
+	const now = { user, done: Promise.resolve() };
+	checked = now;
+	now.done = look(user, found).then((heard) => {
+		// No connection: with the next start.
+		if (!heard && checked === now) checked = null;
+	});
+	return now.done;
+}
+
+/**
+ * Nobody is signed in any more, maybe only because the session ran out. The next sign-in has another session, and the server has to be told
+ * that this browser belongs to it: until then "sign out all other devices" would end the messages here, too.
+ */
+export function checkAgain(): void {
+	checked = null;
+}
+
+/** `false`: the server could not be asked. */
+async function look(user: string, found: ReturnType<typeof stored>): Promise<boolean> {
 	try {
 		// A subscription nobody remembers: left by someone else, and not to be heard any more.
-		if (!found) return await forget();
+		if (!found) {
+			await forget();
+			return true;
+		}
 		const facts = { stored: found, user, permission: permission(), endpoint: null };
-		if (nextStep({ ...facts, devices: null }) === 'forget') return await forget();
+		if (nextStep({ ...facts, devices: null }) === 'forget') {
+			await forget();
+			return true;
+		}
 		const { enabled, devices, public_key } = await api.push();
-		if (!enabled) return;
+		if (!enabled) return true;
 		const registration = await navigator.serviceWorker?.getRegistration();
 		const subscription = await registration?.pushManager?.getSubscription();
 		const ours = sameKey(subscription?.options.applicationServerKey, keyBytes(public_key));
@@ -135,9 +159,9 @@ export async function checkPush(user: string): Promise<void> {
 		if (step === 'forget') await forget();
 		if (step === 'remove') await switchOff(found.device);
 		if (step === 'renew') await register(user, public_key, false);
+		return true;
 	} catch {
-		// No connection: with the next start.
-		checked = '';
+		return false;
 	}
 }
 

@@ -22,6 +22,7 @@
 	import { backTo } from '#lib/nav.ts';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import ExportSection from '#lib/export/ExportSection.svelte';
+	import Devices from '#lib/devices/Devices.svelte';
 	import VehicleDefaults from '#lib/vehicles/VehicleDefaults.svelte';
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { providerName } from '#lib/sso/name.ts';
@@ -43,6 +44,10 @@
 	let { data } = $props();
 
 	const back = backTo('/more');
+
+	// A changed password, second factor or link signs other devices out, and that ends their push messages.
+	let devices = $state<Devices>();
+	let pushes = $state<PushSettings>();
 
 	let status = $state<TotpStatus | null>(null);
 	let enrolling = $state(false);
@@ -131,6 +136,8 @@
 			newPassword = '';
 			repeatPassword = '';
 			passwordNotice = first ? m.password_set_notice() : m.password_changed_notice();
+			void devices?.reload();
+			void pushes?.reload();
 			sso = await api.oidcStatus();
 		});
 	}
@@ -189,6 +196,8 @@
 		await withStepUp('sso', async () => {
 			await api.oidcUnlink(id);
 			ssoNotice = m.sso_unlinked_notice({ provider });
+			void devices?.reload();
+			void pushes?.reload();
 			sso = await api.oidcStatus();
 		});
 	}
@@ -227,6 +236,8 @@
 	async function enrolled() {
 		enrolling = false;
 		notice = m.totp_enabled_notice();
+		void devices?.reload();
+		void pushes?.reload();
 		await load();
 	}
 
@@ -250,6 +261,8 @@
 			await api.totpDisable({ password, code });
 			password = code = '';
 			notice = m.totp_disabled_notice();
+			void devices?.reload();
+			void pushes?.reload();
 			await load();
 		} catch (caught) {
 			await fail(caught);
@@ -315,7 +328,7 @@
 			</ListGroup>
 			<HideSwitch me={data.me} />
 			<ReminderDefaults me={data.me} />
-			<PushSettings me={data.me} />
+			<PushSettings me={data.me} bind:this={pushes} />
 			<ChannelSettings me={data.me} />
 		</Group>
 	{/if}
@@ -508,6 +521,9 @@
 				{/if}
 			</div>
 		</div>
+		{#if data.me}
+			<Devices user={data.me.id} bind:this={devices} onended={() => void pushes?.reload()} />
+		{/if}
 	</Group>
 
 	{#if data.me?.can_invite && !data.me.is_admin}

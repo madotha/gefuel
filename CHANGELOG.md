@@ -8,6 +8,21 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.20.0] - 2026-12-30
+
+### Added
+
+- "Your devices" in the settings: where you are signed in, since when and last used. Sign out one device, or all the others.
+- Limits for what one account can store, far above what a household needs: 100 vehicles, 20,000 fuel stops for each vehicle, 100,000 for all vehicles of an owner, and the same for costs; 50 people for each vehicle and 50 signed-in devices. What is stored already stays.
+- Guide for a new major version of PostgreSQL in the wiki.
+- `./dev restore-check` proves before each release that a backup comes back with the documented steps.
+- API: `DELETE /me/sessions` signs out all other devices.
+
+### Changed
+
+- Strangers can no longer use up the sign-ins of the whole instance: networks where somebody has signed in before have a reserve, and people who are signed in have a limit of their own.
+- `signed_in_at` in `GET /me/sessions` is the time of the sign-in; typing the password again no longer moves it.
+
 ## [0.19.0] - 2026-12-29
 
 ### Added

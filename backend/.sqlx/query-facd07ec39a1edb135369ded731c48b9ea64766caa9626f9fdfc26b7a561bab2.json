@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.id, v.owner_id,\n                  CASE WHEN $3 THEN (SELECT count(*) FROM fuel_stops f WHERE f.vehicle_id = v.id)\n                       ELSE (SELECT count(*) FROM costs c WHERE c.vehicle_id = v.id) END AS \"entries!\"\n           FROM vehicles v\n           WHERE v.owner_id IN (SELECT owner_id FROM vehicles WHERE id = ANY($1)\n                                UNION SELECT unnest($2::uuid[]))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "entries!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "facd07ec39a1edb135369ded731c48b9ea64766caa9626f9fdfc26b7a561bab2"
+}

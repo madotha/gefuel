@@ -20,6 +20,7 @@ test board-drag     browser-2  *desktop
 test dashboard      browser-1  -
 test dates          browser-1  -
 test desktop        browser-3  *desktop
+test devices        browser-1  -
 test export         browser-1  -
 test finder         browser-1  -
 test flow           browser-2  phone-small
@@ -70,7 +71,7 @@ when concept/* docs/* testdata/* *.md LICENSE NOTICE .github/* .gitignore .env.e
 when backend/crates/gefuel/tests/* backend/crates/calc/tests/* backend/.sqlx/* backend/deny.toml : none
 when backend/openapi.json frontend/src/lib/api/schema.d.ts : none
 when stations/* scripts/station-file.py scripts/motorway.py scripts/test_motorway.py scripts/map-countries.py : none
-when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-check.sh scripts/upgrade-api.sh scripts/wiki.sh : none
+when scripts/hooks/* scripts/outdated.mjs scripts/release-gate.sh scripts/repo-check.sh scripts/upgrade-api.sh scripts/restore-api.mjs deploy/compose.restore.yaml scripts/wiki.sh : none
 when frontend/tests/areas.txt : none
 
 # Fuel stops
@@ -127,7 +128,7 @@ when backend/crates/gefuel/src/api/invitations.rs backend/crates/gefuel/src/db/i
 # Sign-in: every test of it, in every combination
 when frontend/src/lib/sso/* frontend/src/lib/totp/* frontend/src/routes/login/* frontend/src/routes/password/* frontend/src/routes/setup/* : login flow flow-en totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing vehicles vehicles-shared
 when backend/crates/gefuel/src/auth/* backend/crates/gefuel/src/csrf.rs backend/crates/gefuel/src/api/auth_routes.rs backend/crates/gefuel/src/api/totp.rs backend/crates/gefuel/src/api/oidc.rs : login flow totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing
-when backend/crates/gefuel/src/db/sessions.rs backend/crates/gefuel/src/db/totp.rs backend/crates/gefuel/src/db/oidc.rs backend/crates/gefuel/src/db/login_failures.rs : login flow totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing
+when backend/crates/gefuel/src/db/sessions.rs backend/crates/gefuel/src/db/totp.rs backend/crates/gefuel/src/db/oidc.rs backend/crates/gefuel/src/db/login_failures.rs : devices push login flow totp totp-settings totp-recovery oidc oidc-invite oidc-sharing invitations sharing
 when frontend/tests/oidc-provider.ts : oidc oidc-invite oidc-sharing
 
 # Export: the app's part, and the server's
@@ -147,7 +148,8 @@ when frontend/tests/fixtures.ts frontend/tests/totp-flow.ts : vehicles vehicles-
 
 # The rest
 when frontend/src/routes/settings/fields/* backend/crates/gefuel/src/form_fields.rs : stop-fields desktop
-when frontend/src/routes/settings/* : admin totp-settings totp-recovery oidc vehicles vehicles-shared shell export
+when frontend/src/lib/devices/* : devices push
+when frontend/src/routes/settings/* : devices admin totp-settings totp-recovery oidc vehicles vehicles-shared shell export
 # "More" on the desktop and the table of users.
 when frontend/src/lib/more/* : desktop
 when frontend/src/lib/admin/* : admin desktop map
