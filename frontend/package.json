@@ -12,7 +12,7 @@
 		"build": "vite build",
 		"preview": "vite preview --host",
 		"i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide",
-		"check": "npm run i18n && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.service-worker.json",
+		"check": "npm run i18n && svelte-kit sync && node --max-old-space-size=1536 node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.service-worker.json",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test": "vitest run",

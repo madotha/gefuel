@@ -103,6 +103,7 @@
 			<ul id="{id}-list" role="listbox" aria-label={m.search_results()}>
 				{#each found.rows as row, index (row.id)}
 					<!-- The field has the keys. -->
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<li
 						id="{id}-{row.id}"
 						role="option"
