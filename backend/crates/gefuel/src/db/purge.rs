@@ -1,5 +1,5 @@
-//! The final deletion of vehicles, fuel stops, costs and plans that were deleted long ago. These are
-//! the only statements that remove them for good.
+//! The final deletion of vehicles, fuel stops, costs and plans that were deleted long ago, and of old
+//! records: the audit log and invitations. These are the only statements that remove them for good.
 //!
 //! Unlike the rest of the vehicle data no [`crate::access::vehicle::VehicleAccess`] is
 //! needed: nobody asks for it, and nothing is read but how many rows there were. Every
@@ -101,5 +101,25 @@ pub async fn plans(conn: &mut PgConnection, cutoff: OffsetDateTime) -> Result<u6
     let done = sqlx::query!("DELETE FROM plans WHERE deleted_at < $1", cutoff)
         .execute(conn)
         .await?;
+    Ok(done.rows_affected())
+}
+
+/// Deletes the entries of the audit log that are older than a year (365 days).
+pub async fn audit_log(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
+    let done =
+        sqlx::query!("DELETE FROM audit_log WHERE at < now() - make_interval(hours => 365 * 24)")
+            .execute(conn)
+            .await?;
+    Ok(done.rows_affected())
+}
+
+/// Deletes the invitations that were used or revoked, or ran out, more than 90 days ago. An open one stays.
+pub async fn invitations(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query!(
+        "DELETE FROM invitations
+         WHERE COALESCE(accepted_at, revoked_at, expires_at) < now() - make_interval(hours => 90 * 24)"
+    )
+    .execute(conn)
+    .await?;
     Ok(done.rows_affected())
 }

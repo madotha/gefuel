@@ -17,6 +17,21 @@ export function sparkline(values: number[], width: number, height: number, pad: 
 	}));
 }
 
+/**
+ * The same with room for the value of the last point, `room` high, on the side its line does not come from: below after a fall, else above.
+ */
+export function labelled(
+	values: number[],
+	width: number,
+	height: number,
+	pad: number,
+	room: number
+): { points: Point[]; below: boolean } {
+	const below = values.length > 1 && values[values.length - 1] < values[values.length - 2];
+	const points = sparkline(values, width, height - room, pad);
+	return { points: below ? points : points.map(({ x, y }) => ({ x, y: y + room })), below };
+}
+
 /** Which of the `places` along the chart (ascending) is the closest to `at`; between two the later one. */
 export function nearest(places: number[], at: number): number {
 	let found = 0;

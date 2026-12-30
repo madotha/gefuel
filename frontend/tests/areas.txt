@@ -44,6 +44,7 @@ test prices         browser-2  -
 test pull           browser-1  -
 test push           browser-2  -
 test pwa            browser-3  phone-small
+test search         browser-3  -
 test sharing        browser-2  phone-small
 test shell          browser-1  -
 test small-windows  browser-3  full
@@ -150,12 +151,14 @@ when frontend/tests/fixtures.ts frontend/tests/totp-flow.ts : vehicles vehicles-
 when frontend/src/routes/settings/fields/* backend/crates/gefuel/src/form_fields.rs : stop-fields desktop
 when frontend/src/lib/devices/* : devices push
 when frontend/src/routes/settings/* : devices admin totp-settings totp-recovery oidc vehicles vehicles-shared shell export
+# The search and the shortcuts: a new option needs an entry, which the unit tests insist on.
+when frontend/src/lib/search/* : search desktop
 # "More" on the desktop and the table of users.
-when frontend/src/lib/more/* : desktop
+when frontend/src/lib/more/* : desktop search
 when frontend/src/lib/admin/* : admin desktop map
 when frontend/src/routes/admin/* : admin invitations oidc-invite sharing oidc-sharing prices shell
 when frontend/src/lib/about/* frontend/src/routes/about/* : about login invitations
-when frontend/src/routes/more/* : about offline shell theme prices history sharing
+when frontend/src/routes/more/* : search about offline shell theme prices history sharing
 when frontend/src/lib/appearance/* : theme pwa
 when frontend/src/lib/prices/* frontend/src/routes/prices/* : prices dashboard
 when frontend/src/lib/pwa/* : pwa offline news map pull

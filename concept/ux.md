@@ -366,6 +366,22 @@ with a cost besides fuel gets the two tiles about all costs after the others.
   beside its date. They are only in the list "More tiles": nobody gets one without choosing it.
 - **"New" marks** for tiles of a later release are not built: the list of changes does not say which tile came with which release.
 
+## Search and shortcuts (0.21.0)
+
+- **One search for pages, settings and the administration**, not for fuel stops. On the phone a field at the top of "More", whose results take the
+  place of the page while something is typed; on the desktop a small window, opened by the field above the list of "More" or by the shortcut.
+  Empty, that window offers a new fuel stop, the history, the export, the theme and the list of the keys.
+- **The list is part of the app** (`frontend/src/lib/search/entries.ts`), with other words in German and English. Nothing typed is sent, stored or put into an
+  address, and it works without a connection. Admin options and switched-off features are not found by those who do not have them; the server checks as
+  before. A unit test fails when an option of the settings has no entry.
+- **A result says where it lives.** Choosing it opens the page, brings the option into view, puts the focus there and outlines it for a moment, without
+  movement. Options that load late are waited for; whoever scrolls or types meanwhile is left alone.
+- **Nothing found** says that this search knows no fuel stops, and offers to search the history for the same words.
+- **Two shortcuts:** Cmd or Ctrl with K opens and closes the search, with Enter saves the form that has the focus. *Why these: no combination is free in every
+  browser; pages may take over the first, and the second is free outside the address bar.* Not while a question or a modal sheet is open. A
+  switch in the list of the keys ("More") turns both off, on this device: another device has another keyboard. The list has no key of its own and is offered only
+  where there is a mouse.
+
 ## Phone rules
 
 - Mobile-first, installable PWA from the first version (own icon, no browser bars).
@@ -434,8 +450,8 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
   deleted. If only some of them were real, the way is to cancel and delete the two kinds separately; the note says so.
 - **Keyboard:** everything works without a mouse. In the table the arrow keys move between rows, Enter opens, Space
   selects, Esc closes the sheet or ends the selection and gives the focus back. No shortcuts with a single letter and none
-  that the browser uses itself (such as Cmd or Ctrl with a digit). *Why: letters fire by accident and disturb speech
-  input (WCAG 2.1.4); the browser's own keys switch its tabs.*
+  that the browser keeps for itself or that people need on our pages (such as Cmd or Ctrl with a digit). *Why: letters fire by accident and
+  disturb speech input (WCAG 2.1.4); the browser's own keys switch its tabs.* The two shortcuts there are: see "Search and shortcuts".
 - A selection, an open stop and the filter survive resizing the window across the 1100 px line; below it a selection goes on in
   the phone's mode.
 

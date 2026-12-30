@@ -320,6 +320,8 @@ pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
     // Not counted: they hold nothing but who, when and the kind of file, or
     // what the app said long ago.
     db::purge::imports(&mut tx).await?;
+    db::purge::invitations(&mut tx).await?;
+    db::purge::audit_log(&mut tx).await?;
     db::inbox::clean(&mut tx).await?;
     if purged != Purged::default() {
         db::audit::record(

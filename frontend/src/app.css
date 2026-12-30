@@ -450,6 +450,29 @@ input {
 
 /* Glass is for the bars, the sheet and the form footer only, never for cards (each blurred
    layer costs drawing time on a phone). Part of the finish: change the blur in both lines. */
+kbd {
+	flex: none;
+	padding: 0.0625rem 0.4375rem;
+	border: 1px solid var(--separator);
+	border-bottom-width: 2px;
+	border-radius: 0.375rem;
+	background: var(--surface);
+	color: var(--text);
+	font-family: inherit;
+	font-size: var(--text-footnote);
+	font-weight: 600;
+	white-space: nowrap;
+}
+/* What the search led to, for a moment (src/lib/search/reveal.ts). Inside a card the list clips what is outside. */
+[data-found] {
+	border-radius: var(--radius);
+	outline: 3px solid var(--focus);
+	outline-offset: 4px;
+}
+li[data-found] {
+	outline-offset: -3px;
+}
+
 .glass {
 	background: var(--glass-bar);
 	-webkit-backdrop-filter: blur(30px) saturate(200%);

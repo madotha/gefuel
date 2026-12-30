@@ -11,7 +11,13 @@ const notHere = /@one-size/;
 // The desktop layout: the phones do not have it.
 const wide = ['desktop.spec.ts', 'history-table.spec.ts', 'history-select.spec.ts'];
 
-const DESKTOP_ENGINES = [...wide, 'add-stop.spec.ts', 'dashboard.spec.ts', 'news.spec.ts'];
+const DESKTOP_ENGINES = [
+	...wide,
+	'add-stop.spec.ts',
+	'dashboard.spec.ts',
+	'news.spec.ts',
+	'search.spec.ts'
+];
 
 // Without a graphics chip, drawing the two or three pixels per point of a phone takes longer than most tests: one is
 // enough for texts, positions and behaviour, and the layout is the same. E2E_REAL_LOOK=on draws as the phones do.

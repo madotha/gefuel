@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM audit_log WHERE at < now() - make_interval(hours => 365 * 24)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c2e0ef8ec818b61ba6c749ef0b50ebbfc9a330692e934433f125b619616079bc"
+}

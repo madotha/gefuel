@@ -60,7 +60,13 @@
 	}
 </script>
 
-<Button variant="tinted" {size} title={small ? m.action_logout() : undefined} onclick={ask}>
+<Button
+	id="sign-out"
+	variant="tinted"
+	{size}
+	title={small ? m.action_logout() : undefined}
+	onclick={ask}
+>
 	{#if small || size === 'large'}<Icon name="sign-out" size={20} />{/if}
 	<span class={{ 'visually-hidden': small }}>{m.action_logout()}</span>
 </Button>

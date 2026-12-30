@@ -22,7 +22,7 @@
 </script>
 
 <!-- At once, no save button: a radio group, so the keyboard works as it does everywhere. -->
-<div class="appearance">
+<div id="appearance" class="appearance">
 	<SegmentedControl
 		label={m.appearance_label()}
 		name="appearance"

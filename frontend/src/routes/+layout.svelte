@@ -37,6 +37,7 @@
 	import { reloadParts } from '#lib/pwa/refresh.ts';
 	import { lookForUpdate, startUpdateWatch } from '#lib/pwa/update.svelte.ts';
 	import { movePages } from '#lib/nav.ts';
+	import Shortcuts from '#lib/search/Shortcuts.svelte';
 	import { currentTab, hasNavigation, isSection, type TabPath } from '#lib/shell.ts';
 	import { addComesFirst, addKindOf, isAdding, openAdd } from '#lib/stops/adding.svelte.ts';
 	import AddSheet from '#lib/stops/AddSheet.svelte';
@@ -320,6 +321,7 @@
 	{#if data.me && ready}
 		<!-- In this order: what is opened from another one lies on top of it. -->
 		<InboxSheet />
+		<Shortcuts me={data.me} sso={data.instance?.oidc_enabled === true} />
 		{#key data.me.id}<PlanSheet me={data.me} vehicles={data.vehicles} />{/key}
 	{/if}
 	{#if data.me && !data.me.must_change_password}

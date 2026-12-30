@@ -3,7 +3,7 @@
 	import ChartNote from './ChartNote.svelte';
 	import ChartPicker, { type Reading } from './ChartPicker.svelte';
 	import Icon from './Icon.svelte';
-	import { sparkline } from './sparkline.ts';
+	import { labelled } from './sparkline.ts';
 
 	interface Props {
 		label: string;
@@ -25,17 +25,23 @@
 
 	const HEIGHT = 130;
 	const PAD = 12;
+	/** For the newest value, above or below its point. */
+	const ROOM = 16;
 	/** Drawn in real pixels, so lines and points keep their size whatever the window has. */
 	let width = $state(0);
+	const drawn = $derived(
+		labelled(
+			points.map(({ value }) => value),
+			width,
+			HEIGHT,
+			PAD,
+			ROOM
+		)
+	);
 	const line = $derived(
 		width === 0
 			? []
-			: sparkline(
-					points.map(({ value }) => value),
-					width,
-					HEIGHT,
-					PAD
-				).map(({ y }, index) => ({
+			: drawn.points.map(({ y }, index) => ({
 					// In the middle of the column of its day.
 					x: ((index + 0.5) * width) / points.length,
 					y
@@ -71,8 +77,8 @@
 				<polyline points={path} pathLength="1" {@attach drawIn} />
 				<g {@attach fadeIn}>
 					{#each line as { x, y } (x)}<circle cx={x} cy={y} r={touched?.x === x ? 7 : 4} />{/each}
-					<!-- Below the point when it stands at the top. -->
-					<text x={last.x} y={last.y < 30 ? last.y + 22 : last.y - 12} text-anchor="middle">
+					<!-- Where the line does not come from. -->
+					<text x={last.x} y={drawn.below ? last.y + 22 : last.y - 12} text-anchor="middle">
 						{latest}
 					</text>
 				</g>

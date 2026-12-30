@@ -310,6 +310,10 @@ sets the station, exports them as CSV or deletes them.
 **With the keyboard:** arrow up and down move between the stops, Enter opens one, Space ticks it, Esc closes or ends the selection. In
 the form Tab leads through the fields and Enter saves.
 
+Two shortcuts work on every page: **Ctrl+K** (on a Mac **Cmd+K**) opens the search, and Enter there starts a new fuel stop; **Ctrl+Enter**
+(**Cmd+Enter**) saves the open form, also from the note. "More", "Keyboard shortcuts" lists all keys and switches these two off, for example
+when you want the browser's own Ctrl+K back.
+
 ## Vehicles
 
 The name at the top switches between your vehicles; on a wide screen they are all in the bar at the left. Under "More", "Vehicles" you add one and change its details and plates. The default
@@ -369,6 +373,11 @@ table.
 In the app on the home screen, tap "Save or share" when the file is ready. In the CSV, a text that starts with `=`, `+`, `-` or `@` gets a `'` in
 front, so that a spreadsheet does not run it as a formula. Stops that are not synced yet and deleted ones are not in the files. The CSV
 can be [imported](#import) again; the JSON file cannot yet.
+
+## Find a setting
+
+Type what you look for at the top of "More": "dark", "backup", "2FA". Gefuel opens the right page and marks the option for a moment. Admins also
+find the options of the administration. The search knows pages and settings, not your fuel stops: those you find in the history.
 
 ## Your account
 

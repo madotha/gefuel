@@ -10,3 +10,5 @@ every hour, the first time 15 minutes after a start. A vehicle takes all its sto
   back to that day.
 
 Exports leave deleted entries out. Dumps made earlier still hold them until these dumps are pruned.
+
+Old records go in the same way: entries of the audit log after a year, and invitations 90 days after they were used, revoked or ran out.

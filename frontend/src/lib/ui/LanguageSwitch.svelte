@@ -10,7 +10,7 @@
 </script>
 
 {#if segmented}
-	<div class="segmented">
+	<div id="language" class="segmented">
 		<SegmentedControl
 			label={m.language_label()}
 			name="language"
@@ -26,7 +26,7 @@
 		/>
 	</div>
 {:else}
-	<nav aria-label={m.language_label()}>
+	<nav id="language" aria-label={m.language_label()}>
 		{#each languages as { value, label, lang } (value)}
 			<Button
 				variant={getLocale() === value ? 'tinted' : 'plain'}

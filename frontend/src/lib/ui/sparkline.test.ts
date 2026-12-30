@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nearest, sparkline } from './sparkline.ts';
+import { labelled, nearest, sparkline } from './sparkline.ts';
 
 describe('sparkline', () => {
 	it('spreads the values over the width, the highest at the top', () => {
@@ -17,6 +17,24 @@ describe('sparkline', () => {
 
 	it('has no points without values', () => {
 		expect(sparkline([], 100, 50, 5)).toEqual([]);
+	});
+});
+
+describe('labelled', () => {
+	const drawn = (values: number[]) => {
+		const { points, below } = labelled(values, 100, 60, 5, 10);
+		return [below, ...points.map(({ y }) => y)];
+	};
+
+	it('keeps room below after a fall, and above after a rise', () => {
+		expect(drawn([1, 3, 1])).toEqual([true, 45, 5, 45]);
+		expect(drawn([3, 1, 3])).toEqual([false, 15, 55, 15]);
+	});
+
+	it('writes above when nothing changed, and with one point or none', () => {
+		expect(drawn([2, 2])).toEqual([false, 35, 35]);
+		expect(drawn([2])).toEqual([false, 35]);
+		expect(drawn([])).toEqual([false]);
 	});
 });
 

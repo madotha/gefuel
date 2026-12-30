@@ -14,6 +14,7 @@
 	import { pricesEnabled } from '#lib/prices/enabled.ts';
 	import { countryName } from '#lib/prices/texts.ts';
 	import { install } from '#lib/pwa/install.svelte.ts';
+	import { apple, keyboard, search, shortcuts } from '#lib/search/search.svelte.ts';
 	import { initials } from '#lib/sharing/people.ts';
 	import { activeVehicle } from '#lib/vehicles/vehicles.ts';
 	import { Avatar, Icon, LanguageSwitch, PersonName, type IconName } from '#lib/ui/index.ts';
@@ -47,7 +48,7 @@
 	/** The arrow keys move between the entries; Tab goes through them as through every other link. */
 	function move(event: KeyboardEvent) {
 		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-		const links = [...list.querySelectorAll('a')];
+		const links = [...list.querySelectorAll<HTMLElement>('a, button')];
 		const at = links.findIndex((link) => link === document.activeElement);
 		const next = links[at + (event.key === 'ArrowDown' ? 1 : -1)];
 		if (at === -1 || !next) return;
@@ -74,8 +75,22 @@
 	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 {/snippet}
 
-<div class="column">
+<div class="column" data-stays>
 	<p class="page-title">{m.more_title()}</p>
+	<div class="search">
+		<button
+			type="button"
+			aria-haspopup="dialog"
+			aria-keyshortcuts={shortcuts.on ? (apple ? 'Meta+K' : 'Control+K') : undefined}
+			onclick={() => (search.open = true)}
+		>
+			<Icon name="search" size={18} weight={2.3} />
+			<span>{m.search_open()}</span>
+			{#if shortcuts.on && keyboard.current}
+				<kbd aria-hidden="true">{apple ? '⌘' : m.keys_print_ctrl()} K</kbd>
+			{/if}
+		</button>
+	</div>
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<nav bind:this={list} aria-label={m.more_title()} onkeydown={move}>
 		<ul class="card">
@@ -123,7 +138,7 @@
 			</ul>
 		{/if}
 		<p class="title" id="more-help">{m.help_title()}</p>
-		<ul class="card" aria-labelledby="more-help">
+		<ul id="help" class="card" aria-labelledby="more-help">
 			<li>
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an address outside the app -->
 				<a class="entry" href={GUIDE} target="_blank" rel="noopener noreferrer">
@@ -139,6 +154,19 @@
 			</li>
 			{#if !install.installed}
 				{@render entry('install', m.install_title(), resolve('/install'))}
+			{/if}
+			{#if keyboard.current}
+				<li>
+					<button
+						type="button"
+						class="entry"
+						aria-haspopup="dialog"
+						onclick={() => (search.keys = true)}
+					>
+						<span class="slot"><Icon name="keyboard" size={18} /></span>
+						<span class="name">{m.keys_title()}</span>
+					</button>
+				</li>
 			{/if}
 			{@render entry('info', m.about_title(), resolve('/about'))}
 		</ul>
@@ -177,6 +205,31 @@
 		flex: none;
 		padding-inline: 1rem;
 	}
+	.search {
+		flex: none;
+		padding: 0.125rem 1rem 0.75rem;
+	}
+	/* Looks like the field it opens. */
+	.search button {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		width: 100%;
+		min-height: var(--tap);
+		padding: 0.25rem 0.625rem;
+		border: 1px solid var(--field-border);
+		border-radius: var(--radius-field);
+		background: var(--field-bg);
+		color: var(--text-secondary);
+		font-size: 1rem;
+		text-align: start;
+		cursor: pointer;
+	}
+	.search span {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
 	nav {
 		display: flex;
 		flex: 0 1 auto;
@@ -213,6 +266,13 @@
 		font-size: 1rem;
 		font-weight: 600;
 		text-decoration: none;
+	}
+	button.entry {
+		width: 100%;
+		border: 0;
+		background: transparent;
+		text-align: start;
+		cursor: pointer;
 	}
 	.entry:hover {
 		background: color-mix(in srgb, var(--tint) 50%, transparent);

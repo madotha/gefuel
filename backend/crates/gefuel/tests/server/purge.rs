@@ -511,3 +511,66 @@ async fn a_purge_that_fails_deletes_nothing(pool: PgPool) {
     assert_eq!(logged, "database error 23514 broken");
     assert_eq!(everything(&pool).await, before);
 }
+
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn old_records_go_and_open_invitations_stay(pool: PgPool) {
+    let owner = seed_user(&pool, "owner").await;
+    for (action, age) in [("old", "365 days 1 minute"), ("young", "364 days 23 hours")] {
+        sqlx::query(
+            "INSERT INTO audit_log (actor_user_id, action, at) VALUES ($1, $2, now() - $3::interval)",
+        )
+        .bind(owner)
+        .bind(action)
+        .bind(age)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    // Made long ago each; what counts is when it ended.
+    let (old, young) = ("90 days 1 minute", "89 days 23 hours");
+    for (note, accepted, revoked, expires) in [
+        ("used, old", Some(old), None, old),
+        ("used, young", Some(young), None, old),
+        ("revoked, old", None, Some(old), old),
+        ("revoked, young", None, Some(young), old),
+        ("ran out, old", None, None, old),
+        ("ran out, young", None, None, young),
+        ("open", None, None, "-1 day"),
+        (
+            "used before it would have run out",
+            Some(old),
+            None,
+            "-1 day",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO invitations (token_hash, note, created_by, created_at, accepted_at, revoked_at, expires_at)
+             VALUES (sha256(convert_to($1, 'UTF8')), $1, $2, now() - interval '200 days',
+                     now() - $3::interval, now() - $4::interval, now() - $5::interval)",
+        )
+        .bind(note)
+        .bind(owner)
+        .bind(accepted)
+        .bind(revoked)
+        .bind(expires)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    assert_eq!(purge(&pool).await.unwrap(), Some(Purged::default()));
+
+    let audit: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(audit, ["young"]);
+    let left: Vec<String> = sqlx::query_scalar("SELECT note FROM invitations ORDER BY note")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        left,
+        ["open", "ran out, young", "revoked, young", "used, young"]
+    );
+}

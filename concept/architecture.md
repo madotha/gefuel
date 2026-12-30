@@ -697,6 +697,8 @@ message made at sending time are those of push messages; the constants are share
   With a vehicle go, by foreign key, its plates, memberships, invitations and all its stops, costs and plans, also those not deleted or
   deleted a day ago. *Why: without the vehicle nobody can see or restore them.*
 - The costs that completed a purged plan stay, as ordinary costs. Old entries of the inbox go in the same run, uncounted.
+- Old records go in the same run, too, uncounted (decided 2026-12-30): entries of the audit log after 365 days, and invitations 90 days after
+  they were used or revoked, or ran out. An open invitation stays. *Why: they name people and what they did, and nobody needs them for ever.*
 - What stays: everything else, unchanged. Accounts are not touched: a deleted vehicle is nobody's default any more, and a
   member's default is settled by the rule below, which changes nothing here.
 - All in one transaction, vehicles before stops (the order of every write). Each `DELETE` checks `deleted_at` itself on the
@@ -760,7 +762,7 @@ So that one account of a public instance cannot fill the server. The values are 
 - **Race-free**: counted in the transaction that adds, after the lock. The lock of an owner is always taken after those of vehicles and users, so nobody waits in a circle (`db/limits.rs`).
 - **Import**: the check says it, too, before anything is stored.
 - Stations and tags have no table of their own: they come from the fuel stops and are limited with them. Settings, the choice of tiles and the like are one row per person or per person and vehicle.
-- **Not limited**: the audit log and used, ended and revoked invitations. They are never deleted, and only the 300 requests a minute hold them back.
+- **Not limited**: the audit log and used, ended and revoked invitations. Only the 300 requests a minute hold them back; the purge removes them after 365 and 90 days.
 - *Why the total for an owner: 100 vehicles with 20 000 entries each would be gigabytes. 100 000 fuel stops with long notes are about 150 MB.*
 
 ## 5. Calculations

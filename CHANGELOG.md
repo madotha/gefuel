@@ -8,6 +8,21 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.21.0] - 2026-12-30
+
+### Added
+
+- A search over the settings and the administration at the top of "More": it leads to the option and marks it. It is part of the app, so nothing typed there is sent anywhere, and it works without a connection.
+- Keyboard shortcuts on the computer: Ctrl or Cmd with K opens the search from every page, with Enter it saves, also from the note. A list of all keys and a switch to turn the shortcuts off are under "More".
+
+### Changed
+
+- Entries of the audit log are deleted after a year, and invitations 90 days after they were used, revoked or ran out.
+
+### Fixed
+
+- The newest price no longer stands on the line of its chart.
+
 ## [0.20.0] - 2026-12-30
 
 ### Added

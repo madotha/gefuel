@@ -78,5 +78,6 @@ Requirements from the first line of code.
 - The passwords of the mail server and the bot's token live in the environment, never in the database or a log.
 - The inbox stores who was told what and when: IDs, dates and a stage, no texts; the vehicle's name only for someone who lost access to it. Provider and contract number are in no
   entry. It goes after 90 days and with the account. The person's time zone is stored for it.
+- Entries of the audit log are deleted after a year, invitations 90 days after they were used or revoked, or ran out.
 - Deleted vehicles, fuel stops, costs and plans are deleted for good after 30 days.
 - Legal pages (privacy policy, imprint) are required as soon as open sign-up exists.
