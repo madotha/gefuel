@@ -18,9 +18,11 @@
 		path: `/api/v1/${string}`;
 		/** The name used when the server sends none. */
 		fallbackName: string;
+		/** Stops that wait on this device are missing in the file: said, unless it has none anyway. */
+		stops?: boolean;
 	}
 
-	let { label, hint, icon, path, fallbackName }: Props = $props();
+	let { label, hint, icon, path, fallbackName, stops = true }: Props = $props();
 
 	type State =
 		| { step: 'idle' }
@@ -83,7 +85,7 @@
 	const size = (file: File) => sizeText(file.size, getLocale());
 </script>
 
-<Cell {icon} slot={icon !== undefined} {label} {hint} onclick={start} />
+<Cell {icon} tinted={icon !== undefined} {label} {hint} onclick={start} />
 {#if phase.step === 'loading'}
 	<Cell>
 		<div class="status" role="status">
@@ -99,7 +101,7 @@
 	<Cell>
 		<div class="status" role="status">
 			<span>{m.export_ready({ name: phase.file.name, size: size(phase.file) })}</span>
-			{#if outbox.entries.length > 0}<span>{m.export_waiting()}</span>{/if}
+			{#if stops && outbox.entries.length > 0}<span>{m.export_waiting()}</span>{/if}
 			<Button size="large" onclick={openShareSheet}>{m.export_share()}</Button>
 			{#if message}<span class="problem" role="alert">{message}</span>{/if}
 		</div>
@@ -108,7 +110,7 @@
 	<Cell>
 		<div class="status" role="status">
 			<span>{m.export_saved({ name: phase.file.name, size: size(phase.file) })}</span>
-			{#if outbox.entries.length > 0}<span>{m.export_waiting()}</span>{/if}
+			{#if stops && outbox.entries.length > 0}<span>{m.export_waiting()}</span>{/if}
 			<Button variant="tinted" onclick={saveAgain}>
 				{m.export_again()}
 			</Button>

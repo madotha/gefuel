@@ -7240,6 +7240,255 @@
         }
       }
     },
+    "/api/v1/vehicles/{vehicle_id}/photo": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "The photo of the vehicle, for everyone who sees the vehicle. The `ETag` is another one with every new photo; a\nrequest with it in `If-None-Match` gets `304`.",
+        "operationId": "vehicle_photo",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture, at most 1600 px a side and 512 KiB",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Still the one the client has"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such vehicle, deleted, not shared with the user, without a photo, or photos are off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Adds the photo or replaces it (owner only). The body is a JPEG or PNG of at most 2 MiB, 2560 px a side and\n5 megapixels. The server writes it anew: turned as the camera was held, at most 1600 px a side, as JPEG,\nand without anything else the file held (place, time, camera). The vehicle's `version` stays.",
+        "operationId": "set_vehicle_photo",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The bytes of the picture; also `image/png`",
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The vehicle with its new `photo_version`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner changes the photo; `photos_off`: an admin has switched photos off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`vehicle_archived`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: more than 2 MiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`photo`: `unsupported` (no JPEG or PNG, or a broken one), `too_many_pixels`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: more than 6 a minute; nothing of the picture was read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`: others are sending photos; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Removes the photo (owner only), also while photos are switched off. Without one nothing happens.",
+        "operationId": "remove_vehicle_photo",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "The vehicle",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The vehicle as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: only the owner removes the photo",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`vehicle_archived`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vehicles/{vehicle_id}/plans": {
       "get": {
         "tags": [
@@ -12881,6 +13130,7 @@
           "telegram_configured",
           "discord_reminders",
           "discord_configured",
+          "photos_enabled",
           "map_picture",
           "map_picture_fixed"
         ],
@@ -12934,6 +13184,10 @@
           "password_login": {
             "type": "string",
             "description": "`all`, or `break_glass` (only admins may use the password form)."
+          },
+          "photos_enabled": {
+            "type": "boolean",
+            "description": "Vehicles can have a photo. Off: none is shown and none is taken; those that are there stay stored."
           },
           "push_enabled": {
             "type": "boolean",
@@ -13552,6 +13806,7 @@
           "station_finder",
           "push_enabled",
           "reminder_channels",
+          "photos_enabled",
           "costs_hidden",
           "notify_detail",
           "instance_currency",
@@ -13689,6 +13944,10 @@
           "notify_detail": {
             "type": "string",
             "description": "What a push message says on the lock screen: `hint` (only that something is due) or `detail`\n(vehicle, plan and day)."
+          },
+          "photos_enabled": {
+            "type": "boolean",
+            "description": "Whether vehicles can have a photo (an admin's setting): the app neither shows nor offers one when it is off."
           },
           "push_enabled": {
             "type": "boolean",
@@ -17145,6 +17404,13 @@
               }
             ]
           },
+          "photos_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Vehicles can have a photo. Off: none is shown and none is taken; those that are there stay stored, and\ntheir owners can remove them with `DELETE`. Left out: stays. No step-up."
+          },
           "push_enabled": {
             "type": [
               "boolean",
@@ -17728,6 +17994,14 @@
           },
           "owner_display_name": {
             "type": "string"
+          },
+          "photo_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "There is a photo, `GET /vehicles/{vehicle_id}/photo`; another value with every new one. `null`: none, or photos are off."
           },
           "plates": {
             "type": "array",

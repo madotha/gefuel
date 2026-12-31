@@ -34,6 +34,7 @@ Under "More", "Administration":
 - switch the two ways to share a vehicle on or off: by link (on at first) and from the list of all users (off at first, because every user
   then sees the names of all others)
 - switch costs other than fuel on or off: off, nobody can log new ones; those that are there stay visible and count
+- switch photos of vehicles off or on (on at first): only the people a vehicle is shared with see its photo, you do not. Off, none is shown and none is taken; those that are there stay stored
 - switch the page for finding fuel stations on (off at first). People's devices then ask for the location; your server gets it rounded to about 1 km and
   neither logs nor stores it
 - switch push messages off or on (on at first; everybody switches them on for their own devices). The server sends them encrypted through the services of Apple, Google, Mozilla and Microsoft

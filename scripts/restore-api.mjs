@@ -4,7 +4,7 @@
 //   restore-api.mjs lost-key   the same data with another SECRET_KEY: passwords work, codes do not
 //   restore-api.mjs reset      after `gefuel admin reset-totp`: the password is enough
 // STATE_FILE keeps the passwords, codes and cookies of the run. INITIAL_ADMIN_PASSWORD: the admin's first password (setup).
-import { createECDH, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createECDH, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const BASE = 'http://localhost:8080';
@@ -71,6 +71,14 @@ async function nextCode() {
 	return codeAt(state.secret, step);
 }
 
+/** A PNG of one pixel. */
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+/** The fingerprint of the photo as it is given out. */
+async function photo(who) {
+	const answer = await fetch(`${BASE}/api/v1/vehicles/${state.vehicle}/photo`, { headers: { cookie: state.cookies[who] } });
+	return answer.status === 200 ? createHash('sha256').update(Buffer.from(await answer.arrayBuffer())).digest('hex') : `status ${answer.status}`;
+}
+
 const signIn = (who, status, label) =>
 	expect(label, status, who, 'POST', '/auth/login', { username: state[who].name, password: state[who].password });
 const password = () => randomBytes(18).toString('base64url');
@@ -120,6 +128,16 @@ if (mode === 'setup') {
 		amount: '120',
 		note: 'Ölwechsel, "Zündkerzen"\nund Filter'
 	});
+	// Releases before 0.23.0 have no photos.
+	if ((await call('user', 'GET', '/me')).json?.photos_enabled) {
+		const answer = await fetch(`${BASE}/api/v1/vehicles/${vehicle.id}/photo`, {
+			method: 'PUT',
+			headers: { origin: BASE, cookie: state.cookies.user, 'content-type': 'image/png' },
+			body: Buffer.from(PIXEL, 'base64')
+		});
+		check('photo added', answer.status === 200, `got ${answer.status}`);
+		state.photo = await photo('user');
+	}
 	const admin = await need("the admin's own account", 200, 'admin', 'GET', '/me');
 	await need('vehicle shared with the admin', 201, 'user', 'POST', `/vehicles/${vehicle.id}/members`, { user_id: admin.id, role: 'member' });
 
@@ -150,6 +168,7 @@ if (mode === 'setup') {
 	);
 	const cost = JSON.stringify(history).includes('Ölwechsel, \\"Zündkerzen\\"\\nund Filter');
 	check('a note with umlauts, quotes and lines is unharmed', cost);
+	if (state.photo) check('the photo is the same, byte for byte', (await photo('user')) === state.photo);
 	const shared = await expect('the vehicle is still shared with the admin', 200, 'admin', 'GET', `/vehicles/${state.vehicle}`);
 	check('with the same role', shared?.role === 'member', shared?.role);
 

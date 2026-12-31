@@ -39,7 +39,7 @@
 			{#each vehicles as vehicle (vehicle.id)}
 				<Cell
 					icon={vehicleIcon(vehicle.vehicle_kind)}
-					slot
+					tinted
 					quiet
 					label={vehicle.name}
 					hint={archiveLine(vehicle)}

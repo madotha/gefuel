@@ -11,6 +11,7 @@
 #   full                 everything
 #   job <name>           what one job of the full check on GitHub runs
 #   left-out <list>      what is not in this list (the output of `short`), and where it runs
+#   slow-ok <file>        notes that this test file, as it is now, has passed in slow mode
 #   times <log> [files]  the five slowest tests (and the time per file) from Playwright's output
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -244,11 +245,37 @@ cmd_short() {
   { for n in $picked; do at_size "$n"; done; core; } | awk '!seen[$0]++'
 }
 
+# A test file that has passed in slow mode need not again until it changes: the mode finds tests that depend on the moment. (What the
+# app does on a slow day is for the weekly run.) One line per file and content, kept beside the record of the short check.
+slow_record() { echo "$(git rev-parse --git-common-dir)/gefuel-slow-ok"; }
+slow_line() { echo "$1 $(git hash-object "frontend/tests/$1.spec.ts")"; } # <file>
+
+not_slow_yet() { # paths on stdin
+  local path name
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    name="$(basename "$path" .spec.ts)"
+    if grep -qxF "$(slow_line "$name")" "$(slow_record)" 2>/dev/null; then
+      echo "  $name passed in slow mode as it is: not again" >&2
+    else
+      echo "$path"
+    fi
+  done
+}
+
+cmd_slow_ok() { # <file>
+  local record line
+  record="$(slow_record)" line="$(slow_line "$1")"
+  { [[ ! -f "$record" ]] || { grep -vxF "$line" "$record" || true; } | tail -n 99; echo "$line"; } > "$record.new"
+  mv "$record.new" "$record"
+}
+
 cmd_changed() {
   local ref="${1:-origin/main}" found
   git rev-parse -q --verify "$ref^{commit}" >/dev/null || return 0
   found="$({ git diff --name-only --no-renames --diff-filter=d "$ref" -- 'frontend/tests/*.spec.ts'
     git ls-files --others --exclude-standard -- 'frontend/tests/*.spec.ts'; } | sort -u)"
+  found="$(not_slow_yet <<<"$found")"
   [[ -n "$found" ]] || return 0
   if (($(wc -l <<<"$found") > SLOW_MOST)); then
     echo "  many changed test files: none of them in slow mode (E2E_SLOW=<number> ./dev e2e does it)" >&2
@@ -287,6 +314,7 @@ case "$cmd" in
   check) cmd_check ;;
   short) cmd_short "$@" ;;
   changed) cmd_changed "$@" ;;
+  slow-ok) cmd_slow_ok "$1" ;;
   full) names | on_all_sizes ;;
   job)
     [[ -n "${1:-}" ]] && grep -qx "$1" <<<"$(jobs_used)" || die "no such job: ${1:-} (known: $(echo $(jobs_used)))"

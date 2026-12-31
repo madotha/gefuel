@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/calc", "crates/gefuel"]
 
 [workspace.package]
-version = "0.22.0"
+version = "0.23.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 rust-version = "1.100"
@@ -36,6 +36,9 @@ hmac = "0.13.0"
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls", "timing-resistant-secret-traits"] }
 # The station file and the map tiles are gzip.
 flate2 = "1.1"
+# The photo of a vehicle: reads JPEG and PNG, writes JPEG (photo.rs). Only these two: each format is code that strangers can
+# feed. Not WebP: its decoder (image-webp 0.2) takes the memory for the size inside the file before anything can check it.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 ipnet = "2.12.3"
 # Sends the mails (SMTP). Without its `builder`, which brings a crate under a licence that deny.toml does not
 # list: the few headers are written in channels/mail.rs.
@@ -69,6 +72,12 @@ uuid = { version = "1.29.3", features = ["v7", "serde"] }
 
 # Password hashing is deliberately expensive (Argon2id, 64 MiB, 3 passes); unoptimised
 # it takes seconds per hash and makes the API tests crawl. Release builds are unaffected.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
 [profile.dev.package.argon2]
 opt-level = 3
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE instance_settings\n           SET instance_name = $1, default_language = $2, default_currency = $3,\n               share_from_list = $4, share_by_link = $5, fuel_price_links = $6,\n               costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture),\n               push_enabled = $10, mail_reminders = $11, telegram_reminders = $12, discord_reminders = $13\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list, share_by_link,\n                     fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,\n                  telegram_reminders, discord_reminders, map_picture,\n                     setup_completed_at",
+  "query": "UPDATE instance_settings SET password_login = $1\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list,\n                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,\n                  telegram_reminders, discord_reminders, photos_enabled, map_picture,\n                  setup_completed_at",
   "describe": {
     "columns": [
       {
@@ -159,6 +159,17 @@
       },
       {
         "ordinal": 14,
+        "name": "photos_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "photos_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
         "name": "map_picture",
         "type_info": "Text",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -182,19 +193,7 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Bpchar",
-        "Bool",
-        "Bool",
-        "Bool",
-        "Bool",
-        "Bool",
-        "Text",
-        "Bool",
-        "Bool",
-        "Bool",
-        "Bool"
+        "Text"
       ]
     },
     "nullable": [
@@ -213,8 +212,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "2c40371d200f743c6e58f7421c3b24bb3e5fe80084ff9c6e634e6f07a13a0d54"
+  "hash": "6bfbc5e153473ee3d6c808cdae11f585417da48d58f8b1e16f3b41b08e593ba6"
 }

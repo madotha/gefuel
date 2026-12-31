@@ -81,6 +81,7 @@
         "purchase_date": { "oneOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
         "purchase_odometer_km": { "oneOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
         "purchase_full_tank": { "type": "boolean", "description": "The tank was full at purchase: with purchase_odometer_km a measuring point before the first stop; since 0.9.0" },
+        "has_photo": { "type": "boolean", "description": "The vehicle has a photo in the app. The backup does not hold it; false as well while photos are switched off. Since 0.23.0" },
         "archived": {
           "description": "What was typed when the vehicle was sold or scrapped; null: in use. Since 0.15.0.",
           "oneOf": [{ "$ref": "#/$defs/archive" }, { "type": "null" }]

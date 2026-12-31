@@ -18,6 +18,13 @@
 		hint={m.admin_costs_hint()}
 	/>
 	<InstanceSwitch
+		setting="photos_enabled"
+		id="photos"
+		header={m.admin_photos_header()}
+		label={m.admin_photos_label()}
+		hint={m.admin_photos_hint()}
+	/>
+	<InstanceSwitch
 		setting="push_enabled"
 		id="push"
 		header={m.push_title()}

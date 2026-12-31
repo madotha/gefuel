@@ -501,7 +501,7 @@ e2e_browser_tests() {
     return 1
   fi
   listed="$(sed -nE 's/^ *\[([a-z-]+)\] .* (tests\/)?([a-z0-9-]+)\.spec\.ts:[0-9]+:[0-9]+ .*/\3:\1/p' <<<"$listed" | sort -u)"
-  local pair name p password attempt sso slow ran=0 stop=()
+  local pair name p password attempt sso slow ran_well ran=0 stop=()
   [[ -z "${E2E_STOP:-}" ]] || stop=(--max-failures=1)
   for pair in ${E2E_TESTS:-$(scripts/browser-tests.sh full)}; do
     name="${pair%%:*}" p="${pair##*:}"
@@ -532,7 +532,8 @@ e2e_browser_tests() {
     [[ -n "$password" ]] || { echo "e2e: no generated admin password in the app log" >&2; return 1; }
     docker exec -e "E2E_ADMIN_PASSWORD=$password" -e "E2E_SLOW=$slow" "$E2E_PLAYWRIGHT" \
       npx playwright test --project="$p" ${stop[@]+"${stop[@]}"} --output "test-results/$name-$p" "tests/$name.spec.ts" 2>&1 \
-      | tee -a "$E2E_LOG" || { failed=1; e2e_seen "frontend/test-results/$name-$p"; }
+      | tee -a "$E2E_LOG" && ran_well=1 || { ran_well=0 failed=1; e2e_seen "frontend/test-results/$name-$p"; }
+    [[ -z "$slow" || $ran_well -eq 0 ]] || scripts/browser-tests.sh slow-ok "$name"
     [[ $failed -eq 0 || -z "${E2E_STOP:-}" ]] || return 1
   done
   [[ $ran -gt 0 ]] || { echo "e2e: no browser test was selected" >&2; return 1; }

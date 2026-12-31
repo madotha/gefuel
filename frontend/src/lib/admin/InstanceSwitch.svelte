@@ -12,6 +12,7 @@
 			| 'fuel_price_links'
 			| 'costs_enabled'
 			| 'push_enabled'
+			| 'photos_enabled'
 			| 'station_finder'
 			| 'mail_reminders'
 			| 'telegram_reminders'

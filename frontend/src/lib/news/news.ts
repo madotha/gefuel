@@ -24,6 +24,7 @@ export interface Release {
  * same order; NEWS in the backend's version.rs): the files of the app are public and must not name its version.
  */
 export const lists: NewsLine[][] = [
+	[{ title: m.news_0230_photo, text: m.news_0230_photo_text }],
 	[
 		{ title: m.news_0220_columns, text: m.news_0220_columns_text },
 		{ title: m.news_0220_sidebar, text: m.news_0220_sidebar_text }

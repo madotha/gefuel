@@ -28,6 +28,7 @@ mod limits;
 mod map;
 mod map_stations;
 mod oidc;
+mod photos;
 mod plans;
 mod price_links;
 mod purge;

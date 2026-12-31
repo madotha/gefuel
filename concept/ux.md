@@ -602,8 +602,9 @@ Since 0.8.0. For a station one is not at.
   every type has its own. "Other" and "no vehicle" get a neutral one (a steering wheel).
 - In the list and in the switcher the icon stands on a small tinted square, always in the same teal: no colours per
   vehicle.
-- Photos come after M1. A photo is only added on the vehicle's own page and never replaces the icon: the list and the
-  switcher always show the icon.
+- **Photo** (0.23.0): only on the vehicle's own page, as a card below the head (on the desktop at the top of the left column), 16:9, cut in the middle. It never replaces the icon: list, switcher and
+  overview always show that. A tap opens all of it in a sheet, with choosing another, downloading and removing (asked once more, because nobody can bring it back); members and readers only download. Without a
+  photo the owner has one row, "Add a photo", which says who will see it; everybody else sees nothing. So it is without a connection, too: the picture is not kept for that, and the page looks as if there were none.
 - Plates look like plates: a white badge with dark narrow text, a white rim and a dark line inside it, the same in light
   and dark mode; no coats of arms, flags or country strips. The list, the switcher and the teal card show the first
   plate and "+2" for the others; without a plate there is no empty line. A plate that is too long is cut with an

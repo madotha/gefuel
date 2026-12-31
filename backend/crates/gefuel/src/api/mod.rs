@@ -41,6 +41,7 @@ mod map;
 mod map_stations;
 pub mod me;
 mod oidc;
+mod photos;
 mod plans;
 mod push;
 mod sharing;
@@ -146,6 +147,7 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(vehicles::list, vehicles::create))
         .routes(routes!(vehicles::show, vehicles::update, vehicles::remove))
         .routes(routes!(vehicles::update_board))
+        .routes(routes!(photos::show, photos::set, photos::remove))
         .routes(routes!(archive::archive))
         .routes(routes!(archive::reactivate))
         .routes(routes!(vehicles::plates, vehicles::add_plate))

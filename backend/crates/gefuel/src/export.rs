@@ -414,6 +414,8 @@ struct BackupVehicle<'a> {
     purchase_date: Option<String>,
     purchase_odometer_km: Option<String>,
     purchase_full_tank: bool,
+    /// The backup holds no pictures.
+    has_photo: bool,
     /// `null`: in use.
     archived: Option<BackupArchive<'a>>,
     plates: Vec<BackupPlate<'a>>,
@@ -589,6 +591,7 @@ pub fn backup_vehicle_start(
         purchase_date: vehicle.purchase_date.map(date_text),
         purchase_odometer_km: vehicle.purchase_odometer_km.map(plain),
         purchase_full_tank: vehicle.purchase_full_tank,
+        has_photo: vehicle.photo_version.is_some(),
         archived: vehicle
             .archived_on
             .zip(vehicle.archive_reason.as_deref())

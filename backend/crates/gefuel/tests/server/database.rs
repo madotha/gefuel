@@ -51,6 +51,7 @@ async fn migrations_create_exactly_these_tables(pool: PgPool) {
             "vehicle_boards",
             "vehicle_members",
             "vehicle_notifications",
+            "vehicle_photos",
             "vehicle_plates",
             "vehicles"
         ]
@@ -821,7 +822,7 @@ async fn release_0_9_0_works_with_costs(pool: PgPool) {
              UNION ALL SELECT (to_jsonb(u) - 'board' - 'history_columns' - 'costs_hidden' - 'time_zone' - 'lead_days' - 'lead_km'
                                 - 'notify_detail')::text FROM users u
              UNION ALL SELECT (to_jsonb(i) - 'costs_enabled' - 'station_finder' - 'push_enabled'
-                                - 'mail_reminders' - 'telegram_reminders' - 'discord_reminders')::text
+                                - 'mail_reminders' - 'telegram_reminders' - 'discord_reminders' - 'photos_enabled')::text
                        FROM instance_settings i",
         )
         .fetch_all(&pool)

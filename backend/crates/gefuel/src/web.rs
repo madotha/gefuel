@@ -18,11 +18,12 @@ use crate::{
     auth::{Auth, oidc::Oidc},
     channels::Channels,
     config::Config,
-    db,
+    csrf, db,
     error::{ApiError, REQUEST_ID},
     first_run,
     jobs::Jobs,
     maps::{ChosenPicture, Maps},
+    photo,
     push::Push,
     rates::Rates,
     security::{self, AppCsp, SecurityPolicy},
@@ -32,12 +33,13 @@ use crate::{
 /// JSON bodies are small; anything bigger is refused.
 const BODY_LIMIT: usize = 64 * 1024;
 /// The routes with a bigger body, up to 5000 fuel stops or costs, and their limits: IDs, IDs with versions,
-/// and whole stops.
-const BIGGER_BODIES: [(&str, usize); 4] = [
+/// and whole stops; and the photo of a vehicle.
+const BIGGER_BODIES: [(&str, usize); 5] = [
     ("/api/v1/vehicles/{vehicle_id}/export.csv", 256 * 1024),
     ("/api/v1/vehicles/{vehicle_id}/export-costs.csv", 256 * 1024),
     ("/api/v1/vehicles/{vehicle_id}/fuel-stops/gaps", 384 * 1024),
     ("/api/v1/imports", 4 * 1024 * 1024),
+    (csrf::PHOTO_ROUTE, photo::MOST_SENT),
 ];
 
 #[derive(Clone)]

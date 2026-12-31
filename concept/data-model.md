@@ -9,7 +9,7 @@
 | Fuel type (petrol, diesel, LPG, CNG, other; electric later) | Yes | Another fuel can be named ("E85", "HVO100"; optional, up to 50 characters); the name is then shown instead of "Other fuel" |
 | Plate(s) | No | Several allowed (swapped or seasonal plates), up to 10, each with an optional note |
 | Tank size (litres) | No | Plausibility check for typos |
-| Photo | No | After M1. Added on the vehicle's own page only, next to the icon; lists and the vehicle switcher always show the icon |
+| Photo | No | 0.23.0. One per vehicle, set by the owner; on the vehicle's own page only, lists and the vehicle switcher always show the icon |
 | Purchase date and odometer | No | |
 | Tank was full at purchase | No | Off by default (0.9.0). With the odometer at purchase the stretch up to the first full tank counts for consumption and kilometres |
 | Archived: reason (sold, scrapped, other), date | No | 0.15.0. Set together by the owner and taken back at any time; meanwhile the vehicle can only be read. The date is not after today and not before the newest fuel stop |
@@ -196,6 +196,7 @@ The formula protection covers `title`, `vendor`, `tags` and `note`.
   own arithmetic. Since 0.10.0 also `costs`, in the same way (an optional field, so `format_version` stays 1). Since 0.12.0 `plans`, and on a
   cost `plan_id` and `automatic` when it completed one; a plan for the owner only is in the owner's backup alone.
   Since 0.15.0 `archived` on a vehicle: null, or `reason`, `date`, `odometer_km` and `sale_price`.
+  Since 0.23.0 `has_photo` on a vehicle; the picture itself is not in the backup, or one file could get as large as all of them. It is downloaded on the vehicle's page.
 - Left out: password hashes, second factors and recovery codes, sessions, tokens, linked sign-in providers, invitations,
   the email address, IDs of users, members of vehicles, who wrote a stop, a cost or a plan, deleted vehicles, stops, costs and plans, reminders and the inbox, settings of the
   account and the instance. Of other users nothing but the owner's display name of a shared vehicle.

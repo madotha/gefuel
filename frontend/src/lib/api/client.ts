@@ -356,14 +356,15 @@ export async function request<T>(
 		throw new Error(`not an API path: ${path}`);
 	}
 	const headers: Record<string, string> = { accept: 'application/json' };
-	if (body !== undefined) headers['content-type'] = 'application/json';
+	const file = body instanceof Blob;
+	if (body !== undefined) headers['content-type'] = file ? body.type : 'application/json';
 	let response: Response;
 	if (method !== 'GET') writing += 1;
 	try {
 		response = await fetchFn(path, {
 			method,
 			headers,
-			body: body === undefined ? undefined : JSON.stringify(body),
+			body: body === undefined ? undefined : file ? body : JSON.stringify(body),
 			credentials: 'same-origin',
 			cache: 'no-store',
 			redirect: 'error',
@@ -422,6 +423,8 @@ const PUMP_TIMEOUT_MS = 20_000;
 
 /** What the app asks for at its start and for its screens: after this the copies on the device stand in, or an error with "try again". */
 const START_TIMEOUT_MS = 10_000;
+/** The server waits as long for a picture. */
+const PHOTO_TIMEOUT_MS = 60_000;
 /** A page of the history; one of up to 200 entries is larger, and weak reception takes longer for it. */
 const pageTimeout = (limit = 0) => (limit > 50 ? PUMP_TIMEOUT_MS : START_TIMEOUT_MS);
 
@@ -490,6 +493,11 @@ export const api = {
 	/** The tiles of the overview, always the whole list in its order; `null`: back to the standard. */
 	setBoard: (tiles: readonly TileId[] | null) =>
 		request<Me>('PATCH', '/api/v1/me/board', { tiles: tiles === null ? null : [...tiles] }),
+	/** A small JPEG (`photo.ts`); the one before is gone. */
+	setVehiclePhoto: (vehicle: string, picture: Blob) =>
+		request<Vehicle>('PUT', `${vehiclePath(vehicle)}/photo`, picture, fetch, PHOTO_TIMEOUT_MS),
+	removeVehiclePhoto: (vehicle: string) =>
+		request<Vehicle>('DELETE', `${vehiclePath(vehicle)}/photo`),
 	/** The tiles of the overview for this vehicle only; `null`: the choice for all vehicles counts again. */
 	setVehicleBoard: (vehicle: string, tiles: readonly TileId[] | null) =>
 		request<Vehicle>('PATCH', `${vehiclePath(vehicle)}/board`, {

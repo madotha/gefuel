@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.version FROM vehicle_photos p, instance_settings s\n         WHERE p.vehicle_id = $1 AND s.photos_enabled",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "vehicle_photos",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "392cc2712fe3620c909563f2a606eefa8ce002ba3adacfcd1e16740eecb26c70"
+}

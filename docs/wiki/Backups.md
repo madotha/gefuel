@@ -4,6 +4,8 @@ A backup has two parts: the database dumps, **and the folder `secrets/`**. Keep 
 
 ## Nightly dumps
 
+The dumps contain everything the app stores, photos of vehicles included (up to 512 KiB each).
+
 ```
 docker compose --profile backup up -d
 ```

@@ -10,6 +10,8 @@
 //! - Bodies must be `application/json`. HTML forms cannot send that, and a
 //!   cross-site `fetch` with it needs a CORS preflight, which never succeeds:
 //!   no CORS headers are ever sent.
+//! - One route takes pictures instead, [`PHOTO_ROUTE`]. Neither can a form send these types, nor any page with the method
+//!   `PUT` without that preflight.
 //! - No CSRF tokens: the checks above need no state in the page.
 //! - One route is exempt, [`UNSUBSCRIBE_ROUTE`]: a mail provider calls it for a person (RFC 8058), without a
 //!   cookie and with a form as body. It never looks at who is signed in; the token in its path is all that
@@ -29,6 +31,10 @@ use crate::{error::ApiError, web::AppState};
 /// Ends the mails of one channel with one click in a mail program.
 pub const UNSUBSCRIBE_ROUTE: &str = "/api/v1/channels/unsubscribe/{token}";
 
+/// Takes a picture as its body.
+pub const PHOTO_ROUTE: &str = "/api/v1/vehicles/{vehicle_id}/photo";
+const PICTURE_TYPES: [&str; 2] = ["image/jpeg", "image/png"];
+
 /// Whether these checks do not apply to the route.
 fn is_exempt(method: &Method, route: Option<&str>) -> bool {
     *method == Method::POST && route == Some(UNSUBSCRIBE_ROUTE)
@@ -47,6 +53,7 @@ pub fn check(
     headers: &HeaderMap,
     public_url: &str,
     has_session_cookie: bool,
+    picture: bool,
 ) -> Result<(), Refusal> {
     if *method == Method::GET || *method == Method::HEAD {
         return Ok(());
@@ -62,11 +69,11 @@ pub fn check(
         (None, None) if has_session_cookie => return Err(Refusal::CrossSite),
         _ => {}
     }
-    check_body_type(headers)
+    check_body_type(headers, picture)
 }
 
-/// `application/json` (parameters such as `charset` allowed), or no body at all.
-fn check_body_type(headers: &HeaderMap) -> Result<(), Refusal> {
+/// `application/json` (parameters such as `charset` allowed), or no body at all; with `picture` one of its types as well.
+fn check_body_type(headers: &HeaderMap, picture: bool) -> Result<(), Refusal> {
     let ok = if let Some(value) = headers.get(header::CONTENT_TYPE) {
         let essence = value
             .to_str()
@@ -76,6 +83,10 @@ fn check_body_type(headers: &HeaderMap) -> Result<(), Refusal> {
             .unwrap_or("")
             .trim();
         essence.eq_ignore_ascii_case("application/json")
+            || (picture
+                && PICTURE_TYPES
+                    .iter()
+                    .any(|kind| essence.eq_ignore_ascii_case(kind)))
     } else {
         headers
             .get(header::CONTENT_LENGTH)
@@ -91,12 +102,15 @@ pub async fn middleware(State(state): State<AppState>, request: Request, next: N
     if is_exempt(request.method(), route.map(MatchedPath::as_str)) {
         return next.run(request).await;
     }
+    let picture = *request.method() == Method::PUT
+        && route.is_some_and(|route| route.as_str() == PHOTO_ROUTE);
     let has_cookie = state.auth.cookie.present(request.headers());
     match check(
         request.method(),
         request.headers(),
         &state.config.public_url,
         has_cookie,
+        picture,
     ) {
         Ok(()) => next.run(request).await,
         Err(Refusal::CrossSite) => ApiError::CrossSite.into_response(),
@@ -119,7 +133,7 @@ mod tests {
     }
 
     fn post(pairs: &[(&'static str, &str)], cookie: bool) -> Result<(), Refusal> {
-        check(&Method::POST, &headers(pairs), URL, cookie)
+        check(&Method::POST, &headers(pairs), URL, cookie, false)
     }
 
     const JSON: (&str, &str) = ("content-type", "application/json");
@@ -130,8 +144,8 @@ mod tests {
             ("sec-fetch-site", "cross-site"),
             ("content-type", "text/plain"),
         ]);
-        assert_eq!(check(&Method::GET, &cross, URL, true), Ok(()));
-        assert_eq!(check(&Method::HEAD, &cross, URL, true), Ok(()));
+        assert_eq!(check(&Method::GET, &cross, URL, true, false), Ok(()));
+        assert_eq!(check(&Method::HEAD, &cross, URL, true, false), Ok(()));
     }
 
     #[test]
@@ -238,5 +252,27 @@ mod tests {
             post(&[same, ("transfer-encoding", "chunked")], true),
             Err(Refusal::NotJson)
         );
+    }
+
+    /// The one route that takes pictures: only their two types, and only from the app's own page.
+    #[test]
+    fn a_picture_is_taken_where_one_is_expected() {
+        let put = |kind: &str, site: &str, picture: bool| {
+            let pairs = [("sec-fetch-site", site), ("content-type", kind)];
+            check(&Method::PUT, &headers(&pairs), URL, true, picture)
+        };
+        for kind in ["image/jpeg", "Image/PNG"] {
+            assert_eq!(put(kind, "same-origin", true), Ok(()));
+            assert_eq!(put(kind, "same-origin", false), Err(Refusal::NotJson));
+            assert_eq!(put(kind, "cross-site", true), Err(Refusal::CrossSite));
+        }
+        for kind in [
+            "image/webp",
+            "image/svg+xml",
+            "text/plain",
+            "multipart/form-data",
+        ] {
+            assert_eq!(put(kind, "same-origin", true), Err(Refusal::NotJson));
+        }
     }
 }

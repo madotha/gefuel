@@ -18,7 +18,7 @@
 	let { icon, detail, plate, badge, wide }: Props = $props();
 </script>
 
-<!-- The page's title is the vehicle's name. A photo, which comes later, is added on this page and never replaces the icon. -->
+<!-- The page's title is the vehicle's name. A photo is a card of its own on this page and never replaces the icon. -->
 {#if wide}
 	<div class="hero wide">
 		<span class="slot"><Icon name={icon} size={52} /></span>

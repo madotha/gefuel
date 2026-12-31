@@ -325,6 +325,9 @@ when you want the browser's own Ctrl+K back.
 The name at the top switches between your vehicles; on a wide screen they are all in the bar at the left. Under "More", "Vehicles" you add one and change its details and plates. The default
 vehicle is the one the app opens with.
 
+"Add a photo" on the vehicle's page gives it a picture (JPEG, PNG or WebP). Everyone you share the vehicle with sees it and nobody else; where and when it was taken is removed from the file. Tap the photo
+to see all of it, to choose another one, to download or to remove it.
+
 The currency of a vehicle can be changed only while it has no fuel stops. Deleting a vehicle removes it at once for everyone it is
 shared with, and the app cannot bring it back.
 
@@ -374,7 +377,7 @@ table.
 ## Export
 
 - **One vehicle**: a CSV file for a spreadsheet with its fuel stops, and, if it has any, one with its other costs, on the vehicle's page or at the end of the settings.
-- **Everything**: "All my data" in the settings, a JSON file with your vehicles, those shared with you, and all their stops and costs.
+- **Everything**: "All my data" in the settings, a JSON file with your vehicles, those shared with you, and all their stops and costs. Photos are not in it; you download them on the vehicle's page.
 
 In the app on the home screen, tap "Save or share" when the file is ready. In the CSV, a text that starts with `=`, `+`, `-` or `@` gets a `'` in
 front, so that a spreadsheet does not run it as a formula. Stops that are not synced yet and deleted ones are not in the files. The CSV

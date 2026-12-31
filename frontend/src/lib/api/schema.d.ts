@@ -1942,6 +1942,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vehicles/{vehicle_id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The photo of the vehicle, for everyone who sees the vehicle. The `ETag` is another one with every new photo; a
+         *     request with it in `If-None-Match` gets `304`.
+         */
+        get: operations["vehicle_photo"];
+        /**
+         * Adds the photo or replaces it (owner only). The body is a JPEG or PNG of at most 2 MiB, 2560 px a side and
+         *     5 megapixels. The server writes it anew: turned as the camera was held, at most 1600 px a side, as JPEG,
+         *     and without anything else the file held (place, time, camera). The vehicle's `version` stays.
+         */
+        put: operations["set_vehicle_photo"];
+        post?: never;
+        /** Removes the photo (owner only), also while photos are switched off. Without one nothing happens. */
+        delete: operations["remove_vehicle_photo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles/{vehicle_id}/plans": {
         parameters: {
             query?: never;
@@ -3710,6 +3736,8 @@ export interface components {
             map_picture_fixed: boolean;
             /** @description `all`, or `break_glass` (only admins may use the password form). */
             password_login: string;
+            /** @description Vehicles can have a photo. Off: none is shown and none is taken; those that are there stay stored. */
+            photos_enabled: boolean;
             /** @description Everyone can switch on push messages for their devices. Off: none are sent. */
             push_enabled: boolean;
             /**
@@ -4026,6 +4054,8 @@ export interface components {
              *     (vehicle, plan and day).
              */
             notify_detail: string;
+            /** @description Whether vehicles can have a photo (an admin's setting): the app neither shows nor offers one when it is off. */
+            photos_enabled: boolean;
             /**
              * @description Whether push messages can be switched on (an admin's setting): the app does not offer them
              *     when it is off.
@@ -5378,6 +5408,11 @@ export interface components {
             mail_reminders?: boolean | null;
             map_picture?: components["schemas"]["MapPicture"] | null;
             /**
+             * @description Vehicles can have a photo. Off: none is shown and none is taken; those that are there stay stored, and
+             *     their owners can remove them with `DELETE`. Left out: stays. No step-up.
+             */
+            photos_enabled?: boolean | null;
+            /**
              * @description People can switch on push messages for their devices. Off: none are sent; the devices stay
              *     stored. Left out: stays. No step-up.
              */
@@ -5582,6 +5617,11 @@ export interface components {
             id: string;
             name: string;
             owner_display_name: string;
+            /**
+             * Format: uuid
+             * @description There is a photo, `GET /vehicles/{vehicle_id}/photo`; another value with every new one. `null`: none, or photos are off.
+             */
+            photo_version?: string | null;
             /** @description In `position` order. */
             plates: components["schemas"]["PlateResponse"][];
             /**
@@ -11413,6 +11453,213 @@ export interface operations {
             };
             /** @description `not_found`: no such vehicle, or this user is no member of it (the owner is none) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    vehicle_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture, at most 1600 px a side and 512 KiB */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description Still the one the client has */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such vehicle, deleted, not shared with the user, without a photo, or photos are off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_vehicle_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The bytes of the picture; also `image/png` */
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            /** @description The vehicle with its new `photo_version` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner changes the photo; `photos_off`: an admin has switched photos off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `vehicle_archived` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `payload_too_large`: more than 2 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `photo`: `unsupported` (no JPEG or PNG, or a broken one), `too_many_pixels` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: more than 6 a minute; nothing of the picture was read */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `busy`: others are sending photos; try again */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_vehicle_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The vehicle */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vehicle as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleResponse"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: only the owner removes the photo */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `vehicle_archived` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

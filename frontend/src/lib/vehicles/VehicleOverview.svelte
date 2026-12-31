@@ -78,7 +78,7 @@
 				{#each inUse.map((vehicle) => vehicleRow(vehicle, defaultId)) as row (row.id)}
 					<Cell
 						icon={row.icon}
-						slot
+						tinted
 						label={row.name}
 						hint={row.detail}
 						href={resolve('/vehicles/[id]', { id: row.id })}
@@ -97,7 +97,7 @@
 					{#snippet badge()}{#if row.plate}<PlateBadge {...row.plate} />{/if}{/snippet}
 					<Cell
 						icon={row.icon}
-						slot
+						tinted
 						label={row.name}
 						hint={row.detail}
 						below={row.plate ? badge : undefined}

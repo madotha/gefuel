@@ -18,7 +18,9 @@
 	import { stopLooking } from '#lib/vehicles/looking.ts';
 	import { vehiclePick } from '#lib/vehicles/pick.svelte.ts';
 	import VehicleEditor from '#lib/vehicles/VehicleEditor.svelte';
+	import { photosOn } from '#lib/vehicles/photo.ts';
 	import VehicleHead from '#lib/vehicles/VehicleHead.svelte';
+	import VehiclePhoto from '#lib/vehicles/VehiclePhoto.svelte';
 	import { isArchived, vehicleChoice, vehicleRow } from '#lib/vehicles/vehicles.ts';
 	import { vehicleFields, fieldLabel, shownValue } from '#lib/vehicles/form.ts';
 	import { vehicleNotice } from '#lib/vehicles/notice.ts';
@@ -306,6 +308,9 @@
 
 			<div class="columns level">
 				<div>
+					{#if photosOn(data.me)}
+						{#key vehicle.id}<VehiclePhoto {vehicle} {editable} />{/key}
+					{/if}
 					{#if archived}
 						<ListGroup header={m.archive_title()}>
 							{#each archiveRows(vehicle) as { label, value } (label)}<Cell

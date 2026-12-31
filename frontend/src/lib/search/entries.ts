@@ -402,6 +402,15 @@ export const entries: readonly Entry[] = [
 		admin: true
 	},
 	{
+		id: 'admin-photos',
+		icon: 'camera',
+		title: m.admin_photos_label,
+		words: 'foto bild fahrzeug photo picture image vehicle',
+		path: '/admin/features',
+		anchor: 'photos',
+		admin: true
+	},
+	{
 		id: 'admin-push',
 		icon: 'bell',
 		title: m.admin_push_label,

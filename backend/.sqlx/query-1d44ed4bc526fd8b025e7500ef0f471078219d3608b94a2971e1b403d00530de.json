@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders, telegram_reminders,\n                discord_reminders\n         FROM instance_settings FOR UPDATE",
+  "query": "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders, telegram_reminders,\n                discord_reminders, photos_enabled\n         FROM instance_settings FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "discord_reminders"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "photos_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "photos_enabled"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +102,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "a1c7a0f14349c49cd686f3f12300f590fab3e8e188ced9b125217af403ad8767"
+  "hash": "1d44ed4bc526fd8b025e7500ef0f471078219d3608b94a2971e1b403d00530de"
 }

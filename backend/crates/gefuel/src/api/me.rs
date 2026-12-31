@@ -84,6 +84,8 @@ pub struct MeResponse {
     /// Whether to ask `/me/channels`: an admin has switched on reminders by mail, Telegram or Discord, or the user
     /// has such a channel.
     pub reminder_channels: bool,
+    /// Whether vehicles can have a photo (an admin's setting): the app neither shows nor offers one when it is off.
+    pub photos_enabled: bool,
     /// The user logs fuel only: the app does not offer costs to them. The API answers the same
     /// either way.
     pub costs_hidden: bool,
@@ -161,6 +163,7 @@ impl MeResponse {
             station_finder: profile.station_finder,
             push_enabled: profile.push_enabled,
             reminder_channels: profile.reminder_channels,
+            photos_enabled: profile.photos_enabled,
             costs_hidden: profile.costs_hidden,
             time_zone: profile.time_zone,
             lead_days: profile.lead_days,

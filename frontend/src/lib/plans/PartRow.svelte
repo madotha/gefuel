@@ -23,7 +23,7 @@
 
 <Cell
 	icon={categoryIcon(part.category)}
-	slot
+	tinted
 	label={costTitle(part)}
 	hint={[
 		warranty ? m.part_warranty({ until: warranty }) : '',

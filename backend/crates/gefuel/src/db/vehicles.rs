@@ -72,6 +72,8 @@ pub struct Vehicle {
     pub reminders: bool,
     /// The user's own tiles for this vehicle, as stored (JSON, see `crate::board`). `None`: the common choice counts.
     pub board: Option<String>,
+    /// Of the photo; `None`: there is none, or photos are off.
+    pub photo_version: Option<Uuid>,
     /// `None`: in use, and so are the three below.
     pub archived_on: Option<Date>,
     /// `sold`, `scrapped` or `other`.
@@ -117,6 +119,8 @@ pub async fn list_visible(
                   a.enabled AS "reminders!",
                   (SELECT b.board::text FROM vehicle_boards b
                    WHERE b.vehicle_id = a.vehicle_id AND b.user_id = a.user_id) AS board,
+                  (SELECT p.version FROM vehicle_photos p, instance_settings s
+                   WHERE p.vehicle_id = c.id AND s.photos_enabled) AS photo_version,
                   c.archived_on, c.archive_reason, c.archive_odometer_km,
                   c.sale_price, c.created_at, c.updated_at
            FROM vehicle_reminders a
@@ -146,6 +150,8 @@ pub async fn get<R: Requirement>(
                   a.enabled AS "reminders!",
                   (SELECT b.board::text FROM vehicle_boards b
                    WHERE b.vehicle_id = a.vehicle_id AND b.user_id = a.user_id) AS board,
+                  (SELECT p.version FROM vehicle_photos p, instance_settings s
+                   WHERE p.vehicle_id = c.id AND s.photos_enabled) AS photo_version,
                   c.archived_on, c.archive_reason, c.archive_odometer_km,
                   c.sale_price, c.created_at, c.updated_at
            FROM vehicle_reminders a
@@ -248,7 +254,7 @@ pub async fn create(
                   c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS "currency!",
                   c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS "role!",
                   o.display_name AS owner_display_name, false AS "has_costs!", true AS "reminders!",
-                  NULL::text AS board, c.archived_on, c.archive_reason, c.archive_odometer_km, c.sale_price, c.created_at,
+                  NULL::text AS board, NULL::uuid AS photo_version, c.archived_on, c.archive_reason, c.archive_odometer_km, c.sale_price, c.created_at,
                   c.updated_at
            FROM c JOIN users o ON o.id = c.owner_id"#,
         owner_id,
@@ -662,6 +668,67 @@ pub async fn delete_plate(
     let done = sqlx::query!(
         "DELETE FROM vehicle_plates WHERE id = $1 AND vehicle_id = $2",
         plate_id,
+        access.vehicle_id(),
+    )
+    .execute(executor)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// The photo: its version and the JPEG. `None` as well while photos are off.
+pub async fn photo(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Read>,
+) -> Result<Option<(Uuid, Vec<u8>)>, sqlx::Error> {
+    let row = sqlx::query!(
+        "SELECT p.version, p.picture FROM vehicle_photos p, instance_settings s
+         WHERE p.vehicle_id = $1 AND s.photos_enabled",
+        access.vehicle_id(),
+    )
+    .fetch_optional(executor)
+    .await?;
+    Ok(row.map(|row| (row.version, row.picture)))
+}
+
+/// Only its version, without reading the picture.
+pub async fn photo_version(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Read>,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT p.version FROM vehicle_photos p, instance_settings s
+         WHERE p.vehicle_id = $1 AND s.photos_enabled",
+        access.vehicle_id(),
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// Stores the photo in the place of the one before. The vehicle is locked.
+pub async fn set_photo(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Own>,
+    picture: &[u8],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO vehicle_photos (vehicle_id, picture) VALUES ($1, $2)
+         ON CONFLICT (vehicle_id) DO UPDATE
+         SET picture = EXCLUDED.picture, version = EXCLUDED.version, created_at = now()",
+        access.vehicle_id(),
+        picture,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Returns whether there was one. The vehicle is locked.
+pub async fn delete_photo(
+    executor: impl PgExecutor<'_>,
+    access: &VehicleAccess<Own>,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query!(
+        "DELETE FROM vehicle_photos WHERE vehicle_id = $1",
         access.vehicle_id(),
     )
     .execute(executor)

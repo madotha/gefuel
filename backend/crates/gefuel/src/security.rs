@@ -115,6 +115,10 @@ fn inline_scripts(html: &str) -> Vec<&str> {
 /// How long a response may be cached, by request path and status.
 #[must_use]
 pub fn cache_control(path: &str, status: StatusCode) -> &'static str {
+    if is_photo(path) && (status.is_success() || status == StatusCode::NOT_MODIFIED) {
+        // The browser keeps it, but asks each time: without a session it does not get to see it.
+        return "private, no-cache";
+    }
     if path == "/api" || path.starts_with("/api/") {
         // The tiles of the map as well: kept by the browser they would show, after signing out,
         // where somebody has looked.
@@ -126,6 +130,13 @@ pub fn cache_control(path: &str, status: StatusCode) -> &'static str {
         // manifest and everything else: always revalidate.
         "no-cache"
     }
+}
+
+/// `/api/v1/vehicles/<id>/photo`.
+fn is_photo(path: &str) -> bool {
+    path.strip_prefix("/api/v1/vehicles/")
+        .and_then(|rest| rest.strip_suffix("/photo"))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
 fn is_api(path: &str) -> bool {
@@ -286,6 +297,14 @@ mod tests {
         assert_eq!(cache_control(tile, ok), "no-store");
         assert_eq!(cache_control("/api/v1/map", ok), "no-store");
         assert_eq!(cache_control("/apiary", ok), "no-cache");
+        let photo = "/api/v1/vehicles/0192/photo";
+        assert_eq!(cache_control(photo, ok), "private, no-cache");
+        let kept = StatusCode::NOT_MODIFIED;
+        assert_eq!(cache_control(photo, kept), "private, no-cache");
+        assert_eq!(cache_control(photo, StatusCode::NOT_FOUND), "no-store");
+        for other in ["/api/v1/vehicles//photo", "/api/v1/vehicles/1/2/photo"] {
+            assert_eq!(cache_control(other, ok), "no-store");
+        }
     }
 
     #[test]

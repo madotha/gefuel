@@ -43,6 +43,8 @@ pub struct Settings {
     pub mail_reminders: bool,
     pub telegram_reminders: bool,
     pub discord_reminders: bool,
+    /// Vehicles can have a photo.
+    pub photos_enabled: bool,
     /// `none`, `own` or `osm`; `MAP_PICTURE` goes before it.
     pub map_picture: String,
     pub setup_completed_at: Option<OffsetDateTime>,
@@ -54,7 +56,7 @@ pub async fn settings(executor: impl PgExecutor<'_>) -> Result<Settings, sqlx::E
         r#"SELECT instance_name, default_language, default_currency AS "default_currency!",
                   password_login, invite_new_users, share_from_list,
                   share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
-                  telegram_reminders, discord_reminders, map_picture,
+                  telegram_reminders, discord_reminders, photos_enabled, map_picture,
                   setup_completed_at
            FROM instance_settings"#
     )
@@ -119,6 +121,8 @@ pub struct Switches {
     pub mail_reminders: bool,
     pub telegram_reminders: bool,
     pub discord_reminders: bool,
+    /// Vehicles can have a photo.
+    pub photos_enabled: bool,
 }
 
 /// The switches, with the settings row locked: read inside the transaction that may change them.
@@ -126,7 +130,7 @@ pub async fn switches_for_update(executor: impl PgExecutor<'_>) -> Result<Switch
     sqlx::query_as!(
         Switches,
         "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders, telegram_reminders,
-                discord_reminders
+                discord_reminders, photos_enabled
          FROM instance_settings FOR UPDATE"
     )
     .fetch_one(executor)
@@ -136,6 +140,13 @@ pub async fn switches_for_update(executor: impl PgExecutor<'_>) -> Result<Switch
 /// Whether costs can be logged.
 pub async fn costs_enabled(executor: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!("SELECT costs_enabled FROM instance_settings")
+        .fetch_one(executor)
+        .await
+}
+
+/// Whether vehicles can have a photo.
+pub async fn photos_enabled(executor: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!("SELECT photos_enabled FROM instance_settings")
         .fetch_one(executor)
         .await
 }
@@ -170,11 +181,12 @@ pub async fn update_basics(
            SET instance_name = $1, default_language = $2, default_currency = $3,
                share_from_list = $4, share_by_link = $5, fuel_price_links = $6,
                costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture),
-               push_enabled = $10, mail_reminders = $11, telegram_reminders = $12, discord_reminders = $13
+               push_enabled = $10, mail_reminders = $11, telegram_reminders = $12, discord_reminders = $13,
+               photos_enabled = $14
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list, share_by_link,
                      fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
-                  telegram_reminders, discord_reminders, map_picture,
+                  telegram_reminders, discord_reminders, photos_enabled, map_picture,
                      setup_completed_at"#,
         instance_name,
         default_language,
@@ -189,6 +201,7 @@ pub async fn update_basics(
         switches.mail_reminders,
         switches.telegram_reminders,
         switches.discord_reminders,
+        switches.photos_enabled,
     )
     .fetch_one(executor)
     .await
@@ -239,7 +252,7 @@ pub async fn set_password_login(
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
                      share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
-                  telegram_reminders, discord_reminders, map_picture,
+                  telegram_reminders, discord_reminders, photos_enabled, map_picture,
                   setup_completed_at"#,
         mode,
     )
@@ -269,7 +282,7 @@ pub async fn set_invite_new_users(
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
                      share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
-                  telegram_reminders, discord_reminders, map_picture,
+                  telegram_reminders, discord_reminders, photos_enabled, map_picture,
                   setup_completed_at"#,
         value,
     )

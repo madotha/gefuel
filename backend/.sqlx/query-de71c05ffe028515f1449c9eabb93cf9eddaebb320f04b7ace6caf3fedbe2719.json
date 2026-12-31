@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH c AS (\n               INSERT INTO vehicles (owner_id, name, vehicle_type, vehicle_kind, fuel_type,\n                                     fuel_type_other, tank_capacity_l, currency, purchase_date,\n                                     purchase_odometer_km, purchase_full_tank, id, import_id)\n               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, uuidv7()), $13)\n               ON CONFLICT (id) DO NOTHING\n               RETURNING *)\n           SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS \"vehicle_kind!\",\n                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS \"currency!\",\n                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, 'owner' AS \"role!\",\n                  o.display_name AS owner_display_name, false AS \"has_costs!\", true AS \"reminders!\",\n                  NULL::text AS board, c.archived_on, c.archive_reason, c.archive_odometer_km, c.sale_price, c.created_at,\n                  c.updated_at\n           FROM c JOIN users o ON o.id = c.owner_id",
+  "query": "SELECT c.id, c.name, COALESCE(c.vehicle_kind, c.vehicle_type) AS \"vehicle_kind!\",\n                  c.fuel_type, c.fuel_type_other, c.tank_capacity_l, c.currency AS \"currency!\",\n                  c.purchase_date, c.purchase_odometer_km, c.purchase_full_tank, c.version, a.role AS \"role!\",\n                  o.display_name AS owner_display_name,\n                  EXISTS (SELECT 1 FROM costs k WHERE k.vehicle_id = c.id AND k.deleted_at IS NULL) AS \"has_costs!\",\n                  a.enabled AS \"reminders!\",\n                  (SELECT b.board::text FROM vehicle_boards b\n                   WHERE b.vehicle_id = a.vehicle_id AND b.user_id = a.user_id) AS board,\n                  (SELECT p.version FROM vehicle_photos p, instance_settings s\n                   WHERE p.vehicle_id = c.id AND s.photos_enabled) AS photo_version,\n                  c.archived_on, c.archive_reason, c.archive_odometer_km,\n                  c.sale_price, c.created_at, c.updated_at\n           FROM vehicle_reminders a\n           JOIN vehicles c ON c.id = a.vehicle_id\n           JOIN users o ON o.id = c.owner_id\n           WHERE a.vehicle_id = $1 AND a.user_id = $2",
   "describe": {
     "columns": [
       {
@@ -123,7 +123,12 @@
         "ordinal": 11,
         "name": "role!",
         "type_info": "Text",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "vehicle_reminders",
+            "name": "role"
+          }
+        }
       },
       {
         "ordinal": 12,
@@ -146,7 +151,12 @@
         "ordinal": 14,
         "name": "reminders!",
         "type_info": "Bool",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "vehicle_reminders",
+            "name": "enabled"
+          }
+        }
       },
       {
         "ordinal": 15,
@@ -156,6 +166,12 @@
       },
       {
         "ordinal": 16,
+        "name": "photo_version",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
         "name": "archived_on",
         "type_info": "Date",
         "origin": {
@@ -166,7 +182,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "archive_reason",
         "type_info": "Text",
         "origin": {
@@ -177,7 +193,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "archive_odometer_km",
         "type_info": "Numeric",
         "origin": {
@@ -188,7 +204,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "sale_price",
         "type_info": "Numeric",
         "origin": {
@@ -199,7 +215,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -210,7 +226,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -223,17 +239,6 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Numeric",
-        "Bpchar",
-        "Date",
-        "Numeric",
-        "Bool",
         "Uuid",
         "Uuid"
       ]
@@ -250,9 +255,10 @@
       true,
       false,
       false,
-      null,
+      true,
       false,
       null,
+      true,
       null,
       null,
       true,
@@ -263,5 +269,5 @@
       false
     ]
   },
-  "hash": "2cb9901b26a664c28c9afcf39e78798fee72dc2165425e08f663b1dd35520692"
+  "hash": "de71c05ffe028515f1449c9eabb93cf9eddaebb320f04b7ace6caf3fedbe2719"
 }

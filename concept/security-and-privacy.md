@@ -46,6 +46,8 @@ Requirements from the first line of code.
 ## Privacy
 
 - Only the locations of fuel stops are stored (needed for station prices and fuel-stop habits); no other location data.
+- The photo of a vehicle (0.23.0) is seen by the people the vehicle is shared with, and by nobody else, admins included. Place, time and camera are removed from the file; what the picture itself shows (a plate, a house, people) nobody
+  checks. It is in no log. The browser keeps a copy and asks the server each time before it shows it.
 - The page for finding stations (0.11.0, off until an admin switches it on) keeps the exact location in its own memory: not on the device, not on the server, gone when
   it is left. The own server gets the point rounded to two decimals, about 1 km, as the middle of the area it is asked for, and every distance is worked out on the
   device. What was searched or looked at is stored nowhere. The app logs no address of a request; a reverse proxy in front may log the rounded area.

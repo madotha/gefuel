@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,\n                  s.station_finder, s.push_enabled,\n                  (s.mail_reminders OR s.telegram_reminders OR s.discord_reminders\n                   OR EXISTS (SELECT 1 FROM notify_channels c WHERE c.user_id = u.id)) AS \"reminder_channels!\",\n                  u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,\n                  u.notify_detail,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id AND NOT a.archived) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\", u.board::text AS \"board!\",\n                  u.history_columns::text AS history_columns\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
+  "query": "SELECT u.id, u.username, u.display_name, u.is_admin, u.must_change_password, u.language,\n                  u.color_mode, u.password_changed_at,\n                  (u.is_admin AND s.setup_completed_at IS NULL) AS \"setup_pending!\",\n                  (u.is_admin OR s.invite_new_users = 'everyone') AS \"can_invite!\",\n                  s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,\n                  s.station_finder, s.push_enabled, s.photos_enabled,\n                  (s.mail_reminders OR s.telegram_reminders OR s.discord_reminders\n                   OR EXISTS (SELECT 1 FROM notify_channels c WHERE c.user_id = u.id)) AS \"reminder_channels!\",\n                  u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,\n                  u.notify_detail,\n                  (SELECT a.vehicle_id FROM vehicle_access a\n                   WHERE a.user_id = u.id AND a.vehicle_id = u.default_vehicle_id AND NOT a.archived) AS default_vehicle_id,\n                  u.default_currency, s.default_currency AS instance_currency, u.news_seen,\n                  u.install_hint_closed_at, u.created_at,\n                  u.form_fields::text AS \"form_fields!\", u.board::text AS \"board!\",\n                  u.history_columns::text AS history_columns\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
   "describe": {
     "columns": [
       {
@@ -171,12 +171,23 @@
       },
       {
         "ordinal": 16,
+        "name": "photos_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "photos_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
         "name": "reminder_channels!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "costs_hidden",
         "type_info": "Bool",
         "origin": {
@@ -187,7 +198,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "time_zone",
         "type_info": "Text",
         "origin": {
@@ -198,7 +209,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "lead_days",
         "type_info": "Int4",
         "origin": {
@@ -209,7 +220,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "lead_km",
         "type_info": "Numeric",
         "origin": {
@@ -220,7 +231,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "notify_detail",
         "type_info": "Text",
         "origin": {
@@ -231,13 +242,13 @@
         }
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "default_vehicle_id",
         "type_info": "Uuid",
         "origin": "Expression"
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "default_currency",
         "type_info": "Bpchar",
         "origin": {
@@ -248,7 +259,7 @@
         }
       },
       {
-        "ordinal": 24,
+        "ordinal": 25,
         "name": "instance_currency",
         "type_info": "Bpchar",
         "origin": {
@@ -259,7 +270,7 @@
         }
       },
       {
-        "ordinal": 25,
+        "ordinal": 26,
         "name": "news_seen",
         "type_info": "Text",
         "origin": {
@@ -270,7 +281,7 @@
         }
       },
       {
-        "ordinal": 26,
+        "ordinal": 27,
         "name": "install_hint_closed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -281,7 +292,7 @@
         }
       },
       {
-        "ordinal": 27,
+        "ordinal": 28,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -292,19 +303,19 @@
         }
       },
       {
-        "ordinal": 28,
+        "ordinal": 29,
         "name": "form_fields!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 29,
+        "ordinal": 30,
         "name": "board!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 30,
+        "ordinal": 31,
         "name": "history_columns",
         "type_info": "Text",
         "origin": "Expression"
@@ -332,6 +343,7 @@
       false,
       false,
       false,
+      false,
       null,
       false,
       true,
@@ -349,5 +361,5 @@
       null
     ]
   },
-  "hash": "220c7631e75e78ba51dfee6435967dbefc479b7e0961c032bc6ee2a7e547244c"
+  "hash": "1dc54a3c535ceebeba7ff6533bd9b914523c86401729a1edbb959dc153a9e718"
 }

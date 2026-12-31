@@ -8,7 +8,7 @@
 
 ## Backups
 
-- Nightly database dump, kept 30 days plus 12 monthly ones.
+- Nightly database dump, kept 30 days plus 12 monthly ones. Photos of vehicles are in it and cannot be compressed: 10 of them add up to 5 MB to each dump, so about 200 MB to 42 kept ones.
 - The dump leaves out the stations and places of OpenStreetMap (the app loads them again from its image), and `maps/` needs no backup.
 - `secrets/` is backed up together with the dumps (without `SECRET_KEY` the second factors in a dump are lost, push messages have to be switched on again on every device, and the other channels set up again).
 - A dump is restored into an emptied database, never over a filled one. *Why: tables of a newer version would stay and stop the migrations of the restored state.* The steps are in the wiki (`docs/wiki/Backups.md`); `./dev restore-check` runs them as they stand there, before every release.

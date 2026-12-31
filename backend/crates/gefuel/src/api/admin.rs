@@ -145,6 +145,8 @@ pub struct InstanceSettings {
     pub discord_reminders: bool,
     /// Always true: Discord needs no settings.
     pub discord_configured: bool,
+    /// Vehicles can have a photo. Off: none is shown and none is taken; those that are there stay stored.
+    pub photos_enabled: bool,
     /// The picture behind the stations on the map, as it counts now.
     pub map_picture: MapPicture,
     /// It comes from the environment (`MAP_PICTURE`) and cannot be changed here.
@@ -175,6 +177,7 @@ impl InstanceSettings {
             telegram_configured: state.channels.is_configured(ChannelKind::Telegram),
             discord_reminders: settings.discord_reminders,
             discord_configured: state.channels.is_configured(ChannelKind::Discord),
+            photos_enabled: settings.photos_enabled,
             map_picture: state.map_picture.set(&settings.map_picture),
             map_picture_fixed: state.map_picture.fixed().is_some(),
             setup_completed_at: settings.setup_completed_at,
@@ -244,6 +247,10 @@ pub struct UpdateInstanceSettings {
     pub telegram_reminders: Option<bool>,
     #[serde(default)]
     pub discord_reminders: Option<bool>,
+    /// Vehicles can have a photo. Off: none is shown and none is taken; those that are there stay stored, and
+    /// their owners can remove them with `DELETE`. Left out: stays. No step-up.
+    #[serde(default)]
+    pub photos_enabled: Option<bool>,
     /// The picture behind the stations on the map. Left out: stays. With `osm` every user's
     /// browser asks `OpenStreetMap`'s server for the picture: say so before.
     #[serde(default)]
@@ -292,6 +299,7 @@ impl UpdateInstanceSettings {
             mail_reminders: self.mail_reminders.unwrap_or(before.mail_reminders),
             telegram_reminders: self.telegram_reminders.unwrap_or(before.telegram_reminders),
             discord_reminders: self.discord_reminders.unwrap_or(before.discord_reminders),
+            photos_enabled: self.photos_enabled.unwrap_or(before.photos_enabled),
         }
     }
 }
@@ -381,6 +389,11 @@ pub async fn update_instance_settings(
             "discord_reminders",
             before_switches.discord_reminders,
             switches.discord_reminders,
+        ),
+        (
+            "photos_enabled",
+            before_switches.photos_enabled,
+            switches.photos_enabled,
         ),
     ] {
         if now != before {

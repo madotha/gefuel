@@ -40,6 +40,7 @@ test news           browser-3  -
 test oidc           browser-1  phone-small
 test oidc-invite    browser-3  -
 test oidc-sharing   browser-2  -
+test photo          browser-3  -
 test prices         browser-2  -
 test pull           browser-1  -
 test push           browser-2  -
@@ -118,6 +119,7 @@ when frontend/src/lib/finder/* frontend/src/routes/stations/* : finder
 # Vehicles
 # The archive: what of it lies outside the pages of the vehicles has unit tests (looking, vehiclesFor, accessChanges).
 when frontend/src/lib/vehicles/* frontend/src/routes/vehicles/* : archive vehicles vehicles-shared shell sharing dashboard add-stop export
+when frontend/src/lib/vehicles/VehiclePhoto.svelte frontend/src/lib/vehicles/photo.ts backend/crates/gefuel/src/photo.rs backend/crates/gefuel/src/api/photos.rs : photo
 when backend/crates/gefuel/src/api/vehicles.rs backend/crates/gefuel/src/db/vehicles.rs : archive vehicles vehicles-shared shell sharing dashboard add-stop board
 
 # Sharing and invitations: also with single sign-on, and what guards the sign-in

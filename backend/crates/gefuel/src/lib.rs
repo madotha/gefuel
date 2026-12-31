@@ -22,6 +22,7 @@ pub mod jobs;
 pub mod logging;
 pub mod map_download;
 pub mod maps;
+pub mod photo;
 pub mod plans;
 pub mod pmtiles;
 pub mod push;

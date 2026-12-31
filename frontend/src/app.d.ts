@@ -42,6 +42,8 @@ declare global {
 			vehicle?:
 				| { view: 'edit' | 'delete' | 'archive' | 'reactivate' }
 				| { view: 'plate'; plate: string | null };
+			/** The photo on a vehicle's page is open, with what can be done with it (as above). */
+			photo?: boolean;
 			/** The open sheet about sharing on a vehicle's page (shallow routing, as above). */
 			sharing?: { view: 'add' | 'link' | 'leave' } | { view: 'member'; user: string };
 			/** The place of a field of the form is being chosen, by the key of the field (shallow routing, as above). */

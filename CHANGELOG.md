@@ -8,6 +8,14 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.23.0] - 2026-12-31
+
+### Added
+
+- A photo for each vehicle, on the vehicle's page. The owner adds, replaces and removes it; everyone the vehicle is shared with sees and downloads it, nobody else. The app makes the picture small before it is sent, and the server writes it anew, so where and when it was taken is gone from the file.
+- An admin can switch photos off for the instance. They are stored in the database, so a dump contains them (up to 512 KiB each); the JSON backup of a person does not.
+- API: `GET`, `PUT` and `DELETE /vehicles/{vehicle_id}/photo`, `photo_version` on vehicles, `photos_enabled` in `GET /me` and the instance's settings, `has_photo` in the JSON backup.
+
 ## [0.22.0] - 2026-12-30
 
 ### Added

@@ -303,6 +303,8 @@ pub struct VehicleResponse {
     /// The user's own tiles for the overview of this vehicle (`PATCH /vehicles/{vehicle_id}/board`). `null`: the choice
     /// for all vehicles counts (`board` of `/me`).
     pub board: Option<Board>,
+    /// There is a photo, `GET /vehicles/{vehicle_id}/photo`; another value with every new one. `null`: none, or photos are off.
+    pub photo_version: Option<Uuid>,
     /// `null`: in use. Else it can only be read (`409 vehicle_archived`), rests with its plans, and is nobody's
     /// default vehicle.
     pub archived: Option<ArchivedInfo>,
@@ -339,6 +341,7 @@ impl VehicleResponse {
             has_costs: vehicle.has_costs,
             reminders: vehicle.reminders,
             board: Board::own(vehicle.board.as_deref()),
+            photo_version: vehicle.photo_version,
             archived,
             plates: plates.into_iter().map(PlateResponse::from).collect(),
             created_at: vehicle.created_at,

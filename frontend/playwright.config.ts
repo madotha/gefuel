@@ -16,6 +16,8 @@ const DESKTOP_ENGINES = [
 	'add-stop.spec.ts',
 	'dashboard.spec.ts',
 	'news.spec.ts',
+	// The browser itself makes the picture small.
+	'photo.spec.ts',
 	'search.spec.ts'
 ];
 

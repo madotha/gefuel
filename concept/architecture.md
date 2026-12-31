@@ -240,7 +240,7 @@ workspace (the Gefuel version).
 | SQL | `sqlx::query!` / `query_as!` with committed offline metadata; never string-built SQL | Queries are type-checked at compile time and always parameterised |
 | Errors | One `ApiError` enum; responses are `application/problem+json` with a stable `code` (snake_case) and, for validation, `errors: [{field, code}]` | Clients translate codes; no server text leaks into the UI |
 | Internal errors | Logged with a request ID; the client gets `internal` plus that ID | No internals in responses |
-| Input | JSON only, `deny_unknown_fields`, body limit 64 KiB, every field parsed into a bounded type | Validated input, small attack surface |
+| Input | JSON only (one route takes a picture), `deny_unknown_fields`, body limit 64 KiB, every field parsed into a bounded type | Validated input, small attack surface |
 | Config | Environment only, read once at startup into `Config`; all problems are reported together, then exit | Fails fast and clearly |
 | Secrets | Wrapped in a type whose `Debug` prints `[redacted]` | Cannot be logged by accident |
 | Logging | JSON lines to stdout: request ID, method, route template, status, duration, user ID. Never bodies, query strings, cookies, `Authorization`, passwords, tokens. Failed logins log the client IP | Useful for operations and fail2ban, without secrets |
@@ -363,6 +363,7 @@ All tables have `created_at`; mutable ones `updated_at`. `text` columns have len
 | `plan_access` (view, 0.12.0) | `plan_id`, `vehicle_id`, `user_id`, `role` | Who may know of a plan: `vehicle_access`, and of an `owner_only` plan the owner alone. The one place that decides it |
 | `plan_completions` (since 0.12.0) | `cost_id` PK FK cascade, `plan_id` FK cascade, `automatic`, `applied`, what was due before (`due_date`, `due_day`, `due_km`, `last_done_date`, `last_done_km`) and after (`next_date`, `next_km`, `ended`); unique (`plan_id`, `due_date`) where automatic | The cost that completed a plan, for the undo. *Why not columns of `costs`: the previous release keeps the table it knows, and the audit log must not hold dates of a plan* |
 | `plan_snoozes` (since 0.12.0) | PK (`plan_id`, `user_id`), `until` | "Remind me later", per person |
+| `vehicle_photos` (since 0.23.0) | `vehicle_id` PK, FK cascade; `version` (UUID, another one with every picture), `picture` (JPEG, at most 512 KiB, `CHECK`), `created_at` | In the database, so the container stays read-only and a dump is a full backup. Apart from `vehicles`, so no list reads a picture; see "The photo of a vehicle" |
 | `vehicle_boards` (since 0.18.0) | PK (`vehicle_id`, `user_id`), both FK cascade; `board` (jsonb object) | A person's own tiles for one vehicle; a row only where they chose, see "The tiles each user chooses" |
 | `vehicle_notifications` (since 0.12.0), `vehicle_reminders` (view) | PK (`vehicle_id`, `user_id`), `enabled`; the view adds the default | A row only where someone chose; else the owner gets the reminders and nobody else |
 | `reminders_sent` (since 0.12.0) | unique (`user_id`, `plan_id`, `subject`, `due_date`, `due_km`), nulls not distinct; `stage` (1 early, 2 due, 3 overdue), `sent_at` | One row per occurrence with the highest stage told: each stage once, never back |
@@ -734,7 +735,6 @@ purge job all change visibility; a rule kept in one place cannot be forgotten in
 | Table | Columns | Notes |
 |---|---|---|
 | `api_tokens` (M3) | `id`, `user_id` FK, `name`, `kind` (`personal`, `device`), `prefix`, `token_hash`, `scopes` text[], `vehicle_id` (optional limit), `expires_at` (required), `last_used_at`, `revoked_at` | The auth code already has the seam (section 6) |
-| `vehicle_photos` (M1 or later) | `vehicle_id` PK, `content_type`, `bytes` | In the database, so the container stays read-only and a dump is a full backup |
 
 ### Limits per account (0.20.0)
 
@@ -755,6 +755,7 @@ So that one account of a public instance cannot fill the server. The values are 
 | Networks remembered of a user | 200 | | none: the ones used last stay |
 | One import | 5000 fuel stops, 20 vehicles, 4 MiB; one at a time | memory | `422`, `413`, `429` |
 | Entries in the inbox (since 0.12.0) | 200, 90 days | | none: the purge removes the rest |
+| Photo of a vehicle (0.23.0) | one; 2 MiB sent, 2560 px a side, 5 megapixels, 512 KiB stored; 6 a minute per person, one at a time | the vehicle | `413`, `422`, `429`, `503 busy` |
 | Per stop and cost | 10 tags of 30 characters, a note of 1000 | | `422` |
 
 - **Only adding is refused.** What is there stays, visible and editable, also when it is above a limit; a deleted entry can still come back. A transfer looks only at the number of vehicles: it adds nothing to the server. A repeat of a request that was stored succeeds as always.
@@ -764,6 +765,23 @@ So that one account of a public instance cannot fill the server. The values are 
 - Stations and tags have no table of their own: they come from the fuel stops and are limited with them. Settings, the choice of tiles and the like are one row per person or per person and vehicle.
 - **Not limited**: the audit log and used, ended and revoked invitations. Only the 300 requests a minute hold them back; the purge removes them after 365 and 90 days.
 - *Why the total for an owner: 100 vehicles with 20 000 entries each would be gigabytes. 100 000 fuel stops with long notes are about 150 MB.*
+
+### The photo of a vehicle (0.23.0)
+
+- **The server trusts none of the bytes** (`photo.rs`). It reads the type from them (JPEG, PNG; nothing else is compiled in), looks at the size in pixels before anything is
+  decoded, decodes, shrinks to 1600 px, turns the picture as the camera was held and writes a new JPEG. Nothing that was sent is stored. *Why: a new file has no place, time or
+  camera in it, and nothing hidden behind the picture; and what goes out to others is always what the server wrote.*
+- **HEIC and WebP are refused by the server.** *Why: HEIC needs a library in C, and patents are on it. The decoder for WebP takes the memory for the size that stands inside the file, up to 400 MB, before
+  anything can check it.* People still choose WebP: the app makes a JPEG of whatever the browser can read. The file field asks for JPEG, PNG and WebP; an iPhone then hands over a JPEG.
+- **One at a time, off the request threads,** and with the frugal way to shrink (`thumbnail`). *Why: a picture of 5 megapixels takes up to 55 MB for a moment (a progressive JPEG with four channels, which its decoder keeps twice), and the container has 256 MB.*
+  Another one waits up to 10 seconds, then `503 busy`. The rate is checked before a byte of the picture is read, at most 8 are on their way in at once, and each has 60 seconds.
+- **The app makes the picture small first** (`vehicles/photo.ts`, a canvas with 1600 px, JPEG): a phone on the road sends a few hundred KB instead of several MB.
+- **`GET /vehicles/{vehicle_id}/photo`** for every role, `private, no-cache` with the version as `ETag`: the browser keeps the picture and asks each time, so whoever lost the access gets `404`, not the copy. The vehicle says `photo_version`;
+  the app puts it into the address. `PUT` and `DELETE` are the owner's, not in the archive. The vehicle's own `version` stays. Audited as `vehicle_updated` with the field's name.
+- **The cross-site check** takes `image/jpeg` and `image/png` on this one route with `PUT` and nowhere else; a form cannot send them, and a foreign page would need a preflight, which never succeeds.
+- **The switch** (`instance_settings.photos_enabled`, on by default): off, every vehicle answers as if it had none and `PUT` gets `403 photos_off`; what is stored stays. The page shows nothing of it; through the API its owner can
+  still remove it. *Why on: a photo is seen only by people the owner shares the vehicle with. The switch is for public instances that do not want to host pictures.*
+- It goes along at a transfer and is purged with the vehicle.
 
 ## 5. Calculations
 
@@ -2426,7 +2444,8 @@ a test is made with `newDevice()`, so the same holds for it.
 
 A test that fails only sometimes is a bug: no automatic retries in CI. To find such tests before they fail by chance there is a slow
 mode (`E2E_SLOW=<number>`): every request of the app and every answer waits up to 0.4 s, each another time, and Chromium has a quarter
-of the processor. Up to two changed or new test files run that way in the short check (with more it takes too long: run them with `E2E_SLOW` while working), all of them weekly. What it found so far:
+of the processor. Up to two changed or new test files run that way in the short check (with more it takes too long: run them with `E2E_SLOW` while working), all of them weekly. A file that has passed that way is not slowed
+down again until it changes (`gefuel-slow-ok` beside the record of the short check). *Why: the short check is run several times before a release, and two long files took five minutes more each time.* What it found so far:
 
 - Something is read once before the page is there: wait for it (`expect(locator)`, `expect.poll`), and for something only the new page has. The same
   words may stand on both.
@@ -2809,7 +2828,5 @@ phone came with 0.7.0.
 Notes:
 
 - Units stay km and litres (section 4); `vehicles.distance_unit` and `volume_unit` are left out until other units come.
-- Vehicle photos (`vehicle_photos`) wait until after M1. They are added on the vehicle's own page and never replace the
-  icon (see [ux.md](ux.md)).
 - The JSON backup's round trip (export, wipe, import) needs the import, so its test comes with M4; step 15 fixes the
   format.

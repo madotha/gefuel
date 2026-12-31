@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{Call, NewUser, Reply, app, audit_actions, call, create_user, get_as, login};
+use common::{Call, NewUser, Reply, app, audit_actions, call, create_user, get_as, login, png};
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -60,6 +60,9 @@ const VEHICLE_ROUTES: &[(&str, &str, Need)] = &[
         "/api/v1/vehicles/{vehicle_id}/reactivate",
         Need::Own,
     ),
+    ("GET", "/api/v1/vehicles/{vehicle_id}/photo", Need::Read),
+    ("PUT", "/api/v1/vehicles/{vehicle_id}/photo", Need::Own),
+    ("DELETE", "/api/v1/vehicles/{vehicle_id}/photo", Need::Own),
     ("GET", "/api/v1/vehicles/{vehicle_id}/plates", Need::Read),
     ("POST", "/api/v1/vehicles/{vehicle_id}/plates", Need::Own),
     (
@@ -452,6 +455,8 @@ fn fill(template: &str, ids: &Ids) -> String {
 fn request(method: &str, path: &str, token: &str, body: Option<Value>) -> Call {
     let request = call(Method::from_bytes(method.as_bytes()).unwrap(), path).token(token);
     match body {
+        // The one body that is no JSON.
+        _ if method == "PUT" && path.ends_with("/photo") => request.bytes("image/png", &png(8)),
         Some(body) => request.json(&body),
         None => request,
     }
@@ -549,6 +554,14 @@ async fn seed_plan(pool: &PgPool, vehicle: Uuid) -> Uuid {
     .fetch_one(pool)
     .await
     .unwrap()
+}
+
+async fn seed_photo(pool: &PgPool, vehicle: Uuid) {
+    sqlx::query("INSERT INTO vehicle_photos (vehicle_id, picture) VALUES ($1, 'JPEG')")
+        .bind(vehicle)
+        .execute(pool)
+        .await
+        .unwrap();
 }
 
 /// An open invitation to the vehicle, by its owner.
@@ -673,6 +686,7 @@ async fn the_access_matrix(pool: PgPool) {
             seed_member(&pool, vehicle, reader, "read_only").await;
             let plate = seed_plate(&pool, vehicle, "ZH 1", 0).await;
             let stop = seed_stop(&pool, vehicle).await;
+            seed_photo(&pool, vehicle).await;
             let ids = Ids {
                 vehicle,
                 plate,
@@ -721,6 +735,7 @@ async fn the_access_matrix(pool: PgPool) {
             let gone = seed_vehicle(&pool, owner, "Gone").await;
             seed_member(&pool, gone, member, "member").await;
             seed_member(&pool, gone, reader, "read_only").await;
+            seed_photo(&pool, gone).await;
             let gone_ids = Ids {
                 vehicle: gone,
                 plate: seed_plate(&pool, gone, "ZH 2", 0).await,
@@ -800,6 +815,7 @@ async fn the_access_matrix_of_an_archived_vehicle(pool: PgPool) {
             let vehicle = seed_vehicle(&pool, owner, "Archive").await;
             seed_member(&pool, vehicle, member, "member").await;
             seed_member(&pool, vehicle, reader, "read_only").await;
+            seed_photo(&pool, vehicle).await;
             let ids = Ids {
                 vehicle,
                 plate: seed_plate(&pool, vehicle, "ZH 1", 0).await,
