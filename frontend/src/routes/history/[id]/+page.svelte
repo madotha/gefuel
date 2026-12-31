@@ -21,6 +21,7 @@
 	import { selection } from '#lib/history/selection.svelte.ts';
 	import { markBody } from '#lib/history/edit.ts';
 	import { fromRef, isCost, isStop, nouns, type Entry } from '#lib/history/entry.ts';
+	import { stationQuery } from '#lib/history/filter.ts';
 	import { findEntry, type FoundEntry } from '#lib/history/find.ts';
 	import GapSheet from '#lib/history/GapSheet.svelte';
 	import { stopHistory } from '#lib/history/history.svelte.ts';
@@ -37,7 +38,7 @@
 	import { toast } from '#lib/toast.svelte.ts';
 	import { formatDate } from '#lib/number.ts';
 	import { onlyReads } from '#lib/vehicles/access.ts';
-	import { canLog, isArchived } from '#lib/vehicles/vehicles.ts';
+	import { activeVehicle, canLog, isArchived } from '#lib/vehicles/vehicles.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { backTo, origin } from '#lib/nav.ts';
 	import { closeEntry, openEntry, openId } from '#lib/history/open.ts';
@@ -572,6 +573,9 @@
 					<StopDetails
 						stop={found.entry}
 						{vehicle}
+						stationHref={vehicle.id === activeVehicle(vehicles, data.me?.default_vehicle_id)?.id
+							? resolve('/history') + stationQuery(found.entry.id)
+							: undefined}
 						busy={marking}
 						onmark={writable
 							? () => {

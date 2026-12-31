@@ -213,9 +213,37 @@
 			: m.history_found({ count: String(matching.stop_count), ...sums });
 	});
 	const what = $derived.by(() => {
-		const { year, text } = stopHistory.filter;
-		return [year, text && m.history_quoted({ text })].filter(Boolean).join(', ');
+		const { year, text, station } = stopHistory.filter;
+		return [
+			station !== null && (stopHistory.station ?? m.stop_station()),
+			year,
+			text && m.history_quoted({ text })
+		]
+			.filter(Boolean)
+			.join(', ');
 	});
+	const atStation = $derived(stopHistory.filter.station !== null);
+
+	// A station is one of a vehicle: with another vehicle its whole history is there.
+	let shownVehicle = untrack(() => vehicleId);
+	/** The address still names it: the sheet in which the vehicle was chosen is a step on top of the page. */
+	let addressLate = $state(false);
+	$effect(() => {
+		const before = shownVehicle;
+		shownVehicle = vehicleId;
+		if (before === undefined || vehicleId === undefined || before === vehicleId) return;
+		untrack(() => {
+			if (!atStation) return;
+			void stopHistory.choose({ ...stopHistory.filter, station: null });
+			addressLate = true;
+		});
+	});
+	$effect(() => {
+		if (!addressLate || Object.keys(page.state).length > 0) return;
+		addressLate = false;
+		untrack(() => chooseFilter(stopHistory.filter));
+	});
+
 	const controls = $derived(
 		vehicle !== null && (stopHistory.active || (entries !== null && entries.length > 0))
 	);
@@ -647,7 +675,7 @@
 		{/if}
 	{:else}
 		{@render stale()}
-		{#if stopHistory.hasCosts && !selecting}
+		{#if stopHistory.hasCosts && !selecting && !atStation}
 			<div class="kinds">
 				<SegmentedControl
 					label={m.history_kind()}
@@ -664,8 +692,8 @@
 		>
 			{found}
 		</p>
-		{#if stopHistory.active && !desktop.current}
-			<!-- Chosen in a wider window, or it came with the address: the phone has no fields for it. -->
+		{#if stopHistory.active && (!desktop.current || atStation)}
+			<!-- The phone has no fields for the filter, and no window has one for the station. -->
 			<div class="filter">
 				<span>{m.history_filtered({ what })}</span>
 				{#if !selecting}{@render noFilter()}{/if}
@@ -675,11 +703,13 @@
 			<InfoCard
 				icon="search"
 				title={m.history_none(words)}
-				text={stopHistory.mixed
-					? m.history_none_entry_text({ what })
-					: m.history_none_text({ what })}
+				text={atStation
+					? m.history_none_station()
+					: stopHistory.mixed
+						? m.history_none_entry_text({ what })
+						: m.history_none_text({ what })}
 			/>
-			{#if desktop.current}<div class="actions">{@render noFilter()}</div>{/if}
+			{#if desktop.current && !atStation}<div class="actions">{@render noFilter()}</div>{/if}
 		{:else if entries.length === 0 && canLog(vehicle)}
 			<EmptyState
 				title={m.home_first_stop_title()}

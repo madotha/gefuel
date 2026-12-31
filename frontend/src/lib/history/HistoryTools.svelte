@@ -59,7 +59,11 @@
 		clearTimeout(timer);
 		const wanted = text;
 		typing = null;
-		chooseFilter({ year: value === '' ? null : Number(value), text: wanted });
+		chooseFilter({
+			...stopHistory.filter,
+			year: value === '' ? null : Number(value),
+			text: wanted
+		});
 	}
 </script>
 

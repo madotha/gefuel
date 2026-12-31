@@ -16,6 +16,7 @@ const station = (name: string, lat: string | null, lon: string | null = '40'): S
 	lat,
 	lon: lat === null ? null : lon,
 	visits: 1,
+	last_stop_id: 'a-stop',
 	last_visit: '2026-12-12',
 	last_price_per_l: '1.740',
 	last_currency: 'CHF'

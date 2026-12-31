@@ -1,7 +1,7 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { page } from '$app/state';
-import { searchOf } from '#lib/history/filter.ts';
+import { NO_FILTER, searchOf } from '#lib/history/filter.ts';
 import { leaveThen } from '#lib/leave.ts';
 import { openAdd } from '#lib/stops/adding.svelte.ts';
 import { pathOf, type Entry } from './entries.ts';
@@ -28,5 +28,5 @@ export function follow(entry: Entry, wide: boolean): void {
 /** What was typed is no setting: the history searches the fuel stops for it. */
 export function searchHistory(text: string): void {
 	// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved here
-	leaveThen(() => void goto(resolve('/history') + searchOf({ year: null, text })));
+	leaveThen(() => void goto(resolve('/history') + searchOf({ ...NO_FILTER, text })));
 }

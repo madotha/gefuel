@@ -34,6 +34,8 @@ class History {
 	next = $state<string | null>(null);
 	/** Which entries are asked for. */
 	filter = $state.raw<Filter>(NO_FILTER);
+	/** The name of the station asked for; null: none is, or there is no answer yet. */
+	station = $state<string | null>(null);
 	/** The person's choice between fuel stops and costs; it counts once the vehicle has a cost. */
 	#wish = $state<HistoryKind>(savedKind());
 	hasCosts = $state(false);
@@ -56,14 +58,19 @@ class History {
 	/** The kind and the filter the rows were loaded with. */
 	#shown = '';
 
+	/** At a station there are only fuel stops, whatever was chosen; the choice stays for afterwards. */
+	get #wanted(): HistoryKind {
+		return this.filter.station === null ? this.#wish : 'fuel';
+	}
+
 	/** What is shown: everything for a vehicle that has no cost, where there is nothing to choose. */
 	get kind(): HistoryKind {
-		return this.hasCosts ? this.#wish : 'all';
+		return this.hasCosts ? this.#wanted : 'all';
 	}
 
 	/** There can be costs among the rows: the texts then speak of entries, not of fuel stops. */
 	get mixed(): boolean {
-		return this.hasCosts && this.#wish !== 'fuel';
+		return this.hasCosts && this.#wanted !== 'fuel';
 	}
 
 	/** Shows a vehicle's history: what is there already, and the current state as soon as it arrives. */
@@ -90,6 +97,7 @@ class History {
 		this.years = [];
 		this.matching = null;
 		this.filter = NO_FILTER;
+		this.station = null;
 		this.filtered = true;
 		this.#shown = '';
 		this.loading = false;
@@ -125,7 +133,7 @@ class History {
 		if (vehicle === null) return;
 		const run = (this.#run += 1);
 		const { filter } = this;
-		const wish = this.#wish;
+		const wish = this.#wanted;
 		const wanted = wish + searchOf(filter);
 		// Another filter starts with one page.
 		this.#count = wanted === this.#shown ? (this.entries?.length ?? 0) : 0;
@@ -152,6 +160,7 @@ class History {
 			this.next = next;
 			this.matching = first.matching;
 			this.years = first.years;
+			this.station = first.station ?? null;
 			this.hasCosts = first.has_costs;
 			this.filtered = true;
 			this.#shown = wanted;
@@ -208,6 +217,7 @@ class History {
 	ask(filter: Filter): boolean {
 		if (searchOf(filter) === searchOf(this.filter)) return false;
 		selection.clear();
+		if (filter.station !== this.filter.station) this.station = null;
 		this.filter = filter;
 		return true;
 	}

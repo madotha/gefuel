@@ -8,6 +8,7 @@ const own = (values: Partial<ListedStation>): ListedStation => ({
 	lat: '10',
 	lon: '20',
 	visits: 1,
+	last_stop_id: 'a-stop',
 	last_visit: '2026-01-01',
 	motorway: null,
 	...values

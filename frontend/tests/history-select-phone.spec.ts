@@ -308,12 +308,15 @@ test('swiped to the left: only the button deletes, one is open at a time, and th
 	await expect(remove).toHaveCount(0);
 	await expect(bar(page)).toHaveCount(0);
 
+	const newest = await entries(page).first().locator('a').getAttribute('href');
 	await swipe(page, 0, -120);
 	await remove.click();
 	await expect(message(page)).toContainText('gelöscht');
 	await expect(entries(page).first().getByText('60.00', { exact: false })).toBeVisible();
 	await message(page).getByRole('button', { name: 'Rückgängig' }).click();
 	await expect(message(page)).toContainText('Der Tankstopp ist wieder da.');
+	// The list follows the message: a row that comes in above moves the others down, and the scroll to the button closes it.
+	await expect(entries(page).first().locator('a')).toHaveAttribute('href', newest ?? '');
 
 	// Between others the question comes, over the list.
 	await swipe(page, 2, -120);

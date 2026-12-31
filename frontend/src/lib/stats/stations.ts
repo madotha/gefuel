@@ -1,5 +1,6 @@
 import type { StationsStat } from '#lib/api/client.ts';
 import { priceText } from '#lib/finder/texts.ts';
+import { stationQuery } from '#lib/history/filter.ts';
 import { formatFixed } from '#lib/number.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { dayText } from './period.ts';
@@ -54,6 +55,8 @@ function leftOut({ left_out: left, currency }: StationsStat): string {
 }
 
 export interface StationRow {
+	/** The end of the history's address: its stops, of the same year when the statistic is about one. */
+	query: string;
 	name: string;
 	visits: string;
 	/** Litres and what was paid for them. */
@@ -62,10 +65,11 @@ export interface StationRow {
 	price: string;
 }
 
-export const stationRows = ({ stations, currency }: StationsStat): StationRow[] =>
+export const stationRows = ({ stations, currency, period }: StationsStat): StationRow[] =>
 	stations.map((station) => {
 		const price = priceText(station);
 		return {
+			query: stationQuery(station.last_stop_id, period.year ?? null),
 			name: station.name,
 			visits: visitCount(station.visits),
 			sums: `${litres(station.volume_l)} · ${formatFixed(station.paid_total)}\u00a0${currency}`,

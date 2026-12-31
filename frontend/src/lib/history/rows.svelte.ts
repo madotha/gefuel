@@ -25,7 +25,7 @@ class Rows {
 		if (!stopHistory.filtered) return this.#all;
 		if (stopHistory.kind === 'costs') return [];
 		return stopHistory.active
-			? this.#all.filter(({ stop }) => matches(stop, stopHistory.filter))
+			? this.#all.filter(({ stop }) => matches(stop, stopHistory.filter, stopHistory.station))
 			: this.#all;
 	});
 	/** Newest first; null: nothing is known yet. */

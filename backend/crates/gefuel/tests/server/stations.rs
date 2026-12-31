@@ -63,6 +63,24 @@ impl Setup {
     async fn stations(&self, query: &str) -> Value {
         let reply = self.stations_of(self.vehicle, query).await;
         reply.assert(StatusCode::OK);
+        let mut stations = reply.json;
+        // Another one every time: `the_stops_of_a_station` looks at it.
+        for station in stations.as_array_mut().unwrap() {
+            assert!(
+                station
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("last_stop_id")
+                    .is_some()
+            );
+        }
+        stations
+    }
+
+    async fn history(&self, query: &str) -> Value {
+        let path = format!("/api/v1/vehicles/{}/history{query}", self.vehicle);
+        let reply = get_as(&path, &self.token).send(&self.app).await;
+        reply.assert(StatusCode::OK);
         reply.json
     }
 
@@ -245,6 +263,86 @@ async fn deleted_stops_do_not_count(pool: PgPool) {
     );
 }
 
+/// The history of one station: by the rule of the list, not by the name alone.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn the_stops_of_a_station(pool: PgPool) {
+    let s = setup(pool).await;
+    let here = Some(("47", "8"));
+    let first = s.stop(1, "Alpha", here).await;
+    let far = s.stop(2, "Alpha", Some(("47.02", "8"))).await;
+    let last = s.stop(3, "ALPHA", here).await;
+    s.stop(4, "Beta", None).await;
+    let unnamed = s.stop(5, "", None).await;
+    let elsewhere = seed_vehicle(&s.pool, s.owner, "Other").await;
+    let foreign = s.stop_on(elsewhere, 6, "Alpha", here).await;
+    let cost = json!({
+        "occurred_at": "2026-03-03T09:00:00+01:00", "category": "other", "title": "Alpha", "amount": "5.00"
+    });
+    call(
+        Method::POST,
+        &format!("/api/v1/vehicles/{}/costs", s.vehicle),
+    )
+    .token(&s.token)
+    .json(&cost)
+    .send(&s.app)
+    .await
+    .assert(StatusCode::CREATED);
+    let id = |stop: &Value| stop["id"].as_str().unwrap().to_owned();
+    let ids = |page: &Value| -> Vec<String> {
+        let entries = page["entries"].as_array().unwrap();
+        entries
+            .iter()
+            .map(|entry| id(&entry["fuel_stop"]))
+            .collect()
+    };
+
+    let listed = s.stations_of(s.vehicle, "").await.json;
+    assert_eq!(listed[0]["last_stop_id"], last["id"]);
+    // Whichever of its stops stands for the station.
+    for of in [&first, &last] {
+        let page = s.history(&format!("?station={}", id(of))).await;
+        assert_eq!(ids(&page), [id(&last), id(&first)]);
+        assert_eq!(page["station"], "ALPHA");
+        assert_eq!(page["matching"]["stop_count"], 2);
+        assert_eq!(page["matching"]["cost_count"], 0);
+        assert_eq!(page["has_costs"], true);
+    }
+    assert_eq!(
+        ids(&s.history(&format!("?station={}", id(&far))).await),
+        [id(&far)]
+    );
+    let months = s.history(&format!("/months?station={}", id(&last))).await;
+    assert_eq!(months[0]["stop_count"], 2);
+    assert_eq!(months[0]["cost_count"], 0);
+    // With the other filters, and in pages.
+    let none = s
+        .history(&format!("?station={}&year=2025", id(&last)))
+        .await;
+    assert_eq!(ids(&none), Vec::<String>::new());
+    assert_eq!(none["station"], "ALPHA");
+    let page = s.history(&format!("?station={}&limit=1", id(&last))).await;
+    let cursor = page["next_cursor"].as_str().unwrap();
+    let rest = s
+        .history(&format!("?station={}&before={cursor}", id(&last)))
+        .await;
+    assert_eq!(ids(&rest), [id(&first)]);
+
+    // Nothing of another vehicle, and nothing for a stop without a station.
+    for of in [id(&foreign), id(&unnamed), Uuid::now_v7().to_string()] {
+        let page = s.history(&format!("?station={of}")).await;
+        assert_eq!(ids(&page), Vec::<String>::new());
+        assert_eq!(page["station"], Value::Null);
+    }
+
+    // The stop that stands for the station is deleted from the very list: the others stay.
+    let path = format!("/api/v1/vehicles/{}/fuel-stops/{}", s.vehicle, id(&last));
+    let request = call(Method::DELETE, &path).token(&s.token);
+    request.send(&s.app).await.assert(StatusCode::NO_CONTENT);
+    let page = s.history(&format!("?station={}", id(&last))).await;
+    assert_eq!(ids(&page), [id(&first)]);
+    assert_eq!(page["matching"]["stop_count"], 1);
+}
+
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
 async fn other_vehicles_stations_stay_apart(pool: PgPool) {
     let s = setup(pool).await;
@@ -282,7 +380,7 @@ async fn members_and_readers_see_the_same_list(pool: PgPool) {
     s.stop(1, "Alpha", None).await;
     // The member's own stop.
     let member_token = login(&s.app, "member", PASSWORD).await;
-    call(
+    let newest = call(
         Method::POST,
         &format!("/api/v1/vehicles/{}/fuel-stops", s.vehicle),
     )
@@ -292,9 +390,10 @@ async fn members_and_readers_see_the_same_list(pool: PgPool) {
         "price_entry": "total", "pump_total": "80.00", "station_name": "alpha"
     }))
     .send(&s.app)
-    .await
-    .assert(StatusCode::CREATED);
-    let expected = json!([entry("alpha", 2, "2026-03-02", None)]);
+    .await;
+    newest.assert(StatusCode::CREATED);
+    let mut expected = json!([entry("alpha", 2, "2026-03-02", None)]);
+    expected[0]["last_stop_id"] = newest.json["id"].clone();
     let reader_token = login(&s.app, "reader", PASSWORD).await;
     for token in [&s.token, &member_token, &reader_token] {
         let reply = get_as(&format!("/api/v1/vehicles/{}/stations", s.vehicle), token)

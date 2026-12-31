@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, type FuelStop } from '#lib/api/client.ts';
+import { NO_FILTER } from './filter.ts';
 import { findEntry } from './find.ts';
 import { stopHistory } from './history.svelte.ts';
 
@@ -181,13 +182,13 @@ describe('findEntry', () => {
 		await stopHistory.more();
 		const asked = vi.mocked(api.history);
 		stored = ids(60);
-		await stopHistory.choose({ year: 2025, text: 'süd' });
+		await stopHistory.choose({ ...NO_FILTER, year: 2025, text: 'süd' });
 		expect(shown()).toHaveLength(50);
 		expect(asked).toHaveBeenLastCalledWith(
 			'v',
 			'all',
 			null,
-			{ year: 2025, text: 'süd' },
+			{ year: 2025, text: 'süd', station: null },
 			undefined
 		);
 		// Another vehicle: the filter is what the page asks for.
@@ -196,23 +197,36 @@ describe('findEntry', () => {
 			'w',
 			'all',
 			null,
-			{ year: 2025, text: 'süd' },
+			{ year: 2025, text: 'süd', station: null },
 			undefined
 		);
 
 		const failure = { kind: 'validation' as const, errors: [] };
 		vi.spyOn(api, 'historyMonths').mockRejectedValue(new ApiError(failure));
-		await stopHistory.choose({ year: null, text: 'nord' });
+		await stopHistory.choose({ ...NO_FILTER, year: null, text: 'nord' });
 		expect(stopHistory.entries).toBeNull();
 		expect(stopHistory.failure).toEqual(failure);
+	});
+
+	it('asks for fuel stops only at a station, and keeps the choice of the person', async () => {
+		hasCosts = true;
+		stored = ids(3);
+		await stopHistory.open('me', 'v');
+		await stopHistory.show('costs');
+		await stopHistory.choose({ ...NO_FILTER, station: 's1' });
+		expect(stopHistory.kind).toBe('fuel');
+		expect(shown()).toEqual(stored);
+		await stopHistory.choose(NO_FILTER);
+		expect(stopHistory.kind).toBe('costs');
+		await stopHistory.show('all');
 	});
 
 	it('drops the answer to a search that was overtaken', async () => {
 		await stopHistory.open('me', 'v');
 		stored = ['slow'];
-		const slow = stopHistory.choose({ year: null, text: 'a' });
+		const slow = stopHistory.choose({ ...NO_FILTER, year: null, text: 'a' });
 		stored = ['quick'];
-		const quick = stopHistory.choose({ year: null, text: 'ab' });
+		const quick = stopHistory.choose({ ...NO_FILTER, year: null, text: 'ab' });
 		await Promise.all([slow, quick]);
 		expect(shown()).toEqual(['quick']);
 	});

@@ -279,6 +279,7 @@ pub async fn paid<R: Requirement>(
 pub async fn station_stops<R: Requirement>(
     executor: impl PgExecutor<'_>,
     access: &VehicleAccess<R>,
+    deleted_too: Option<Uuid>,
 ) -> Result<Vec<StationStop>, sqlx::Error> {
     sqlx::query_as!(
         StationStop,
@@ -286,8 +287,9 @@ pub async fn station_stops<R: Requirement>(
                   station_lon AS lon, station_osm_id AS osm_id, pump_price_per_l, currency,
                   fuel_type, fuel_type_other, volume_l, paid_total_vehicle
            FROM fuel_stops
-           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL"#,
+           WHERE vehicle_id = $1 AND (deleted_at IS NULL OR id = $2) AND station_name IS NOT NULL"#,
         access.vehicle_id(),
+        deleted_too,
     )
     .fetch_all(executor)
     .await

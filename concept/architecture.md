@@ -493,6 +493,9 @@ is fetched later can change a saved stop.*
   twice or is lost when the kinds are mixed or the entry is deleted meanwhile. Filters: `kind` (`all`, `fuel`, `costs`, and since 0.12.0 `parts`: costs of the categories part and tyres, and any with a warranty), `year`, `q` (for costs
   the title, vendor, note and tags). `matching`, `years` and the months follow the filter as in the list of stops, which stays as it is
   for the released app.
+- **The stops of a station** (0.24.0): `station` with the ID of a stop (`last_stop_id` in `/stations` and `/stats/stations`) leaves the fuel stops at its station, and no costs. What is one station is decided by
+  `src/stations.rs`, as everywhere. *Why a stop's ID: a station is worked out from the stops and has no ID of its own; its name is not enough, chains have many of one name.* The answer names the station (`station`); it is null when the stop
+  is unknown, on another vehicle or names none, and then nothing matches. A stop that is deleted still stands for its station until it is purged. *Why: otherwise deleting the newest stop in this very list would empty it.*
 - Audit entries: `cost_created`, `_updated`, `_deleted`, `_restored`, with IDs and names of fields only. A payment the app writes has
   no actor.
 
@@ -632,7 +635,9 @@ message made at sending time are those of push messages; the constants are share
 - **An archived vehicle** (0.15.0) refuses the whole import, also its check (`409 vehicle_archived`). An undo leaves the part on it, like a part on a vehicle one may not change any more (`can_undo` is false); with
   nothing else left to undo it answers `409 vehicle_archived`.
 - **Exchange rates** are fetched before the transaction, at most 20 seconds in all; a row whose rate is missing gets `fx_rate_required`.
-- **Limits**: 5000 stops, 20 vehicles, 4 MiB of body on this route, one import at a time per user and instance of the app (another one gets `429`).
+- **Limits**: 5000 stops, 20 vehicles, 4 MiB of body on this route, one import at a time per user and instance of the app (another one gets `429`), 30 requests a minute.
+- **A place for a large body** (`api/arriving.rs`, 0.24.0; imports and photos together): 8 are read at once, at most 2 of one person (`429`), else `503 busy`. An import has 90 seconds to
+  arrive. All of it is checked before a byte of the body is read. *Why: whoever sends slowly would otherwise hold up to 4 MiB of memory for as long as they like, as often as they like.*
 - **Undo**: the stops that are left are deleted like any others, also those changed since, and purged after 30 days. In the same transaction the stops that need it
   get the mark "a stop before this one is missing" (section 5, "Deleting several stops"). Whoever imported needs the right to change stops at that moment; the
   owner of a vehicle undoes the part on it. A vehicle that the import created goes too if the user owns it and nothing else is on it: no other stop and no cost (also none
@@ -753,7 +758,7 @@ So that one account of a public instance cannot fill the server. The values are 
 | Devices with push messages (since 0.13.0) | 20 | the user | `409 too_many_devices` |
 | Devices signed in | 50 | the user, whose row the sign-in locks | none: the one that was not used for the longest time is signed out, audit `session_ended` (reason `too_many_devices`) |
 | Networks remembered of a user | 200 | | none: the ones used last stay |
-| One import | 5000 fuel stops, 20 vehicles, 4 MiB; one at a time | memory | `422`, `413`, `429` |
+| One import | 5000 fuel stops, 20 vehicles, 4 MiB; one at a time, 30 a minute with checks (0.24.0) | memory | `422`, `413`, `429`, `503 busy` |
 | Entries in the inbox (since 0.12.0) | 200, 90 days | | none: the purge removes the rest |
 | Photo of a vehicle (0.23.0) | one; 2 MiB sent, 2560 px a side, 5 megapixels, 512 KiB stored; 6 a minute per person, one at a time | the vehicle | `413`, `422`, `429`, `503 busy` |
 | Per stop and cost | 10 tags of 30 characters, a note of 1000 | | `422` |
@@ -774,7 +779,7 @@ So that one account of a public instance cannot fill the server. The values are 
 - **HEIC and WebP are refused by the server.** *Why: HEIC needs a library in C, and patents are on it. The decoder for WebP takes the memory for the size that stands inside the file, up to 400 MB, before
   anything can check it.* People still choose WebP: the app makes a JPEG of whatever the browser can read. The file field asks for JPEG, PNG and WebP; an iPhone then hands over a JPEG.
 - **One at a time, off the request threads,** and with the frugal way to shrink (`thumbnail`). *Why: a picture of 5 megapixels takes up to 55 MB for a moment (a progressive JPEG with four channels, which its decoder keeps twice), and the container has 256 MB.*
-  Another one waits up to 10 seconds, then `503 busy`. The rate is checked before a byte of the picture is read, at most 8 are on their way in at once, and each has 60 seconds.
+  Another one waits up to 10 seconds, then `503 busy`. The rate is checked before a byte of the picture is read, it needs a place for a large body, and it has 60 seconds.
 - **The app makes the picture small first** (`vehicles/photo.ts`, a canvas with 1600 px, JPEG): a phone on the road sends a few hundred KB instead of several MB.
 - **`GET /vehicles/{vehicle_id}/photo`** for every role, `private, no-cache` with the version as `ETag`: the browser keeps the picture and asks each time, so whoever lost the access gets `404`, not the copy. The vehicle says `photo_version`;
   the app puts it into the address. `PUT` and `DELETE` are the owner's, not in the archive. The vehicle's own `version` stays. Audited as `vehicle_updated` with the field's name.

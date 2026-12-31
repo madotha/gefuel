@@ -436,7 +436,7 @@ impl SummaryTiles {
         }
         if wanted.has(TileId::Stations) {
             let timeline = vehicle.0;
-            let stops = db::fuel_stops::station_stops(&mut *conn, access).await?;
+            let stops = db::fuel_stops::station_stops(&mut *conn, access, None).await?;
             let (range, found, _) = stations_of(stops, timeline, Period::Last12Months, clock);
             let missing = match found.first() {
                 Some(_) => None,

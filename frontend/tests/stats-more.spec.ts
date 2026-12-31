@@ -59,10 +59,20 @@ const card = (page: Page, name: string) => main(page).getByRole('region', { name
 const onOverview = (page: Page) =>
 	main(page).getByRole('switch', { name: 'Auf der Übersicht zeigen' });
 
+/** Until it is saved: loading the next page would cut the request short. */
+async function putOnOverview(page: Page) {
+	const saved = page.waitForResponse(
+		(answer) => answer.request().method() === 'PATCH' && answer.url().endsWith('/board')
+	);
+	await onOverview(page).click();
+	expect((await saved).ok()).toBe(true);
+	await expect(onOverview(page)).toBeChecked();
+}
+
 /** axe, nothing wider than the page, and the same with text of twice the size on the phone. */
-async function look(page: Page, name: string) {
+async function look(page: Page, name: string, tab = 'Übersicht') {
 	await expect(
-		page.getByRole('navigation').getByRole('link', { name: 'Übersicht', exact: true })
+		page.getByRole('navigation').getByRole('link', { name: tab, exact: true })
 	).toHaveAttribute('aria-current', /page|true/);
 	await checkPage(page);
 	await expectNoOverflow(page, name);
@@ -103,8 +113,7 @@ test('kilometres, savings and stations, each with its tile', async ({ page }) =>
 	await expect(main(page).getByText(/^Ein Strich heißt nicht 0 km/)).toBeVisible();
 	await look(page, 'the kilometres');
 	await expect(onOverview(page)).not.toBeChecked();
-	await onOverview(page).click();
-	await expect(onOverview(page)).toBeChecked();
+	await putOnOverview(page);
 
 	// Savings: the discount, the voucher and the rest apart.
 	await page.goto('/stats/savings');
@@ -112,8 +121,7 @@ test('kilometres, savings and stations, each with its tile', async ({ page }) =>
 	await expect(card(page, 'Im Einzelnen')).toContainText(/Durch Gutscheine\s*70[.,]00/);
 	await expect(card(page, 'Im Einzelnen')).toContainText(/Durch Rundung und anderes\s*-0[.,]50/);
 	await look(page, 'the savings');
-	await onOverview(page).click();
-	await expect(onOverview(page)).toBeChecked();
+	await putOnOverview(page);
 
 	// Stations: the most visited first; what names no station is said.
 	await page.goto('/stats/stations');
@@ -124,11 +132,34 @@ test('kilometres, savings and stations, each with its tile', async ({ page }) =>
 	await expect(rows.first()).toContainText(/Zuletzt .* am 10\. Jan\. 2026/);
 	await expect(main(page).getByText('1 Tankstopp nennt keine Tankstelle')).toBeVisible();
 	await look(page, 'the stations');
-	await onOverview(page).click();
-	await expect(onOverview(page)).toBeChecked();
+	await putOnOverview(page);
 	await expect
 		.poll(async () => (await ask(page.context(), '/me', undefined, 'GET')).board.tiles.slice(-3))
 		.toEqual(['distance', 'savings', 'stations']);
+
+	// A station opens its fuel stops, those before the period too; from there one goes back, or on to the whole history.
+	await rows.first().getByRole('link').click();
+	await expect(page).toHaveURL(/\/history\?station=[\da-f-]{36}$/);
+	await expect(main(page).getByText('Nur: Tankstelle Nord', { exact: true })).toBeVisible();
+	await expect(main(page).getByText(/^3 Tankstopps gefunden/)).toBeVisible();
+	await expect(main(page).getByText('Tankstelle Süd')).toHaveCount(0);
+	await look(page, 'the stops of a station', 'Verlauf');
+	await page.goBack();
+	await expect(rows).toHaveCount(2);
+	await page.goForward();
+	await main(page).getByRole('button', { name: 'Alle Tankstopps zeigen' }).click();
+	await expect(main(page).getByText(/^Nur: /)).toHaveCount(0);
+	const south = main(page).getByRole('link', { name: /5\. Okt\./ });
+	await expect(south).toBeVisible();
+	// The same from a fuel stop; another vehicle has its whole history.
+	await south.click();
+	await page.getByRole('link', { name: /Alle Tankstopps hier/ }).click();
+	await expect(main(page).getByText('Nur: Tankstelle Süd', { exact: true })).toBeVisible();
+	await expect(main(page).getByText(/^1 Tankstopp gefunden/)).toBeVisible();
+	await useVehicle(page, 'Roller');
+	await expect(main(page).getByText(/^Nur: /)).toHaveCount(0);
+	await expect(page).toHaveURL(/\/history$/);
+	await useVehicle(page, 'Kombi');
 
 	// The three tiles, and the page behind each.
 	for (const [name, text, path] of [

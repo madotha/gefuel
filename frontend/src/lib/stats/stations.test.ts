@@ -7,6 +7,7 @@ import { period } from './testing.ts';
 type Station = StationsStat['stations'][number];
 const station = (name: string, visits: number, more: Partial<Station> = {}): Station => ({
 	name,
+	last_stop_id: `stop-${name}`,
 	visits,
 	volume_l: String(visits * 40),
 	paid_total: `${visits * 70}.00`,
@@ -52,12 +53,14 @@ describe('the page "Fuel stations"', () => {
 	it('keeps the order of the server, and gives a price only with its date and its own currency', () => {
 		expect(stationRows(answer())).toEqual([
 			{
+				query: '?station=stop-Nord',
 				name: 'Nord',
 				visits: '9 Besuche',
 				sums: '360,0\u00a0L · 630,00\u00a0CHF',
 				price: 'Zuletzt 1,999 EUR/L am 13. Dez. 2026'
 			},
 			{
+				query: '?station=stop-S%C3%BCd',
 				name: 'Süd',
 				visits: '1 Besuch',
 				sums: '40,0\u00a0L · 70,00\u00a0CHF',

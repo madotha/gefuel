@@ -130,7 +130,7 @@ async fn own_stations(
     state: &AppState,
     access: &VehicleAccess<Read>,
 ) -> Result<Vec<Station>, ApiError> {
-    let stops = db::fuel_stops::station_stops(&state.pool, access).await?;
+    let stops = db::fuel_stops::station_stops(&state.pool, access, None).await?;
     Ok(stations(stops, "", usize::MAX))
 }
 

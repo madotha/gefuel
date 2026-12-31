@@ -1728,7 +1728,7 @@ export interface paths {
         };
         /**
          * The vehicle's fuel stops and costs in one list, newest first (by `occurred_at`; at the same
-         *     instant the cost comes first). `kind`, `year` and `q` choose the entries; the consumption of a
+         *     instant the cost comes first). `kind`, `year`, `q` and `station` choose the entries; the consumption of a
          *     stop is always calculated from all stops of the vehicle.
          */
         get: operations["list_history"];
@@ -1749,7 +1749,7 @@ export interface paths {
         };
         /**
          * Counts and sums of every month with an entry, newest first, fuel apart from the costs. With
-         *     `kind`, `year` and `q` only the entries that the history then shows count, so a month never says
+         *     `kind`, `year`, `q` and `station` only the entries that the history then shows count, so a month never says
          *     more than the rows below it.
          */
         get: operations["list_history_months"];
@@ -3402,7 +3402,7 @@ export interface components {
             kind: "cost";
         };
         /**
-         * @description Everything that matches `kind`, `year` and `q`, on all pages together. Money in the vehicle's
+         * @description Everything that matches `kind`, `year`, `q` and `station`, on all pages together. Money in the vehicle's
          *     currency.
          */
         HistoryMatching: {
@@ -3446,10 +3446,12 @@ export interface components {
             has_costs: boolean;
             matching: components["schemas"]["HistoryMatching"];
             /**
-             * @description Pass as `before` for the next page (with the same `kind`, `year` and `q`); `null` on the last
+             * @description Pass as `before` for the next page (with the same `kind`, `year`, `q` and `station`); `null` on the last
              *     page.
              */
             next_cursor?: string | null;
+            /** @description The name of the station asked for; `null`: none was, or there is none. */
+            station?: string | null;
             /**
              * @description Every year in which the vehicle has entries of this `kind`, newest first, whatever `year` and
              *     `q` say (dates as entered).
@@ -5071,6 +5073,11 @@ export interface components {
              *     any discount. `null`, with the four below: all of them were free.
              */
             last_price_per_l?: string | null;
+            /**
+             * Format: uuid
+             * @description The newest stop there. A station has no ID of its own; this one asks for its stops (`station` of the history).
+             */
+            last_stop_id: string;
             /**
              * Format: date
              * @description The date as entered on the newest stop.
@@ -6963,8 +6970,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `too_many_requests`: another import of the user is running */
+            /** @description `too_many_requests`: another import of the user is running, or more than 30 a minute, checks included */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `busy`: others are sending large files; try again */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10701,6 +10717,11 @@ export interface operations {
                  *     characters; empty: every entry.
                  */
                 q?: string;
+                /**
+                 * @description Only the fuel stops at the station of this stop (`last_stop_id` of a station), and no costs. What is one station is
+                 *     decided as for `/stations`. The stop may be deleted since; one that is unknown or names no station leaves nothing.
+                 */
+                station?: string;
             };
             header?: never;
             path: {
@@ -10738,7 +10759,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `before`: `invalid` (also for an unknown parameter); `kind`: `invalid`; `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` */
+            /** @description `before`: `invalid` (also for an unknown parameter); `kind`: `invalid`; `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid`; `station`: `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10758,6 +10779,8 @@ export interface operations {
                 year?: number;
                 /** @description As for the history. */
                 q?: string;
+                /** @description As for the history. */
+                station?: string;
             };
             header?: never;
             path: {
@@ -10795,7 +10818,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `kind`: `invalid`; `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter) */
+            /** @description `kind`: `invalid`; `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter); `station`: `invalid` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11590,7 +11613,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `too_many_requests`: more than 6 a minute; nothing of the picture was read */
+            /** @description `too_many_requests`: more than 6 a minute, or two are on their way already; nothing of the picture was read */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -11599,7 +11622,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `busy`: others are sending photos; try again */
+            /** @description `busy`: others are sending large files; try again */
             503: {
                 headers: {
                     [name: string]: unknown;

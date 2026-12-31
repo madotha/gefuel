@@ -184,6 +184,7 @@ Where the vehicle was fuelled: for each station the visits, litres, amount paid 
 - **No order by price and no "cheapest" (decided by the owner).** Most visits first, then the latest visit. *Why: prices move, so a station visited in a cheap month would look cheap.* So a price never
   stands without its date. It is that of the last stop of the period that was not free.
 - At most 100 stations are listed; how many are left out, with their visits, litres and money, stands beside them. Stops that name no station are counted, too.
+- Each station names its newest stop (`last_stop_id`, 0.24.0), with which the history shows the stops there ([architecture.md](architecture.md), "The stops of a station").
 - Only this vehicle's stops, as everywhere below `/stats`: nothing from other vehicles or users. It is not the page of station prices below.
 
 ### The tiles each user chooses (0.17.0)

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, station_name AS \"name!\", occurred_at, local_date, station_lat AS lat,\n                  station_lon AS lon, station_osm_id AS osm_id, pump_price_per_l, currency,\n                  fuel_type, fuel_type_other, volume_l, paid_total_vehicle\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND deleted_at IS NULL AND station_name IS NOT NULL",
+  "query": "SELECT id, station_name AS \"name!\", occurred_at, local_date, station_lat AS lat,\n                  station_lon AS lon, station_osm_id AS osm_id, pump_price_per_l, currency,\n                  fuel_type, fuel_type_other, volume_l, paid_total_vehicle\n           FROM fuel_stops\n           WHERE vehicle_id = $1 AND (deleted_at IS NULL OR id = $2) AND station_name IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -149,6 +149,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -168,5 +169,5 @@
       false
     ]
   },
-  "hash": "629516a0354973b3717255128439b6e418a6ba81f56a9ae20f07030dbef0da22"
+  "hash": "6940cbe1c9a4dcb3294e06bd5e71ceeda8c4bb6017425f04bb6e10f9dfad8d16"
 }

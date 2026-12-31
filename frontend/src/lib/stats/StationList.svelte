@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
+	import { Icon } from '#lib/ui/index.ts';
 	import type { StationRow } from './stations.ts';
 	import { FIRST_ROWS, isLong } from './view.ts';
 
@@ -17,7 +19,7 @@
 		all = true;
 		// The button is gone: the focus goes to the first new row, not nowhere.
 		await tick();
-		(list.children[FIRST_ROWS] as HTMLElement | undefined)?.focus({ preventScroll: true });
+		list.children[FIRST_ROWS]?.querySelector('a')?.focus({ preventScroll: true });
 	}
 </script>
 
@@ -25,16 +27,21 @@
 <!-- The role: without markers Safari takes it for no list. -->
 <ol bind:this={list} role="list" aria-labelledby="{id}-title">
 	<!-- Two stations may have the same name. -->
-	{#each shown as { name, visits, sums, price }, index (index)}
-		<li tabindex="-1">
-			<span class="side">
-				<strong>{name}</strong>
-				{#if price}<span class="small">{price}</span>{/if}
-			</span>
-			<span class="side end">
-				<span class="visits">{visits}</span>
-				<span class="small">{sums}</span>
-			</span>
+	{#each shown as { query, name, visits, sums, price }, index (index)}
+		<li>
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved here -->
+			<a href={resolve('/history') + query}>
+				<span class="texts">
+					<span class="side">
+						<strong>{name}</strong>
+						{#if price}<span class="small">{price}</span>{/if}
+					</span>
+					<span class="side end">
+						<span class="visits">{visits}</span>
+						<span class="small">{sums}</span>
+					</span>
+				</span><span class="chevron"><Icon name="right" size={16} weight={2.4} /></span>
+			</a>
 		</li>
 	{/each}
 </ol>
@@ -56,11 +63,28 @@
 		padding: 0;
 		list-style: none;
 	}
-	li {
+	a {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		gap: 0 var(--space-3);
+		padding-block: var(--space-2);
+		color: var(--text);
+		text-decoration: none;
+		-webkit-tap-highlight-color: transparent;
+	}
+	a:active {
+		background: var(--tint);
+	}
+	.texts {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0 var(--space-3);
-		padding-block: var(--space-2);
+		min-width: 0;
+	}
+	.chevron {
+		display: flex;
+		color: var(--text-secondary);
 	}
 	li + li {
 		border-top: 0.5px solid var(--separator);

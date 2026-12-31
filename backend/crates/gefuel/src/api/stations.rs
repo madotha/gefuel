@@ -10,6 +10,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 use crate::{
     access::vehicle::{Read, VehicleAccess},
@@ -45,6 +46,8 @@ pub struct StationsQuery {
 pub struct StationResponse {
     /// As written on the newest stop.
     pub name: String,
+    /// The newest stop there. A station has no ID of its own; this one asks for its stops (`station` of the history).
+    pub last_stop_id: Uuid,
     /// Degrees of the newest stop that has coordinates; `null` when none has.
     pub lat: Option<String>,
     pub lon: Option<String>,
@@ -74,6 +77,7 @@ impl From<&Station> for StationResponse {
         let price = station.last_price.as_ref();
         Self {
             name: station.name.clone(),
+            last_stop_id: station.last_stop_id,
             lat: station.position.map(|(lat, _)| decimal_text(lat)),
             lon: station.position.map(|(_, lon)| decimal_text(lon)),
             visits: station.visits,
@@ -140,7 +144,7 @@ pub async fn list(
     }
     let limit =
         parse_limit(query.limit.as_deref()).map_err(|code| ApiError::field("limit", code))?;
-    let stops = db::fuel_stops::station_stops(&state.pool, &access).await?;
+    let stops = db::fuel_stops::station_stops(&state.pool, &access, None).await?;
     let found = stations(stops, &query_text, limit);
     let ids: Vec<String> = found.iter().filter_map(|one| one.osm_id.clone()).collect();
     let known = if ids.is_empty() {

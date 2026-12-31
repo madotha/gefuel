@@ -1032,6 +1032,8 @@
 	"history_found": "{count} Tankstopps gefunden: {litres} L, {paid}",
 	"history_filtered": "Nur: {what}",
 	"history_quoted": "„{text}“",
+	"history_none_station": "An dieser Tankstelle ist kein Tankstopp eingetragen.",
+	"station_stops_here": "Alle Tankstopps hier",
 	"history_show_all": "Alle {entries} zeigen",
 	"history_none": "Kein {entry} gefunden",
 	"history_none_text": "Zu {what} gibt es keinen Tankstopp. Gesucht wird in Tankstelle, Tags und Notiz.",
@@ -2472,5 +2474,7 @@
 	"admin_photos_label": "Fotos von Fahrzeugen",
 	"admin_photos_hint": "Besitzer können ihrem Fahrzeug ein Foto geben. Alle, mit denen es geteilt ist, sehen es, sonst niemand. Ausgeschaltet zeigt Gefuel keine Fotos und nimmt keine an; vorhandene bleiben gespeichert.",
 	"news_0230_photo": "Ein Foto von deinem Fahrzeug",
-	"news_0230_photo_text": "Auf der Seite des Fahrzeugs: „Foto hinzufügen“. Es sehen nur die, mit denen du das Fahrzeug teilst."
+	"news_0230_photo_text": "Auf der Seite des Fahrzeugs: „Foto hinzufügen“. Es sehen nur die, mit denen du das Fahrzeug teilst.",
+	"news_0240_station": "Alle Tankstopps an einer Tankstelle",
+	"news_0240_station_text": "Tippe in der Statistik „Tankstellen“ oder in einem Tankstopp auf die Tankstelle."
 }

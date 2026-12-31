@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { Me, Vehicle } from '#lib/api/client.ts';
+	import { stationQuery } from '#lib/history/filter.ts';
 	import { addressOf, otherMapName, valuesOfSpot, type Spot } from '#lib/map/spots.ts';
 	import { formatDate } from '#lib/number.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -36,6 +37,10 @@
 	const osmId = $derived(spot.map?.osm_id ?? station?.osm_id ?? null);
 	const country = $derived(spot.map?.country);
 	const price = $derived(station && priceText(station));
+	/** The history with its stops. A copy an older version left on the device names no stop. */
+	const stops = $derived(
+		station?.last_stop_id ? resolve('/history') + stationQuery(station.last_stop_id) : undefined
+	);
 
 	/** Whether an old station of the vehicle is the one of the map is asked in the form, not decided here. */
 	const values = $derived(spot.close && station ? pick(station) : valuesOfSpot(spot));
@@ -92,6 +97,8 @@
 				value={station.visits === 1
 					? m.finder_once()
 					: m.finder_times({ count: String(station.visits) })}
+				hint={stops && m.station_stops_here()}
+				href={stops}
 			/>
 			<Cell label={m.finder_last()} value={formatDate(station.last_visit)} />
 			{#if price}<Cell label={m.finder_price_then()} value={price} />{/if}

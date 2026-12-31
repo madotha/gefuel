@@ -49,6 +49,7 @@ const own = (name: string, km: number): Station => ({
 	name,
 	...at(km),
 	visits: 1,
+	last_stop_id: 'a-stop',
 	last_visit: '2026-01-01',
 	osm_id: null,
 	last_price_per_l: '1.740',

@@ -14,7 +14,7 @@ use tokio::net::TcpListener;
 use uuid::Uuid;
 
 use crate::{
-    api::{self, imports::RunningImports},
+    api::{self, arriving::Arriving, imports::RunningImports},
     auth::{Auth, oidc::Oidc},
     channels::Channels,
     config::Config,
@@ -51,6 +51,8 @@ pub struct AppState {
     pub oidc: Option<Arc<Oidc>>,
     /// Imports at work, at most one per user.
     pub imports: Arc<RunningImports>,
+    /// Large bodies on their way in.
+    pub arriving: Arc<Arriving>,
     /// Automatic exchange rates.
     pub rates: Arc<Rates>,
     /// The maps of countries on this server.
@@ -84,6 +86,7 @@ impl AppState {
             auth: Arc::new(auth),
             oidc,
             imports: Arc::default(),
+            arriving: Arc::default(),
             rates,
             maps: Arc::new(maps),
             map_picture: Arc::new(map_picture),

@@ -27,11 +27,13 @@
 		waiting?: WaitingStop;
 		/** Marks the stop as "a stop before this one is missing". Left out for whoever may only read. */
 		onmark?: () => void;
+		/** The resolved address of all stops at its station. Left out where the history shows another vehicle. */
+		stationHref?: string;
 		/** Something is being sent. */
 		busy?: boolean;
 	}
 
-	let { stop, vehicle, waiting, onmark, busy = false }: Props = $props();
+	let { stop, vehicle, waiting, onmark, stationHref, busy = false }: Props = $props();
 
 	const reason = $derived(
 		// What a refused stop holds may be wrong: no conclusions from it.
@@ -235,7 +237,12 @@
 {#if stop.station_name || stop.station_lat || stop.tags.length > 0 || stop.note}
 	<ListGroup header={m.detail_section_more()}>
 		{#if stop.station_name}
-			<Cell label={m.stop_station()} value={stop.station_name} />
+			<Cell
+				label={m.stop_station()}
+				hint={stationHref && m.station_stops_here()}
+				value={stop.station_name}
+				href={stationHref}
+			/>
 		{/if}
 		{#if stop.station_lat && stop.station_lon}
 			<Cell

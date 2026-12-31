@@ -525,14 +525,15 @@ async fn stations(pool: PgPool) {
     let abroad = json!({ "currency": "EUR", "fx_rate": "0.5", "fuel_type": "diesel" });
     s.stop("2025-04-02", None, "10", "30", place("gamma", "47", abroad))
         .await;
-    s.stop(
-        "2025-04-03",
-        None,
-        "10",
-        "0",
-        place("Gamma", "47", json!({})),
-    )
-    .await;
+    let newest = s
+        .stop(
+            "2025-04-03",
+            None,
+            "10",
+            "0",
+            place("Gamma", "47", json!({})),
+        )
+        .await;
     s.stop(
         "2025-04-04",
         None,
@@ -579,7 +580,7 @@ async fn stations(pool: PgPool) {
         list[0],
         json!({
             "name": "Gamma", "lat": "47", "lon": "8", "osm_id": null, "visits": 3,
-            "last_visit": "2025-04-03", "last_price_per_l": "3.000", "last_currency": "EUR",
+            "last_visit": "2025-04-03", "last_stop_id": newest, "last_price_per_l": "3.000", "last_currency": "EUR",
             "last_price_date": "2025-04-02", "last_fuel_type": "diesel", "last_fuel_type_other": null,
             "volume_l": "30", "paid_total": "35.00"
         })

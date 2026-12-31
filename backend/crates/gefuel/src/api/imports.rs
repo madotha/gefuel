@@ -18,7 +18,11 @@ use std::{
     time::Duration,
 };
 
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{
+    Json,
+    extract::{FromRequest, Request, State},
+    http::StatusCode,
+};
 use gefuel_calc::{EurRate, OdometerStop, odometer_conflicts, stops_after_gaps};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -59,6 +63,8 @@ const STOPS_MAX: usize = 5000;
 const VEHICLES_MAX: usize = 20;
 /// How long an import waits for exchange rates in all; what is missing then is reported per row.
 const RATES_WAIT: Duration = Duration::from_secs(20);
+/// The largest one at 47 KB a second. The app waits two minutes for the whole answer.
+const ARRIVES_WITHIN: Duration = Duration::from_secs(90);
 /// When to ask again while another import of the same user is running.
 const RETRY_AFTER_SECS: u64 = 5;
 /// Requests with the same import ID at the same time: the first, and its repeat.
@@ -915,14 +921,22 @@ async fn store(
         (status = 409, description = "`id_taken`: the ID belongs to another import; `vehicle_archived`: one of the vehicles is archived; `too_many_vehicles`: the user would own more than 100; `too_many_fuel_stops`: more than 20 000 on one of the vehicles, or 100 000 on all vehicles of its owner (deleted ones count for 30 days); the last two also for `check`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 413, description = "`payload_too_large`: more than 4 MiB", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`import_refused`: nothing is stored, `vehicles` says why. `validation`: `id`: `invalid`; `vehicles`: `required`, `too_many`, `duplicate`; `fuel_stops`: `required` (a vehicle without any), `too_many`; `body`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 429, description = "`too_many_requests`: another import of the user is running", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 429, description = "`too_many_requests`: another import of the user is running, or more than 30 a minute, checks included", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 503, description = "`busy`: others are sending large files; try again", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn create(
     State(state): State<AppState>,
     user: CurrentUser,
-    ApiJson(body): ApiJson<ImportRequest>,
+    request: Request,
 ) -> Result<(StatusCode, Json<ImportAnswer>), ApiError> {
+    // Before anything of the file is read: what is held in memory is limited, too.
+    state.auth.limiters.check_import(user.id())?;
+    let read = ApiJson::<ImportRequest>::from_request(request, &());
+    let ApiJson(body) = state
+        .arriving
+        .receive(user.id(), ARRIVES_WITHIN, read)
+        .await?;
     body.check()?;
     let ImportRequest {
         id,

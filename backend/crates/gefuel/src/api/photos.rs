@@ -10,7 +10,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::json;
-use tokio::sync::Semaphore;
 
 use crate::{
     access::vehicle::{Own, Read, VehicleAccess},
@@ -90,8 +89,8 @@ fn etag(version: uuid::Uuid) -> String {
         (status = 409, description = "`vehicle_archived`", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 413, description = "`payload_too_large`: more than 2 MiB", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 422, description = "`photo`: `unsupported` (no JPEG or PNG, or a broken one), `too_many_pixels`", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 429, description = "`too_many_requests`: more than 6 a minute; nothing of the picture was read", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 503, description = "`busy`: others are sending photos; try again", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 429, description = "`too_many_requests`: more than 6 a minute, or two are on their way already; nothing of the picture was read", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 503, description = "`busy`: others are sending large files; try again", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn set(
@@ -104,23 +103,20 @@ pub async fn set(
     }
     // Before anything of the picture is read: what is held in memory is limited, too.
     state.auth.limiters.check_photo(access.user_id())?;
-    let sent = receive(request).await?;
+    let sent = state
+        .arriving
+        .receive(access.user_id(), ARRIVES_WITHIN, receive(request))
+        .await?;
     let picture = photo::prepare(sent.into()).await?;
     change(&state, &access, Some(&picture)).await
 }
 
-/// So many pictures are on their way in at once, with at most 2 MiB each.
-static ARRIVING: Semaphore = Semaphore::const_new(8);
 /// Slower than 35 KB a second for the largest one is not waited for.
 const ARRIVES_WITHIN: Duration = Duration::from_secs(60);
 
 async fn receive(request: Request) -> Result<Bytes, ApiError> {
-    let _slot = ARRIVING.try_acquire().map_err(|_| ApiError::Busy {
-        retry_after_secs: 10,
-    })?;
-    tokio::time::timeout(ARRIVES_WITHIN, Bytes::from_request(request, &()))
+    Bytes::from_request(request, &())
         .await
-        .map_err(|_| ApiError::MalformedBody)?
         .map_err(|rejection| {
             if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
                 ApiError::PayloadTooLarge

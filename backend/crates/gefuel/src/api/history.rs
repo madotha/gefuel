@@ -31,6 +31,7 @@ use crate::{
     },
     db::{self, costs::CostEntry, fuel_stops::TimelineStop},
     error::{ApiError, ProblemDoc},
+    stations::station_of,
     web::AppState,
 };
 
@@ -92,6 +93,10 @@ pub struct HistoryQuery {
     /// the title, the vendor, the note or a tag. Compared as in the list of fuel stops. Up to 100
     /// characters; empty: every entry.
     pub q: Option<String>,
+    /// Only the fuel stops at the station of this stop (`last_stop_id` of a station), and no costs. What is one station is
+    /// decided as for `/stations`. The stop may be deleted since; one that is unknown or names no station leaves nothing.
+    #[param(value_type = Option<Uuid>)]
+    pub station: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -106,6 +111,9 @@ pub struct HistoryMonthsQuery {
     pub year: Option<String>,
     /// As for the history.
     pub q: Option<String>,
+    /// As for the history.
+    #[param(value_type = Option<Uuid>)]
+    pub station: Option<String>,
 }
 
 /// One entry of the history: `kind` says which, and the field of that name holds it.
@@ -116,7 +124,7 @@ pub enum HistoryEntry {
     Cost { cost: Box<CostResponse> },
 }
 
-/// Everything that matches `kind`, `year` and `q`, on all pages together. Money in the vehicle's
+/// Everything that matches `kind`, `year`, `q` and `station`, on all pages together. Money in the vehicle's
 /// currency.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct HistoryMatching {
@@ -138,7 +146,7 @@ pub struct HistoryMatching {
 pub struct HistoryPage {
     /// Newest first.
     pub entries: Vec<HistoryEntry>,
-    /// Pass as `before` for the next page (with the same `kind`, `year` and `q`); `null` on the last
+    /// Pass as `before` for the next page (with the same `kind`, `year`, `q` and `station`); `null` on the last
     /// page.
     pub next_cursor: Option<String>,
     pub matching: HistoryMatching,
@@ -148,6 +156,8 @@ pub struct HistoryPage {
     /// The vehicle has a cost, whatever the request asks for: without one there is nothing to
     /// choose between.
     pub has_costs: bool,
+    /// The name of the station asked for; `null`: none was, or there is none.
+    pub station: Option<String>,
 }
 
 /// The entries of one calendar month (dates as entered). Money in the vehicle's currency.
@@ -228,6 +238,32 @@ fn parse_cursor(typed: &str) -> Result<Cursor, &'static str> {
     }
 }
 
+/// The station asked for: its name and its stops, nothing when there is no such station.
+#[derive(Default)]
+struct AskedStation {
+    name: Option<String>,
+    stops: HashSet<Uuid>,
+}
+
+impl AskedStation {
+    /// `None`: no station was asked for.
+    async fn read(
+        conn: &mut PgConnection,
+        access: &VehicleAccess<Read>,
+        of: Option<Uuid>,
+    ) -> Result<Option<Self>, ApiError> {
+        let Some(of) = of else { return Ok(None) };
+        // The stop may be the one somebody has just deleted from this very list.
+        let stops = db::fuel_stops::station_stops(&mut *conn, access, Some(of)).await?;
+        Ok(Some(station_of(stops, of).map_or_default(
+            |(name, stops)| Self {
+                name: Some(name),
+                stops,
+            },
+        )))
+    }
+}
+
 /// All entries of the vehicle that are not deleted.
 struct Everything {
     stops: Vec<TimelineStop>,
@@ -256,13 +292,16 @@ impl Everything {
         access: &VehicleAccess<Read>,
         kind: HistoryKind,
         filter: &Filter,
+        station: Option<&AskedStation>,
     ) -> Result<Vec<Item<'_>>, ApiError> {
         let mut items: Vec<Item<'_>> = Vec::new();
         if kind.has_stops() {
             let stops = filter.apply(&mut *conn, access, &self.stops).await?;
-            items.extend(stops.into_iter().map(Item::Stop));
+            let there =
+                |stop: &&TimelineStop| station.is_none_or(|asked| asked.stops.contains(&stop.id));
+            items.extend(stops.into_iter().filter(there).map(Item::Stop));
         }
-        if kind != HistoryKind::Fuel {
+        if kind != HistoryKind::Fuel && station.is_none() {
             let found: Option<HashSet<Uuid>> = match &filter.text {
                 None => None,
                 Some(text) => {
@@ -345,8 +384,12 @@ fn parse_kind(errors: &mut Errors, typed: Option<&str>) -> HistoryKind {
         .unwrap_or_default()
 }
 
+fn parse_station(errors: &mut Errors, typed: Option<&str>) -> Option<Uuid> {
+    typed.and_then(|typed| errors.take("station", Uuid::try_parse(typed).map_err(|_| "invalid")))
+}
+
 /// The vehicle's fuel stops and costs in one list, newest first (by `occurred_at`; at the same
-/// instant the cost comes first). `kind`, `year` and `q` choose the entries; the consumption of a
+/// instant the cost comes first). `kind`, `year`, `q` and `station` choose the entries; the consumption of a
 /// stop is always calculated from all stops of the vehicle.
 #[utoipa::path(
     get,
@@ -358,7 +401,7 @@ fn parse_kind(errors: &mut Errors, typed: Option<&str>) -> HistoryKind {
         (status = 200, description = "One page of entries", body = HistoryPage),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`before`: `invalid` (also for an unknown parameter); `kind`: `invalid`; `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`before`: `invalid` (also for an unknown parameter); `kind`: `invalid`; `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid`; `station`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn list(
@@ -376,6 +419,7 @@ pub async fn list(
         .and_then(|typed| errors.take("limit", whole_number(typed, 1..=PAGE_MAX)))
         .unwrap_or(PAGE_SIZE);
     let filter = Filter::check(&mut errors, query.year.as_deref(), query.q.as_deref());
+    let station = parse_station(&mut errors, query.station.as_deref());
     let filter = errors.finish(filter)?;
 
     // One snapshot for all queries, so the page and the totals belong together.
@@ -404,7 +448,10 @@ pub async fn list(
     }
 
     let all = Everything::read(&mut tx, &access).await?;
-    let mut items = all.matching(&mut tx, &access, kind, &filter).await?;
+    let station = AskedStation::read(&mut tx, &access, station).await?;
+    let mut items = all
+        .matching(&mut tx, &access, kind, &filter, station.as_ref())
+        .await?;
     let mut sums = CostPeriod::default();
     for item in &items {
         add(&mut sums, item);
@@ -433,11 +480,12 @@ pub async fn list(
         matching,
         years: years.into_iter().rev().collect(),
         has_costs: !all.costs.is_empty(),
+        station: station.and_then(|asked| asked.name),
     }))
 }
 
 /// Counts and sums of every month with an entry, newest first, fuel apart from the costs. With
-/// `kind`, `year` and `q` only the entries that the history then shows count, so a month never says
+/// `kind`, `year`, `q` and `station` only the entries that the history then shows count, so a month never says
 /// more than the rows below it.
 #[utoipa::path(
     get,
@@ -449,7 +497,7 @@ pub async fn list(
         (status = 200, description = "The months", body = Vec<HistoryMonth>),
         (status = 401, description = "`unauthorized`: not signed in", body = ProblemDoc, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: no such vehicle, deleted, or not shared with the user", body = ProblemDoc, content_type = "application/problem+json"),
-        (status = 422, description = "`kind`: `invalid`; `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter)", body = ProblemDoc, content_type = "application/problem+json"),
+        (status = 422, description = "`kind`: `invalid`; `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter); `station`: `invalid`", body = ProblemDoc, content_type = "application/problem+json"),
     )
 )]
 pub async fn months(
@@ -461,6 +509,7 @@ pub async fn months(
     let mut errors = Errors::default();
     let kind = parse_kind(&mut errors, query.kind.as_deref());
     let filter = Filter::check(&mut errors, query.year.as_deref(), query.q.as_deref());
+    let station = parse_station(&mut errors, query.station.as_deref());
     let filter = errors.finish(filter)?;
     let mut tx = state
         .pool
@@ -470,7 +519,10 @@ pub async fn months(
         .await?
         .ok_or(ApiError::NotFound)?;
     let all = Everything::read(&mut tx, &access).await?;
-    let items = all.matching(&mut tx, &access, kind, &filter).await?;
+    let station = AskedStation::read(&mut tx, &access, station).await?;
+    let items = all
+        .matching(&mut tx, &access, kind, &filter, station.as_ref())
+        .await?;
     tx.commit().await?;
     let mut months: BTreeMap<(i32, u8), CostPeriod<CostCategory>> = BTreeMap::new();
     for item in &items {

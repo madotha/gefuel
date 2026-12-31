@@ -122,7 +122,7 @@ pub async fn stations(
     let (today, period) = parse_query(query, OffsetDateTime::now_utc())?;
     let (mut tx, vehicle) = begin(&state, &access).await?;
     let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
-    let stops = db::fuel_stops::station_stops(&mut *tx, &access).await?;
+    let stops = db::fuel_stops::station_stops(&mut *tx, &access, None).await?;
     tx.commit().await?;
 
     let currency = vehicle.currency.as_str();

@@ -10,7 +10,7 @@
 //! - Distances are integers (millionths of a degree), no floating point: a
 //!   table of cosines stands in for the narrowing of the longitudes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use gefuel_calc::Span;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
@@ -60,6 +60,8 @@ pub struct StationStop {
 pub struct Station {
     /// As written on the newest stop.
     pub name: String,
+    /// The newest stop, whatever period is asked for: it stands for the station, which has no ID of its own.
+    pub last_stop_id: Uuid,
     /// Of the newest stop that has some.
     pub position: Option<(Decimal, Decimal)>,
     pub visits: usize,
@@ -264,6 +266,7 @@ fn station(
     let visited = || visits.iter().map(|index| &stops[*index]);
     let station = Station {
         name: newest.name.clone(),
+        last_stop_id: newest.id,
         position: members
             .iter()
             .rev()
@@ -343,6 +346,18 @@ pub fn stations_in(stops: Vec<StationStop>, span: Span) -> Vec<Station> {
         })
         .collect();
     ordered(found).collect()
+}
+
+/// The station of the stop `of`: its name, and every stop there. `None`: `of` is none of the `stops`.
+#[must_use]
+pub fn station_of(stops: Vec<StationStop>, of: Uuid) -> Option<(String, HashSet<Uuid>)> {
+    let (stops, keys) = by_time(stops);
+    let group = grouped(&stops, &keys)
+        .into_iter()
+        .find(|group| group.members.iter().any(|index| stops[*index].id == of))?;
+    let name = stops[*group.members.last()?].name.clone();
+    let ids = group.members.iter().map(|index| stops[*index].id);
+    Some((name, ids.collect()))
 }
 
 /// What a vehicle knows of a station of the map.

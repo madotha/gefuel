@@ -61,6 +61,7 @@ const PUSH_TESTS_PER_HOUR: NonZeroU32 = NonZeroU32::new(5).expect("non-zero");
 const CHANNEL_CODES_PER_HOUR: NonZeroU32 = NonZeroU32::new(3).expect("non-zero");
 const CHANNEL_LINKS_PER_HOUR: NonZeroU32 = NonZeroU32::new(5).expect("non-zero");
 const PHOTOS_PER_MINUTE: u32 = 6;
+const IMPORTS_PER_MINUTE: u32 = 30;
 const UNSUBSCRIBE_PER_MINUTE: u32 = 30;
 /// A phone shows about ten tiles at once, a wide screen thirty, and moving the map asks for more.
 const TILES_PER_MINUTE: u32 = 1200;
@@ -161,6 +162,7 @@ pub struct Limiters {
     tiles_network: KeyedLimiter<IpNet>,
     push_tests: KeyedLimiter<Uuid>,
     photos: KeyedLimiter<Uuid>,
+    imports: KeyedLimiter<Uuid>,
     channel_codes: KeyedLimiter<Uuid>,
     channel_links: KeyedLimiter<Uuid>,
     channel_tests: KeyedLimiter<(Uuid, ChannelKind)>,
@@ -206,6 +208,7 @@ impl Limiters {
             tiles_network: keyed(per_minute(TILES_NETWORK_PER_MINUTE), clock),
             push_tests: keyed(Quota::per_hour(PUSH_TESTS_PER_HOUR), clock),
             photos: keyed(per_minute(PHOTOS_PER_MINUTE), clock),
+            imports: keyed(per_minute(IMPORTS_PER_MINUTE), clock),
             channel_codes: keyed(Quota::per_hour(CHANNEL_CODES_PER_HOUR), clock),
             channel_links: keyed(Quota::per_hour(CHANNEL_LINKS_PER_HOUR), clock),
             channel_tests: keyed(Quota::per_hour(PUSH_TESTS_PER_HOUR), clock),
@@ -279,6 +282,11 @@ impl Limiters {
     /// Photos of vehicles: 6 per minute per user. Each is decoded and written anew.
     pub fn check_photo(&self, user_id: Uuid) -> Result<(), ApiError> {
         check(&self.photos, &user_id)
+    }
+
+    /// Imports, checks included: 30 per minute per user. A body has up to 4 MiB.
+    pub fn check_import(&self, user_id: Uuid) -> Result<(), ApiError> {
+        check(&self.imports, &user_id)
     }
 
     /// Mails with a code: 3 per hour per user. They go to an address nobody has confirmed.

@@ -24,6 +24,7 @@ use crate::{
 
 mod admin;
 mod archive;
+pub mod arriving;
 mod auth_routes;
 mod channels;
 mod costs;

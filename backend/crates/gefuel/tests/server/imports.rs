@@ -718,6 +718,59 @@ async fn one_import_at_a_time(pool: PgPool) {
     w.stored(&w.owner, &second).await;
 }
 
+/// Bodies that never arrive: two of one person take no more memory and nobody else's place, and no photo of
+/// that person comes in beside them. What is given up gives its place back.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn who_sends_slowly_has_two_places(pool: PgPool) {
+    let w = world(pool).await;
+    let slow = || {
+        let request = call(Method::POST, "/api/v1/imports").token(&w.owner.token);
+        let (app, request) = (w.app.clone(), request.endless("application/json"));
+        tokio::spawn(async move { request.send(&app).await })
+    };
+    let waiting = [slow(), slow()];
+    let photo = || {
+        let path = format!("/api/v1/vehicles/{}/photo", w.owner.vehicle);
+        call(Method::PUT, &path).token(&w.owner.token)
+    };
+    let small = import(&[into(w.owner.vehicle, &rows(&[1000]))]);
+    let mut refused = None;
+    for _ in 0..20 {
+        let reply = w.send(&w.owner, &checked(&small)).await;
+        if reply.status != StatusCode::OK {
+            refused = Some(reply);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let refused = refused.expect("a third body is refused");
+    refused.assert(StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused.headers["retry-after"], "10");
+    let reply = photo().endless("image/png").send(&w.app).await;
+    reply.assert(StatusCode::TOO_MANY_REQUESTS);
+    let theirs = import(&[into(w.other.vehicle, &rows(&[1000]))]);
+    w.stored(&w.other, &theirs).await;
+    for request in waiting {
+        request.abort();
+        assert!(request.await.is_err_and(|error| error.is_cancelled()));
+    }
+    w.stored(&w.owner, &small).await;
+}
+
+/// The rate counts before the body is looked at, and for each person alone.
+#[sqlx::test(migrator = "gefuel::db::MIGRATOR")]
+async fn thirty_imports_a_minute(pool: PgPool) {
+    let w = world(pool).await;
+    for _ in 0..30 {
+        let reply = w.send(&w.owner, &json!({})).await;
+        reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let reply = w.send(&w.owner, &json!({})).await;
+    reply.assert(StatusCode::TOO_MANY_REQUESTS);
+    let reply = w.send(&w.other, &json!({})).await;
+    reply.assert(StatusCode::UNPROCESSABLE_ENTITY);
+}
+
 /// The connection breaks while an import is at work: nothing of it is stored, and it is not in the
 /// way of the next one.
 #[sqlx::test(migrator = "gefuel::db::MIGRATOR")]

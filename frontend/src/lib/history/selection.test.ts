@@ -145,7 +145,7 @@ describe('the selection', () => {
 		expect(selection.entries[0].version).toBe(1);
 		await stopHistory.choose(NO_FILTER);
 		expect(selection.size).toBe(1);
-		await stopHistory.choose({ year: 2020, text: '' });
+		await stopHistory.choose({ ...NO_FILTER, year: 2020 });
 		expect(selection.size).toBe(0);
 	});
 

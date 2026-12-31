@@ -1501,7 +1501,17 @@
             }
           },
           "429": {
-            "description": "`too_many_requests`: another import of the user is running",
+            "description": "`too_many_requests`: another import of the user is running, or more than 30 a minute, checks included",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`: others are sending large files; try again",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6131,7 +6141,7 @@
         "tags": [
           "costs"
         ],
-        "summary": "The vehicle's fuel stops and costs in one list, newest first (by `occurred_at`; at the same\ninstant the cost comes first). `kind`, `year` and `q` choose the entries; the consumption of a\nstop is always calculated from all stops of the vehicle.",
+        "summary": "The vehicle's fuel stops and costs in one list, newest first (by `occurred_at`; at the same\ninstant the cost comes first). `kind`, `year`, `q` and `station` choose the entries; the consumption of a\nstop is always calculated from all stops of the vehicle.",
         "operationId": "list_history",
         "parameters": [
           {
@@ -6201,6 +6211,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "station",
+            "in": "query",
+            "description": "Only the fuel stops at the station of this stop (`last_stop_id` of a station), and no costs. What is one station is\ndecided as for `/stations`. The stop may be deleted since; one that is unknown or names no station leaves nothing.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -6235,7 +6255,7 @@
             }
           },
           "422": {
-            "description": "`before`: `invalid` (also for an unknown parameter); `kind`: `invalid`; `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid`",
+            "description": "`before`: `invalid` (also for an unknown parameter); `kind`: `invalid`; `limit`, `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid`; `station`: `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6252,7 +6272,7 @@
         "tags": [
           "costs"
         ],
-        "summary": "Counts and sums of every month with an entry, newest first, fuel apart from the costs. With\n`kind`, `year` and `q` only the entries that the history then shows count, so a month never says\nmore than the rows below it.",
+        "summary": "Counts and sums of every month with an entry, newest first, fuel apart from the costs. With\n`kind`, `year`, `q` and `station` only the entries that the history then shows count, so a month never says\nmore than the rows below it.",
         "operationId": "list_history_months",
         "parameters": [
           {
@@ -6301,6 +6321,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "station",
+            "in": "query",
+            "description": "As for the history.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -6338,7 +6368,7 @@
             }
           },
           "422": {
-            "description": "`kind`: `invalid`; `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter)",
+            "description": "`kind`: `invalid`; `year`: `invalid`, `out_of_range`; `q`: `too_long`, `invalid` (also for an unknown parameter); `station`: `invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7396,7 +7426,7 @@
             }
           },
           "429": {
-            "description": "`too_many_requests`: more than 6 a minute; nothing of the picture was read",
+            "description": "`too_many_requests`: more than 6 a minute, or two are on their way already; nothing of the picture was read",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7406,7 +7436,7 @@
             }
           },
           "503": {
-            "description": "`busy`: others are sending photos; try again",
+            "description": "`busy`: others are sending large files; try again",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12299,7 +12329,7 @@
       },
       "HistoryMatching": {
         "type": "object",
-        "description": "Everything that matches `kind`, `year` and `q`, on all pages together. Money in the vehicle's\ncurrency.",
+        "description": "Everything that matches `kind`, `year`, `q` and `station`, on all pages together. Money in the vehicle's\ncurrency.",
         "required": [
           "stop_count",
           "cost_count",
@@ -12408,7 +12438,14 @@
               "string",
               "null"
             ],
-            "description": "Pass as `before` for the next page (with the same `kind`, `year` and `q`); `null` on the last\npage."
+            "description": "Pass as `before` for the next page (with the same `kind`, `year`, `q` and `station`); `null` on the last\npage."
+          },
+          "station": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the station asked for; `null`: none was, or there is none."
           },
           "years": {
             "type": "array",
@@ -16441,6 +16478,7 @@
         "description": "A station of the vehicle.",
         "required": [
           "name",
+          "last_stop_id",
           "visits",
           "last_visit"
         ],
@@ -16484,6 +16522,11 @@
               "null"
             ],
             "description": "What a litre cost at the pump on the newest stop that was not free (often that of `last_visit`), before\nany discount. `null`, with the four below: all of them were free."
+          },
+          "last_stop_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The newest stop there. A station has no ID of its own; this one asks for its stops (`station` of the history)."
           },
           "last_visit": {
             "type": "string",

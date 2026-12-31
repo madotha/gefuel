@@ -8,6 +8,7 @@ pub mod plans;
 
 use std::{
     collections::HashMap,
+    convert::Infallible,
     net::{IpAddr, SocketAddr},
     time::Duration,
 };
@@ -144,6 +145,7 @@ pub struct Call {
     path: String,
     headers: Vec<(String, String)>,
     body: Option<Vec<u8>>,
+    endless: bool,
     ip: IpAddr,
     same_origin: bool,
 }
@@ -154,6 +156,7 @@ pub fn call(method: Method, path: &str) -> Call {
         path: path.to_owned(),
         headers: Vec::new(),
         body: None,
+        endless: false,
         ip: CLIENT.parse().unwrap(),
         same_origin: true,
     }
@@ -179,6 +182,12 @@ impl Call {
 
     pub fn bytes(mut self, content_type: &str, body: &[u8]) -> Self {
         self.body = Some(body.to_vec());
+        self.header("content-type", content_type)
+    }
+
+    /// A body of which nothing ever arrives.
+    pub fn endless(mut self, content_type: &str) -> Self {
+        self.endless = true;
         self.header("content-type", content_type)
     }
 
@@ -227,9 +236,12 @@ impl Call {
         for (name, value) in &self.headers {
             builder = builder.header(name, value);
         }
-        let mut request = builder
-            .body(self.body.map_or_else(Body::empty, Body::from))
-            .unwrap();
+        let body = if self.endless {
+            Body::from_stream(futures_util::stream::pending::<Result<Vec<u8>, Infallible>>())
+        } else {
+            self.body.map_or_else(Body::empty, Body::from)
+        };
+        let mut request = builder.body(body).unwrap();
         request
             .extensions_mut()
             .insert(ConnectInfo(SocketAddr::new(self.ip, 40000)));

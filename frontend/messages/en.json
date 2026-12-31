@@ -1032,6 +1032,8 @@
 	"history_found": "{count} fuel stops found: {litres} L, {paid}",
 	"history_filtered": "Only: {what}",
 	"history_quoted": "“{text}”",
+	"history_none_station": "No fuel stop is logged at this station.",
+	"station_stops_here": "All fuel stops here",
 	"history_show_all": "Show all {entries}",
 	"history_none": "No {entry} found",
 	"history_none_text": "There is no fuel stop for {what}. The search looks at station, tags and note.",
@@ -2472,5 +2474,7 @@
 	"admin_photos_label": "Vehicles can have a photo",
 	"admin_photos_hint": "Owners can give their vehicle a photo. Everyone it is shared with sees it, nobody else. Switched off, Gefuel shows no photos and takes none; those that are there stay stored.",
 	"news_0230_photo": "A photo of your vehicle",
-	"news_0230_photo_text": "On the vehicle's page: \"Add a photo\". Only the people you share the vehicle with see it."
+	"news_0230_photo_text": "On the vehicle's page: \"Add a photo\". Only the people you share the vehicle with see it.",
+	"news_0240_station": "All fuel stops at one station",
+	"news_0240_station_text": "Tap the station in the statistic \"Fuel stations\" or in a fuel stop."
 }

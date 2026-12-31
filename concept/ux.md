@@ -312,7 +312,10 @@ Three more pages of the same pattern: `/stats/distance`, `/stats/savings`, `/sta
   list asks the page's own answer for it; the row is the last one, so nothing moves when it comes, and it is not there while nobody knows.
 - **Stations** are a list in the place of the chart, in the order of the server: name, visits, litres and amount paid, and "Last 1.839 CHF/L on 13 Dec 2026". 12 at first, all
   with a button. It has no table, because the list is one. *No sorting to choose: by price it would be the ranking the owner does not want.*
-- **A station opens nothing.** *Why: the sheet "Set station" of the history changes stops, and the sheet of the page "Find fuel stations" needs a place and a page that an admin may have switched off.*
+- **A station opens its fuel stops** (0.24.0): the history with only the stops there, all of them, or those of the year when the page shows one. The same link stands in a stop's details ("All fuel stops here") and
+  in the details of a station on the page "Fuel stations". Above the list stands "Only: name" with "Show all fuel stops", in every window; search and year go on working, costs and their choice are not there (no cost
+  has a station). Another vehicle shows its whole history. *Why the history and not a page of its own: it can already search, select, change and export. Why all stops and not those of "12 months": the history knows
+  years only, and whoever taps a station wants to see the place, not the period.*
 - **An older server** (up to 0.17.0) answers `404` for these pages. The app asks once which vehicles there are, as always; when the vehicle is still there, the page says that the server needs
   a newer version, and has neither periods nor a switch.
 

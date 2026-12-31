@@ -8,6 +8,17 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.24.0] - 2026-12-31
+
+### Added
+
+- A fuel station opens its fuel stops: in the statistic "Fuel stations", in a fuel stop and on the page "Fuel stations". The history then shows only those, with their litres and money, and can be searched, selected and exported as always.
+- API: `station` in `GET /vehicles/{vehicle_id}/history` and its months, `last_stop_id` on stations.
+
+### Security
+
+- Importing fuel stops and sending photos: the server reads at most 8 such files at once and 2 of one person, and gives up on one that arrives too slowly. An import can be sent or checked 30 times a minute. Before, a signed-in person could fill the server's memory with imports that never end.
+
 ## [0.23.0] - 2026-12-31
 
 ### Added

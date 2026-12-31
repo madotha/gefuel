@@ -226,6 +226,9 @@ and the form shows it. A rate you type, for example from your card, always count
 
 Tap the station field and the stations you visit most appear; tap one to take it over. Everyone who shares the vehicle sees the same list.
 
+**All fuel stops at one station:** tap the station in the statistic "Fuel stations", in a fuel stop, or under "Filled up" on the page "Fuel stations". The history then shows only those, with
+the litres and the money together. "Show all fuel stops" leads back.
+
 **Nearby** lists the vehicle's own stations within 5 km. Your phone asks for permission the first time. For a new station type the name: the
 place is saved with the stop, so it is known the next time. The location is compared on the phone and leaves it only with a stop you save.
 

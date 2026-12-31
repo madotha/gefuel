@@ -1008,6 +1008,7 @@ async fn the_history_is_filtered_and_the_sums_follow(pool: PgPool) {
         ("history?kind=stops", "kind", "invalid"),
         ("history?limit=201", "limit", "out_of_range"),
         ("history?year=x", "year", "invalid"),
+        ("history?station=x", "station", "invalid"),
         ("history?before=nope", "before", "invalid"),
         ("history?page=2", "before", "invalid"),
         ("history/months?kind=", "kind", "invalid"),

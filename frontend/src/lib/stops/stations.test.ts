@@ -7,6 +7,7 @@ const station = (overrides: Partial<Station> = {}): Station => ({
 	lat: '47.002',
 	lon: '8.0005',
 	visits: 3,
+	last_stop_id: 'a-stop',
 	last_visit: '2026-12-12',
 	osm_id: null,
 	last_price_per_l: '1.740',

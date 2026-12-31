@@ -156,10 +156,12 @@ export type ImportFindings = Schemas['ImportFindings'];
 export type StoredImport = Schemas['ImportResponse'];
 export type FileKind = Schemas['FileKind'];
 
-/** Which stops of a vehicle: of one year, with a text in the station, the note or a tag. */
+/** Which stops of a vehicle: of one year, with a text in the station, the note or a tag, at one station. */
 export interface StopFilter {
 	year?: number | null;
 	text?: string;
+	/** A stop there stands for the station, which has no ID of its own. Only for the history. */
+	station?: string | null;
 }
 
 /** The station for several stops; without a pin they have none afterwards. */
@@ -409,6 +411,7 @@ function filterQuery(filter: StopFilter): URLSearchParams {
 	if (filter.year != null) query.set('year', String(filter.year));
 	const text = filter.text?.trim();
 	if (text) query.set('q', text);
+	if (filter.station != null) query.set('station', filter.station);
 	return query;
 }
 
