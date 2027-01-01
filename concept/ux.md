@@ -404,7 +404,8 @@ For windows from 1100 px (0.6.0). Below that everything stays the phone layout, 
 - **History is a table**, and only a table: day, station, litres, price per litre, odometer, consumption, paid. Months are
   group rows with their number of stops and total. Newest first, no sorting. The numbers are right-aligned with digits of
   equal width, the station takes the room that is left. When it gets narrow, columns leave in a fixed order: first the
-  odometer, then the price per litre. That is the standard, for everybody who has not chosen columns.
+  odometer, then the price per litre, then (0.24.1) the station, before it is too narrow to read: that happens only beside an open sheet, which names it. With costs
+  in the list "What" stays and the litres leave instead. That is the standard, for everybody who has not chosen columns.
 - **Chosen columns** (0.22.0): "Columns" beside "CSV" opens a sheet with a switch for each; it counts at once, and the table beside it shows it. Also there: fuel, price at
   the pump, discount, Trip A, tags, note. The day always stays, the order is fixed. The choice is about the person, so it is saved in the account and counts for all
   vehicles. Chosen columns never leave: where they do not fit, the table scrolls sideways. A list of costs alone leaves out what only fuel stops have and always

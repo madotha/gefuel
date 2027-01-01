@@ -29,7 +29,7 @@ const words = { perCharacter: 0, end: false, cut: true } as const;
 /** Every column there is. */
 export const allColumns: readonly Column[] = [
 	{ key: 'day', title: m.column_day, width: 104, perCharacter: 7, end: false },
-	{ key: 'station', title: m.stop_station, width: 112, ...words },
+	{ key: 'station', title: m.stop_station, width: 112, ...words, leaves: 3 },
 	{ key: 'fuel_type', title: m.column_fuel, width: 84, perCharacter: 8, end: false },
 	{ key: 'litres', title: m.stop_litres, width: 66, ...numbers },
 	{ key: 'price', title: m.detail_price_per_l, width: 84, ...numbers, leaves: 2 },
@@ -108,8 +108,8 @@ export function columnsFor(
 		.map((column) => ({
 			...column,
 			title: titles[column.key] ?? column.title,
-			// What an entry was says more than its litres: with an icon before it, it needs the room.
-			...(column.key === 'station' ? { width: 150 } : {}),
+			// What an entry was says more than its litres: with an icon before it, it needs the room, and it stays.
+			...(column.key === 'station' ? { width: 150, leaves: undefined } : {}),
 			...(column.key === 'litres' && choice === null ? { leaves: 3 } : {})
 		}));
 }

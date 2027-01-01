@@ -63,6 +63,8 @@ Checks
                   test file and project on a freshly created database.
                   Traces and screenshots of failures: frontend/test-results.
                   E2E_ONLY='<regex>' limits the browser tests to <file>:<project>.
+                  E2E_LANES=2 runs them in two installs side by side
+                  (./dev ci does, see DEV_CI_LANES in .env.example)
                   E2E_REAL_LOOK=on draws with the glass blur and all pixels of
                   a phone, which most tests leave out (slow)
                   E2E_SLOW=<number> holds back every request by a random time
@@ -297,19 +299,68 @@ e2e_cleanup() {
 e2e_all() {
   echo "==> e2e: production image"
   image_build
+  local results="$ROOT/frontend/test-results"
+  rm -rf "$results"
+  mkdir -p "$results"
+  # E2E_LANES=2: two installs side by side, each with its own networks, and each takes the next test file that is
+  # left. The output of the second one comes at the end.
+  if [[ "${E2E_LANES:-1}" != 2 || "${E2E_TESTS:-}" == none ]]; then
+    e2e_lane 1
+    return
+  fi
+  local failed=0
+  E2E_CLAIMS="$(mktemp -d)"
+  export E2E_CLAIMS
+  # Both in the background: only so does a signal end them at once.
+  e2e_lane 1 &
+  E2E_LANE_PIDS=($!)
+  e2e_lane 2 > "$E2E_CLAIMS/second.log" 2>&1 &
+  E2E_LANE_PIDS+=($!)
+  trap e2e_lanes_end EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  wait "${E2E_LANE_PIDS[0]}" || failed=1
+  wait "${E2E_LANE_PIDS[1]}" || failed=1
+  trap - EXIT INT TERM
+  echo "==> e2e: the second install"
+  cat "$E2E_CLAIMS/second.log"
+  rm -rf -- "$E2E_CLAIMS"
+  return "$failed"
+}
+
+# Interrupted: each lane removes its own install. It can do so only when its browser has stopped.
+e2e_lanes_end() {
+  trap - EXIT INT TERM
+  local project="${COMPOSE_PROJECT_NAME:-gefuel}-e2e"
+  kill -TERM "${E2E_LANE_PIDS[@]}" 2>/dev/null || true
+  docker rm -f "$project-playwright" "${project}2-playwright" >/dev/null 2>&1 || true
+  wait "${E2E_LANE_PIDS[@]}" 2>/dev/null || true
+  rm -rf -- "$E2E_CLAIMS"
+}
+
+# Whether this lane runs the pair: the first to ask gets it. Alone it runs all.
+e2e_claim() { # <pair>
+  [[ -z "${E2E_CLAIMS:-}" ]] || mkdir "$E2E_CLAIMS/${1/:/-on-}" 2>/dev/null
+}
+
+e2e_lane() { # <1 or 2>
+  local lane="$1" suffix= web_net=10.213.92.0/24 internal_net=10.213.93.0/24 # repo-check: allow
+  if [[ "$lane" == 2 ]]; then
+    suffix=2 web_net=10.213.90.0/24 internal_net=10.213.91.0/24 # repo-check: allow
+  fi
   # Set by ./dev ci: E2E_TESTS (which tests, see scripts/browser-tests.sh, or none) and
   # E2E_STOP (end at the first failure).
   local failed=0
   E2E_DIR="$(install_dir)"
   # Next to the dev stack's project: parallel checkouts with their own
   # COMPOSE_PROJECT_NAME do not share (and remove) each other's e2e install.
-  local envfile="$E2E_DIR/e2e.env" project="${COMPOSE_PROJECT_NAME:-gefuel}-e2e"
+  local envfile="$E2E_DIR/e2e.env" project="${COMPOSE_PROJECT_NAME:-gefuel}-e2e$suffix"
   {
     echo "GEFUEL_IMAGE=gefuel:dev"
     # Not the default subnet, so the check also runs next to a real install.
     # Below the dev networks' ranges (10.213.96 and up).
-    echo "GEFUEL_SUBNET=10.213.92.0/24" # repo-check: allow
-    echo "GEFUEL_INTERNAL_SUBNET=10.213.93.0/24" # repo-check: allow
+    echo "GEFUEL_SUBNET=$web_net"
+    echo "GEFUEL_INTERNAL_SUBNET=$internal_net"
     # No check asks the ECB for exchange rates.
     echo "FX_PROVIDER=none"
   } > "$envfile"
@@ -453,8 +504,6 @@ e2e_seen() { # <folder of the results>
 e2e_browser_tests() {
   local project="$1" failed=0 web="$1_web" results="$ROOT/frontend/test-results"
   E2E_PLAYWRIGHT="$project-playwright"
-  rm -rf "$results"
-  mkdir -p "$results"
   echo "==> e2e: browser tests (Playwright container)"
   # The test identity provider (tests/oidc-provider.ts) runs in the same container; app and
   # browser reach it as http://oidc:9090. A new client secret for every run.
@@ -478,7 +527,7 @@ e2e_browser_tests() {
     const log = require('fs').createWriteStream('/work/test-results/forwarder.log', { flags: 'a' });
     let count = 0;
     net.createServer((c) => {
-      const id = ++count, note = (what) => log.write(new Date().toISOString() + ' ' + id + ' ' + what + '\\n');
+      const id = require('os').hostname() + ' ' + ++count, note = (what) => log.write(new Date().toISOString() + ' ' + id + ' ' + what + '\\n');
       const u = net.connect(8080, 'app');
       note('browser connected');
       u.on('lookup', (e, address) => note('app is ' + (e ? e.code : address)));
@@ -510,6 +559,8 @@ e2e_browser_tests() {
     # Not every file has tests for every size.
     grep -qxF "$pair" <<<"$listed" || continue
     ran=$((ran + 1))
+    [[ -z "${E2E_CLAIMS:-}" || ! -e "$E2E_CLAIMS/stop" ]] || break
+    e2e_claim "$pair" || continue
     slow="${E2E_SLOW:-}"
     [[ -n "$slow" || " ${E2E_SLOW_FILES:-} " != *" $name "* ]] || slow=$((RANDOM % 1000 + 1))
     echo "==> e2e: $name on $p (fresh database${slow:+, slow mode: E2E_SLOW=$slow})"
@@ -534,7 +585,11 @@ e2e_browser_tests() {
       npx playwright test --project="$p" ${stop[@]+"${stop[@]}"} --output "test-results/$name-$p" "tests/$name.spec.ts" 2>&1 \
       | tee -a "$E2E_LOG" && ran_well=1 || { ran_well=0 failed=1; e2e_seen "frontend/test-results/$name-$p"; }
     [[ -z "$slow" || $ran_well -eq 0 ]] || scripts/browser-tests.sh slow-ok "$name"
-    [[ $failed -eq 0 || -z "${E2E_STOP:-}" ]] || return 1
+    if [[ $failed -ne 0 && -n "${E2E_STOP:-}" ]]; then
+      # The other install ends after the file it is at.
+      [[ -z "${E2E_CLAIMS:-}" ]] || touch "$E2E_CLAIMS/stop"
+      return 1
+    fi
   done
   [[ $ran -gt 0 ]] || { echo "e2e: no browser test was selected" >&2; return 1; }
   return "$failed"
@@ -1120,7 +1175,9 @@ ci_all() {
       # New and changed tests must also pass on a slow day (frontend/tests/fixtures.ts), each time another one.
       E2E_SLOW_FILES="$(scripts/browser-tests.sh changed origin/main | tr '\n' ' ')"
       export E2E_SLOW_FILES
-      [[ -z "$E2E_SLOW_FILES" ]] || echo "  in slow mode: $E2E_SLOW_FILES" ;;
+      [[ -z "$E2E_SLOW_FILES" ]] || echo "  in slow mode: $E2E_SLOW_FILES"
+      E2E_LANES="${E2E_LANES:-$(env_value DEV_CI_LANES 2)}"
+      export E2E_LANES ;;
     full:) tests="$(scripts/browser-tests.sh full)" ;;
     job:checks) tests=none ;;
     job:arm64) tests="$(scripts/browser-tests.sh full | grep ':phone-small$')" ;;

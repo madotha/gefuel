@@ -28,7 +28,7 @@
 
 	const id = $props.id();
 
-	/** What was chosen here and is on its way; then the account has it. */
+	/** What was chosen here, until this page's account has it. */
 	let ahead = $state.raw<Partial<Places>>({});
 	const places = $derived({ ...placesOf(data.me), ...ahead });
 	let message = $state('');
@@ -67,7 +67,9 @@
 	// ---- Saving: one after the other, so the last choice is the one that stays ----
 
 	let queue = Promise.resolve();
-	let waiting = 0;
+	let waiting = $state(0);
+	/** Something could not be saved: what the account has counts again. */
+	let failed = false;
 
 	function save(change: Partial<Places>, send: () => Promise<unknown>, done = '') {
 		ahead = { ...ahead, ...change };
@@ -77,8 +79,10 @@
 			try {
 				await send();
 				if (waiting === 1) await refreshAll();
+				// The sheet closed meanwhile may have cut that short: then `ahead` goes on counting (the effect below).
 				notice = done;
 			} catch (caught) {
+				failed = true;
 				const failure = failureOf(caught);
 				const target = redirectFor(failure);
 				if (target) await goto(resolve(target), { invalidateAll: true });
@@ -89,10 +93,22 @@
 				}
 			} finally {
 				waiting -= 1;
-				if (waiting === 0) ahead = {};
+				if (waiting === 0 && failed) {
+					failed = false;
+					ahead = {};
+				}
 			}
 		});
 	}
+	$effect(() => {
+		const has = placesOf(data.me);
+		if (
+			waiting === 0 &&
+			fieldKeys.some((key) => key in ahead) &&
+			fieldKeys.every((key) => (ahead[key] ?? has[key]) === has[key])
+		)
+			ahead = {};
+	});
 
 	const choose = (key: FieldKey, place: Place) =>
 		save({ [key]: place }, () => api.setStopFields({ [key]: place }));

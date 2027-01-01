@@ -365,3 +365,45 @@ test('sharing with one of 200 people, also above the on-screen keyboard', async 
 	await expect.poll(() => inView(sheet(page).locator('.person').first())).toBe(true);
 	await expect.poll(() => inView(button(page, 'Person wählen'))).toBe(true);
 });
+
+// One test for each window: together they load 48 pages, too many for one test on a busy machine.
+for (const window of [
+	[320, 568, '100%'],
+	[375, 667, '100%'],
+	[390, 844, '200%'],
+	[320, 568, '200%']
+] as Window[])
+	test(`every main page and the vehicle sheet at ${window[0]}x${window[1]}, text ${window[2]}`, async ({
+		page
+	}) => {
+		await useNewVehicle(page, { name: 'Erstwagen' });
+		await useNewVehicle(page, { name: 'Zweitwagen' });
+		for (const path of [
+			'/',
+			'/history',
+			'/more',
+			'/vehicles',
+			'/vehicles/new',
+			'/settings',
+			'/admin',
+			'/admin/users',
+			'/admin/access',
+			'/admin/map',
+			'/add'
+		])
+			await inWindows(page, path, [window], async (at) => {
+				if (path === '/add') await expect(addForm(page)).toBeVisible();
+				await expectNoOverflow(page, `${path} ${at}`);
+			});
+		// The form would still be there after loading the page again.
+		await page.keyboard.press('Escape');
+		await expect(addForm(page)).toHaveCount(0);
+		await inWindows(page, '/', [window], async (at) => {
+			await button(page, 'Zweitwagen: Fahrzeug wechseln').click();
+			await expect(
+				page.getByRole('dialog', { name: 'Fahrzeug wählen', exact: true })
+			).toBeVisible();
+			await expectNoOverflow(page, `vehicle sheet ${at}`);
+			await checkPage(page);
+		});
+	});

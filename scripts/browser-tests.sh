@@ -266,8 +266,8 @@ not_slow_yet() { # paths on stdin
 cmd_slow_ok() { # <file>
   local record line
   record="$(slow_record)" line="$(slow_line "$1")"
-  { [[ ! -f "$record" ]] || { grep -vxF "$line" "$record" || true; } | tail -n 99; echo "$line"; } > "$record.new"
-  mv "$record.new" "$record"
+  { [[ ! -f "$record" ]] || { grep -vxF "$line" "$record" || true; } | tail -n 99; echo "$line"; } > "$record.$$" # two installs can be at it
+  mv "$record.$$" "$record"
 }
 
 cmd_changed() {

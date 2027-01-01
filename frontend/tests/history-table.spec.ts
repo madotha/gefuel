@@ -68,7 +68,8 @@ const DAY = 86_400_000;
 const COUNT = 60;
 const NAMES = ['Tankhof Lindenau', 'Seeblick Tank', 'Autohof Grenzblick'];
 const when = (i: number) => new Date(Date.now() - (COUNT - i) * 10 * DAY);
-const thisYear = new Date().getFullYear();
+/** The year of the newest stop at the second station: in January that is still last year. */
+const lastYear = when(COUNT - 2).getFullYear();
 
 async function makeStops(page: Page): Promise<void> {
 	const made = await call(page, 'POST', '/vehicles', {
@@ -297,10 +298,10 @@ test('search and years: in the address, after a reload and with "Back"; empty; o
 	await expect(rows(page)).toHaveCount(20);
 	await expect.poll(() => query(page)).toBe('?q=seeblick');
 	await checkPage(page);
-	await year(page, String(thisYear)).check({ force: true });
-	await expect.poll(() => query(page)).toBe(`?year=${thisYear}&q=seeblick`);
+	await year(page, String(lastYear)).check({ force: true });
+	await expect.poll(() => query(page)).toBe(`?year=${lastYear}&q=seeblick`);
 	const inYear = Array.from({ length: COUNT }, (_, i) => i).filter(
-		(i) => i % 3 === 1 && when(i).getFullYear() === thisYear
+		(i) => i % 3 === 1 && when(i).getFullYear() === lastYear
 	).length;
 	await expect(rows(page)).toHaveCount(inYear);
 
@@ -309,7 +310,7 @@ test('search and years: in the address, after a reload and with "Back"; empty; o
 	await expect(sheet(page, 'Tankstopp')).toContainText('Seeblick Tank');
 	await page.keyboard.press('Escape');
 	await expect(sheet(page, 'Tankstopp')).toHaveCount(0);
-	expect(query(page)).toBe(`?year=${thisYear}&q=seeblick`);
+	expect(query(page)).toBe(`?year=${lastYear}&q=seeblick`);
 	await page.goBack();
 	await expect.poll(() => query(page)).toBe('');
 	await expect(search(page)).toHaveValue('');
@@ -324,7 +325,7 @@ test('search and years: in the address, after a reload and with "Back"; empty; o
 	await expect(search(page)).toHaveValue('seeblick');
 	await page.keyboard.press('Escape');
 	await expect(sheet(page, 'Tankstopp')).toHaveCount(0);
-	expect(query(page)).toBe(`?year=${thisYear}&q=seeblick`);
+	expect(query(page)).toBe(`?year=${lastYear}&q=seeblick`);
 	await place(page, 'Verlauf').click();
 	await expect.poll(() => query(page)).toBe('');
 	await expect(rows(page)).toHaveCount(50);
@@ -555,8 +556,27 @@ test('long names, large amounts and other currencies: at 1100 px and with large 
 	await whole('the table at 1100');
 	await rows(page).nth(1).click();
 	await expect(sheet(page, 'Tankstopp')).toContainText(long);
-	expect(await heads(page)).toEqual(['Tag', 'Tankstelle', 'Liter', 'Verbrauch', 'Bezahlt']);
+	// Too narrow for the station: the sheet names it.
+	await expect.poll(() => heads(page)).toEqual(['Tag', 'Liter', 'Verbrauch', 'Bezahlt']);
 	await whole('the table beside the sheet at 1100');
+	// Closed, or in a wider window, it is back, and never narrower than one can read.
+	for (const width of [1280, 1360, 1440, 1600]) {
+		await page.setViewportSize({ width, height: 860 });
+		await expect
+			.poll(
+				() =>
+					page
+						.locator('thead th.station')
+						.evaluateAll((cells) =>
+							cells.every((cell) => cell.getBoundingClientRect().width >= 111)
+						),
+				`the station beside the sheet at ${width}`
+			)
+			.toBe(true);
+	}
+	await expect.poll(() => heads(page)).toContain('Tankstelle');
+	await page.setViewportSize(NARROW);
+	await expect.poll(() => heads(page)).not.toContain('Tankstelle');
 	await page.evaluate(() => {
 		document.documentElement.style.fontSize = '125%';
 	});

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { checkPage, expect, expectNoOverflow, phoneLayout, test } from './fixtures.ts';
+import { checkPage, expect, phoneLayout, test } from './fixtures.ts';
 import {
 	addForm,
 	expectHome,
@@ -241,54 +241,12 @@ test('the tapped tab is marked before its page is there', async ({ page }) => {
 	await page.unrouteAll({ behavior: 'wait' });
 });
 
-test('small windows, very large text and less transparency', async ({ page, browserName }) => {
+test('less transparency', async ({ page, browserName }) => {
 	await page.goto('/login');
 	await page.getByLabel('Benutzername', { exact: true }).fill(newUsername);
 	await page.getByLabel('Passwort', { exact: true }).fill(newPassword);
 	await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
 	await expectHome(page);
-
-	for (const [width, height, text] of [
-		[320, 568, '100%'],
-		[375, 667, '100%'],
-		[390, 844, '200%'],
-		[320, 568, '200%']
-	] as const) {
-		await page.setViewportSize({ width, height });
-		for (const path of [
-			'/',
-			'/history',
-			'/more',
-			'/vehicles',
-			'/vehicles/new',
-			'/settings',
-			'/admin',
-			'/admin/users',
-			'/admin/access',
-			'/admin/map',
-			'/add'
-		]) {
-			const what = `${path} at ${width}x${height}, text ${text}`;
-			await page.goto(path);
-			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-			if (path === '/add') await expect(addForm(page)).toBeVisible();
-			await page.evaluate((size) => {
-				document.documentElement.style.fontSize = size;
-			}, text);
-			await expectNoOverflow(page, what);
-		}
-		// The form would still be there after loading the page again.
-		await page.keyboard.press('Escape');
-		await expect(addForm(page)).toHaveCount(0);
-		await page.goto('/');
-		await page.evaluate((size) => {
-			document.documentElement.style.fontSize = size;
-		}, text);
-		await pill(page).click();
-		await expect(sheet(page)).toBeVisible();
-		await expectNoOverflow(page, `vehicle sheet at ${width}x${height}, text ${text}`);
-		await checkPage(page);
-	}
 
 	// Playwright can ask for less transparency only through Chromium's own protocol.
 	if (browserName === 'chromium') {

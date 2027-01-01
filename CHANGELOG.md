@@ -8,6 +8,18 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.24.1] - 2027-01-01
+
+### Changed
+
+- Development: `./dev ci` runs its browser tests in two installs side by side (`DEV_CI_LANES` in `.env.example`, 1 switches it off). `E2E_LANES=2` does the same for `./dev e2e`.
+
+### Fixed
+
+- The history as a table beside an open fuel stop: where there is no room for the station's column, it now gives way instead of shrinking to a single letter. The open fuel stop names the station.
+- The fields of the form for a fuel stop, in the settings: closed right after a choice, the list could show the old place until the next visit. The choice was saved all the same.
+- Development: a browser test that failed in the first weeks of every January.
+
 ## [0.24.0] - 2026-12-31
 
 ### Added

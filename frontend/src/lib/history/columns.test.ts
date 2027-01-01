@@ -17,12 +17,15 @@ const keys = (room: number, longest = {}) => visibleColumns(room, longest).map((
 const all = columns.map(({ key }) => key);
 
 describe('the columns of the table', () => {
-	it('leave in their order: the odometer, then the price per litre, and no other', () => {
+	it('leave in their order: the odometer, the price per litre, then the station, and no other', () => {
 		expect(keys(1100)).toEqual(all);
 		expect(keys(660)).toEqual(all.filter((key) => key !== 'odometer'));
 		const least = all.filter((key) => key !== 'odometer' && key !== 'price');
 		expect(keys(580)).toEqual(least);
-		expect(keys(200)).toEqual(least);
+		// Before the station is too narrow to read, it leaves: the open sheet names it.
+		expect(keys(506)).toEqual(least);
+		expect(keys(505)).toEqual(['day', 'litres', 'consumption', 'paid']);
+		expect(keys(200)).toEqual(['day', 'litres', 'consumption', 'paid']);
 	});
 
 	it('leave earlier when the numbers are long', () => {
@@ -107,7 +110,7 @@ describe('the width of a column', () => {
 	});
 
 	it('is taken from the station first, unless the columns are chosen', () => {
-		const shown = visibleColumns(500, {}, columns);
+		const shown = visibleColumns(560, {}, columns);
 		const station = shown.find(({ key }) => key === 'station')!;
 		expect(fillerWidth(station, 800, shown, false)).toBe(112);
 		expect(fillerWidth(station, 480, shown, false)).toBe(0);

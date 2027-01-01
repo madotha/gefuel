@@ -91,10 +91,25 @@ test('a user takes the trip meter into the form, and it is compared with the odo
 
 	const effectiveRow = page.getByRole('button', { name: 'Effektiver Preis' });
 	await effectiveRow.click();
+	// Saved, and closed before the page has read the account again: the list shows the new place all the same.
+	let asked = () => {};
+	const reading = new Promise<void>((done) => (asked = done));
+	await page.route('**/api/v1/me', async (route) => {
+		if (route.request().method() === 'GET') {
+			asked();
+			await new Promise((done) => setTimeout(done, 1500));
+		}
+		await route.continue().catch(() => undefined);
+	});
 	await place(page, /^Im Formular/).check({ force: true });
-	await expect.poll(() => chosen(page)).toEqual({ trip_a: 'form', effective: 'form' });
+	await reading;
 	await button(page, 'Fertig').click();
 	await expect(page.getByRole('dialog', { name: 'Effektiver Preis' })).toHaveCount(0);
+	// Long enough for that answer.
+	await page.waitForTimeout(2000);
+	await expect(effectiveRow).toContainText('Im Formular');
+	await page.unroute('**/api/v1/me');
+	expect(await chosen(page)).toEqual({ trip_a: 'form', effective: 'form' });
 
 	// One that cannot be hidden says why.
 	await page.getByRole('button', { name: 'Datum und Uhrzeit' }).click();
@@ -107,6 +122,7 @@ test('a user takes the trip meter into the form, and it is compared with the odo
 	if (isDesktop(page)) await page.goBack();
 	else await button(page, 'Zurück').click();
 	await expect(field(page, 'Liter')).toHaveValue('38.4');
+	await expect(field(page, 'Effektiver Preis')).toBeVisible();
 	await fill(page, '10662', '541.6');
 	const question = page.getByText(/120[.,]4 km sind von Trip A nicht abgedeckt\.\s+Fehlt ein/);
 	await expect(question).toBeVisible();

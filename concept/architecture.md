@@ -156,7 +156,7 @@ Everything runs in containers; images are pinned (Rust 1.100.1, Node.js 26.15 LT
 | `./dev audit` | Dependency audit: `cargo deny check` (licences compatible with AGPL-3.0-or-later, advisories, sources; `backend/deny.toml`) and `npm audit --omit=dev` |
 | `./dev image` | Builds the production image for this machine's architecture (tag `gefuel:dev`) |
 | `./dev outdated` | Newer versions of crates, npm packages, base images and pinned actions (read-only, needs network) |
-| `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh`, checks the container hardening (read-only, non-root, no capabilities) and runs the browser tests (below); `E2E_ONLY='<regex>'` limits them to `<file>:<project>` pairs, `E2E_REAL_LOOK=on` draws with the glass blur and all pixels of a phone, `E2E_SLOW=<number>` holds back every request by a random time (the same number gives the same times) and slows Chromium down, to find tests that depend on the moment |
+| `./dev e2e` | Builds the production image, starts `deploy/compose.yaml` with it in its own compose project, waits for health, runs `scripts/smoke.sh`, checks the container hardening (read-only, non-root, no capabilities) and runs the browser tests (below); `E2E_ONLY='<regex>'` limits them to `<file>:<project>` pairs, `E2E_LANES=2` runs them in two installs side by side, `E2E_REAL_LOOK=on` draws with the glass blur and all pixels of a phone, `E2E_SLOW=<number>` holds back every request by a random time (the same number gives the same times) and slows Chromium down, to find tests that depend on the moment |
 | **`./dev ci`** | **The gate, must pass before a squash merge: `check` + `test` + dependency audit + image with smoke and hardening checks + `upgrade-check` + the browser tests that matter for the change (section 9). Stops at the first failure, `--keep-going` runs the rest** |
 | `./dev ci --full` | The complete check: the same with every browser test on every size. GitHub runs it after every push, split into jobs (`./dev ci --job <name>`) |
 | `./dev cargo` / `npm` / `psql` / `fmt` | Tools in their containers |
@@ -2484,6 +2484,9 @@ down again until it changes (`gefuel-slow-ok` beside the record of the short che
   and the wait for the build lock do not count. The time alone never fails it (changed 2026-12-23). *Why: a run that passed proves
   what it should, however busy the machine was; running it again proves nothing more. A warning that comes back is a reason
   to move tests.*
+- The short check runs the browser tests in two installs side by side (0.24.1; `DEV_CI_LANES`, 1 switches it off). Each has its own project,
+  networks with fixed ranges, database and browser; each takes the next file nobody has taken, and with the first failure both stop.
+  GitHub's jobs keep one install each. *Why: most of a file's time is waiting, not computing: 15 files took 7:34 instead of 10:16 minutes.*
 - A file marked `full` in the table runs only in the full check, and when the file itself changed: `small-windows`, the
   layout of the forms, lists and sheets in small windows and with very large text. Only for layout, never for sign-in,
   access rights, data loss or updates.
