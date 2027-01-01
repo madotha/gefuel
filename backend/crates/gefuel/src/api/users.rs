@@ -384,6 +384,7 @@ pub async fn reset_password(
     let invitations_revoked = db::invitations::revoke_all_of(&mut *tx, id).await?;
     // Whoever knew the old password may have set these up for themselves.
     let identities_removed = db::oidc::unlink_all_of(&mut *tx, id).await?;
+    let access_keys_revoked = db::access_keys::delete_all_of_user(&mut *tx, id).await?;
     let now = OffsetDateTime::now_utc();
     channels::end_all(&mut tx, id, Some(admin_id), now).await?;
     db::login_failures::forget(&mut *tx, &[username_hash(&target.username), user_hash(id)]).await?;
@@ -397,6 +398,7 @@ pub async fn reset_password(
             "sessions_ended": sessions_ended,
             "invitations_revoked": invitations_revoked,
             "identities_removed": identities_removed,
+            "access_keys_revoked": access_keys_revoked,
         }),
     )
     .await?;

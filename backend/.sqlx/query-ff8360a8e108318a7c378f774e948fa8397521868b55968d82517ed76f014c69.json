@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE instance_settings SET password_login = $1\n           RETURNING instance_name, default_language, default_currency AS \"default_currency!\",\n                     password_login, invite_new_users, share_from_list,\n                     share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,\n                  telegram_reminders, discord_reminders, photos_enabled, map_picture,\n                  setup_completed_at",
+  "query": "SELECT instance_name, default_language, default_currency AS \"default_currency!\",\n                  password_login, invite_new_users, share_from_list,\n                  share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,\n                  telegram_reminders, discord_reminders, photos_enabled, access_keys_enabled,\n                     (SELECT count(*) FROM access_keys k WHERE k.expires_at > now()) AS \"access_key_count!\",\n                     map_picture,\n                  setup_completed_at\n           FROM instance_settings",
   "describe": {
     "columns": [
       {
@@ -170,6 +170,23 @@
       },
       {
         "ordinal": 15,
+        "name": "access_keys_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_settings",
+            "name": "access_keys_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "access_key_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
         "name": "map_picture",
         "type_info": "Text",
         "origin": {
@@ -180,7 +197,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 18,
         "name": "setup_completed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -192,9 +209,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -213,8 +228,10 @@
       false,
       false,
       false,
+      null,
+      false,
       true
     ]
   },
-  "hash": "6bfbc5e153473ee3d6c808cdae11f585417da48d58f8b1e16f3b41b08e593ba6"
+  "hash": "ff8360a8e108318a7c378f774e948fa8397521868b55968d82517ed76f014c69"
 }

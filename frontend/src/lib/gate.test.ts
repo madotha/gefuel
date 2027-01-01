@@ -18,6 +18,7 @@ const me = (overrides: Partial<Me> = {}): Me => ({
 	costs_enabled: true,
 	station_finder: false,
 	photos_enabled: true,
+	access_keys_enabled: true,
 	push_enabled: true,
 	reminder_channels: false,
 	notify_detail: 'hint',

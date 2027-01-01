@@ -1,6 +1,6 @@
 //! `inbox_entries` and `reminders_sent`: what the app said to a person.
 //!
-//! An entry holds IDs, not texts. It is read only through the view `inbox_visible`, which asks for the
+//! An entry holds IDs, not texts. It is read only through the view `inbox_shown`, which asks for the
 //! rights of that moment: what its person may not see any more is neither listed nor counted. The functions
 //! that write take bare IDs: the hourly job and the changes of sharing decide who is told what, and hold
 //! the vehicle's lock.
@@ -527,6 +527,9 @@ pub struct Entry {
     pub device_name: Option<String>,
     /// ... or, as of `channel_added`, the channel that is none of push messages.
     pub channel: Option<String>,
+    /// Of `key_expiring` and `key_expired`.
+    pub key_name: Option<String>,
+    pub key_expires_at: Option<OffsetDateTime>,
 }
 
 /// What the user may read now, the newest first.
@@ -542,8 +545,9 @@ pub async fn list(executor: impl PgExecutor<'_>, user_id: Uuid) -> Result<Vec<En
                   CASE WHEN p.deleted_at IS NULL THEN p.id END AS plan_id,
                   p.kind AS "plan_kind?", p.category AS "plan_category?", p.title AS plan_title,
                   c.id AS "cost_id?", c.amount AS cost_amount, c.currency AS cost_currency,
-                  e.device_name, e.channel
-           FROM inbox_visible e
+                  e.device_name, e.channel, k.name AS "key_name?", k.expires_at AS "key_expires_at?"
+           FROM inbox_shown e
+           LEFT JOIN access_keys k ON k.id = e.key_id
            LEFT JOIN vehicles v ON v.id = e.vehicle_id
            LEFT JOIN users u ON u.id = e.actor_id
            LEFT JOIN plans p ON p.id = e.plan_id
@@ -561,7 +565,7 @@ pub async fn list(executor: impl PgExecutor<'_>, user_id: Uuid) -> Result<Vec<En
 /// How many unread entries the user may read now.
 pub async fn unread(executor: impl PgExecutor<'_>, user_id: Uuid) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM inbox_visible WHERE user_id = $1 AND read_at IS NULL"#,
+        r#"SELECT count(*) AS "count!" FROM inbox_shown WHERE user_id = $1 AND read_at IS NULL"#,
         user_id,
     )
     .fetch_one(executor)
@@ -601,7 +605,8 @@ pub async fn clean(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
                         row_number() OVER (PARTITION BY user_id ORDER BY updated_at DESC, id DESC) AS place
                  FROM inbox_entries) e
              WHERE e.updated_at < now() - make_interval(hours => 90 * 24) OR e.place > $1
-                OR (e.vehicle_id IS NULL AND e.kind NOT IN ('access_removed', 'channel_stopped', 'channel_added')))",
+                OR (e.vehicle_id IS NULL AND e.kind NOT IN ('access_removed', 'channel_stopped', 'channel_added',
+                                                                    'key_expiring', 'key_expired')))",
         ENTRIES_MAX,
     )
     .execute(conn)

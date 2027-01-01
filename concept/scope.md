@@ -28,7 +28,7 @@ MVP = what is needed at the pump and for the monthly look at the stats. Everythi
 | Station prices from all users of the instance, on a map | Later (M3) |
 | Page with links to fuel price services per country (e.g. the TCS radar) | Being worked out |
 | Official prices for DE, FR and IT fetched by the server | Optional, later |
-| API with scoped tokens, dashboard widget | Later (M3) |
+| Access keys for other programs (read only), dashboard widget | Done (0.25.0) |
 | Attachments: receipt photos | Later |
 | Import of fuel stops from spreadsheets (CSV, XLSX, ODS), several vehicles at once, with undo | 0.9.0 |
 | Ready-made import from other apps | Later (M4) |

@@ -145,6 +145,9 @@ export type ReminderChannel = Schemas['ReminderChannel'];
 export type ChannelKind = Schemas['ChannelKind'];
 export type PushDevice = Schemas['PushDevice'];
 export type SessionInfo = Schemas['SessionInfo'];
+export type KeyKind = Schemas['KeyKind'];
+export type AccessKeyInfo = Schemas['AccessKeyInfo'];
+export type NewAccessKey = Schemas['NewAccessKey'];
 /** Which entries the history shows. */
 export type HistoryKind = 'all' | 'fuel' | 'costs';
 /** A year of the fuel stops. */
@@ -484,6 +487,14 @@ export const api = {
 		request<void>('DELETE', `/api/v1/me/sessions/${encodeURIComponent(id)}`),
 	/** Signs out every device but this one. */
 	endOtherSessions: () => request<void>('DELETE', '/api/v1/me/sessions'),
+	/** The keys of other programs. */
+	accessKeys: () => request<AccessKeyInfo[]>('GET', '/api/v1/me/access-keys'),
+	createAccessKey: (body: Schemas['CreateAccessKey']) =>
+		request<NewAccessKey>('POST', '/api/v1/me/access-keys', body),
+	renewAccessKey: (id: string) =>
+		request<AccessKeyInfo>('POST', `/api/v1/me/access-keys/${encodeURIComponent(id)}/renew`),
+	revokeAccessKey: (id: string) =>
+		request<void>('DELETE', `/api/v1/me/access-keys/${encodeURIComponent(id)}`),
 	updateProfile: (display_name: string) => request<Me>('PATCH', '/api/v1/me', { display_name }),
 	/** The theme of the account: system, light or dark. */
 	setColorMode: (color_mode: ThemeMode) => request<Me>('PATCH', '/api/v1/me', { color_mode }),

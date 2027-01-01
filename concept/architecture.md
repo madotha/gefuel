@@ -739,7 +739,7 @@ purge job all change visibility; a rule kept in one place cannot be forgotten in
 
 | Table | Columns | Notes |
 |---|---|---|
-| `api_tokens` (M3) | `id`, `user_id` FK, `name`, `kind` (`personal`, `device`), `prefix`, `token_hash`, `scopes` text[], `vehicle_id` (optional limit), `expires_at` (required), `last_used_at`, `revoked_at` | The auth code already has the seam (section 6) |
+| `access_keys` (0.25.0) | `id`, `user_id` FK cascade, `name`, `kind` (`widget`, `read`), `vehicle_id` FK cascade (the only vehicle; required for `widget`), `show_due`, `prefix`, `token_hash` (SHA-256, unique), `valid_days`, `created_at`, `expires_at`, `last_used_at`, `told` (what the inbox said about its end) | Revoked: the row is deleted, and its entry in the inbox with it ([access-keys.md](access-keys.md)) |
 
 ### Limits per account (0.20.0)
 
@@ -759,6 +759,7 @@ So that one account of a public instance cannot fill the server. The values are 
 | Devices signed in | 50 | the user, whose row the sign-in locks | none: the one that was not used for the longest time is signed out, audit `session_ended` (reason `too_many_devices`) |
 | Networks remembered of a user | 200 | | none: the ones used last stay |
 | One import | 5000 fuel stops, 20 vehicles, 4 MiB; one at a time, 30 a minute with checks (0.24.0) | memory | `422`, `413`, `429`, `503 busy` |
+| Keys of other programs (0.25.0) | 20; 60 requests a minute for each | the user | `409 too_many_access_keys`, `429` |
 | Entries in the inbox (since 0.12.0) | 200, 90 days | | none: the purge removes the rest |
 | Photo of a vehicle (0.23.0) | one; 2 MiB sent, 2560 px a side, 5 megapixels, 512 KiB stored; 6 a minute per person, one at a time | the vehicle | `413`, `422`, `429`, `503 busy` |
 | Per stop and cost | 10 tags of 30 characters, a note of 1000 | | `422` |
@@ -1394,7 +1395,7 @@ edge cases; `testdata/calc/*.json` is the full list.
 - Every request that is not `GET` or `HEAD` and carries the session cookie must have `Sec-Fetch-Site: same-origin`,
   or, if that header is missing, an `Origin` equal to `PUBLIC_URL`. Otherwise 403.
 - Bodies must be `application/json`; no CORS headers are ever sent; `GET` never changes anything.
-- Requests with a bearer token and no cookie are exempt. *Why: no browser adds a bearer token by itself.*
+- Access keys need no exemption: they only read.
 - `POST /channels/unsubscribe/{token}` is exempt (0.14.0): a mail provider sends a form there, without a cookie. The route does not look at who is signed in.
 - No CSRF tokens. *Why: the checks above cover it without state in the page.*
 
@@ -1613,16 +1614,11 @@ edge cases; `testdata/calc/*.json` is the full list.
   during a pause too, at most once per minute per network, or per account when it is known (signed in, or after the
   right password): then the entry names it as the actor and the log its ID.
 
-### API tokens (M3; native apps later)
+### Access keys (0.25.0; native apps later)
 
-- Format `gfl_<prefix>_<secret>`, 32 random bytes; shown once; stored as SHA-256 with the prefix for lookup.
-- Always expiring (default 90 days, at most 1 year), revocable, with `last_used_at`.
-- Scopes such as `vehicles:read`, `stops:read`, `stops:write`, `widget:read`; optionally limited to one vehicle. A token
-  can never do more than its user, never admin actions, never account changes.
-- Sent as `Authorization: Bearer`. Native apps get a `device` token through a login in the system browser (designed
-  with the first native app).
-- From M0 the code knows a `Principal` that is either a session or a token, so tokens are added without touching
-  the endpoints.
+As built: [access-keys.md](access-keys.md). In the code a key is `Principal::Key`, and `auth/access_key.rs` holds the list of routes.
+
+- Native apps get a key of a further kind through a login in the system browser (designed with the first native app).
 
 ## 7. Authorization
 

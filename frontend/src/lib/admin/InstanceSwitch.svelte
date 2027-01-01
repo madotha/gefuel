@@ -13,6 +13,7 @@
 			| 'costs_enabled'
 			| 'push_enabled'
 			| 'photos_enabled'
+			| 'access_keys_enabled'
 			| 'station_finder'
 			| 'mail_reminders'
 			| 'telegram_reminders'

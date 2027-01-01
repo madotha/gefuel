@@ -791,7 +791,7 @@ async fn link(
             }
         }
     }
-    let Principal::Session(session) = principal;
+    let session = principal.session().ok_or(ApiError::Unauthorized)?;
     let token = Token::generate();
     let session_id = db::sessions::create(
         &mut tx,
@@ -841,7 +841,7 @@ async fn reauthenticate(
         )
         .await;
     };
-    let Principal::Session(session) = principal;
+    let session = principal.session().ok_or(ApiError::Unauthorized)?;
     let mut tx = state.pool.begin().await?;
     db::sessions::reauthenticated(&mut *tx, session.session_id).await?;
     db::oidc::touch_label(&mut *tx, linked.identity_id, verified.label.as_deref()).await?;

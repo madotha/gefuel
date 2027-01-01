@@ -131,6 +131,9 @@ pub enum ApiError {
     /// An admin has switched the photos of vehicles off.
     #[error("photos are off")]
     PhotosOff,
+    /// An admin has switched access for other programs off: no new keys, and none is renewed.
+    #[error("access keys are off")]
+    AccessKeysOff,
     /// An admin has switched push messages off.
     #[error("push messages are off")]
     PushOff,
@@ -200,6 +203,7 @@ impl ApiError {
             | Self::SharingOff(_)
             | Self::CostsOff
             | Self::PhotosOff
+            | Self::AccessKeysOff
             | Self::PushOff
             | Self::ChannelOff
             | Self::CrossSite
@@ -238,6 +242,7 @@ impl ApiError {
             Self::Conflict(code) | Self::SignInAgain(code) | Self::SharingOff(code) => code,
             Self::CostsOff => "costs_off",
             Self::PhotosOff => "photos_off",
+            Self::AccessKeysOff => "access_keys_off",
             Self::PushOff => "push_off",
             Self::ChannelOff => "channel_off",
             Self::ChannelUnreachable => "channel_unreachable",
@@ -416,6 +421,7 @@ mod tests {
             ApiError::SharingOff("sharing_by_link_off"),
             ApiError::CostsOff,
             ApiError::PhotosOff,
+            ApiError::AccessKeysOff,
             ApiError::PushOff,
             ApiError::ChannelOff,
             ApiError::ChannelUnreachable,
@@ -458,6 +464,7 @@ mod tests {
                 "sharing_by_link_off",
                 "costs_off",
                 "photos_off",
+                "access_keys_off",
                 "push_off",
                 "channel_off",
                 "channel_unreachable",

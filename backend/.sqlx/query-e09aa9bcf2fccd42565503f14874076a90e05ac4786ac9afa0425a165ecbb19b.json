@@ -1,0 +1,156 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.id, k.name, k.kind, k.vehicle_id, v.name AS \"vehicle_name?\", k.show_due, k.prefix, k.valid_days,\n                  k.created_at, k.expires_at, k.last_used_at, k.expires_at <= now() AS \"expired!\"\n           FROM access_keys k\n           LEFT JOIN vehicle_access a ON a.vehicle_id = k.vehicle_id AND a.user_id = k.user_id\n           LEFT JOIN vehicles v ON v.id = a.vehicle_id\n           WHERE k.user_id = $1 AND ($2::uuid IS NULL OR k.id = $2)\n           ORDER BY k.created_at DESC, k.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "vehicle_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "vehicle_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "vehicle_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vehicles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "show_due",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "show_due"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "prefix",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "prefix"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "valid_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "valid_days"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "last_used_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "last_used_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "expired!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "e09aa9bcf2fccd42565503f14874076a90e05ac4786ac9afa0425a165ecbb19b"
+}

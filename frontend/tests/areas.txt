@@ -21,6 +21,7 @@ test dashboard      browser-1  -
 test dates          browser-1  -
 test desktop        browser-3  *desktop
 test devices        browser-1  -
+test access-keys    browser-1  -
 test export         browser-1  -
 test finder         browser-1  -
 test flow           browser-2  phone-small
@@ -152,6 +153,8 @@ when frontend/tests/fixtures.ts frontend/tests/totp-flow.ts : vehicles vehicles-
 # The rest
 when frontend/src/routes/settings/fields/* backend/crates/gefuel/src/form_fields.rs : stop-fields desktop
 when frontend/src/lib/devices/* : devices push
+# What a key reaches and when it ends has its tests in the server (tests/server/access_keys.rs).
+when frontend/src/lib/keys/* backend/crates/gefuel/src/api/access_keys.rs backend/crates/gefuel/src/db/access_keys.rs : access-keys
 when backend/crates/gefuel/src/history_columns.rs : history-table
 when frontend/src/routes/settings/* : devices admin totp-settings totp-recovery oidc vehicles vehicles-shared shell export
 # The search and the shortcuts: a new option needs an entry, which the unit tests insist on.

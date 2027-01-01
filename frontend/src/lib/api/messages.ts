@@ -72,6 +72,8 @@ export function failureMessage(failure: Failure): string {
 			if (failure.code === 'channel_off') return m.channel_off();
 			if (failure.code === 'channel_exists') return m.channel_exists();
 			if (failure.code === 'code_expired') return m.channel_code_expired();
+			if (failure.code === 'access_keys_off') return m.error_access_keys_off();
+			if (failure.code === 'too_many_access_keys') return m.error_too_many_access_keys();
 			if (failure.code === 'not_found') return m.error_not_found();
 			return failure.requestId === null
 				? m.error_unexpected()

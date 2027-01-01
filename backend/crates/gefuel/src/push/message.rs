@@ -48,7 +48,7 @@ pub(crate) fn shortened(text: &str) -> String {
 }
 
 /// As the app names a plan without a title.
-fn category(language: Language, category: &str) -> &'static str {
+pub(crate) fn category(language: Language, category: &str) -> &'static str {
     let (german, english) = match category {
         "service" => ("Service", "Service"),
         "repair" => ("Reparatur", "Repair"),

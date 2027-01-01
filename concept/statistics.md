@@ -284,7 +284,6 @@ other costs by group and category ([data-model.md](data-model.md), "Cost"), cost
   line needs two prices; without a stop there are no tiles, only the button to log the first one.
 - The tiles of the standard are about fuel; all costs are on the page "Costs", and since 0.17.0 in two tiles to choose.
 
-## Dashboard widget API (M3)
+## Dashboard widget API (0.25.0)
 
-- Read-only, scoped API token for dashboard widgets (e.g. the gethomepage.dev widget).
-- Numbers: days since last stop, litres and price of the last stop.
+- `GET /widget` with an access key, e.g. for gethomepage.dev; its fields are in [access-keys.md](access-keys.md). It takes every number from the summary.

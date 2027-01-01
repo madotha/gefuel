@@ -279,6 +279,10 @@ async fn tell_channels(pool: &PgPool, channels: &Channels) -> Result<(), String>
 
 /// One run of the reminders, now. Fails when a vehicle failed, so that the next run comes sooner.
 async fn remind(pool: &PgPool, rates: &Arc<Rates>) -> Result<(), String> {
+    // Before the plans, which rest while costs are switched off.
+    db::access_keys::tell(pool, OffsetDateTime::now_utc())
+        .await
+        .map_err(|error| db::error_for_log(&error))?;
     let done = reminders::run(pool, rates, OffsetDateTime::now_utc())
         .await
         .map_err(|error| db::error_for_log(&error))?;
@@ -322,6 +326,7 @@ pub async fn purge(pool: &PgPool) -> Result<Option<Purged>, sqlx::Error> {
     db::purge::imports(&mut tx).await?;
     db::purge::invitations(&mut tx).await?;
     db::purge::audit_log(&mut tx).await?;
+    db::access_keys::purge(&mut *tx).await?;
     db::inbox::clean(&mut tx).await?;
     if purged != Purged::default() {
         db::audit::record(

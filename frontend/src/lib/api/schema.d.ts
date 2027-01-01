@@ -808,6 +808,61 @@ export interface paths {
         patch: operations["update_me"];
         trace?: never;
     };
+    "/api/v1/me/access-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The user's keys, the newest first, those that are over included. */
+        get: operations["list_access_keys"];
+        put?: never;
+        /** Makes a key with which another program reads what the user sees, and nothing more. Needs the step-up. */
+        post: operations["create_access_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/access-keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Ends a key at once and for good. No step-up, and also while keys are switched off. */
+        delete: operations["revoke_access_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/access-keys/{key_id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Makes a key valid for its `valid_days` again, from now on, also when it is over. The key stays the same. Needs the
+         *     step-up.
+         */
+        post: operations["renew_access_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/board": {
         parameters: {
             query?: never;
@@ -2329,6 +2384,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/widget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The numbers of the vehicle that the key is for. Only with a key of the kind `widget`. */
+        get: operations["show_widget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2358,6 +2430,42 @@ export interface components {
             token: string;
             /** @description The same rules as for `POST /invitations/accept`. */
             username: string;
+        };
+        AccessKeyInfo: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description Over: it reads nothing until it is renewed. It is removed 90 days later. */
+            expired: boolean;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["KeyKind"];
+            /**
+             * Format: date-time
+             * @description Written at most every 5 minutes.
+             */
+            last_used_at?: string | null;
+            name: string;
+            /**
+             * @description The beginning of the key, to recognise it: `gfl_` and 8 characters.
+             * @example gfl_1a2b3c4d
+             */
+            prefix: string;
+            /** @description The widget also names what is due next. */
+            show_due: boolean;
+            /**
+             * Format: int32
+             * @description How long it is valid from the day it was made or renewed.
+             */
+            valid_days: number;
+            /**
+             * Format: uuid
+             * @description The only vehicle it reads; `null`: all that the user sees.
+             */
+            vehicle_id?: string | null;
+            /** @description `null` with a `vehicle_id`: the user does not see that vehicle any more, and neither does the key. */
+            vehicle_name?: string | null;
         };
         AddMember: {
             role: components["schemas"]["MemberRole"];
@@ -2597,6 +2705,8 @@ export interface components {
              *     digits, `.`, `_`, `-`, 1 to 64 characters, stored in lower case.
              */
             new_username?: string | null;
+            /** @description Revoke the keys of other programs, too. Left out: yes. */
+            revoke_access_keys?: boolean | null;
         };
         ChannelCode: {
             /** @description The six digits from the mail; spaces do not count. */
@@ -2848,6 +2958,23 @@ export interface components {
             data_date?: string | null;
             /** Format: int32 */
             max_zoom?: number | null;
+        };
+        CreateAccessKey: {
+            kind: components["schemas"]["KeyKind"];
+            /** @description 1 to 60 characters: which program it is for. */
+            name: string;
+            /** @description Only for `widget`: it also names what is due next. */
+            show_due?: boolean;
+            /**
+             * Format: int32
+             * @description 90 or 365.
+             */
+            valid_days: number;
+            /**
+             * Format: uuid
+             * @description The only vehicle it reads. Required for `widget`; left out or `null` with `read`: all that the user sees.
+             */
+            vehicle_id?: string | null;
         };
         /** @description A new cost, as typed. Numbers are decimal strings with a point. */
         CreateCost: {
@@ -3622,6 +3749,7 @@ export interface components {
             due_km?: string | null;
             /** Format: uuid */
             id: string;
+            key?: components["schemas"]["InboxKey"] | null;
             kind: components["schemas"]["InboxKind"];
             /** @description The display name of who did it; `null` when the account is gone. */
             person?: string | null;
@@ -3647,8 +3775,13 @@ export interface components {
              */
             version: number;
         };
+        InboxKey: {
+            /** Format: date-time */
+            expires_at: string;
+            name: string;
+        };
         /** @enum {string} */
-        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left" | "channel_stopped" | "channel_added" | "vehicle_archived" | "vehicle_reactivated";
+        InboxKind: "plan_due" | "cost_logged" | "access_granted" | "access_changed" | "access_removed" | "ownership_received" | "member_joined" | "member_left" | "channel_stopped" | "channel_added" | "vehicle_archived" | "vehicle_reactivated" | "key_expiring" | "key_expired";
         InboxPlan: {
             category: components["schemas"]["CostCategory"];
             /**
@@ -3711,6 +3844,16 @@ export interface components {
         };
         /** @description All instance settings (admins only). */
         InstanceSettings: {
+            /**
+             * Format: int64
+             * @description How many keys there are that are not over, of all people.
+             */
+            access_key_count: number;
+            /**
+             * @description Everyone can make keys with which other programs read what they see. Off: no new ones, and those that are
+             *     there rest.
+             */
+            access_keys_enabled: boolean;
             /**
              * @description Costs other than fuel can be logged. Off: the app does not offer them and the API takes no
              *     new ones; those that are there stay, count and can be changed.
@@ -3809,6 +3952,8 @@ export interface components {
             /** Format: uuid */
             vehicle_id: string;
         };
+        /** @enum {string} */
+        KeyKind: "widget" | "read";
         /** @description The newest stop with a known odometer. */
         LastOdometer: {
             /**
@@ -3955,6 +4100,8 @@ export interface components {
         };
         /** @description The signed-in user's own account. */
         MeResponse: {
+            /** @description Keys for other programs can be made, and work. */
+            access_keys_enabled: boolean;
             /**
              * @description The version of the running server. Only here, for signed-in users:
              *     nothing public names it (see `/instance` and `/health`).
@@ -4155,6 +4302,12 @@ export interface components {
          * @enum {string}
          */
         Motorway: "on" | "off";
+        /** @description The only answer with the key itself. */
+        NewAccessKey: {
+            info: components["schemas"]["AccessKeyInfo"];
+            /** @description Send it as `Authorization: Bearer <key>`. It is not shown again. */
+            key: string;
+        };
         /** @description The browser's subscription (`PushSubscription.toJSON()`), and the language of the app there. */
         NewPushDevice: {
             /** @description `https`, at one of the push services of Apple, Google, Mozilla and Microsoft. */
@@ -5391,6 +5544,11 @@ export interface components {
         /** @description The settings of the setup wizard (step 2) and the administration. */
         UpdateInstanceSettings: {
             /**
+             * @description Other programs can read with a key. Off: no new keys, and those that are there rest until it is on
+             *     again. Left out: stays. No step-up: a key shows nobody more than they see.
+             */
+            access_keys_enabled?: boolean | null;
+            /**
              * @description Costs other than fuel can be logged. Left out: stays. No step-up: nothing is deleted or
              *     hidden.
              */
@@ -5675,6 +5833,60 @@ export interface components {
          * @enum {string}
          */
         VehicleType: "car" | "motorbike" | "moped" | "van" | "other";
+        /**
+         * @description A vehicle in a few numbers, flat, so that a dashboard can name each field. What cannot be known is `null`, never 0.
+         *     Unlike everywhere else in this API, numbers are numbers: dashboards format them themselves.
+         */
+        WidgetResponse: {
+            /**
+             * Format: double
+             * @description Over the last 12 months, litres.
+             */
+            consumption_l_per_100km?: number | null;
+            /** @description Of the vehicle. */
+            currency: string;
+            /**
+             * Format: int64
+             * @description 0: today.
+             */
+            days_since_last_stop?: number | null;
+            /**
+             * Format: double
+             * @description Paid for fuel in the 30 days up to today, in `currency`; `null` without any fuel stop.
+             */
+            fuel_30_days?: number | null;
+            last_currency?: string | null;
+            /** Format: double */
+            last_litres?: number | null;
+            /**
+             * Format: double
+             * @description What was paid at that stop, in `last_currency`.
+             */
+            last_paid?: number | null;
+            /**
+             * Format: double
+             * @description Per litre, after a coupon.
+             */
+            last_price_per_l?: number | null;
+            /**
+             * Format: date
+             * @description The day of the newest fuel stop, as entered.
+             */
+            last_stop_date?: string | null;
+            /** Format: date */
+            next_due_date?: string | null;
+            /**
+             * Format: int64
+             * @description Negative: overdue.
+             */
+            next_due_in_days?: number | null;
+            /**
+             * @description What is due next on a day, if the key was made with it: its title, else what it is, in the user's language.
+             *     Never what only the owner sees.
+             */
+            next_due_title?: string | null;
+            vehicle: string;
+        };
         /** @description Paid for fuel in the year that holds today, as `/stats/fuel-costs` has it. Two amounts, never a verdict. */
         YearCompareTile: components["schemas"]["TileHead"] & {
             compared?: components["schemas"]["TileYearBefore"] | null;
@@ -7748,6 +7960,184 @@ export interface operations {
             };
             /** @description `display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`; `history_columns`: `too_many` (more than 24), `unknown` (a column this server does not know), `duplicate` */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_access_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys, never the secret part */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessKeyInfo"][];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_access_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccessKey"];
+            };
+        };
+        responses: {
+            /** @description Made; the key is in this answer only */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewAccessKey"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `reauthentication_required`: type the password again first; `access_keys_off`: an admin has switched keys off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_access_keys`: the user has 20 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `name`: `required`, `too_long`, `invalid`; `vehicle_id`: `required`, `unknown` (not one the user sees); `show_due`: `not_allowed`; `valid_days`: `out_of_range`; `body`: `invalid` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revoke_access_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The key */
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such key of the user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    renew_access_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The key */
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Renewed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessKeyInfo"];
+                };
+            };
+            /** @description `unauthorized`: not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `reauthentication_required`: type the password again first; `access_keys_off`: an admin has switched keys off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: no such key of the user */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13106,6 +13496,62 @@ export interface operations {
             };
             /** @description `not_found`: no such vehicle, deleted, or not shared with the user */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    show_widget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The numbers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WidgetResponse"];
+                };
+            };
+            /** @description `unauthorized`: no key, or one that is over, revoked or resting */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: signed in, or a key of another kind */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_found`: the vehicle is deleted or not shared with the user any more */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: more than 60 a minute; see `Retry-After` */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

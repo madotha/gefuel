@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO access_keys (user_id, name, kind, vehicle_id, show_due, prefix, token_hash, valid_days,\n                                  expires_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(days => $8))\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Bytea",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "edc55d809dd492bce04104c8131756276fc6a178f58ed36c3026028de04f123b"
+}

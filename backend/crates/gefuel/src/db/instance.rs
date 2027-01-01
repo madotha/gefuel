@@ -45,6 +45,9 @@ pub struct Settings {
     pub discord_reminders: bool,
     /// Vehicles can have a photo.
     pub photos_enabled: bool,
+    pub access_keys_enabled: bool,
+    /// Keys of all people that are not over.
+    pub access_key_count: i64,
     /// `none`, `own` or `osm`; `MAP_PICTURE` goes before it.
     pub map_picture: String,
     pub setup_completed_at: Option<OffsetDateTime>,
@@ -56,7 +59,9 @@ pub async fn settings(executor: impl PgExecutor<'_>) -> Result<Settings, sqlx::E
         r#"SELECT instance_name, default_language, default_currency AS "default_currency!",
                   password_login, invite_new_users, share_from_list,
                   share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
-                  telegram_reminders, discord_reminders, photos_enabled, map_picture,
+                  telegram_reminders, discord_reminders, photos_enabled, access_keys_enabled,
+                     (SELECT count(*) FROM access_keys k WHERE k.expires_at > now()) AS "access_key_count!",
+                     map_picture,
                   setup_completed_at
            FROM instance_settings"#
     )
@@ -123,6 +128,8 @@ pub struct Switches {
     pub discord_reminders: bool,
     /// Vehicles can have a photo.
     pub photos_enabled: bool,
+    /// Other programs can read with a key.
+    pub access_keys_enabled: bool,
 }
 
 /// The switches, with the settings row locked: read inside the transaction that may change them.
@@ -130,7 +137,7 @@ pub async fn switches_for_update(executor: impl PgExecutor<'_>) -> Result<Switch
     sqlx::query_as!(
         Switches,
         "SELECT fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders, telegram_reminders,
-                discord_reminders, photos_enabled
+                discord_reminders, photos_enabled, access_keys_enabled
          FROM instance_settings FOR UPDATE"
     )
     .fetch_one(executor)
@@ -147,6 +154,13 @@ pub async fn costs_enabled(executor: impl PgExecutor<'_>) -> Result<bool, sqlx::
 /// Whether vehicles can have a photo.
 pub async fn photos_enabled(executor: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!("SELECT photos_enabled FROM instance_settings")
+        .fetch_one(executor)
+        .await
+}
+
+/// Whether other programs can read with a key.
+pub async fn access_keys_enabled(executor: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!("SELECT access_keys_enabled FROM instance_settings")
         .fetch_one(executor)
         .await
 }
@@ -182,11 +196,13 @@ pub async fn update_basics(
                share_from_list = $4, share_by_link = $5, fuel_price_links = $6,
                costs_enabled = $7, station_finder = $8, map_picture = COALESCE($9, map_picture),
                push_enabled = $10, mail_reminders = $11, telegram_reminders = $12, discord_reminders = $13,
-               photos_enabled = $14
+               photos_enabled = $14, access_keys_enabled = $15
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list, share_by_link,
                      fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
-                  telegram_reminders, discord_reminders, photos_enabled, map_picture,
+                  telegram_reminders, discord_reminders, photos_enabled, access_keys_enabled,
+                     (SELECT count(*) FROM access_keys k WHERE k.expires_at > now()) AS "access_key_count!",
+                     map_picture,
                      setup_completed_at"#,
         instance_name,
         default_language,
@@ -202,6 +218,7 @@ pub async fn update_basics(
         switches.telegram_reminders,
         switches.discord_reminders,
         switches.photos_enabled,
+        switches.access_keys_enabled,
     )
     .fetch_one(executor)
     .await
@@ -252,7 +269,9 @@ pub async fn set_password_login(
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
                      share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
-                  telegram_reminders, discord_reminders, photos_enabled, map_picture,
+                  telegram_reminders, discord_reminders, photos_enabled, access_keys_enabled,
+                     (SELECT count(*) FROM access_keys k WHERE k.expires_at > now()) AS "access_key_count!",
+                     map_picture,
                   setup_completed_at"#,
         mode,
     )
@@ -282,7 +301,9 @@ pub async fn set_invite_new_users(
            RETURNING instance_name, default_language, default_currency AS "default_currency!",
                      password_login, invite_new_users, share_from_list,
                      share_by_link, fuel_price_links, costs_enabled, station_finder, push_enabled, mail_reminders,
-                  telegram_reminders, discord_reminders, photos_enabled, map_picture,
+                  telegram_reminders, discord_reminders, photos_enabled, access_keys_enabled,
+                     (SELECT count(*) FROM access_keys k WHERE k.expires_at > now()) AS "access_key_count!",
+                     map_picture,
                   setup_completed_at"#,
         value,
     )

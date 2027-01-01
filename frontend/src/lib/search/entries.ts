@@ -205,6 +205,16 @@ export const entries: readonly Entry[] = [
 		anchor: 'devices'
 	},
 	{
+		id: 'access-keys',
+		icon: 'link',
+		title: m.program_title,
+		words:
+			'api schlüssel key token dashboard homepage widget home assistant schnittstelle script programm',
+		path: '/settings',
+		anchor: 'access-keys',
+		offered: ({ me }) => me.access_keys_enabled
+	},
+	{
 		id: 'invitations',
 		icon: 'user-plus',
 		title: m.invitations_section,
@@ -408,6 +418,15 @@ export const entries: readonly Entry[] = [
 		words: 'foto bild fahrzeug photo picture image vehicle',
 		path: '/admin/features',
 		anchor: 'photos',
+		admin: true
+	},
+	{
+		id: 'admin-keys',
+		icon: 'link',
+		title: m.admin_keys_label,
+		words: 'api schlüssel key token dashboard homepage widget programm program',
+		path: '/admin/features',
+		anchor: 'access-keys',
 		admin: true
 	},
 	{

@@ -53,6 +53,14 @@
 		hint={m.admin_discord_hint()}
 	/>
 	<InstanceSwitch
+		setting="access_keys_enabled"
+		id="access-keys"
+		header={m.admin_keys_header()}
+		label={m.admin_keys_label()}
+		hint={m.admin_keys_hint()}
+		also={({ access_key_count }) => m.admin_keys_count({ count: access_key_count })}
+	/>
+	<InstanceSwitch
 		setting="station_finder"
 		id="stations"
 		header={m.admin_finder_header()}

@@ -148,6 +148,7 @@ pub async fn reset_password(
     let sessions_ended = db::sessions::delete_all_of_user(&mut *tx, user.id).await?;
     let invitations_revoked = db::invitations::revoke_all_of(&mut *tx, user.id).await?;
     let identities_removed = db::oidc::unlink_all_of(&mut *tx, user.id).await?;
+    let access_keys_revoked = db::access_keys::delete_all_of_user(&mut *tx, user.id).await?;
     channels::end_all(&mut tx, user.id, None, OffsetDateTime::now_utc()).await?;
     db::login_failures::forget(&mut *tx, &[username_hash(&name), user_hash(user.id)]).await?;
     db::audit::record(
@@ -160,6 +161,7 @@ pub async fn reset_password(
             "sessions_ended": sessions_ended,
             "invitations_revoked": invitations_revoked,
             "identities_removed": identities_removed,
+            "access_keys_revoked": access_keys_revoked,
         }),
     )
     .await?;

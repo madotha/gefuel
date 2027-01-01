@@ -6,6 +6,7 @@
 //! (`auth_method = oidc`) creates active sessions directly: the identity
 //! provider is responsible for its own second factor.
 
+pub mod access_key;
 pub mod attempt;
 pub mod oidc;
 pub mod password;
@@ -125,11 +126,25 @@ impl SessionState {
     }
 }
 
-/// Who is making the request. API tokens (M3) become a second variant; the
-/// endpoints only see `access::CurrentUser` and do not change.
+/// Who is making the request: a browser that signed in, or another program with a key of its person. The
+/// endpoints only see `access::CurrentUser`.
 #[derive(Debug, Clone)]
 pub enum Principal {
     Session(SessionPrincipal),
+    /// Only on the routes of [`access_key::KeyKind::allows`]; the guard refuses it everywhere else.
+    Key(KeyPrincipal),
+}
+
+/// A live key of an enabled user.
+#[derive(Debug, Clone, Copy)]
+pub struct KeyPrincipal {
+    pub key_id: Uuid,
+    pub user_id: Uuid,
+    pub kind: access_key::KeyKind,
+    /// The only vehicle it sees; `None`: all of the user's.
+    pub vehicle_id: Option<Uuid>,
+    /// The widget also names what is due next.
+    pub show_due: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -152,48 +167,59 @@ impl Principal {
     pub fn user_id(&self) -> Uuid {
         match self {
             Self::Session(session) => session.user_id,
+            Self::Key(key) => key.user_id,
         }
     }
 
+    /// Never with a key, whoever it belongs to.
     #[must_use]
     pub fn is_admin(&self) -> bool {
-        match self {
-            Self::Session(session) => session.is_admin,
-        }
+        self.session().is_some_and(|session| session.is_admin)
     }
 
+    /// A key rests while its person must change the password ([`db::access_keys::find`]).
     #[must_use]
     pub fn must_change_password(&self) -> bool {
-        match self {
-            Self::Session(session) => session.must_change_password,
-        }
+        self.session()
+            .is_some_and(|session| session.must_change_password)
     }
 
     /// Step-up: whether the password was typed within the last 10 minutes,
-    /// as changing the second factor (and later single sign-on links and
-    /// tokens) requires.
+    /// as changing the second factor, single sign-on links and keys requires. Never with a key.
     #[must_use]
     pub fn recently_authenticated(&self) -> bool {
-        match self {
-            Self::Session(session) => {
-                session.looked_up_at - session.authenticated_at < session::STEP_UP_WINDOW
-            }
-        }
+        self.session().is_some_and(|session| {
+            session.looked_up_at - session.authenticated_at < session::STEP_UP_WINDOW
+        })
     }
 
-    /// How the session was started.
     #[must_use]
-    pub fn auth_method(&self) -> AuthMethod {
+    pub fn session(&self) -> Option<&SessionPrincipal> {
         match self {
-            Self::Session(session) => session.auth_method,
+            Self::Session(session) => Some(session),
+            Self::Key(_) => None,
         }
     }
 
     #[must_use]
     pub fn session_id(&self) -> Option<Uuid> {
+        self.session().map(|session| session.session_id)
+    }
+
+    #[must_use]
+    pub fn key(&self) -> Option<&KeyPrincipal> {
         match self {
-            Self::Session(session) => Some(session.session_id),
+            Self::Session(_) => None,
+            Self::Key(key) => Some(key),
         }
+    }
+
+    /// Whether this principal may know of the vehicle at all; its person's role is asked for besides.
+    #[must_use]
+    pub fn reaches(&self, vehicle_id: Uuid) -> bool {
+        self.key()
+            .and_then(|key| key.vehicle_id)
+            .is_none_or(|only| only == vehicle_id)
     }
 }
 
@@ -216,6 +242,23 @@ pub enum Lookup {
 pub struct PendingSession {
     pub session_id: Uuid,
     pub user_id: Uuid,
+}
+
+/// Looks up a key and records its use. `401` for one that is not live: unknown, over, revoked, or resting because its
+/// person is disabled or must change the password, or because an admin has switched keys off.
+pub async fn lookup_key(state: &AppState, key: &access_key::AccessKey) -> Result<Lookup, ApiError> {
+    let found = db::access_keys::find(&state.pool, &key.hash())
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    let kind = access_key::KeyKind::parse(&found.kind).ok_or(ApiError::Unauthorized)?;
+    db::access_keys::touch(&state.pool, found.id).await?;
+    Ok(Lookup::Active(Principal::Key(KeyPrincipal {
+        key_id: found.id,
+        user_id: found.user_id,
+        kind,
+        vehicle_id: found.vehicle_id,
+        show_due: found.show_due,
+    })))
 }
 
 /// Looks up the session for a token hash. Records the use of an active one

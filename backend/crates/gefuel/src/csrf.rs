@@ -16,8 +16,7 @@
 //! - One route is exempt, [`UNSUBSCRIBE_ROUTE`]: a mail provider calls it for a person (RFC 8058), without a
 //!   cookie and with a form as body. It never looks at who is signed in; the token in its path is all that
 //!   counts.
-//! - Requests with a bearer token and no cookie will be exempt (API tokens, M3):
-//!   no browser adds a bearer token by itself.
+//! - Keys of other programs need no exemption: they only read (`auth::access_key`).
 
 use axum::{
     extract::{MatchedPath, Request, State},

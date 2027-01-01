@@ -26,9 +26,9 @@ Requirements from the first line of code.
   its browser says about itself, so it is a help to recognise it, no proof.
 - No analytics or third-party scripts.
 
-## API tokens
+## Access keys
 
-- Scoped (e.g. read-only for dashboards), expiring, stored only as hashes.
+- Read only, for the routes on a fixed list, always expiring, stored only as hashes (see [access-keys.md](access-keys.md)).
 
 ## Supply chain
 

@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.id, k.user_id, k.kind, k.vehicle_id, k.show_due\n         FROM access_keys k JOIN users u ON u.id = k.user_id CROSS JOIN instance_settings s\n         WHERE k.token_hash = $1 AND k.expires_at > now()\n           AND u.disabled_at IS NULL AND NOT u.must_change_password AND s.access_keys_enabled",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "vehicle_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "vehicle_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "show_due",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "show_due"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "806f9a8806bacde5d3b7d1ddd146182389411969ad3773fc579a7baba14069d1"
+}

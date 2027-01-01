@@ -25,6 +25,7 @@ Gefuel is a self-hosted, phone-first fuel log that also tracks other vehicle exp
 - [scope.md](scope.md): MVP vs later, milestones
 - [data-model.md](data-model.md): fields and calculations
 - [statistics.md](statistics.md): statistics, dashboard, widget API
+- [access-keys.md](access-keys.md): access keys for other programs and the dashboard widget (0.25.0)
 - [ux.md](ux.md): look, phone rules, languages, help
 - [architecture.md](architecture.md): stack direction
 - [security-and-privacy.md](security-and-privacy.md): requirements
@@ -39,6 +40,7 @@ Newest first.
 
 | Date | Decision | Why |
 |---|---|---|
+| 2027-01-01 | Access keys for other programs (0.25.0): read only, two kinds (the dashboard's numbers of one vehicle; everything one can see), at most 1 year with a reminder, on unless an admin switches them off; the next due date in the widget only when switched on for the key (see [access-keys.md](access-keys.md)) | A dashboard or script needs no password, and a key shows nobody more than they see already |
 | 2026-12-27 | Reminders by mail, Telegram and Discord (0.14.0): one channel of each kind per person, off until an admin switches the kind on; a mail address is confirmed by a code that is typed, not by a link; every mail ends with one click without signing in (see [architecture.md](architecture.md) "Mail, Telegram and Discord") | Their providers can read them, so nobody gets them unasked; a link would open Safari instead of the installed app on an iPhone |
 | 2026-12-27 | Plain `http://` at a private IP address (0.13.2): only when `PUBLIC_URL` says so, not for names or public addresses, with a warning in the log and for admins (see [security-and-privacy.md](security-and-privacy.md)) | People try an app at home by IP address first; a refused sign-in there looked like a wrong password |
 | 2026-12-26 | Push messages (0.13.0): each person switches them on per device; a message says only that something is due unless the person wants details; only the push services of the four browser makers; the key for them is derived from `SECRET_KEY` (see [architecture.md](architecture.md) "Push messages") | A lock screen is read by others; nothing more to set up or back up |

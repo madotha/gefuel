@@ -34,6 +34,7 @@ Under "More", "Administration":
 - switch the two ways to share a vehicle on or off: by link (on at first) and from the list of all users (off at first, because every user
   then sees the names of all others)
 - switch costs other than fuel on or off: off, nobody can log new ones; those that are there stay visible and count
+- switch access for other programs off or on (on at first): people make keys with which a dashboard or script reads what they see themselves. Off, there are no new keys and the existing ones rest. You see how many there are, not whose (see [Access for other programs](Other-Programs.md))
 - switch photos of vehicles off or on (on at first): only the people a vehicle is shared with see its photo, you do not. Off, none is shown and none is taken; those that are there stay stored
 - switch the page for finding fuel stations on (off at first). People's devices then ask for the location; your server gets it rounded to about 1 km and
   neither logs nor stores it

@@ -16,6 +16,7 @@ export type Target =
 	| { to: 'plan'; vehicle: string; plan: string }
 	| { to: 'cost'; cost: string }
 	| { to: 'vehicle'; vehicle: string }
+	| { to: 'keys' }
 	| null;
 
 export interface EntryText {
@@ -128,6 +129,16 @@ export function entryText(entry: InboxEntry, today: string): EntryText {
 				m.inbox_push_stopped({ device: deviceName(entry.device) ?? m.push_device_unknown() }),
 				[m.inbox_push_stopped_text()]
 			);
+		case 'key_expiring':
+		case 'key_expired': {
+			const name = entry.key?.name ?? '';
+			const date = entry.key ? dayText(localDate(new Date(entry.key.expires_at)), today) : '';
+			return entry.kind === 'key_expired'
+				? text('link', m.inbox_key_expired({ name }), [m.inbox_key_expired_text()], { to: 'keys' })
+				: text('link', m.inbox_key_expiring({ name }), [m.inbox_key_expiring_text({ date })], {
+						to: 'keys'
+					});
+		}
 		default:
 			// A later server says something this app does not know yet.
 			return text('info', m.inbox_other(), [vehicle], page);

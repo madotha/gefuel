@@ -184,6 +184,10 @@ impl<R: Requirement> VehicleAccess<R> {
         vehicle_id: Uuid,
         user: &CurrentUser,
     ) -> Result<Self, ApiError> {
+        // A key for one vehicle does not even learn that there are others.
+        if !user.0.reaches(vehicle_id) {
+            return Err(ApiError::NotFound);
+        }
         let standing = db::vehicles::standing(executor, vehicle_id, user.id()).await?;
         Self::grant(vehicle_id, user.id(), standing)
     }

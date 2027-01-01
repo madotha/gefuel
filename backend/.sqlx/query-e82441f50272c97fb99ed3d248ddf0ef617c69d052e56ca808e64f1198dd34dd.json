@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"count!\" FROM inbox_visible WHERE user_id = $1 AND read_at IS NULL",
+  "query": "SELECT count(*) AS \"count!\" FROM inbox_shown WHERE user_id = $1 AND read_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "934e10d3e6a2faf8582f1e136433b39433590755371c7f1a2f86b677ba6f19a4"
+  "hash": "e82441f50272c97fb99ed3d248ddf0ef617c69d052e56ca808e64f1198dd34dd"
 }

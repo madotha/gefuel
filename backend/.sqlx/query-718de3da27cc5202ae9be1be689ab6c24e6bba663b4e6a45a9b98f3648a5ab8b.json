@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT e.id AS \"id!\", e.kind AS \"kind!\", e.version AS \"version!\",\n                  e.created_at AS \"created_at!\", e.updated_at AS \"updated_at!\", e.read_at, e.resolved_at,\n                  e.subject, e.stage, e.due_date, e.due_km, e.role,\n                  CASE WHEN e.kind <> 'access_removed' THEN e.vehicle_id END AS vehicle_id,\n                  COALESCE(e.vehicle_name, v.name) AS vehicle_name,\n                  u.display_name AS \"actor_name?\",\n                  CASE WHEN p.deleted_at IS NULL THEN p.id END AS plan_id,\n                  p.kind AS \"plan_kind?\", p.category AS \"plan_category?\", p.title AS plan_title,\n                  c.id AS \"cost_id?\", c.amount AS cost_amount, c.currency AS cost_currency,\n                  e.device_name, e.channel\n           FROM inbox_visible e\n           LEFT JOIN vehicles v ON v.id = e.vehicle_id\n           LEFT JOIN users u ON u.id = e.actor_id\n           LEFT JOIN plans p ON p.id = e.plan_id\n           LEFT JOIN costs c ON c.id = e.cost_id\n           WHERE e.user_id = $1\n           ORDER BY e.updated_at DESC, e.id DESC\n           LIMIT $2",
+  "query": "SELECT e.id AS \"id!\", e.kind AS \"kind!\", e.version AS \"version!\",\n                  e.created_at AS \"created_at!\", e.updated_at AS \"updated_at!\", e.read_at, e.resolved_at,\n                  e.subject, e.stage, e.due_date, e.due_km, e.role,\n                  CASE WHEN e.kind <> 'access_removed' THEN e.vehicle_id END AS vehicle_id,\n                  COALESCE(e.vehicle_name, v.name) AS vehicle_name,\n                  u.display_name AS \"actor_name?\",\n                  CASE WHEN p.deleted_at IS NULL THEN p.id END AS plan_id,\n                  p.kind AS \"plan_kind?\", p.category AS \"plan_category?\", p.title AS plan_title,\n                  c.id AS \"cost_id?\", c.amount AS cost_amount, c.currency AS cost_currency,\n                  e.device_name, e.channel, k.name AS \"key_name?\", k.expires_at AS \"key_expires_at?\"\n           FROM inbox_shown e\n           LEFT JOIN access_keys k ON k.id = e.key_id\n           LEFT JOIN vehicles v ON v.id = e.vehicle_id\n           LEFT JOIN users u ON u.id = e.actor_id\n           LEFT JOIN plans p ON p.id = e.plan_id\n           LEFT JOIN costs c ON c.id = e.cost_id\n           WHERE e.user_id = $1\n           ORDER BY e.updated_at DESC, e.id DESC\n           LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "id"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "kind"
           }
         }
@@ -31,7 +31,7 @@
         "type_info": "Int4",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "version"
           }
         }
@@ -42,7 +42,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "created_at"
           }
         }
@@ -53,7 +53,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "updated_at"
           }
         }
@@ -64,7 +64,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "read_at"
           }
         }
@@ -75,7 +75,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "resolved_at"
           }
         }
@@ -86,7 +86,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "subject"
           }
         }
@@ -97,7 +97,7 @@
         "type_info": "Int2",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "stage"
           }
         }
@@ -108,7 +108,7 @@
         "type_info": "Date",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "due_date"
           }
         }
@@ -119,7 +119,7 @@
         "type_info": "Numeric",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "due_km"
           }
         }
@@ -130,7 +130,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "role"
           }
         }
@@ -236,7 +236,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "device_name"
           }
         }
@@ -247,8 +247,30 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "inbox_visible",
+            "table": "inbox_shown",
             "name": "channel"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "key_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "key_expires_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "access_keys",
+            "name": "expires_at"
           }
         }
       }
@@ -283,8 +305,10 @@
       true,
       true,
       true,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "a5d47dfc7bf5159706319a04d47472e28d20fd883b35d8aa3e1d9d93a9d13001"
+  "hash": "718de3da27cc5202ae9be1be689ab6c24e6bba663b4e6a45a9b98f3648a5ab8b"
 }

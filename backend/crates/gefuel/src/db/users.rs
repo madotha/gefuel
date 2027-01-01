@@ -64,6 +64,8 @@ pub struct Profile {
     pub reminder_channels: bool,
     /// Vehicles can have a photo.
     pub photos_enabled: bool,
+    /// Keys for other programs can be made, and work.
+    pub access_keys_enabled: bool,
     /// ... but the user does not want to see costs offered.
     pub costs_hidden: bool,
     /// IANA name; `None`: not told yet (UTC).
@@ -103,7 +105,7 @@ pub async fn profile(
                   (u.is_admin AND s.setup_completed_at IS NULL) AS "setup_pending!",
                   (u.is_admin OR s.invite_new_users = 'everyone') AS "can_invite!",
                   s.share_from_list, s.share_by_link, s.fuel_price_links, s.costs_enabled,
-                  s.station_finder, s.push_enabled, s.photos_enabled,
+                  s.station_finder, s.push_enabled, s.photos_enabled, s.access_keys_enabled,
                   (s.mail_reminders OR s.telegram_reminders OR s.discord_reminders
                    OR EXISTS (SELECT 1 FROM notify_channels c WHERE c.user_id = u.id)) AS "reminder_channels!",
                   u.costs_hidden, u.time_zone, u.lead_days, u.lead_km,

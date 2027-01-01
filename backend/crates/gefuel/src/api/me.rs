@@ -8,7 +8,7 @@ use axum::{
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -86,6 +86,8 @@ pub struct MeResponse {
     pub reminder_channels: bool,
     /// Whether vehicles can have a photo (an admin's setting): the app neither shows nor offers one when it is off.
     pub photos_enabled: bool,
+    /// Keys for other programs can be made, and work.
+    pub access_keys_enabled: bool,
     /// The user logs fuel only: the app does not offer costs to them. The API answers the same
     /// either way.
     pub costs_hidden: bool,
@@ -164,6 +166,7 @@ impl MeResponse {
             push_enabled: profile.push_enabled,
             reminder_channels: profile.reminder_channels,
             photos_enabled: profile.photos_enabled,
+            access_keys_enabled: profile.access_keys_enabled,
             costs_hidden: profile.costs_hidden,
             time_zone: profile.time_zone,
             lead_days: profile.lead_days,
@@ -539,6 +542,9 @@ pub struct ChangePassword {
     /// digits, `.`, `_`, `-`, 1 to 64 characters, stored in lower case.
     #[serde(default)]
     pub new_username: Option<String>,
+    /// Revoke the keys of other programs, too. Left out: yes.
+    #[serde(default)]
+    pub revoke_access_keys: Option<bool>,
 }
 
 /// Needs the current password, or, for an account without one (it signs in
@@ -636,34 +642,30 @@ pub async fn change_password(
     }
     db::users::set_password(&mut *tx, user.id(), &hash).await?;
     // Every other device signs in again; this one gets a new session and keeps its push messages.
-    let replaced = user.0.session_id();
-    match replaced {
-        Some(id) => db::sessions::delete_others_of_user(&mut *tx, user.id(), id).await?,
-        None => db::sessions::delete_all_of_user(&mut *tx, user.id()).await?,
+    let session = user.0.session().ok_or(ApiError::Unauthorized)?;
+    db::sessions::delete_others_of_user(&mut *tx, user.id(), session.session_id).await?;
+    let keys_revoked = if body.revoke_access_keys.unwrap_or(true) {
+        db::access_keys::delete_all_of_user(&mut *tx, user.id()).await?
+    } else {
+        0
     };
     let session_id = db::sessions::create(
         &mut tx,
         &token.hash(),
         user.id(),
         SessionState::Active.as_str(),
-        user.0.auth_method().as_str(),
+        session.auth_method.as_str(),
         short_user_agent(&headers).as_deref(),
     )
     .await?;
-    if let Some(old) = replaced {
-        db::push::follow_session(&mut *tx, old, session_id).await?;
-        db::sessions::delete(&mut *tx, old).await?;
-    }
+    db::push::follow_session(&mut *tx, session.session_id, session_id).await?;
+    db::sessions::delete(&mut *tx, session.session_id).await?;
     db::audit::record(
         &mut *tx,
         Some(user.id()),
         Action::PasswordChanged,
         Some(("session", session_id)),
-        if stored.is_none() {
-            json!({ "first_password": true })
-        } else {
-            json!({})
-        },
+        password_detail(stored.is_none(), keys_revoked),
     )
     .await?;
     tx.commit().await?;
@@ -676,6 +678,17 @@ pub async fn change_password(
         )],
     )
         .into_response())
+}
+
+fn password_detail(first: bool, keys_revoked: u64) -> Value {
+    let mut detail = json!({});
+    if first {
+        detail["first_password"] = json!(true);
+    }
+    if keys_revoked > 0 {
+        detail["access_keys_revoked"] = json!(keys_revoked);
+    }
+    detail
 }
 
 /// Whether a new password may be set: the current one was typed (counted and

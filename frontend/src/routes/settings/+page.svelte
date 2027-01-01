@@ -23,6 +23,7 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import ExportSection from '#lib/export/ExportSection.svelte';
 	import Devices from '#lib/devices/Devices.svelte';
+	import AccessKeys from '#lib/keys/AccessKeys.svelte';
 	import VehicleDefaults from '#lib/vehicles/VehicleDefaults.svelte';
 	import Invitations from '#lib/invitations/Invitations.svelte';
 	import { providerName } from '#lib/sso/name.ts';
@@ -37,6 +38,7 @@
 		Group,
 		ListGroup,
 		Notice,
+		SwitchRow,
 		TextField,
 		TopBar
 	} from '#lib/ui/index.ts';
@@ -48,6 +50,10 @@
 	// A changed password, second factor or link signs other devices out, and that ends their push messages.
 	let devices = $state<Devices>();
 	let pushes = $state<PushSettings>();
+	let keys = $state<AccessKeys>();
+	let keyCount = $state(0);
+	/** A new password ends the keys of other programs, too, unless the person wants to keep them. */
+	let revokeKeys = $state(true);
 
 	let status = $state<TotpStatus | null>(null);
 	let enrolling = $state(false);
@@ -130,7 +136,8 @@
 		await withStepUp('password', async () => {
 			await api.changePassword({
 				current_password: first ? null : currentPassword,
-				new_password: newPassword
+				new_password: newPassword,
+				revoke_access_keys: revokeKeys
 			});
 			currentPassword = '';
 			newPassword = '';
@@ -138,6 +145,7 @@
 			passwordNotice = first ? m.password_set_notice() : m.password_changed_notice();
 			void devices?.reload();
 			void pushes?.reload();
+			void keys?.reload();
 			sso = await api.oidcStatus();
 		});
 	}
@@ -392,6 +400,11 @@
 									required
 								/>
 							</Cell>
+							{#if keyCount > 0}
+								<Cell>
+									<SwitchRow label={m.program_with_password()} bind:checked={revokeKeys} />
+								</Cell>
+							{/if}
 						</ListGroup>
 						{#if passwordNotice}<Notice tone="info">{passwordNotice}</Notice>{/if}
 						{#if passwordMessage}<Notice>{passwordMessage}</Notice>{/if}
@@ -523,6 +536,12 @@
 		</div>
 		{#if data.me}
 			<Devices user={data.me.id} bind:this={devices} onended={() => void pushes?.reload()} />
+			<AccessKeys
+				me={data.me}
+				vehicles={data.vehicles ?? []}
+				bind:this={keys}
+				bind:count={keyCount}
+			/>
 		{/if}
 	</Group>
 

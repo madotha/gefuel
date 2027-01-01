@@ -48,6 +48,9 @@ const PASSWORD_CHANGE: &[(&str, &str)] = &[
     ("POST", "/api/v1/auth/logout"),
 ];
 
+/// Answers 403 to everyone who signed in: only a key of a dashboard gets it (`tests/server/access_keys.rs`).
+const KEY_ONLY: &str = "/api/v1/widget";
+
 const PASSWORD: &str = "correct horse battery";
 
 /// Every (method, route template) in the generated document. Logout comes last,
@@ -189,7 +192,7 @@ async fn admin_routes_answer_403_to_everyone_but_admins(pool: PgPool) {
     let admin = login(&app, "admin", PASSWORD).await;
     let mut admin_routes = 0;
     for (method, path) in operations() {
-        if listed(PUBLIC, &method, &path) {
+        if listed(PUBLIC, &method, &path) || path == KEY_ONLY {
             continue;
         }
         let as_user = hit(&app, &method, &path, Some(&user)).await;

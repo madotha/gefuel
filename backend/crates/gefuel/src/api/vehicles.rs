@@ -737,6 +737,7 @@ pub async fn list(
     }
     vehicles
         .into_iter()
+        .filter(|vehicle| user.0.reaches(vehicle.id))
         .map(|vehicle| {
             let own = plates.remove(&vehicle.id).unwrap_or_default();
             VehicleResponse::new(vehicle, own)

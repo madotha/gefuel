@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN u.time_zone IS NOT NULL THEN local_time_in(now(), u.time_zone)\n                  ELSE now() AT TIME ZONE 'UTC' + make_interval(mins => COALESCE((\n                      SELECT f.utc_offset_minutes::integer FROM fuel_stops f\n                      WHERE f.vehicle_id = $2 AND f.deleted_at IS NULL\n                      ORDER BY f.occurred_at DESC, f.id DESC LIMIT 1), 0)) END::date AS \"today!\",\n                  COALESCE(u.language, s.default_language) AS \"language!\"\n           FROM users u CROSS JOIN instance_settings s WHERE u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "today!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "language!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "fd9fc938d2b8141cb8218e22e3182f54dbe543e1ab8e35e765b3311b037568c9"
+}

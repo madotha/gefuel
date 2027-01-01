@@ -142,6 +142,7 @@ describe('the options of the pages', () => {
 		'lib/costs/HideSwitch.svelte',
 		'lib/vehicles/VehicleDefaults.svelte',
 		'lib/devices/Devices.svelte',
+		'lib/keys/AccessKeys.svelte',
 		'lib/export/ExportSection.svelte'
 	];
 	const admins = [

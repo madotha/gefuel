@@ -68,7 +68,8 @@ async fn reset_password_ends_sessions_lifts_pauses_and_audits(pool: PgPool) {
     .unwrap();
     assert_eq!((actor, target), (None, Some(id)));
     let expected = json!({
-        "via": "cli", "sessions_ended": 2, "invitations_revoked": 0, "identities_removed": 0
+        "via": "cli", "sessions_ended": 2, "invitations_revoked": 0, "identities_removed": 0,
+        "access_keys_revoked": 0
     });
     assert_eq!(detail, expected);
     assert!(!detail.to_string().contains(&generated));

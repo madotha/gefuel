@@ -8,6 +8,19 @@ The version in `backend/Cargo.toml`, `frontend/package.json` and the top section
 (`scripts/repo-check.sh` checks it). While a release is in preparation the version ends in `-dev` and the top
 section is `[Unreleased]`; a release replaces `-dev` and renames that section to `[X.Y.Z] - date`.
 
+## [0.25.0] - 2027-01-01
+
+### Added
+
+- Access for other programs, in the settings: a key with which a dashboard, a home automation or a script reads what its person sees. Two kinds: a few numbers of one vehicle, or everything. Valid for 90 days or 1 year, renewed without changing the key, revoked at once. The inbox says when one ends.
+- A ready entry for Homepage (gethomepage.dev) with each key for a dashboard.
+- Administration: a switch for it, on at first. Off, there are no new keys and the existing ones rest.
+- API: `/me/access-keys`, `GET /widget`, and `Authorization: Bearer` for the routes that read vehicles.
+
+### Security
+
+- Keys only read, and only what is on a fixed list; every other route is closed to them, for admins too. Only a hash of a key is stored. A new password ends all keys unless the person keeps them; a password reset always does.
+
 ## [0.24.1] - 2027-01-01
 
 ### Changed

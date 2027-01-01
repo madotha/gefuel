@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n             UPDATE access_keys SET told = CASE WHEN expires_at <= $1 THEN 2 ELSE 1 END\n             WHERE (expires_at <= $1 AND told < 2\n                    OR expires_at <= $1::timestamptz + make_interval(days => $2) AND told < 1)\n               AND (SELECT access_keys_enabled FROM instance_settings)\n             RETURNING id, user_id, told),\n         before AS (DELETE FROM inbox_entries e USING due WHERE e.key_id = due.id)\n         INSERT INTO inbox_entries (user_id, kind, key_id, created_at, updated_at)\n         SELECT user_id, CASE told WHEN 2 THEN 'key_expired' ELSE 'key_expiring' END, id, $1, $1 FROM due",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "34a5a6f2be6e9a105832c913a16a580772523682a7d3cb063554a957bd1fe987"
+}

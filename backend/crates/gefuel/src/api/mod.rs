@@ -22,6 +22,7 @@ use crate::{
     web::AppState,
 };
 
+mod access_keys;
 mod admin;
 mod archive;
 pub mod arriving;
@@ -66,7 +67,9 @@ mod vehicles;
         version = "1",
         description = "JSON API of Gefuel. Errors are `application/problem+json` with a stable `code`. \
             Browsers authenticate with the session cookie; state-changing requests must be same-origin \
-            and `application/json`. An archived vehicle can only be read: a request that would change something of it \
+            and `application/json`. Other programs read with a key of a user (`POST /me/access-keys`), sent as \
+            `Authorization: Bearer <key>`: only with `GET`, and only what belongs to vehicles or the widget; all else \
+            answers `403 forbidden`. An archived vehicle can only be read: a request that would change something of it \
             answers `409 vehicle_archived`, unless its description says otherwise.",
         license(name = "AGPL-3.0-or-later", identifier = "AGPL-3.0-or-later"),
     ),
@@ -124,6 +127,11 @@ fn authenticated() -> OpenApiRouter<AppState> {
         .routes(routes!(me::sessions, me::revoke_other_sessions))
         .routes(routes!(me::revoke_session))
         .routes(routes!(me::reauthenticate))
+        .routes(routes!(access_keys::list, access_keys::create))
+        .routes(routes!(access_keys::renew))
+        .routes(routes!(access_keys::revoke))
+        // Only with a key of its own kind (`auth::access_key`).
+        .routes(routes!(access_keys::widget))
         .routes(routes!(push::show))
         .routes(routes!(push::add))
         .routes(routes!(push::remove))

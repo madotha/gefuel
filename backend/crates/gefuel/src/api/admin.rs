@@ -147,6 +147,11 @@ pub struct InstanceSettings {
     pub discord_configured: bool,
     /// Vehicles can have a photo. Off: none is shown and none is taken; those that are there stay stored.
     pub photos_enabled: bool,
+    /// Everyone can make keys with which other programs read what they see. Off: no new ones, and those that are
+    /// there rest.
+    pub access_keys_enabled: bool,
+    /// How many keys there are that are not over, of all people.
+    pub access_key_count: i64,
     /// The picture behind the stations on the map, as it counts now.
     pub map_picture: MapPicture,
     /// It comes from the environment (`MAP_PICTURE`) and cannot be changed here.
@@ -178,6 +183,8 @@ impl InstanceSettings {
             discord_reminders: settings.discord_reminders,
             discord_configured: state.channels.is_configured(ChannelKind::Discord),
             photos_enabled: settings.photos_enabled,
+            access_keys_enabled: settings.access_keys_enabled,
+            access_key_count: settings.access_key_count,
             map_picture: state.map_picture.set(&settings.map_picture),
             map_picture_fixed: state.map_picture.fixed().is_some(),
             setup_completed_at: settings.setup_completed_at,
@@ -251,6 +258,10 @@ pub struct UpdateInstanceSettings {
     /// their owners can remove them with `DELETE`. Left out: stays. No step-up.
     #[serde(default)]
     pub photos_enabled: Option<bool>,
+    /// Other programs can read with a key. Off: no new keys, and those that are there rest until it is on
+    /// again. Left out: stays. No step-up: a key shows nobody more than they see.
+    #[serde(default)]
+    pub access_keys_enabled: Option<bool>,
     /// The picture behind the stations on the map. Left out: stays. With `osm` every user's
     /// browser asks `OpenStreetMap`'s server for the picture: say so before.
     #[serde(default)]
@@ -300,6 +311,9 @@ impl UpdateInstanceSettings {
             telegram_reminders: self.telegram_reminders.unwrap_or(before.telegram_reminders),
             discord_reminders: self.discord_reminders.unwrap_or(before.discord_reminders),
             photos_enabled: self.photos_enabled.unwrap_or(before.photos_enabled),
+            access_keys_enabled: self
+                .access_keys_enabled
+                .unwrap_or(before.access_keys_enabled),
         }
     }
 }
@@ -394,6 +408,11 @@ pub async fn update_instance_settings(
             "photos_enabled",
             before_switches.photos_enabled,
             switches.photos_enabled,
+        ),
+        (
+            "access_keys_enabled",
+            before_switches.access_keys_enabled,
+            switches.access_keys_enabled,
         ),
     ] {
         if now != before {

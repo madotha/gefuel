@@ -34,7 +34,7 @@ use axum::{
 };
 
 use crate::{
-    auth::{self, Lookup, Principal, throttle::Requester},
+    auth::{self, Lookup, Principal, access_key, throttle::Requester},
     client_ip::ClientIp,
     error::ApiError,
     web::AppState,
@@ -104,12 +104,23 @@ impl Policy {
             return Ok(());
         }
         let principal = principal.ok_or(ApiError::Unauthorized)?;
+        if let Principal::Key(key) = principal {
+            return if key.kind.allows(method, route) {
+                Ok(())
+            } else {
+                Err(ApiError::Forbidden)
+            };
+        }
         if principal.must_change_password()
             && !PASSWORD_CHANGE_ROUTES
                 .iter()
                 .any(|(m, p)| *m == method.as_str() && *p == route)
         {
             return Err(ApiError::PasswordChangeRequired);
+        }
+        // Only with a key.
+        if route == access_key::WIDGET_ROUTE {
+            return Err(ApiError::Forbidden);
         }
         if route.starts_with(ADMIN_PREFIX) && !principal.is_admin() {
             return Err(ApiError::Forbidden);
@@ -150,12 +161,16 @@ pub async fn guard(State(guard): State<GuardState>, mut request: Request, next: 
     }
 
     let cookie = state.auth.cookie;
-    let lookup = match cookie.read(request.headers()) {
-        None => Lookup::None,
-        Some(token) => match auth::lookup(state, &token.hash()).await {
-            Ok(lookup) => lookup,
-            Err(error) => return error.into_response(),
-        },
+    let key = access_key::from_headers(request.headers(), cookie.present(request.headers()));
+    let lookup = match (key, cookie.read(request.headers())) {
+        (Err(error), _) => Err(error),
+        (Ok(Some(key)), _) => auth::lookup_key(state, &key).await,
+        (Ok(None), Some(token)) => auth::lookup(state, &token.hash()).await,
+        (Ok(None), None) => Ok(Lookup::None),
+    };
+    let lookup = match lookup {
+        Ok(lookup) => lookup,
+        Err(error) => return error.into_response(),
     };
     let stale_cookie = matches!(lookup, Lookup::None) && cookie.present(request.headers());
     let (principal, pending) = match lookup {
@@ -174,7 +189,9 @@ pub async fn guard(State(guard): State<GuardState>, mut request: Request, next: 
                 .iter()
                 .any(|(m, p)| *m == request.method().as_str() && *p == route)
         });
-    let within = if tile {
+    let within = if let Some(key) = principal.as_ref().and_then(Principal::key) {
+        limiters.check_access_key(key.key_id)
+    } else if tile {
         limiters.check_tiles(requester)
     } else {
         limiters.check_general(requester)

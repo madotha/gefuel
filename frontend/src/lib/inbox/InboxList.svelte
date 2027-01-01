@@ -45,7 +45,9 @@
 			? resolve('/history/[id]', { id: `cost-${target.cost}` })
 			: target?.to === 'vehicle'
 				? resolve('/vehicles/[id]', { id: target.vehicle })
-				: undefined;
+				: target?.to === 'keys'
+					? `${resolve('/settings')}#access-keys`
+					: undefined;
 </script>
 
 {#snippet row(entry: InboxEntry, fresh: boolean)}

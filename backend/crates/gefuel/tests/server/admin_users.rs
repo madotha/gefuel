@@ -415,7 +415,8 @@ async fn a_password_reset_gives_a_one_time_password(pool: PgPool) {
             Some(user),
             json!({
                 "via": "admin", "sessions_ended": 1, "invitations_revoked": 0,
-                "identities_removed": 0
+                "identities_removed": 0,
+                "access_keys_revoked": 0
             })
         )]
     );

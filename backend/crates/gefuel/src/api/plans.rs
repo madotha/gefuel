@@ -879,6 +879,45 @@ pub async fn list(
     }))
 }
 
+/// What is due next, for a dashboard.
+pub(super) struct Next {
+    pub title: Option<String>,
+    pub category: CostCategory,
+    pub day: Date,
+}
+
+/// The open plan with the earliest day, also an estimated one. Not what only the owner sees: others may look at
+/// a dashboard. Nothing while the vehicle is archived: its plans rest.
+pub(super) async fn next_due(
+    state: &AppState,
+    access: &VehicleAccess<Read>,
+) -> Result<Option<Next>, ApiError> {
+    let mut tx = state
+        .pool
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await?;
+    let archived = db::vehicles::standing(&mut *tx, access.vehicle_id(), access.user_id())
+        .await?
+        .is_none_or(|(_, archived)| archived);
+    if archived {
+        return Ok(None);
+    }
+    let found = db::plans::list(&mut *tx, access, None).await?;
+    let mut context = Context::load(&mut tx, access, &found).await?;
+    tx.commit().await?;
+    Ok(found
+        .into_iter()
+        .filter(|plan| plan.ended_at.is_none() && !plan.owner_only)
+        .map(|plan| context.answer(plan))
+        .filter_map(|(day, plan)| Some((day?, plan)))
+        .min_by_key(|(day, plan)| (*day, plan.created_at))
+        .map(|(day, plan)| Next {
+            title: plan.title,
+            category: plan.category,
+            day,
+        }))
+}
+
 /// Makes a plan (members and the owner). Repeatable with a client-made `id`, as a cost is: the same
 /// request again answers 200 with the plan as it is now; the same ID otherwise 409 `plan_exists`,
 /// `plan_deleted` or `id_taken`.

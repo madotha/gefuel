@@ -165,17 +165,28 @@ pub async fn summary(
     let Query(query) = query.map_err(|_| ApiError::field("today", "invalid"))?;
     let today = parse_today(query.today.as_deref(), OffsetDateTime::now_utc())
         .map_err(|code| ApiError::field("today", code))?;
+    load(&state, &access, query.tiles.as_deref(), today)
+        .await
+        .map(Json)
+}
 
+/// The summary on a day; `tiles`: the IDs asked for.
+pub(super) async fn load(
+    state: &AppState,
+    access: &VehicleAccess<Read>,
+    asked: Option<&str>,
+    today: Date,
+) -> Result<SummaryResponse, ApiError> {
     // One snapshot for all queries, so the parts of the answer belong together.
     let mut tx = state
         .pool
         .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .await?;
-    let currency = db::fuel_stops::vehicle_currency(&mut *tx, &access)
+    let currency = db::fuel_stops::vehicle_currency(&mut *tx, access)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let timeline = db::fuel_stops::timeline(&mut *tx, &access).await?;
-    let facts: HashMap<Uuid, StopFacts> = db::fuel_stops::facts(&mut *tx, &access)
+    let timeline = db::fuel_stops::timeline(&mut *tx, access).await?;
+    let facts: HashMap<Uuid, StopFacts> = db::fuel_stops::facts(&mut *tx, access)
         .await?
         .into_iter()
         .map(|facts| (facts.id, facts))
@@ -183,13 +194,12 @@ pub async fn summary(
     let mut newest_first = sort_stops(&timeline);
     newest_first.reverse();
     let last_stop = match newest_first.first() {
-        Some(stop) => db::fuel_stops::get(&mut *tx, &access, stop.id).await?,
+        Some(stop) => db::fuel_stops::get(&mut *tx, access, stop.id).await?,
         None => None,
     };
-    let purchase = db::vehicles::full_at_purchase(&mut *tx, &access).await?;
+    let purchase = db::vehicles::full_at_purchase(&mut *tx, access).await?;
     let vehicle = (timeline.as_slice(), purchase, currency.as_str());
-    let asked = query.tiles.as_deref();
-    let tiles = SummaryTiles::load(&mut tx, &access, asked, vehicle, today).await?;
+    let tiles = SummaryTiles::load(&mut tx, access, asked, vehicle, today).await?;
     tx.commit().await?;
 
     let last_odometer = newest_first.iter().find_map(|stop| {
@@ -240,7 +250,7 @@ pub async fn summary(
         .and_then(|stop| consumptions(&timeline, purchase).remove(&stop.id))
         .unwrap_or(StopConsumption::None);
 
-    Ok(Json(SummaryResponse {
+    Ok(SummaryResponse {
         stop_count: timeline.len(),
         last_stop: last_stop.map(|stop| FuelStopResponse::new(stop, consumption)),
         last_odometer,
@@ -264,7 +274,7 @@ pub async fn summary(
         recent_prices,
         tiles,
         currency,
-    }))
+    })
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

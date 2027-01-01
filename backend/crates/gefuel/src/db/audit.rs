@@ -16,6 +16,13 @@ pub enum Action {
     SessionRevoked,
     /// A user signed out all their other devices (detail: how many sessions ended).
     OtherSessionsRevoked,
+    /// A user made a key for another program (target: the key; detail: its kind, the vehicle's ID and the days it
+    /// is valid; never its name or the key itself).
+    AccessKeyCreated,
+    /// A user made a key valid anew.
+    AccessKeyRenewed,
+    /// A user revoked a key.
+    AccessKeyRevoked,
     /// A session ended by the server (detail says why).
     SessionEnded,
     /// A login or password check refused by the rate limit (at most one entry
@@ -195,6 +202,9 @@ impl Action {
             Self::PasswordChangeFailed => "password_change_failed",
             Self::SessionRevoked => "session_revoked",
             Self::OtherSessionsRevoked => "other_sessions_revoked",
+            Self::AccessKeyCreated => "access_key_created",
+            Self::AccessKeyRenewed => "access_key_renewed",
+            Self::AccessKeyRevoked => "access_key_revoked",
             Self::SessionEnded => "session_ended",
             Self::AuthRateLimited => "auth_rate_limited",
             Self::AuthRefusedPaused => "auth_refused_paused",

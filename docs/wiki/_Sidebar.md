@@ -3,6 +3,7 @@
 **Using it**
 
 - [User guide](User-Guide.md)
+- [Access for other programs](Other-Programs.md)
 
 **Running it**
 

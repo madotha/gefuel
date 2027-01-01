@@ -7,6 +7,7 @@
 mod common;
 
 mod access;
+mod access_keys;
 mod admin_cli;
 mod admin_users;
 mod archive;

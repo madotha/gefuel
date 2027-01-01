@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gefuel API",
-    "description": "JSON API of Gefuel. Errors are `application/problem+json` with a stable `code`. Browsers authenticate with the session cookie; state-changing requests must be same-origin and `application/json`. An archived vehicle can only be read: a request that would change something of it answers `409 vehicle_archived`, unless its description says otherwise.",
+    "description": "JSON API of Gefuel. Errors are `application/problem+json` with a stable `code`. Browsers authenticate with the session cookie; state-changing requests must be same-origin and `application/json`. Other programs read with a key of a user (`POST /me/access-keys`), sent as `Authorization: Bearer <key>`: only with `GET`, and only what belongs to vehicles or the widget; all else answers `403 forbidden`. An archived vehicle can only be read: a request that would change something of it answers `409 vehicle_archived`, unless its description says otherwise.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "identifier": "AGPL-3.0-or-later"
@@ -2429,6 +2429,218 @@
           },
           "422": {
             "description": "`display_name`: `too_long`, `invalid`; `default_vehicle_id`: `unknown` (no vehicle the user can see, or an archived one); `default_currency`: `unknown_currency`; `color_mode`: `unknown` (not `system`, `light` or `dark`); `news_seen`: `invalid`, `out_of_range` (newer than the running release); `install_hint_closed`: `invalid` (`false`); `form_fields`: `invalid` (a place that this field cannot have); `time_zone`: `unknown`; `lead_days`: `out_of_range`; `lead_km`: `invalid`, `out_of_range`, `too_many_decimals`; `notify_detail`: `unknown`; `history_columns`: `too_many` (more than 24), `unknown` (a column this server does not know), `duplicate`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/access-keys": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "The user's keys, the newest first, those that are over included.",
+        "operationId": "list_access_keys",
+        "responses": {
+          "200": {
+            "description": "The keys, never the secret part",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccessKeyInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Makes a key with which another program reads what the user sees, and nothing more. Needs the step-up.",
+        "operationId": "create_access_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccessKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made; the key is in this answer only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewAccessKey"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauthentication_required`: type the password again first; `access_keys_off`: an admin has switched keys off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_access_keys`: the user has 20",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`name`: `required`, `too_long`, `invalid`; `vehicle_id`: `required`, `unknown` (not one the user sees); `show_due`: `not_allowed`; `valid_days`: `out_of_range`; `body`: `invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/access-keys/{key_id}": {
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Ends a key at once and for good. No step-up, and also while keys are switched off.",
+        "operationId": "revoke_access_key",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "description": "The key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such key of the user",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/access-keys/{key_id}/renew": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Makes a key valid for its `valid_days` again, from now on, also when it is over. The key stays the same. Needs the\nstep-up.",
+        "operationId": "renew_access_key",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "description": "The key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Renewed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessKeyInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: not signed in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`reauthentication_required`: type the password again first; `access_keys_off`: an admin has switched keys off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such key of the user",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9560,6 +9772,67 @@
           }
         }
       }
+    },
+    "/api/v1/widget": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "The numbers of the vehicle that the key is for. Only with a key of the kind `widget`.",
+        "operationId": "show_widget",
+        "responses": {
+          "200": {
+            "description": "The numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: no key, or one that is over, revoked or resting",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: signed in, or a key of another kind",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: the vehicle is deleted or not shared with the user any more",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_requests`: more than 60 a minute; see `Retry-After`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9616,6 +9889,81 @@
           }
         },
         "additionalProperties": false
+      },
+      "AccessKeyInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "show_due",
+          "prefix",
+          "valid_days",
+          "created_at",
+          "expires_at",
+          "expired"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "Over: it reads nothing until it is renewed. It is removed 90 days later."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KeyKind"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Written at most every 5 minutes."
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "The beginning of the key, to recognise it: `gfl_` and 8 characters.",
+            "example": "gfl_1a2b3c4d"
+          },
+          "show_due": {
+            "type": "boolean",
+            "description": "The widget also names what is due next."
+          },
+          "valid_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long it is valid from the day it was made or renewed."
+          },
+          "vehicle_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The only vehicle it reads; `null`: all that the user sees."
+          },
+          "vehicle_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` with a `vehicle_id`: the user does not see that vehicle any more, and neither does the key."
+          }
+        }
       },
       "AddMember": {
         "type": "object",
@@ -10224,6 +10572,13 @@
               "null"
             ],
             "description": "Instance admins only: a new username at the same time (first-run setup:\nanother name than `admin`). Same rules as at login: ASCII letters,\ndigits, `.`, `_`, `-`, 1 to 64 characters, stored in lower case."
+          },
+          "revoke_access_keys": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Revoke the keys of other programs, too. Left out: yes."
           }
         },
         "additionalProperties": false
@@ -10978,6 +11333,41 @@
             "minimum": 0
           }
         }
+      },
+      "CreateAccessKey": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "valid_days"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/KeyKind"
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 60 characters: which program it is for."
+          },
+          "show_due": {
+            "type": "boolean",
+            "description": "Only for `widget`: it also names what is due next."
+          },
+          "valid_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "90 or 365."
+          },
+          "vehicle_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The only vehicle it reads. Required for `widget`; left out or `null` with `read`: all that the user sees."
+          }
+        },
+        "additionalProperties": false
       },
       "CreateCost": {
         "type": "object",
@@ -12909,6 +13299,17 @@
             "type": "string",
             "format": "uuid"
           },
+          "key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InboxKey",
+                "description": "`key_expiring`, `key_expired`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "$ref": "#/components/schemas/InboxKind"
           },
@@ -12995,6 +13396,22 @@
           }
         }
       },
+      "InboxKey": {
+        "type": "object",
+        "required": [
+          "name",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "InboxKind": {
         "type": "string",
         "enum": [
@@ -13009,7 +13426,9 @@
           "channel_stopped",
           "channel_added",
           "vehicle_archived",
-          "vehicle_reactivated"
+          "vehicle_reactivated",
+          "key_expiring",
+          "key_expired"
         ]
       },
       "InboxPlan": {
@@ -13168,10 +13587,21 @@
           "discord_reminders",
           "discord_configured",
           "photos_enabled",
+          "access_keys_enabled",
+          "access_key_count",
           "map_picture",
           "map_picture_fixed"
         ],
         "properties": {
+          "access_key_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many keys there are that are not over, of all people."
+          },
+          "access_keys_enabled": {
+            "type": "boolean",
+            "description": "Everyone can make keys with which other programs read what they see. Off: no new ones, and those that are\nthere rest."
+          },
           "costs_enabled": {
             "type": "boolean",
             "description": "Costs other than fuel can be logged. Off: the app does not offer them and the API takes no\nnew ones; those that are there stay, count and can be changed."
@@ -13384,6 +13814,13 @@
             "format": "uuid"
           }
         }
+      },
+      "KeyKind": {
+        "type": "string",
+        "enum": [
+          "widget",
+          "read"
+        ]
       },
       "LastOdometer": {
         "type": "object",
@@ -13844,6 +14281,7 @@
           "push_enabled",
           "reminder_channels",
           "photos_enabled",
+          "access_keys_enabled",
           "costs_hidden",
           "notify_detail",
           "instance_currency",
@@ -13855,6 +14293,10 @@
           "source_url"
         ],
         "properties": {
+          "access_keys_enabled": {
+            "type": "boolean",
+            "description": "Keys for other programs can be made, and work."
+          },
           "app_version": {
             "type": "string",
             "description": "The version of the running server. Only here, for signed-in users:\nnothing public names it (see `/instance` and `/health`)."
@@ -14162,6 +14604,23 @@
           "on",
           "off"
         ]
+      },
+      "NewAccessKey": {
+        "type": "object",
+        "description": "The only answer with the key itself.",
+        "required": [
+          "key",
+          "info"
+        ],
+        "properties": {
+          "info": {
+            "$ref": "#/components/schemas/AccessKeyInfo"
+          },
+          "key": {
+            "type": "string",
+            "description": "Send it as `Authorization: Bearer <key>`. It is not shown again."
+          }
+        }
       },
       "NewPushDevice": {
         "type": "object",
@@ -17397,6 +17856,13 @@
           "default_currency"
         ],
         "properties": {
+          "access_keys_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Other programs can read with a key. Off: no new keys, and those that are there rest until it is on\nagain. Left out: stays. No step-up: a key shows nobody more than they see."
+          },
           "costs_enabled": {
             "type": [
               "boolean",
@@ -18124,6 +18590,106 @@
           "van",
           "other"
         ]
+      },
+      "WidgetResponse": {
+        "type": "object",
+        "description": "A vehicle in a few numbers, flat, so that a dashboard can name each field. What cannot be known is `null`, never 0.\nUnlike everywhere else in this API, numbers are numbers: dashboards format them themselves.",
+        "required": [
+          "vehicle",
+          "currency"
+        ],
+        "properties": {
+          "consumption_l_per_100km": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Over the last 12 months, litres."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Of the vehicle."
+          },
+          "days_since_last_stop": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "0: today."
+          },
+          "fuel_30_days": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Paid for fuel in the 30 days up to today, in `currency`; `null` without any fuel stop."
+          },
+          "last_currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_litres": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "last_paid": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "What was paid at that stop, in `last_currency`."
+          },
+          "last_price_per_l": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Per litre, after a coupon."
+          },
+          "last_stop_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day of the newest fuel stop, as entered."
+          },
+          "next_due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "next_due_in_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Negative: overdue."
+          },
+          "next_due_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What is due next on a day, if the key was made with it: its title, else what it is, in the user's language.\nNever what only the owner sees."
+          },
+          "vehicle": {
+            "type": "string"
+          }
+        }
       },
       "YearCompareTile": {
         "allOf": [

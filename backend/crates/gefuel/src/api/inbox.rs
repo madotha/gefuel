@@ -1,7 +1,7 @@
 //! `/inbox`: what the app said to the signed-in user.
 //!
 //! - Only the user's own entries, by their user ID; nobody else reads them, no admin either.
-//! - An entry is told with the rights of the moment it is read (the view `inbox_visible`): what the user may
+//! - An entry is told with the rights of the moment it is read (the view `inbox_shown`): what the user may
 //!   not see any more is neither listed nor counted.
 //! - Entries hold no texts: the app makes them from `kind` and the fields. A contract number and a provider
 //!   are never in one.
@@ -57,6 +57,10 @@ pub enum InboxKind {
     VehicleArchived,
     /// `person`, the owner, took the vehicle back into use.
     VehicleReactivated,
+    /// The `key` of another program is over in less than 14 days.
+    KeyExpiring,
+    /// The `key` of another program is over.
+    KeyExpired,
 }
 
 impl InboxKind {
@@ -74,6 +78,8 @@ impl InboxKind {
             "channel_added" => Self::ChannelAdded,
             "vehicle_archived" => Self::VehicleArchived,
             "vehicle_reactivated" => Self::VehicleReactivated,
+            "key_expiring" => Self::KeyExpiring,
+            "key_expired" => Self::KeyExpired,
             _ => return None,
         })
     }
@@ -123,6 +129,13 @@ pub struct InboxCost {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct InboxKey {
+    pub name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct InboxEntry {
     pub id: Uuid,
     pub kind: InboxKind,
@@ -157,6 +170,8 @@ pub struct InboxEntry {
     pub device: Option<String>,
     /// `channel_added`; `channel_stopped`: which of the other channels, `null` for push messages.
     pub channel: Option<ChannelKind>,
+    /// `key_expiring`, `key_expired`.
+    pub key: Option<InboxKey>,
 }
 
 impl InboxEntry {
@@ -208,6 +223,10 @@ impl InboxEntry {
             role: entry.role.as_deref().and_then(MemberRole::parse),
             device: entry.device_name,
             channel: entry.channel.as_deref().and_then(ChannelKind::stored),
+            key: entry
+                .key_name
+                .zip(entry.key_expires_at)
+                .map(|(name, expires_at)| InboxKey { name, expires_at }),
         })
     }
 }
